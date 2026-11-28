@@ -307,7 +307,12 @@ class ThemeSceneTest {
                 assertEquals("turn $turn at $time", ribbonAt(22.0 * turn + time, scroll, sampler.x), sampler.y.toDouble(), 2.0)
             }
             // The next trip starts at the left edge again, wherever the grid has got to.
-            state.update(22.0 * (turn + 1) + 0.5, width, height, true, 1f, live = SceneLive(scroll = 500f))
+            val fade = ribbons.symbols.index("beadFade")
+            var next = 22.0 * turn + 12.0
+            do {
+                next += 1.0 / 60
+                state.update(next, width, height, true, 1f, live = SceneLive(scroll = 500f))
+            } while (state.values[fade] <= 0.0)
             sampler.sample(state.values, bead.along.evaluate(state.values).toFloat())
             assertTrue("next trip starts at ${sampler.x}", sampler.x in 0f..width * 0.05f)
         }
@@ -331,17 +336,30 @@ class ThemeSceneTest {
             return height * (shape[i * 4] + shape[i * 4 + 1] * sin(2 * PI * u * drift[i * 4 + 3] + drift[i * 4]) +
                 shape[i * 4 + 2] * sin(2 * PI * u * shape[i * 4 + 3] + drift[i * 4 + 1]))
         }
-        // Mid-trip, the grid slides right or left, over two seconds or in a quick fling of many columns.
-        for ((slid, over) in listOf(1.5f * width to 2.0, 0.4f * width to 2.0, -width to 2.0, 3f * width to 1.0, 2f * width to 1.0, 1.8f * width to 1.0, 1.2f * width to 1.0)) {
-            fun scrollAt(time: Double) = slid * ((time - 3.0) / over).coerceIn(0.0, 1.0).toFloat()
+        // The grid slides `by` widths, starting `at` seconds into the run, over `over` seconds.
+        data class Slide(val at: Double, val by: Float, val over: Double)
+        fun scrolled(slides: List<Slide>, time: Double) =
+            slides.sumOf { (width * it.by * ((time - it.at) / it.over).coerceIn(0.0, 1.0)).toDouble() }.toFloat()
+        // Mid-trip the grid slides right or left, gently or in a quick fling of many columns,
+        // pauses and slides on, or goes back the way it came.
+        val cases = listOf(
+            listOf(Slide(3.0, 1.5f, 2.0)), listOf(Slide(3.0, 0.4f, 2.0)), listOf(Slide(3.0, -1f, 2.0)),
+            listOf(Slide(3.0, 3f, 1.0)), listOf(Slide(3.0, 2f, 1.0)), listOf(Slide(3.0, 1.2f, 1.0)),
+            listOf(Slide(3.0, 2.25f, 1.0), Slide(14.0, 0.5f, 0.5)),
+            listOf(Slide(3.0, 1.4f, 1.0), Slide(16.0, 0.3f, 0.5)),
+            listOf(Slide(3.0, 1.4f, 1.0), Slide(12.0, 0.6f, 0.5), Slide(20.0, 0.8f, 0.5)),
+            listOf(Slide(3.0, 1.5f, 1.0), Slide(6.0, -1.5f, 1.0)),
+            listOf(Slide(1.0, 6f, 3.0)), listOf(Slide(1.0, -6f, 3.0)),
+        )
+        for (slides in cases) {
             val state = ribbons.state()
             var time = 0.2
             var last: Pair<Float, Float>? = null
             var lastShown = 0.0
             var furthest = 0f
             var frames = 0
-            while (time < 22.0) {
-                val scroll = scrollAt(time)
+            while (time < 45.0) {
+                val scroll = scrolled(slides, time)
                 state.update(time, width, height, true, 1f, live = SceneLive(scroll = scroll))
                 sampler.sample(state.values, bead.along.evaluate(state.values).toFloat())
                 val shown = state.values[fade]
@@ -349,25 +367,26 @@ class ThemeSceneTest {
                 if (shown > 0.0) {
                     frames++
                     last?.let { (x, y) ->
-                        val slide = scroll - scrollAt(time - 1.0 / 60)
-                        assertTrue("slid $slid: bead jumped at $time", hypot(now.first - (x - slide), now.second - y) < 6f)
+                        val slide = scroll - scrolled(slides, time - 1.0 / 60)
+                        assertTrue("$slides: bead jumped at $time", hypot(now.first - (x - slide), now.second - y) < 6f)
                     }
-                    assertEquals("slid $slid: on its strand at $time", ribbonAt(state.values, sampler.x), sampler.y.toDouble(), 2.0)
+                    assertEquals("$slides: on its strand at $time", ribbonAt(state.values, sampler.x), sampler.y.toDouble(), 2.0)
                     if (shown > 0.05) furthest = maxOf(furthest, sampler.x)
-                    assertTrue("slid $slid: past the right edge at $time", sampler.x < width + 34.1f)
+                    assertTrue("$slides: past the right edge at $time", sampler.x < width * 1.1f)
+                    assertTrue("$slides: past the left edge at $time", sampler.x > -width * 0.1f)
                 }
-                // It never fades out on screen short of the right edge. Left behind by a long
-                // scroll, it slides off the left edge with its strand and stays gone.
-                if (lastShown > 0.05 && shown <= 0.05 && last != null && last.first in 0f..width) {
-                    assertTrue("slid $slid: faded at ${last.first / width} of the screen", last.first > 0.85f * width)
+                // It only fades in or out at an edge of the screen, never part way across it.
+                val crossed = (lastShown > 0.05) != (shown > 0.05)
+                val at = (if (shown > 0.05) now else last)?.first
+                if (crossed && at != null && at in 0f..width) {
+                    assertTrue("$slides: faded at ${at / width} of the screen at $time", at < 0.15f * width || at > 0.85f * width)
                 }
                 last = if (shown > 0.0) now else null
                 lastShown = shown
                 time += 1.0 / 60
             }
-            assertTrue("slid $slid: the bead showed", frames > 60)
-            // Unless the grid outran it for good, it rides the strand until it nears the right edge.
-            if (slid <= 1.5f * width) assertTrue("slid $slid: got to ${furthest / width} of the screen", furthest > 0.85f * width)
+            assertTrue("$slides: the bead showed", frames > 60)
+            assertTrue("$slides: got to ${furthest / width} of the screen", furthest > 0.85f * width)
         }
     }
 
