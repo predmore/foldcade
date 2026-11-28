@@ -331,35 +331,43 @@ class ThemeSceneTest {
             return height * (shape[i * 4] + shape[i * 4 + 1] * sin(2 * PI * u * drift[i * 4 + 3] + drift[i * 4]) +
                 shape[i * 4 + 2] * sin(2 * PI * u * shape[i * 4 + 3] + drift[i * 4 + 1]))
         }
-        // Mid-trip, the grid slides 1.5 screens right, or one screen left, over two seconds.
-        for (slid in listOf(1.5f * width, 0.4f * width, -width)) {
+        // Mid-trip, the grid slides right or left, over two seconds or in a quick fling of many columns.
+        for ((slid, over) in listOf(1.5f * width to 2.0, 0.4f * width to 2.0, -width to 2.0, 3f * width to 1.0, 2f * width to 1.0, 1.8f * width to 1.0, 1.2f * width to 1.0)) {
+            fun scrollAt(time: Double) = slid * ((time - 3.0) / over).coerceIn(0.0, 1.0).toFloat()
             val state = ribbons.state()
             var time = 0.2
             var last: Pair<Float, Float>? = null
+            var lastShown = 0.0
             var furthest = 0f
             var frames = 0
             while (time < 22.0) {
-                val scroll = slid * ((time - 3.0) / 2.0).coerceIn(0.0, 1.0).toFloat()
+                val scroll = scrollAt(time)
                 state.update(time, width, height, true, 1f, live = SceneLive(scroll = scroll))
                 sampler.sample(state.values, bead.along.evaluate(state.values).toFloat())
                 val shown = state.values[fade]
+                val now = sampler.x to sampler.y
                 if (shown > 0.0) {
                     frames++
-                    val now = sampler.x to sampler.y
                     last?.let { (x, y) ->
-                        val slide = (scroll - slid * ((time - 1.0 / 60 - 3.0) / 2.0).coerceIn(0.0, 1.0)).toFloat()
+                        val slide = scroll - scrollAt(time - 1.0 / 60)
                         assertTrue("slid $slid: bead jumped at $time", hypot(now.first - (x - slide), now.second - y) < 6f)
                     }
                     assertEquals("slid $slid: on its strand at $time", ribbonAt(state.values, sampler.x), sampler.y.toDouble(), 2.0)
                     if (shown > 0.05) furthest = maxOf(furthest, sampler.x)
                     assertTrue("slid $slid: past the right edge at $time", sampler.x < width + 34.1f)
-                    last = now
-                } else if (last != null) break
+                }
+                // It never fades out on screen short of the right edge. Left behind by a long
+                // scroll, it slides off the left edge with its strand and stays gone.
+                if (lastShown > 0.05 && shown <= 0.05 && last != null && last.first in 0f..width) {
+                    assertTrue("slid $slid: faded at ${last.first / width} of the screen", last.first > 0.85f * width)
+                }
+                last = if (shown > 0.0) now else null
+                lastShown = shown
                 time += 1.0 / 60
             }
             assertTrue("slid $slid: the bead showed", frames > 60)
-            // It rides the strand until it nears the right edge, wherever the grid went.
-            assertTrue("slid $slid: faded at ${furthest / width} of the screen", furthest > 0.85f * width)
+            // Unless the grid outran it for good, it rides the strand until it nears the right edge.
+            if (slid <= 1.5f * width) assertTrue("slid $slid: got to ${furthest / width} of the screen", furthest > 0.85f * width)
         }
     }
 
