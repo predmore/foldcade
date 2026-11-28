@@ -3,7 +3,9 @@ package app.foldcade.language
 import java.io.File
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.round
+import kotlin.math.sin
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -308,6 +310,56 @@ class ThemeSceneTest {
             state.update(22.0 * (turn + 1) + 0.5, width, height, true, 1f, live = SceneLive(scroll = 500f))
             sampler.sample(state.values, bead.along.evaluate(state.values).toFloat())
             assertTrue("next trip starts at ${sampler.x}", sampler.x in 0f..width * 0.05f)
+        }
+    }
+
+    @Test
+    fun theBeadCrossesTheWholeScreenHoweverTheGridScrollsMidTrip() {
+        val ribbons = afterglow().scenes.getValue(BackgroundMotion("afterglow:ribbons"))
+        val bead = ribbons.layers[1] as SceneLayer.Disc
+        val sampler = ScenePathSampler(bead.path!!, ribbons)
+        val width = 1240f
+        val height = 1080f
+        val fade = ribbons.symbols.index("beadFade")
+        val shader = ribbons.layers[0] as SceneLayer.Shader
+        // The strand the shader draws at screen x, at this frame's slide.
+        fun ribbonAt(values: DoubleArray, x: Float): Double {
+            val shape = shader.uniforms.getValue("shape").map { it.evaluate(values) }
+            val drift = shader.uniforms.getValue("drift").map { it.evaluate(values) }
+            val i = values[ribbons.symbols.index("strand")].toInt()
+            val u = x / width + values[ribbons.symbols.index("slide")]
+            return height * (shape[i * 4] + shape[i * 4 + 1] * sin(2 * PI * u * drift[i * 4 + 3] + drift[i * 4]) +
+                shape[i * 4 + 2] * sin(2 * PI * u * shape[i * 4 + 3] + drift[i * 4 + 1]))
+        }
+        // Mid-trip, the grid slides 1.5 screens right, or one screen left, over two seconds.
+        for (slid in listOf(1.5f * width, 0.4f * width, -width)) {
+            val state = ribbons.state()
+            var time = 0.2
+            var last: Pair<Float, Float>? = null
+            var furthest = 0f
+            var frames = 0
+            while (time < 22.0) {
+                val scroll = slid * ((time - 3.0) / 2.0).coerceIn(0.0, 1.0).toFloat()
+                state.update(time, width, height, true, 1f, live = SceneLive(scroll = scroll))
+                sampler.sample(state.values, bead.along.evaluate(state.values).toFloat())
+                val shown = state.values[fade]
+                if (shown > 0.0) {
+                    frames++
+                    val now = sampler.x to sampler.y
+                    last?.let { (x, y) ->
+                        val slide = (scroll - slid * ((time - 1.0 / 60 - 3.0) / 2.0).coerceIn(0.0, 1.0)).toFloat()
+                        assertTrue("slid $slid: bead jumped at $time", hypot(now.first - (x - slide), now.second - y) < 6f)
+                    }
+                    assertEquals("slid $slid: on its strand at $time", ribbonAt(state.values, sampler.x), sampler.y.toDouble(), 2.0)
+                    if (shown > 0.05) furthest = maxOf(furthest, sampler.x)
+                    assertTrue("slid $slid: past the right edge at $time", sampler.x < width + 34.1f)
+                    last = now
+                } else if (last != null) break
+                time += 1.0 / 60
+            }
+            assertTrue("slid $slid: the bead showed", frames > 60)
+            // It rides the strand until it nears the right edge, wherever the grid went.
+            assertTrue("slid $slid: faded at ${furthest / width} of the screen", furthest > 0.85f * width)
         }
     }
 

@@ -2,7 +2,7 @@
   "version": 1,
   "id": "ribbons",
   "name": "Ribbons",
-  "frameRate": "clamp(if(loop >= 0.4, if(loop <= 8.4, 60, 30), 30)*clock, 20, 60)",
+  "frameRate": "clamp(if(beadTrip >= 0, if(beadTrip <= min(beadReach, 2.6), 60, 30), 30)*clock, 20, 60)",
   "maxClock": 1.25,
   "renderScale": 1,
   "animateWhenMotionOff": false,
@@ -27,10 +27,13 @@
     "loop": "(time + offset) % 22",
     "turn": "floor((time + offset) / 22)",
     "strand": "turn % 3",
-    "beadFade": "if(live, window(loop, 0.4, 8, 2.5), 0)",
     "shimmerFade": "if(live, window(loop, 6.8, 7, 2.5), 0)",
     "tripScroll": {"hold": "scroll", "each": "turn"},
-    "across": "u + tripScroll / width",
+    "beadTrip": "(loop - 0.4) / 8",
+    "beadLeg": "clamp(floor(beadTrip), 0, 2)",
+    "beadReach": "1 + (scroll - tripScroll) / width",
+    "beadFade": "if(live, min(min(smooth(beadTrip*8/2.5), smooth((beadReach - beadTrip)*8/2.5)), smooth((2.6 - beadTrip)*8/2.5)), 0)",
+    "across": "u + beadLeg + tripScroll / width",
     "y0": "center0 + sweep0*sin(2*pi*across*1.0 + flow0) + 0.034*sin(2*pi*across*2.0 + ripple0)",
     "y1": "center1 + sweep1*sin(2*pi*across*0.8 + flow1) + 0.03*sin(2*pi*across*2.4 + ripple1)",
     "y2": "center2 + sweep2*sin(2*pi*across*1.3 + flow2) + 0.026*sin(2*pi*across*3.0 + ripple2)"
@@ -176,10 +179,10 @@
       "rim": 0.48,
       "path": {
         "samples": 48,
-        "x": "width*u + tripScroll - scroll",
+        "x": "width*(u + beadLeg) + tripScroll - scroll",
         "y": "height*if(strand == 0, y0, if(strand == 1, y1, y2))"
       },
-      "along": "clamp((loop-0.4)/8,0,1)",
+      "along": "clamp(beadTrip - beadLeg, 0, 1)",
       "color": [
         "floor(if(strand == 1,168,78)*breath*beadFade)/255",
         "floor(if(strand == 1,118,168)*breath*beadFade)/255",
