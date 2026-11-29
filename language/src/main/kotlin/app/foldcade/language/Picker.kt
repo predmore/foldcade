@@ -199,6 +199,7 @@ enum class DialogButton {
     /** Opens the player [DialogState.subject] names. */
     OpenPlayer,
     TryAgain,
+    StartWithoutIt,
     ExportPlay,
     ImportPlay,
     PlayHistory,
@@ -264,6 +265,7 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.ForgetHost -> Copy.forgetHost
     DialogButton.OpenPlayer -> openPlayerLabel(subject)
     DialogButton.TryAgain -> Copy.tryAgain
+    DialogButton.StartWithoutIt -> "Start without it"
     DialogButton.ExportPlay -> PlayCopy.export
     DialogButton.ImportPlay -> PlayCopy.import
     DialogButton.PlayHistory -> PlayCopy.history
@@ -685,7 +687,7 @@ fun retroArchCoresFirstDialog(screen: HostScreen, systems: List<String>): Dialog
         holdsLaunch = false,
     )
 
-/** An unplaced save stops the launch; unresolved save destinations offer an explicit per-launch opt-out. */
+/** A restore due holds the launch until the save can be placed or its absence is confirmed. */
 fun storageSaveRestoreDialog(screen: HostScreen): DialogState = DialogState(
     kind = DialogKind.StorageSaveRestore,
     title = "Your save is on RomM",
@@ -695,6 +697,19 @@ fun storageSaveRestoreDialog(screen: HostScreen): DialogState = DialogState(
     safeIndex = 1,
     screen = screen,
     holdsLaunch = true,
+)
+
+fun storageSaveMissingDialog(screen: HostScreen): DialogState = storageSaveRestoreDialog(screen).copy(
+    title = "No save on RomM",
+    body = "RomM no longer has a save for this game.",
+    buttons = listOf(DialogButton.StartWithoutIt, DialogButton.NotNow),
+)
+
+fun storageSaveWrongPlayerDialog(screen: HostScreen, player: String): DialogState = storageSaveRestoreDialog(screen).copy(
+    title = "Your save is for $player",
+    body = "Switch this game back to $player to bring it back.",
+    buttons = listOf(DialogButton.NotNow),
+    safeIndex = 0,
 )
 
 fun saveNotPlacedDialog(title: String, screen: HostScreen, playAnyway: Boolean = false, needsEdenUser: Boolean = false, incompatible: Boolean = false): DialogState = DialogState(

@@ -98,6 +98,8 @@ data class RommStorageSlot(
     val slot: String, val hash: String, val bytes: Long, val emulator: String?, val onRomm: Boolean, val file: Path? = null,
 )
 
+enum class RommStorageRestore { Restored, NoHead }
+
 suspend fun LibraryBackend.rommStorageDownloads(): List<RommStorageDownload> =
     (this as? RommLibrary)?.storageDownloads().orEmpty()
 
@@ -123,6 +125,11 @@ suspend fun LibraryBackend.restoreRommStorageSave(
     game: Game, origin: String, player: Player, slot: String, place: (PlacedSave) -> Boolean,
 ) = (this as? RommLibrary ?: throw PluginException.Unavailable("RomM is unavailable."))
     .restoreStorageSave(game, origin, player, slot, place)
+
+suspend fun LibraryBackend?.pickRommStorageSave(
+    game: Game, origin: String, player: Player, saveId: String, beforeCommit: () -> Unit,
+): List<PlacedSave> = (this as? RommLibrary ?: throw PluginException.Unavailable("RomM is unavailable."))
+    .playServerSave(game, player, saveId, origin, beforeCommit)
 
 data class RommRepairSave(val id: String, val slot: String?, val hash: String, val time: Long, val size: Long)
 
@@ -999,9 +1006,9 @@ internal class RommLibrary internal constructor(
     }
 
     /** Fetch the current head explicitly. A same-device negotiate may omit an intentionally removed save. */
-    suspend fun restoreStorageSave(game: Game, origin: String, player: Player, slot: String, place: (PlacedSave) -> Boolean) {
+    suspend fun restoreStorageSave(game: Game, origin: String, player: Player, slot: String, place: (PlacedSave) -> Boolean): RommStorageRestore {
         val romId = game.romId()
-        romLock(romId).withLock {
+        return romLock(romId).withLock {
             gate.call { wiring, ops ->
                 if (wiring.origin != origin || slot == ARCHIVE_SLOT ||
                     player.saveDeclarations(game).singleOrNull()?.slot != slot) throw RommRepairNeedsSync()
@@ -1012,9 +1019,9 @@ internal class RommLibrary internal constructor(
                     if (storageSavePending(wiring, romId) || storageSaveSlots(wiring, romId).any { !it.onRomm }) throw RommRepairNeedsSync()
                 }
                 val device = wiring.rememberedDevice!!.deviceId
-                val head = ops.listSaves(romId, device).filter { it.romId == romId && it.slot == slot }
+                val head = ops.listSaves(romId, device).filter { it.romId == romId && it.slot == slot && it.emulator == player.id }
                     .maxWithOrNull(compareBy<app.foldcade.romm.RommSave> { it.updatedAt }.thenBy { it.id })
-                    ?.takeIf { it.emulator == player.id } ?: throw RommRepairNeedsSync()
+                    ?: return@call RommStorageRestore.NoHead
                 val hash = head.contentHash?.lowercase()?.takeIf { it.matches(Regex("[0-9a-f]{32}")) }
                     ?: throw RommRepairNeedsSync()
                 val selection = SaveSelection(wiring.data.romSaves(romId))
@@ -1032,6 +1039,7 @@ internal class RommLibrary internal constructor(
                     selection.finish(wiring.data, romId)
                 }
                 ops.confirmSaveDownloaded(head.id, device, hash)
+                RommStorageRestore.Restored
             }
         }
     }
@@ -1246,13 +1254,17 @@ internal class RommLibrary internal constructor(
         strictSaveSync(wiring, ops, romId, player?.id).toResult()
     }
 
-    override suspend fun playServerSave(game: Game, player: Player, saveId: String, beforeCommit: () -> Unit): List<PlacedSave> = serverSaveWork(game) { wiring, ops, romId ->
-        requireSavePlayer(game, player)
-        // Every bundled syncing player owns one slot. Do not guess for a future multi-slot player.
-        val slot = player.saveDeclarations(game).singleOrNull()?.slot
-            ?: throw PluginException.Unavailable("Choose a player with one save slot")
-        chooseSave(wiring, ops, romId, saveId, slot, player.id, player, beforeCommit)
-    }
+    override suspend fun playServerSave(game: Game, player: Player, saveId: String, beforeCommit: () -> Unit): List<PlacedSave> =
+        playServerSave(game, player, saveId, origin = null, beforeCommit)
+
+    internal suspend fun playServerSave(game: Game, player: Player, saveId: String, origin: String?, beforeCommit: () -> Unit): List<PlacedSave> =
+        serverSaveWork(game, origin = origin) { wiring, ops, romId ->
+            requireSavePlayer(game, player)
+            // Every bundled syncing player owns one slot. Do not guess for a future multi-slot player.
+            val slot = player.saveDeclarations(game).singleOrNull()?.slot
+                ?: throw PluginException.Unavailable("Choose a player with one save slot")
+            chooseSave(wiring, ops, romId, saveId, slot, player.id, player, beforeCommit)
+        }
 
     override suspend fun copyServerSave(game: Game, saveId: String, toSlot: String, toEmulator: String?, player: Player?, beforeCommit: () -> Unit): List<PlacedSave> =
         serverSaveWork(game) { wiring, ops, romId ->
@@ -1262,13 +1274,16 @@ internal class RommLibrary internal constructor(
         }
 
     /** Strict sync, download and promotion all share the ROM lock, including concurrent return syncs. */
-    private suspend fun <T> serverSaveWork(game: Game, announce: Boolean = true, action: suspend (RommWiring, RommOps, Long) -> T): T {
+    private suspend fun <T> serverSaveWork(
+        game: Game, announce: Boolean = true, origin: String? = null, action: suspend (RommWiring, RommOps, Long) -> T,
+    ): T {
         val romId = game.romId()
         if (announce) report(romId, GameActivity.SyncingSaves)
         var finished = false
         try {
             return romLock(romId).withLock {
                 gate.session { wiring, ops ->
+                    if (origin != null && wiring.origin != origin) throw PluginException.Unavailable("The RomM server changed.")
                     rememberDevice(wiring, ops)
                     recoverSelection(wiring, ops, romId)
                     action(wiring, ops, romId)

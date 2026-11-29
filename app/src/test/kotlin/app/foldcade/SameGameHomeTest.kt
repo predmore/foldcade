@@ -101,6 +101,21 @@ class SameGameHomeTest {
     }
 
     @Test
+    fun shelfLaunchUsesTheRommSaveOwnerEvenWhenTheShelfRecordLooksLocal() {
+        val shell = shell()
+        listBoth(shell, serverAvailability = Availability.Cached)
+        val shelfLocal = Game("local-folder", RF4_URI, "nintendo-3ds", Availability.LocalOnly, RF4_FILE)
+        val shelfDownload = shelfLocal.copy(backendId = "romm", remoteKey = "31")
+        val localRoute = shell.shelfLaunchRoute(tile, shelfLocal)
+        assertEquals("local-folder", localRoute.play.backendId)
+        assertEquals("romm", localRoute.saves.backendId)
+        assertEquals(localRoute, shell.shelfLaunchRoute(local, shelfLocal))
+        val rommRoute = shell.shelfLaunchRoute(tile, shelfDownload)
+        assertEquals(Availability.Cached, rommRoute.play.availability)
+        assertEquals(rommRoute.play, rommRoute.saves)
+    }
+
+    @Test
     fun deleteDownloadNamesTheServerCopyAndTheTileStays() {
         val shell = shell()
         listBoth(shell, serverAvailability = Availability.Cached)

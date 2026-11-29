@@ -10,6 +10,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StorageTest {
+    @Test fun theStorageRestoreDialogsKeepTheirSafeChoices() {
+        val missing = storageSaveMissingDialog(HostScreen.Bottom)
+        assertEquals("No save on RomM", missing.title)
+        assertEquals("RomM no longer has a save for this game.", missing.body)
+        assertEquals(listOf(DialogButton.StartWithoutIt, DialogButton.NotNow), missing.buttons)
+        assertEquals("Start without it", dialogButtonLabel(missing.buttons.first()))
+        assertEquals(DialogButton.NotNow, missing.buttons[missing.safeIndex])
+
+        val player = storageSaveWrongPlayerDialog(HostScreen.Bottom, "melonDS")
+        assertEquals("Your save is for melonDS", player.title)
+        assertEquals("Switch this game back to melonDS to bring it back.", player.body)
+        assertEquals(listOf(DialogButton.NotNow), player.buttons)
+        assertEquals(DialogButton.NotNow, player.buttons[player.safeIndex])
+    }
+
     private val game = item("game", StorageKind.RommGame, 14_200_000_000, StorageStatus.OnRomm, StorageCost.RommGame)
     private val only = item("only", StorageKind.LocalGame, 7_100_000_000, StorageStatus.OnlyCopy, StorageCost.OnlyCopy)
     private val save = item("save", StorageKind.Saves, 80_000, StorageStatus.OnRomm, StorageCost.Saves)

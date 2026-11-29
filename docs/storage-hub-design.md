@@ -133,7 +133,7 @@ Each rule applies to every item and is checked again at delete time, not only wh
 | Saves of one game | `SaveStatus.Protected` for every slot, no open incident, no pending handover, the game not running, and Foldcade can name the per-game files exactly | otherwise locked: "Not on RomM yet", "Shared memory card", or "Playing" |
 | Foldcade rows | nothing uses them right now (a core download, an art fetch, a BIOS placement, an install) | locked "In use" |
 
-After Storage removes a save, Foldcade fetches and verifies the newest save from RomM before the game can start. If RomM cannot send it or the save cannot be placed, the game waits on a dialog with Try again and Not now. Deleting saves removes the emulator's working file and Foldcade's held copies for that game. It never removes RomM's copies; this page never talks to RomM to delete anything. Foldcade's own safety copies of replaced saves (`save-backups`) and staged handovers are not offered at all.
+After Storage removes a save, Foldcade fetches and verifies the newest save for that emulator from the original RomM server before the game can start. If RomM cannot send it or the save cannot be placed, the game waits on a dialog with Try again and Not now. If RomM confirms it has no save for that emulator, Start without it resumes the ordinary launch. If the game uses a different emulator, the dialog names the one to switch back to. Playing a save chosen in Saves also settles the restore once Foldcade verifies placement. Deleting saves removes the emulator's working file and Foldcade's held copies for that game. RomM's copies stay. Foldcade keeps its safety copies of replaced saves (`save-backups`) and staged handovers.
 
 ## Copy
 

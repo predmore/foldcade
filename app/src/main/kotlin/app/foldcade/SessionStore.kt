@@ -1,6 +1,7 @@
 package app.foldcade
 
 import android.content.SharedPreferences
+import android.util.Log
 import app.foldcade.language.FALLBACK_THEME_ID
 import app.foldcade.language.BackgroundMotion
 import app.foldcade.language.MotionSpeed
@@ -301,22 +302,40 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         prefs.edit().remove(saveMarkKey(key)).commit()
     }
 
-    private fun storageSaveRestores(): Sequence<StorageRestoreDue> =
+    private fun storageSaveRestores(): Sequence<Pair<String, StorageRestoreDue>> =
         prefs.all.asSequence().filter { it.key.startsWith(STORAGE_SAVE_RESTORE_PREFIX) }
-            .map { StorageRestoreDue.decode(it.value as String) }
+            .mapNotNull { (key, value) ->
+                runCatching { key to StorageRestoreDue.decode(value as String) }
+                    .onFailure { Log.w("Foldcade", "Skipping a malformed Storage save restore record") }.getOrNull()
+            }
 
     internal fun storageSaveRestore(route: GameRoute): StorageRestoreDue? =
-        storageSaveRestores().firstOrNull { it.matches(route) }
+        currentStorageSaveRestores().firstOrNull { it.matches(route) }
 
     internal fun storageSaveRestorePending(game: app.foldcade.api.plugin.Game): Boolean =
-        storageSaveRestores().any { homeGameId(game.backendId, game.remoteKey) in it.games }
+        currentStorageSaveRestores().any { homeGameId(game.backendId, game.remoteKey) in it.games }
 
-    internal fun markStorageSaveRestore(due: StorageRestoreDue) {
-        check(prefs.edit().putString(STORAGE_SAVE_RESTORE_PREFIX + due.ownerId, due.encode()).commit())
+    private fun currentStorageSaveRestores(): Sequence<StorageRestoreDue> {
+        val origin = rommOrigin() ?: return emptySequence()
+        return storageSaveRestores().map { it.second }.filter { it.origin == origin }
     }
 
-    internal fun clearStorageSaveRestore(due: StorageRestoreDue) {
-        check(prefs.edit().remove(STORAGE_SAVE_RESTORE_PREFIX + due.ownerId).commit())
+    internal fun markStorageSaveRestore(due: StorageRestoreDue) {
+        val key = "$STORAGE_SAVE_RESTORE_PREFIX${choiceField(due.origin)}:${due.ownerId}"
+        val edit = prefs.edit()
+        // Replace an older record for this server only. ROM ids can repeat on another server.
+        storageSaveRestores().filter { (_, old) -> old.origin == due.origin && old.ownerId == due.ownerId }
+            .forEach { (oldKey, _) -> edit.remove(oldKey) }
+        check(edit.putString(key, due.encode()).commit())
+    }
+
+    internal fun clearStorageSaveRestore(due: StorageRestoreDue): Boolean {
+        val keys = storageSaveRestores().filter { it.second == due }.map { it.first }.toList()
+        if (keys.isEmpty()) return false
+        val edit = prefs.edit()
+        keys.forEach(edit::remove)
+        check(edit.commit())
+        return true
     }
 
     /** Launched games whose saves have not been read back yet, one per game. Survives the process. */

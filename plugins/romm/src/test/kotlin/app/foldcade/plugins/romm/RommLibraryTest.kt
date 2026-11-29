@@ -189,7 +189,8 @@ class RommLibraryTest {
             java.time.Instant.ofEpochMilli(200), newest.size.toLong(), null, emptyList(), null)
         val old = head.copy(id = 1, updatedAt = java.time.Instant.ofEpochMilli(100))
         val archive = head.copy(id = 3, slot = null, updatedAt = java.time.Instant.ofEpochMilli(300))
-        ops.onListSaves = { id, _ -> assertEquals(1234L, id); listOf(old, archive, head) }
+        val foreign = head.copy(id = 4, emulator = "another-player", updatedAt = java.time.Instant.ofEpochMilli(400))
+        ops.onListSaves = { id, _ -> assertEquals(1234L, id); listOf(old, archive, head, foreign) }
         ops.onDownloadSave = { choice, _, path ->
             assertEquals(head.id, choice.id)
             Files.write(path, newest)
@@ -201,7 +202,7 @@ class RommLibraryTest {
             assertEquals(hash, downloaded)
             confirmed += id
         }
-        h.library.restoreStorageSave(game, origin, player, "title") { save ->
+        val restored = h.library.restoreStorageSave(game, origin, player, "title") { save ->
             assertEquals("title", save.slot)
             val staged = h.wiring.contentUris.pathFor(save.contentUri)!!
             assertEquals(app.foldcade.romm.md5File(staged), save.contentHash)
@@ -209,10 +210,38 @@ class RommLibraryTest {
             placed = true
             true
         }
+        assertEquals(RommStorageRestore.Restored, restored)
         assertEquals(listOf(head.id), confirmed)
         assertEquals(1, negotiated)
         assertArrayEquals(newest, Files.readAllBytes(slot))
         assertEquals(app.foldcade.romm.md5File(slot), ledger.slot("title")?.syncedHash)
+    }
+
+    @Test fun noStorageHeadIsDistinctFromAnUnavailableServer() = runBlocking {
+        val ops = ScriptedOps()
+        val h = harness(ops)
+        val game = Game("romm", "1234", "nintendo-3ds", Availability.Cached, "Mario")
+        val player = NamedPlayer("player")
+        ops.onListSaves = { _, _ -> emptyList() }
+        assertEquals(RommStorageRestore.NoHead, h.library.restoreStorageSave(game, h.wiring.origin, player, "title") {
+            error("There is no save to place")
+        })
+        ops.onListSaves = { _, _ -> throw RommUnavailable("offline") }
+        assertTrue(runCatching {
+            h.library.restoreStorageSave(game, h.wiring.origin, player, "title") { error("No listing") }
+        }.isFailure)
+    }
+
+    @Test fun anExplicitStorageChoiceRefusesAnotherOriginBeforeSyncOrPromotion() = runBlocking {
+        val ops = ScriptedOps()
+        val h = harness(ops)
+        ops.onRegister = { _, _, _ -> error("This server does not own the restore") }
+        val game = Game("romm", "1234", "nintendo-3ds", Availability.Cached, "Mario")
+        assertTrue(runCatching {
+            h.library.pickRommStorageSave(game, "https://different.example", NamedPlayer("player"), "1") {
+                error("There is no save to place")
+            }
+        }.exceptionOrNull() is PluginException.Unavailable)
     }
 
     @Test fun aRestoredCatalogWithMetadataButNoCompletedPlatformListingIsOnlyCopy() = runBlocking {

@@ -34,6 +34,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StorageHubTest {
+    @Test fun touchHoldWorksOnThePanelWithoutControllerFocus() {
+        var time = 0L
+        val shell = ShellController(SessionStore(MemoryPrefs()), PluginHost(Dispatchers.Unconfined, MemoryCredentialStore()), nowMillis = { time })
+        shell.openStoragePage(StorageTab.Games)
+        shell.updateStorage { it.measure(StorageTab.Games, listOf(item("happy"))) }
+        shell.registerInputWindow(HostScreen.Bottom, "bottom")
+        shell.inputFocus("bottom", false)
+        assertNull(shell.onMeaning(Meaning.ActivateBottom, HostScreen.Bottom))
+        assertNull(shell.model.deleteHold)
+        shell.touchStorageDelete(true, HostScreen.Bottom)
+        assertTrue(shell.model.deleteHold!!.touch)
+        time = 400L
+        assertNull(shell.tickRecovery())
+        assertTrue(shell.model.deleteProgress in 0.01f..0.99f)
+        shell.touchStorageDelete(false, HostScreen.Bottom, canceled = true)
+        assertNull(shell.model.deleteHold)
+        assertEquals(1, shell.model.deleteShake)
+
+        shell.touchStorageDelete(true, HostScreen.Bottom)
+        assertNull(shell.releaseMeaning(Meaning.ActivateBottom, "bottom"))
+        time += 800L
+        assertEquals(Effect.DeleteStorage(setOf("happy")), shell.tickRecovery())
+        assertNull(shell.touchStorageDelete(false, HostScreen.Bottom))
+    }
+
     @Test fun onlyACompletedHoldAuthorizesTheRowsFromThatTab() {
         var time = 0L
         val shell = ShellController(SessionStore(MemoryPrefs()), PluginHost(Dispatchers.Unconfined, MemoryCredentialStore()), nowMillis = { time })

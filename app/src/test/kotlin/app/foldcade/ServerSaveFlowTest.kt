@@ -125,6 +125,37 @@ class ServerSaveFlowTest {
         assertFalse(events.any { it.startsWith("capture") })
     }
 
+    @Test fun anExplicitSavePickerChoiceClearsTheRestoreOnlyAfterVerifiedPlacement() = runBlocking {
+        val due = StorageRestoreDue.forRoute(request.route, "http://romm.test", player, "sav")
+        val store = SessionStore(MemoryPrefs()).apply { setRommOrigin(due.origin); markStorageSaveRestore(due) }
+        val flow = ServerSaveFlow(saves, plugins, { false },
+            storageRestoreDue = store::storageSaveRestore,
+            clearStorageRestore = {
+                assertEquals("chosen", docs.current?.decodeToString())
+                assertTrue(store.clearStorageSaveRestore(it))
+            },
+            pickStorageSave = { game, origin, player, id, commit ->
+                assertEquals(due.origin, origin)
+                library.playServerSave(game, player, id, commit)
+            },
+            awaitLoad = { _, _ -> })
+        docs.current = "remaining working copy".toByteArray()
+        assertTrue(runCatching { flow.perform(request, null) }.exceptionOrNull() is StorageRestoreStop)
+        assertTrue(events.isEmpty())
+        onCommit = { docs.readable = false }
+        assertTrue(runCatching { flow.perform(request, "chosen-id") }.exceptionOrNull() is SaveNotPlaced)
+        assertEquals(due, store.storageSaveRestore(request.route))
+        assertEquals("remaining working copy", docs.current?.decodeToString())
+
+        docs.readable = true
+        onCommit = { assertEquals(due, store.storageSaveRestore(request.route)) }
+        flow.perform(request, "chosen-id")
+        assertNull(store.storageSaveRestore(request.route))
+        assertTrue(library.observed.isEmpty())
+        val backup = Files.walk(root.resolve("backups")).use { stream -> stream.filter(Files::isRegularFile).toList().single() }
+        assertEquals("remaining working copy", Files.readString(backup))
+    }
+
     @Test fun aFileThatChangesDuringTheNetworkRequestIsKeptAndTheLaunchRefuses() = runBlocking {
         docs.current = "current progress".toByteArray()
         onChoose = { docs.current = "newer outside progress".toByteArray() }

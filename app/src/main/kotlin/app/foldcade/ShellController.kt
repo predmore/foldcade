@@ -610,10 +610,27 @@ class ShellController(
     fun touchStorage(meaning: Meaning, screen: HostScreen): Effect? =
         if (model.storage != null && model.savePicker == null && model.dialog == null) onMeaning(meaning, screen) else null
 
-    /** Touch starts and releases the same timed hold as the controller. */
-    fun touchStorageDelete(down: Boolean, screen: HostScreen, canceled: Boolean = false): Effect? =
-        if (down) touchStorage(Meaning.ActivateBottom, screen)
-        else releaseMeaning(Meaning.ActivateBottom, inputWindow(screen), canceled)
+    /** A pointer can hold X on a panel while Android gives controller focus to the other one. */
+    fun touchStorageDelete(down: Boolean, screen: HostScreen, canceled: Boolean = false): Effect? {
+        val window = inputWindow(screen)
+        if (down) {
+            if (model.storage == null || model.savePicker != null || model.saveFix != null || model.dialog != null || model.deleteHold != null) return null
+            val effect = reduce(model, Meaning.ActivateBottom, screen).second as? Effect.DeleteStorage ?: return null
+            startStorageHold(effect.ids, window, touch = true)
+        } else if (model.deleteHold?.let { it.touch && it.inputWindow == window } == true) {
+            if (!canceled) return releaseDeleteHold()
+            cancelDelete()
+        }
+        return null
+    }
+
+    private fun startStorageHold(ids: Set<String>, window: String, touch: Boolean = false) {
+        val meaning = Meaning.ActivateBottom
+        if (!touch) heldActions.capture(meaning.ordinal)
+        val key = actionFaces(model.faceMap).bottomGlyph
+        model = model.copy(deleteHold = DeleteHold(Row.StorageDelete(ids), key, nowMillis(), null,
+            meaning, window, inputKeys[window].takeUnless { touch }, touch), deleteProgress = 0f)
+    }
 
     internal fun storageGames(): List<Game> = libraryGames.values.toList()
 
@@ -1173,7 +1190,7 @@ class ShellController(
     fun inputKey(meaning: Meaning?, window: String, key: Int? = null): Boolean {
         if (key != null) inputKeys[window] = key
         val hold = model.deleteHold ?: return false
-        if (hold.meaning == meaning && hold.inputWindow == window && (hold.inputKey == null || hold.inputKey == key)) return false
+        if (!hold.touch && hold.meaning == meaning && hold.inputWindow == window && (hold.inputKey == null || hold.inputKey == key)) return false
         cancelDelete()
         return true
     }
@@ -1183,7 +1200,7 @@ class ShellController(
     fun tickRecovery(): Effect? {
         if (undo != null && activeUndo() == null) { undo = null; publish(model.copy(undoVerb = null)) }
         val hold = model.deleteHold ?: return null
-        if (inputWindows[hold.inputWindow] == false) { cancelDelete(); return null }
+        if (!hold.touch && inputWindows[hold.inputWindow] == false) { cancelDelete(); return null }
         val session = hold.row in pageHolds
         val storageHold = hold.row as? Row.StorageDelete
         if (storageHold != null) {
@@ -1306,12 +1323,7 @@ class ShellController(
             val before = model
             val (next, effect) = reduce(before, meaning, screen, repeatCount)
             if (effect is Effect.DeleteStorage) {
-                if (repeatCount == 0 && inputWindows[inputWindow] != false) {
-                    heldActions.capture(meaning.ordinal)
-                    val key = actionFaces(model.faceMap).bottomGlyph
-                    model = before.copy(deleteHold = DeleteHold(Row.StorageDelete(effect.ids), key, nowMillis(), null,
-                        meaning, inputWindow, inputKeys[inputWindow]), deleteProgress = 0f)
-                }
+                if (repeatCount == 0 && inputWindows[inputWindow] != false) startStorageHold(effect.ids, inputWindow)
                 return null
             }
             if (before != next) {
@@ -2787,6 +2799,7 @@ class ShellController(
 
     fun releaseMeaning(meaning: Meaning, window: String? = null, canceled: Boolean = false): Effect? {
         heldActions.up(meaning.ordinal, canceled)
+        if (model.deleteHold?.touch == true) return null
         if (canceled) { cancelDeleteHold(window); return null }
         return if (model.deleteHold?.meaning == meaning && (window == null || model.deleteHold?.inputWindow == window)) releaseDeleteHold() else null
     }
@@ -2799,7 +2812,8 @@ class ShellController(
     }
 
     fun setPromptHeld(key: PromptKey, down: Boolean, window: String? = null): Effect? {
-        val effect = if (!down && model.deleteHold?.key == key && (window == null || model.deleteHold?.inputWindow == window)) releaseDeleteHold() else null
+        val effect = if (!down && model.deleteHold?.let { !it.touch && it.key == key && (window == null || it.inputWindow == window) } == true)
+            releaseDeleteHold() else null
         val next = if (down) model.held + key else model.held - key
         if (next != model.held) model = model.copy(held = next)
         return effect
@@ -4048,6 +4062,14 @@ class ShellController(
         val copies = home.copies(tileId).ifEmpty { listOfNotNull(pressed) }
         if (copies.isEmpty()) return null
         return routeSameGame(tileId, copies, pressed, ::libraryRank)
+    }
+
+    /** A shelf tile carries an id, but its library entry knows whether the copy lives on RomM. */
+    internal fun shelfLaunchRoute(tileId: String, shelfCopy: Game): GameRoute {
+        val tile = tileOf(tileId)
+        val copy = home.copies(tile).firstOrNull { it.backendId == shelfCopy.backendId && it.remoteKey == shelfCopy.remoteKey }
+            ?: shelfCopy
+        return launchRoute(tile, pressed = copy) ?: GameRoute(tile, copy, copy)
     }
 
     /** RomM keeps a folded game's saves and gives its tile a name and art. */
