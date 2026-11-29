@@ -8,6 +8,7 @@ import app.foldcade.host.PluginHost
 import app.foldcade.language.Effect
 import app.foldcade.language.FaceMap
 import app.foldcade.language.HostScreen
+import app.foldcade.language.LaunchableApp
 import app.foldcade.language.Meaning
 import app.foldcade.language.SaveStatus
 import app.foldcade.language.SaveIncident
@@ -45,6 +46,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StorageHubTest {
+    @Test fun aDiscoveredPlayerIsAnAppBeforeAndAfterHomePublishesItsCatalog() {
+        val shell = ShellController(SessionStore(MemoryPrefs()), PluginHost(Dispatchers.Unconfined, MemoryCredentialStore()))
+        val moonlight = LaunchableApp("app.foldcade.moonlight.debug", "Foldcade Moonlight (Debug)", systemGame = true)
+        val game = LaunchableApp("test.game", "A game", systemGame = true)
+        val players = setOf(moonlight.packageName)
+        assertFalse(shell.storageAndroidGame(moonlight, players))
+        assertTrue(shell.storageAndroidGame(game, players))
+        shell.setInstalledApps(listOf(moonlight, game), players)
+        assertFalse(shell.storageAndroidGame(moonlight))
+        assertTrue(shell.storageAndroidGame(game))
+    }
+
     @Test fun localSizesArriveTogetherBeforeDownloadsAndSavePreparationFinish() = runBlocking {
         val savesReady = CompletableDeferred<Unit>()
         val foldersReady = CompletableDeferred<Unit>()

@@ -73,12 +73,11 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
     }
 
     private suspend fun androidRows(granted: Boolean): List<StorageItem> {
-        val launchables = InstalledAppCatalog(app.packageManager, app.packageName).list()
+        val (launchables, players) = app.scanInstalledApps()
         return withContext(Dispatchers.Main.immediate) {
-            val registeredPlayers = app.plugins.playerPackageNames()
             launchables.map { launchable ->
                 val id = androidHomeId(launchable.packageName)
-                val isGame = launchable.packageName !in registeredPlayers && shell.storageAndroidGame(launchable)
+                val isGame = shell.storageAndroidGame(launchable, players)
                 StorageItem(id, if (isGame) StorageKind.AndroidGame else StorageKind.App, launchable.label, 0,
                     StorageVolume.Internal, StorageArt.App(launchable.packageName), lastPlayedMillis = shell.storageLastPlayed(id),
                     cost = StorageCost.AppInfo, measuring = granted, sizeKnown = false)

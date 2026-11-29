@@ -52,6 +52,7 @@ import app.foldcade.api.plugin.PluginException
 import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.api.plugin.SyncOutcome
 import app.foldcade.language.EdenSetting
+import app.foldcade.language.LaunchableApp
 import app.foldcade.language.RetroArchSetting
 import app.foldcade.plugins.droiddeck.DroidDeckGame
 import app.foldcade.plugins.droiddeck.DroidDeckLibrary
@@ -1629,11 +1630,19 @@ class FoldcadeApp : Application() {
         shell.setBrightness(brightness.level(), brightness.allowed())
     }
 
+    /** Home and Storage classify the same launcher entries with the same player list. */
+    internal suspend fun scanInstalledApps(): Pair<List<LaunchableApp>, Set<String>> {
+        val apps = InstalledAppCatalog(packageManager, packageName).list()
+        val apkPlayers = discoverApkPlugins(packageManager).map { it.packageName }
+        // Player entry metadata is enough. Save preparation and library scans can continue independently.
+        playersLoaded.await()
+        return apps to (plugins.playerPackageNames() + apkPlayers)
+    }
+
     /** MAIN / LAUNCHER list. Package add, remove, and change call this again. */
     fun reloadInstalledApps() {
         scope.launch {
-            val apps = InstalledAppCatalog(packageManager, packageName).list()
-            val players = plugins.playerPackageNames() + discoverApkPlugins(packageManager).map { it.packageName }
+            val (apps, players) = scanInstalledApps()
             // Checked as a launch checks them: an emulator may hide its launcher entry.
             val installedPlayers = players.filterTo(HashSet(), ::packageInstalled)
             withContext(Dispatchers.Main.immediate) {

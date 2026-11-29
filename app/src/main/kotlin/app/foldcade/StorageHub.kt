@@ -131,7 +131,7 @@ internal class StorageHub(private val app: FoldcadeApp) {
         }
     }
 
-    /** A cold scan may see Android's game flag before Foldcade knows the app is an emulator. */
+    /** A package change can give an already measured app a different Home category. */
     fun refreshAppKinds(apps: List<LaunchableApp>) {
         val page = app.shell.model.storage ?: return
         val rows = (page.measured[StorageTab.Games].orEmpty() + page.measured[StorageTab.Apps].orEmpty())

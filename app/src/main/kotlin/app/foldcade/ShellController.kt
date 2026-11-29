@@ -661,7 +661,8 @@ class ShellController(
 
     internal fun storageGames(): List<Game> = libraryGames.values.toList()
 
-    internal fun storageAndroidGame(app: LaunchableApp): Boolean = appKind(app) == HomeKind.AndroidGame
+    internal fun storageAndroidGame(app: LaunchableApp, players: Set<String> = playerPackages): Boolean =
+        appKind(app, players) == HomeKind.AndroidGame
 
     internal fun storagePlatform(game: Game): String = homePlatforms().firstOrNull { it.id == game.platformId }?.name ?: game.platformId
 
@@ -5088,9 +5089,9 @@ class ShellController(
      * it is hidden, then the system's game flag, so All, Find and art follow a move between
      * Android Games and Android Apps.
      */
-    private fun appKind(app: LaunchableApp): HomeKind {
+    private fun appKind(app: LaunchableApp, players: Set<String> = playerPackages): HomeKind {
         return when {
-            app.packageName in playerPackages || app.packageName in EMULATOR_APPS -> HomeKind.Emulator
+            app.packageName in players || app.packageName in EMULATOR_APPS -> HomeKind.Emulator
             else -> when (androidFolderOf(home.board, androidHomeId(app.packageName))) {
                 HOME_ANDROID_GAMES -> HomeKind.AndroidGame
                 HOME_ANDROID_APPS -> HomeKind.AndroidApp
