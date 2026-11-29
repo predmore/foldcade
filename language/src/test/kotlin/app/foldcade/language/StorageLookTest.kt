@@ -60,23 +60,18 @@ class StorageLookTest {
         assertEquals(listOf("Android", "Never played"), app.subline(today, zone))
     }
 
-    @Test fun theFocusStaysOnTheLargestRowUntilThePlayerActs() {
+    @Test fun theFocusStaysOnTheFirstItemEvenWhenALargerRowArrives() {
         val small = game.copy(id = "small", sizeBytes = 10)
         val big = only.copy(sizeBytes = 20)
         val opened = StoragePage().measure(StorageTab.Games, listOf(small), complete = false)
         assertEquals("small", opened.focus)
-        // A bigger item arrives above it: the focus moves with the top row.
         val grown = opened.measure(StorageTab.Games, listOf(small, big))
-        assertEquals("only", grown.focus)
-        // Once the player moves, the focus follows its item through a re-sort instead.
+        assertEquals("only", grown.rows.first().id)
+        assertEquals("small", grown.focus)
         val model = PickerModel(count = 0, rowsPerPage = 1).openStorage().let { it.copy(storage = it.storage!!.measure(StorageTab.Games, listOf(small, big))) }
         val moved = reduce(model, Meaning.MoveDown).first.storage!!
         assertEquals("small", moved.focus)
         assertEquals("small", moved.measure(StorageTab.Games, listOf(small.copy(sizeBytes = 30), big)).focus)
-        // Checking acts on the row too; a new tab starts pinned again.
-        val checked = reduce(model, Meaning.Activate).first.storage!!
-        assertFalse(checked.pinned)
-        assertTrue(moved.selectTab(StorageTab.Saves).pinned)
     }
 
     @Test fun appsAreClampedLastSoFoldcadesOwnFilesStillPreview() {
@@ -97,15 +92,48 @@ class StorageLookTest {
 
     @Test fun aKindNotMeasuredYetIsUnknownRatherThanEmpty() {
         val opened = StoragePage()
-        assertEquals(StorageSegmentKind.entries.toSet() - StorageSegmentKind.Free, storageUnknownKinds(opened))
-        // A tab that has reported only part of its rows is still unknown.
-        assertTrue(StorageSegmentKind.Games in storageUnknownKinds(opened.measure(StorageTab.Games, listOf(game), complete = false)))
+        assertEquals(StorageSegmentKind.entries.filter { it.tab != null }.toSet(), storageUnknownKinds(opened))
+        val unknownGame = opened.measure(StorageTab.Games, listOf(game.copy(sizeKnown = false)), complete = false)
+        assertTrue(StorageSegmentKind.Games in storageUnknownKinds(unknownGame))
         val measured = opened.measure(StorageTab.Games, emptyList()).measure(StorageTab.Apps, listOf(app))
-        assertEquals(setOf(StorageSegmentKind.Saves, StorageSegmentKind.Foldcade, StorageSegmentKind.Other), storageUnknownKinds(measured))
+        assertEquals(setOf(StorageSegmentKind.Saves, StorageSegmentKind.Foldcade), storageUnknownKinds(measured))
         val all = StorageTab.entries.fold(measured) { page, tab -> page.measure(tab, page.measured[tab].orEmpty()) }
         assertEquals(emptySet<StorageSegmentKind>(), storageUnknownKinds(all))
-        assertTrue(StorageSegmentKind.Apps in storageUnknownKinds(measured.copy(usageAccessMissing = true)))
-        assertTrue(StorageSegmentKind.Other in storageUnknownKinds(measured.copy(usageAccessMissing = true)))
+        assertEquals(setOf(StorageSegmentKind.Apps), storageUnknownKinds(all.copy(usageAccessMissing = true)))
+    }
+
+    @Test fun firstMeasurementsGiveEveryTabAnEstimatedLegendSize() {
+        val opened = StoragePage(capacity = mapOf(StorageVolume.Internal to StorageCapacity(20_000, 4_000)))
+        val partial = opened.measure(StorageTab.Games, listOf(game.copy(measuring = true), only.copy(sizeKnown = false)), complete = false)
+            .measure(StorageTab.Apps, listOf(app.copy(kind = StorageKind.App)), complete = false)
+            .measure(StorageTab.Foldcade, listOf(cache), complete = false)
+        val legend = storageLegend(storageSegments(partial).single(), storageUnknownKinds(partial)).associateBy { it.kind }
+        for (kind in listOf(StorageSegmentKind.Games, StorageSegmentKind.Apps, StorageSegmentKind.Foldcade)) {
+            assertFalse(kind in storageUnknownKinds(partial))
+            val segment = legend.getValue(kind)
+            assertEquals(1_000L, segment.bytes)
+            assertEquals("≈ 1 KB", StorageLookCopy.segmentSize(segment, unknown = false))
+        }
+        val complete = partial.measure(StorageTab.Games, listOf(game, only))
+        val games = storageSegments(complete).single().segments.single { it.kind == StorageSegmentKind.Games }
+        assertFalse(games.measuring)
+        assertEquals("2 KB", StorageLookCopy.segmentSize(games, unknown = false))
+    }
+
+    @Test fun revokedUsageAccessLeavesTheUncountedBytesInUsedSpace() {
+        val measured = StoragePage(capacity = mapOf(StorageVolume.Internal to StorageCapacity(20_000, 4_000)))
+            .measure(StorageTab.Games, listOf(game, app))
+            .measure(StorageTab.Apps, listOf(app.copy(kind = StorageKind.App)))
+        val denied = measured.copy(usageAccessMissing = true)
+        val strip = storageSegments(denied).single()
+        val segments = strip.segments.associateBy { it.kind }
+        assertEquals(1_000L, segments.getValue(StorageSegmentKind.Games).bytes)
+        assertEquals(0L, segments.getValue(StorageSegmentKind.Apps).bytes)
+        assertEquals("—", StorageLookCopy.segmentSize(segments.getValue(StorageSegmentKind.Apps), unknown = true))
+        assertEquals(15_000L, segments.getValue(StorageSegmentKind.Other).bytes)
+        assertFalse(StorageSegmentKind.Other in storageUnknownKinds(denied))
+        assertEquals("16 KB used", StorageLookCopy.used(strip))
+        assertEquals(strip.usedBytes, strip.segments.filter { it.kind != StorageSegmentKind.Free }.sumOf { it.bytes })
     }
 
     @Test fun playedDatesAreRelativeWithinTheMonth() {
@@ -141,8 +169,6 @@ class StorageLookTest {
         // The row it hasn't reached yet stays listed, still measuring, until the rescan is done.
         assertEquals(setOf("a", "b"), partial.measured.getValue(StorageTab.Saves).mapTo(HashSet()) { it.id })
         assertEquals(listOf("a"), partial.measure(StorageTab.Saves, saves.take(1)).measured.getValue(StorageTab.Saves).map { it.id })
-        // A first scan has nothing to keep: its rows arrive as found.
-        assertEquals(listOf("a"), StoragePage().measure(StorageTab.Saves, saves.take(1), complete = false).measured.getValue(StorageTab.Saves).map { it.id })
     }
 
     @Test fun aCheckDoesNotSurviveARowBecomingTheOnlyCopy() {
@@ -183,13 +209,13 @@ class StorageLookTest {
         val apps = PickerModel(count = 0, rowsPerPage = 1).openStorage(StorageTab.Apps).let { it.copy(storage = it.storage!!.measure(StorageTab.Apps, listOf(app))) }
         val (after, effect) = reduce(apps, Meaning.Activate)
         assertEquals(Effect.StorageAppInfo("app.example"), effect)
-        assertFalse(after.storage!!.pinned)
+        assertEquals(app.id, after.storage!!.focus)
     }
 
     @Test fun aRescanThatDropsTheFocusedRowForAMomentGivesFocusBack() {
         val a = item("a", StorageKind.Saves, StorageStatus.InUse, StorageCost.Saves)
         val b = item("b", StorageKind.Saves, StorageStatus.OnRomm, StorageCost.Saves)
-        val page = StoragePage(tab = StorageTab.Saves, pinned = false).measure(StorageTab.Saves, listOf(a, b)).copy(focus = "a")
+        val page = StoragePage(tab = StorageTab.Saves).measure(StorageTab.Saves, listOf(a, b)).copy(focus = "a")
         // A rescan that hasn't reached it yet keeps it where it was, focused, and still measuring.
         val partial = page.measure(StorageTab.Saves, listOf(b), complete = false)
         assertEquals("a", partial.focus)
@@ -207,7 +233,7 @@ class StorageLookTest {
 
     @Test fun aLockReasonGoesWhenTheRowUnlocks() {
         val open = item("a", StorageKind.Saves, StorageStatus.InUse, StorageCost.Saves).copy(lockCopy = StorageCopy.emulatorOpen("GBC.emu"))
-        val page = StoragePage(tab = StorageTab.Saves, pinned = false).measure(StorageTab.Saves, listOf(open)).copy(focus = "a", message = open.lockedReason)
+        val page = StoragePage(tab = StorageTab.Saves).measure(StorageTab.Saves, listOf(open)).copy(focus = "a", message = open.lockedReason)
         assertEquals(open.lockedReason, page.measure(StorageTab.Saves, listOf(open)).message)
         val closed = open.copy(status = StorageStatus.OnRomm, lockCopy = null)
         assertNull(page.measure(StorageTab.Saves, listOf(closed)).message)

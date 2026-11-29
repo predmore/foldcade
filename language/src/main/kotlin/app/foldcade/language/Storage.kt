@@ -125,11 +125,9 @@ data class StoragePage(
     val screen: HostScreen = HostScreen.Top,
     val settings: SettingsPage? = null,
     val grid: GridFocus = settings?.grid ?: GridFocus(),
-    /** Until the player moves or acts, the focus stays on the top row, the largest, as sizes arrive and re-sort. */
-    val pinned: Boolean = true,
     /**
      * Each tab's last complete measurement. A rescan reports rows as it finds them; totals keep to
-     * this until the rescan is done, so the strip never shows a running partial sum.
+     * this until the rescan is done.
      */
     val settled: Map<StorageTab, List<StorageItem>> = emptyMap(),
     /**
@@ -147,6 +145,8 @@ data class StoragePage(
 
     /** Keep the focused item through re-sorts. If it left, take the next surviving item. */
     fun measure(tab: StorageTab, reported: List<StorageItem>, complete: Boolean = true): StoragePage {
+        // The first Saves list appears together, after all rows have their final protection status.
+        if (tab == StorageTab.Saves && !complete && tab !in settled) return this
         // A rescan reports rows as it reaches them. Rows it hasn't reached yet stay as they were, still measuring, so
         // the list doesn't empty to the first row found and fill again; only a complete report says what is gone.
         val reportedIds = reported.mapTo(HashSet()) { it.id }
@@ -178,7 +178,6 @@ data class StoragePage(
 
     /** Where focus goes after [before] was re-measured into this page with [items]. */
     private fun refocus(before: StoragePage, items: List<StorageItem>): StoragePage {
-        if (before.pinned) return copy(focus = rows.firstOrNull()?.id)
         val remaining = items.mapTo(HashSet()) { it.id }
         // The row focus was taken from has come back: focus returns to it.
         if (returnTo != null && returnTo in remaining) return copy(focus = returnTo, returnTo = null)
@@ -192,7 +191,7 @@ data class StoragePage(
     }
 
     fun selectTab(tab: StorageTab): StoragePage =
-        if (deleting || this.tab == tab) this else copy(tab = tab, focus = null, message = null, pinned = true, returnTo = null).retainFocus(0)
+        if (deleting || this.tab == tab) this else copy(tab = tab, focus = null, message = null, returnTo = null).retainFocus(0)
 
     fun retainFocus(index: Int): StoragePage {
         val rows = rows
@@ -244,7 +243,7 @@ enum class StorageSegmentKind(val label: String, val tab: StorageTab? = null) {
     Foldcade("Foldcade", StorageTab.Foldcade), Other("Android and other"), Free("Free"),
 }
 
-data class StorageSegment(val kind: StorageSegmentKind, val bytes: Long, val checkedBytes: Long = 0)
+data class StorageSegment(val kind: StorageSegmentKind, val bytes: Long, val checkedBytes: Long = 0, val measuring: Boolean = false)
 
 data class StorageStrip(val volume: StorageVolume, val capacity: StorageCapacity, val segments: List<StorageSegment>) {
     val previewBytes: Long get() = segments.sumOf { it.checkedBytes }
@@ -260,11 +259,12 @@ fun storageSegments(page: StoragePage, holding: Boolean = false): List<StorageSt
         val capacity = page.capacity[volume] ?: return@mapNotNull null
         var remaining = (capacity.totalBytes - capacity.freeBytes).coerceAtLeast(0)
         val counted = STORAGE_CLAMP_ORDER.associateWith { kind ->
-            val items = kind.tab?.let { page.settled[it] ?: page.measured[it] }.orEmpty()
+            val tab = checkNotNull(kind.tab)
+            val items = page.countedItems(tab)
             val bytes = items.sumOf { it.bytesByVolume[volume] ?: 0 }.coerceIn(0, remaining)
             remaining -= bytes
             val checked = items.filter { it.id in preview }.sumOf { it.bytesByVolume[volume] ?: 0 }.coerceIn(0, bytes)
-            StorageSegment(kind, bytes, checked)
+            StorageSegment(kind, bytes, checked, measuring = tab in page.loading && tab !in page.settled)
         }
         val segments = StorageSegmentKind.entries.map { kind ->
             when (kind) {
@@ -276,6 +276,12 @@ fun storageSegments(page: StoragePage, holding: Boolean = false): List<StorageSt
         StorageStrip(volume, capacity, segments)
     }
 }
+
+/** Keep the last total during a rescan. With no total yet, count the estimates already on screen. */
+internal fun StoragePage.countedItems(tab: StorageTab): List<StorageItem> =
+    (settled[tab] ?: measured[tab]).orEmpty().filter {
+        it.sizeKnown && (!usageAccessMissing || tab != StorageTab.Apps && it.art !is StorageArt.App)
+    }
 
 private val STORAGE_CLAMP_ORDER = listOf(StorageSegmentKind.Games, StorageSegmentKind.Saves, StorageSegmentKind.Foldcade, StorageSegmentKind.Apps)
 
@@ -410,8 +416,8 @@ fun PickerModel.openStorage(tab: StorageTab = StorageTab.Games, settings: Settin
 fun applyStorage(model: PickerModel, current: StoragePage, meaning: Meaning, repeatCount: Int = 0): Pair<PickerModel, Effect?> {
     if (current.deleting) return model to null
     if (repeatCount > 0 && meaning !in setOf(Meaning.MoveUp, Meaning.MoveDown)) return model to null
-    // Checking or opening a row is acting on it, so the focus stays with it from now on.
-    val page = if (meaning == Meaning.Activate || meaning == Meaning.Options) current.copy(pinned = false, returnTo = null) else current
+    // Acting on a row gives up a pending return to an earlier focus.
+    val page = if (meaning == Meaning.Activate || meaning == Meaning.Options) current.copy(returnTo = null) else current
     val focused = page.focused
     return when (meaning) {
         Meaning.Back -> if (page.checked.isNotEmpty()) model.copy(storage = page.check(emptySet())) to null
@@ -420,7 +426,7 @@ fun applyStorage(model: PickerModel, current: StoragePage, meaning: Meaning, rep
             val index = page.rows.indexOfFirst { it.id == page.focus }
             val step = if (meaning == Meaning.MoveUp) -1 else 1
             val row = page.rows.getOrNull((index + step).coerceIn(0, page.rows.lastIndex.coerceAtLeast(0)))
-            model.copy(storage = page.copy(focus = row?.id, message = null, pinned = false, returnTo = null)) to null
+            model.copy(storage = page.copy(focus = row?.id, message = null, returnTo = null)) to null
         }
         Meaning.MoveLeft, Meaning.LetterBackward, Meaning.MoveRight, Meaning.LetterForward -> {
             val step = if (meaning == Meaning.MoveLeft || meaning == Meaning.LetterBackward) -1 else 1

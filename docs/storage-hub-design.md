@@ -75,6 +75,7 @@ The normal case, safely on RomM, is quiet.
 **Loading:**
 - Rows start from sizes Foldcade already knows (RomM's catalog size, its own folders), so the list appears at once.
 - Measured sizes replace them in place. A row whose size is still being measured shows a quiet shimmer on its size.
+- The first Saves scan says "Checking which saves are backed up…" until it can show every row together. Later scans keep the previous rows visible as they remeasure.
 - The focus follows its item through any re-sort.
 
 **Empty and error states:**
@@ -112,6 +113,8 @@ While the page has no rows yet, the area shows the overview instead: a large "85
 Letting go early folds it back and shakes the hint, as `cancelDelete` does today.
 
 **Capacity strip.** One full-width bar for internal storage, segmented into Games, Saves, Apps, Foldcade, **Android and other** (used minus what was counted), then free space. Each segment has its own palette colour from the theme's categorical colours, and Android and other and free stay neutral. A legend underneath names each segment with its size. With an SD card mounted there is a second, slimmer bar, "SD card · 120 GB free of 128 GB". Checked items are drawn as a lifted, striped part of their segment, and the free label previews the result: "857 GB free → 878 GB". While X is held, the stripes drain into free space in step with the hold.
+
+The used headline comes from the filesystem. The legend marks partial totals with "≈" and replaces them with the final sizes as tabs finish. Without usage access, Apps reads "—" and its bytes stay in "Android and other".
 
 ### After deleting
 

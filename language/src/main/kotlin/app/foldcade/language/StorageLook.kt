@@ -53,34 +53,30 @@ fun storageSegmentTint(kind: StorageSegmentKind): CollectionTint? = when (kind) 
 }
 
 /**
- * The legend, in the bar's order. A kind with nothing in it steps out, and so does one under
- * [minShare] of the used space; a kind still unknown stays, reading "—". Free is said in words.
+ * The legend, in the bar's order. Finished kinds under [minShare] or with no bytes step out.
+ * While measuring, keep the entry so its estimate can settle in place.
  */
 fun storageLegend(strip: StorageStrip, unknown: Set<StorageSegmentKind> = emptySet(), minShare: Float = 0f): List<StorageSegment> {
     val used = strip.usedBytes
     return strip.segments.filter { segment ->
         segment.kind != StorageSegmentKind.Free &&
-            (segment.kind in unknown || segment.bytes > 0 && segment.bytes >= used * minShare)
+            (segment.kind in unknown || segment.measuring || segment.bytes > 0 && segment.bytes >= used * minShare)
     }
 }
 
 /**
- * Kinds whose size isn't known yet: still being measured, or apps without usage access. They read
- * "—", not "0 B". "Android and other" is what the rest leave over, so it waits for all of them.
+ * A kind reads "—" while no sizes have arrived, or when Android won't report app sizes.
+ * The rest of the used bytes already belong to "Android and other".
  */
-fun storageUnknownKinds(page: StoragePage): Set<StorageSegmentKind> {
-    val unknown = StorageSegmentKind.entries.filterTo(HashSet()) { kind ->
+fun storageUnknownKinds(page: StoragePage): Set<StorageSegmentKind> =
+    StorageSegmentKind.entries.filterTo(HashSet()) { kind ->
         val tab = kind.tab ?: return@filterTo false
-        // A tab still measuring has only part of its total, so it is unknown until it is done.
-        tab in page.loading && page.settled[tab] == null || kind == StorageSegmentKind.Apps && page.usageAccessMissing
+        (tab == StorageTab.Apps && page.usageAccessMissing) ||
+            (tab in page.loading && tab !in page.settled && page.countedItems(tab).isEmpty())
     }
-    // Without usage access, what apps use would be counted as other, so other is unknown too.
-    if (page.loading.any { page.settled[it] == null } || page.usageAccessMissing) unknown += StorageSegmentKind.Other
-    return unknown
-}
 
-/** What is used on a volume: everything but its free space. */
-val StorageStrip.usedBytes: Long get() = segments.filter { it.kind != StorageSegmentKind.Free }.sumOf { it.bytes }
+/** The filesystem reports used space before any file or app has been counted. */
+val StorageStrip.usedBytes: Long get() = (capacity.totalBytes - capacity.freeBytes).coerceAtLeast(0)
 
 /**
  * Something has risen over Storage: a save conflict, Saves, its fix or setup, a dialog, or the connect form.
@@ -109,6 +105,12 @@ object StorageLookCopy {
     const val usageAsk = "Allow usage access to see app sizes."
 
     fun used(strip: StorageStrip) = "${StorageCopy.size(strip.usedBytes)} used"
+
+    fun segmentSize(segment: StorageSegment, unknown: Boolean): String = when {
+        unknown -> StorageCopy.unknownSize
+        segment.measuring -> "≈ ${StorageCopy.size(segment.bytes)}"
+        else -> StorageCopy.size(segment.bytes)
+    }
 
     /**
      * What free space becomes once [extra] bytes go: "878 GB", or, when that rounds to the same

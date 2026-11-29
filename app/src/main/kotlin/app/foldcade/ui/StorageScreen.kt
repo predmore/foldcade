@@ -169,9 +169,9 @@ internal fun StorageTop(app: FoldcadeApp, page: StoragePage, holding: Boolean, p
                 lineShown.shown?.let { BasketLine(it, Modifier.padding(top = 14.dp)) }
             }
             Spacer(Modifier.height(18.dp))
-            // While the overview says the free space large, the strip's own line would only say it again.
+            // The overview already shows free space. Used space always heads the bar.
             val strips = remember(page, holding) { storageSegments(page, holding) }
-            CapacityStrips(page, strips, holding, progress, compact = false, scale = scale, headed = page.focused != null && !page.appsHidden)
+            CapacityStrips(page, strips, holding, progress, compact = false, scale = scale, showFree = page.focused != null && !page.appsHidden)
         }
     }
 }
@@ -525,7 +525,7 @@ private fun ItemArt(app: FoldcadeApp, item: StorageItem, big: Boolean, modifier:
  * every segment eases to its new share.
  */
 @Composable
-private fun CapacityStrips(page: StoragePage, live: List<StorageStrip>, holding: Boolean, progress: Float, compact: Boolean, scale: Float, headed: Boolean = true) {
+private fun CapacityStrips(page: StoragePage, live: List<StorageStrip>, holding: Boolean, progress: Float, compact: Boolean, scale: Float, showFree: Boolean = true) {
     val theme = LocalFoldTheme.current.theme
     // A plain holder, read and written in the same pass, as presence() keeps its last value.
     val held = remember { arrayOfNulls<List<StorageStrip>>(1) }
@@ -541,7 +541,7 @@ private fun CapacityStrips(page: StoragePage, live: List<StorageStrip>, holding:
     Column(verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp)) {
         strips.forEach { strip ->
             androidx.compose.runtime.key(strip.volume) {
-                if (strip.volume == StorageVolume.Internal) InternalStrip(strip, drain, compact, unknown = storageUnknownKinds(page), headed = headed, scale = scale)
+                if (strip.volume == StorageVolume.Internal) InternalStrip(strip, drain, compact, unknown = storageUnknownKinds(page), showFree = showFree, scale = scale)
                 // With one screen, an SD card with next to nothing on it isn't worth a line.
                 else if (!compact || !strip.nearlyEmpty) CardStrip(strip, drain, scale)
             }
@@ -556,14 +556,15 @@ private fun CapacityStrips(page: StoragePage, live: List<StorageStrip>, holding:
  * free, "used" leads the legend, and kinds under 1% of the used space step out so it stays one line.
  */
 @Composable
-private fun InternalStrip(strip: StorageStrip, drain: Float, compact: Boolean, unknown: Set<StorageSegmentKind>, headed: Boolean, scale: Float) {
+private fun InternalStrip(strip: StorageStrip, drain: Float, compact: Boolean, unknown: Set<StorageSegmentKind>, showFree: Boolean, scale: Float) {
     val theme = LocalFoldTheme.current.theme
     val design = theme.style
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!compact && headed) {
+        if (!compact) {
             // One line on the left, what the bar shows first: nothing sits over the bar's end, where it would read as the disk's.
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                BasicText(usedAndFree(strip, theme), style = storageStyle(theme.onBackground, design.type.heroMeta, theme, bold = true), maxLines = 1)
+                val heading = if (showFree) usedAndFree(strip, theme) else AnnotatedString(StorageLookCopy.used(strip))
+                BasicText(heading, style = storageStyle(theme.onBackground, design.type.heroMeta, theme, bold = true), maxLines = 1)
                 LowSpace(strip)
             }
         }
@@ -581,7 +582,7 @@ private fun InternalStrip(strip: StorageStrip, drain: Float, compact: Boolean, u
                     BasicText(
                         buildAnnotatedString {
                             withStyle(SpanStyle(color = theme.muted)) { append(segment.kind.label + "  ") }
-                            withStyle(SpanStyle(color = theme.onBackground, fontWeight = design.type.strongWeight)) { append(if (segment.kind in unknown) StorageCopy.unknownSize else StorageCopy.size(segment.bytes)) }
+                            withStyle(SpanStyle(color = theme.onBackground, fontWeight = design.type.strongWeight)) { append(StorageLookCopy.segmentSize(segment, segment.kind in unknown)) }
                         },
                         style = storageStyle(theme.muted, design.type.hint, theme),
                         maxLines = 1, softWrap = false,

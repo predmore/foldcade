@@ -603,7 +603,7 @@ class ShellController(
     fun touchStorageItem(id: String, screen: HostScreen): Effect? {
         val page = model.storage ?: return null
         if (page.deleting || app.foldcade.language.storageCovered(model) || model.deleteHold != null || page.rows.none { it.id == id }) return null
-        updateStorage { it.copy(focus = id, message = null, pinned = false, returnTo = null) }
+        updateStorage { it.copy(focus = id, message = null, returnTo = null) }
         return touchStorage(Meaning.Activate, screen)
     }
 

@@ -36,13 +36,26 @@ class StorageTest {
     }
 
     @Test fun theFocusFollowsAnIdThroughMeasurement() {
-        // Once the player has moved, the focus follows its item, not its place.
-        val page = model.storage!!.copy(pinned = false)
+        val page = model.storage!!
         assertEquals(listOf(game.id, only.id), page.rows.map { it.id })
         val updated = page.measure(StorageTab.Games, listOf(only, game.copy(sizeBytes = 10)))
         assertEquals("game", updated.focus)
         assertEquals("only", updated.rows.first().id)
         assertEquals("only", updated.measure(StorageTab.Games, listOf(only)).focus)
+    }
+
+    @Test fun theFirstSavesListWaitsForEveryRowsProtectionStatus() {
+        val checking = StoragePage(tab = StorageTab.Saves)
+        val partial = checking.measure(StorageTab.Saves, listOf(locked.copy(measuring = true)), complete = false)
+        assertTrue(partial.measuring)
+        assertTrue(partial.rows.isEmpty())
+        assertNull(partial.focus)
+        assertTrue(storageHints(partial, model.faceMap).none { it.key == PromptKey.FaceA })
+
+        val finished = partial.measure(StorageTab.Saves, listOf(locked, save))
+        assertFalse(finished.measuring)
+        assertEquals(listOf(save, locked), finished.rows)
+        assertEquals(save.id, finished.focus)
     }
 
     @Test fun savesSortByKnownSizeThenName() {

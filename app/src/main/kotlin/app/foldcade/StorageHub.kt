@@ -148,8 +148,10 @@ internal class StorageHub(private val app: FoldcadeApp) {
         val retry = targets[tab].orEmpty().filter { it.item.id in failed && it.item.id in page.checks[tab].orEmpty() && it.item.id !in present }
             .map { StorageTarget(it.item.copy(status = StorageStatus.UnknownFiles, measuring = false, sizeKnown = false, bytesByVolume = emptyMap())) }
         val shown = rows + retry
+        val updated = page.measure(tab, shown.map(StorageTarget::item), complete)
+        if (updated === page) return@withContext
         targets[tab] = shown
-        app.shell.updateStorage { it.measure(tab, shown.map(StorageTarget::item), complete) }
+        app.shell.updateStorage { updated }
         if (shown.isNotEmpty() && firstRows.add(tab)) perfMark("storage-first tab=$tab rows=${shown.size}")
         if (complete) perfMark("storage-settled tab=$tab rows=${shown.size}")
     }
