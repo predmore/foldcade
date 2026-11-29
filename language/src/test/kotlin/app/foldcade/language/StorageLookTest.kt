@@ -53,8 +53,27 @@ class StorageLookTest {
         val today = java.time.LocalDate.of(2026, 11, 28)
         val zone = java.time.ZoneOffset.UTC
         val plain = item("Files", StorageKind.App, null, StorageCost.AppInfo).copy(art = StorageArt.App("files"))
-        assertEquals(listOf("App"), storageSubline(plain, today, zone))
-        assertEquals(listOf("Android", "Never played"), storageSubline(app, today, zone))
+        assertEquals(listOf("App"), plain.subline(today, zone))
+        assertEquals(listOf("Android", "Never played"), app.subline(today, zone))
+    }
+
+    @Test fun theFocusStaysOnTheLargestRowUntilThePlayerActs() {
+        val small = game.copy(id = "small", sizeBytes = 10)
+        val big = only.copy(sizeBytes = 20)
+        val opened = StoragePage().measure(StorageTab.Games, listOf(small), complete = false)
+        assertEquals("small", opened.focus)
+        // A bigger item arrives above it: the focus moves with the top row.
+        val grown = opened.measure(StorageTab.Games, listOf(small, big))
+        assertEquals("only", grown.focus)
+        // Once the player moves, the focus follows its item through a re-sort instead.
+        val model = PickerModel(count = 0, rowsPerPage = 1).openStorage().let { it.copy(storage = it.storage!!.measure(StorageTab.Games, listOf(small, big))) }
+        val moved = reduce(model, Meaning.MoveDown).first.storage!!
+        assertEquals("small", moved.focus)
+        assertEquals("small", moved.measure(StorageTab.Games, listOf(small.copy(sizeBytes = 30), big)).focus)
+        // Checking acts on the row too; a new tab starts pinned again.
+        val checked = reduce(model, Meaning.Activate).first.storage!!
+        assertFalse(checked.pinned)
+        assertTrue(moved.selectTab(StorageTab.Saves).pinned)
     }
 
     @Test fun appsAreClampedLastSoFoldcadesOwnFilesStillPreview() {
@@ -82,7 +101,10 @@ class StorageLookTest {
             StorageSegment(StorageSegmentKind.Games, 50), StorageSegment(StorageSegmentKind.Saves, 0),
             StorageSegment(StorageSegmentKind.Other, 10), StorageSegment(StorageSegmentKind.Free, 40),
         ))
-        assertEquals(listOf(StorageSegmentKind.Games, StorageSegmentKind.Other), storageLegend(strip).map { it.kind })
+        // Every kind has its entry, even one with nothing in it yet; free space is said in words instead.
+        assertEquals(listOf(StorageSegmentKind.Games, StorageSegmentKind.Saves, StorageSegmentKind.Other), storageLegend(strip).map { it.kind })
+        assertEquals(60L, strip.usedBytes)
+        assertEquals("60 B used", StorageLookCopy.used(strip))
         assertTrue(StorageTab.entries.all { StorageLookCopy.tabSymbol(it).isNotEmpty() })
         assertFalse(StorageKind.entries.any { StorageLookCopy.markSymbol(it).isEmpty() })
     }

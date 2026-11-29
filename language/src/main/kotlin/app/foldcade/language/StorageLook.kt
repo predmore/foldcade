@@ -31,14 +31,6 @@ val StorageItem.rowMark: StorageRowMark get() = when {
 /** The subline's exception, which the row draws in its own colour, when there is one. */
 val StorageItem.exception: StorageStatus? get() = status?.takeUnless { it == StorageStatus.OnRomm }
 
-/** The row's subline. An app Foldcade never launched has no play to speak of, so it says only what it is. */
-fun storageSubline(item: StorageItem, today: java.time.LocalDate = java.time.LocalDate.now(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): List<String> {
-    val parts = item.subline(today, zone)
-    if (item.kind != StorageKind.App || item.lastPlayedMillis != null) return parts
-    val never = StorageCopy.lastPlayed(null, today, zone)
-    return parts.filterNot { it == never }
-}
-
 /** One fact on the top screen, led by its symbol. */
 data class StorageFact(val symbol: String, val text: String)
 
@@ -59,11 +51,16 @@ fun storageSegmentTint(kind: StorageSegmentKind): CollectionTint? = when (kind) 
     StorageSegmentKind.Other, StorageSegmentKind.Free -> null
 }
 
-/** The legend: each counted segment with its size, largest kinds first as the strip draws them. Free is the strip's own label. */
+/** The legend: every kind the bar can show, in the bar's order, each with its size even when it is nothing yet. Free is said in words. */
 fun storageLegend(strip: StorageStrip): List<StorageSegment> =
-    strip.segments.filter { it.kind != StorageSegmentKind.Free && it.bytes > 0 }
+    strip.segments.filter { it.kind != StorageSegmentKind.Free }
+
+/** What is used on a volume: everything but its free space. */
+val StorageStrip.usedBytes: Long get() = segments.filter { it.kind != StorageSegmentKind.Free }.sumOf { it.bytes }
 
 object StorageLookCopy {
+    fun used(strip: StorageStrip) = "${StorageCopy.size(strip.usedBytes)} used"
+
     /**
      * What free space becomes once [extra] bytes go: "878 GB", or, when that rounds to the same
      * number as now, what is added, "+ 252 MB", so a small delete on a large disk still shows.

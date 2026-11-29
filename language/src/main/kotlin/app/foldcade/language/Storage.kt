@@ -85,7 +85,9 @@ data class StorageItem(
     fun subline(today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): List<String> = listOfNotNull(
         system ?: kind.label.takeIf { it.isNotEmpty() && it != name },
         status?.takeUnless { it == StorageStatus.OnRomm }?.label
-            ?: StorageCopy.lastPlayed(lastPlayedMillis, today, zone).takeUnless { kind.tab == StorageTab.Foldcade },
+            // Foldcade's own files are never played; an app Foldcade never launched has no play to speak of.
+            ?: StorageCopy.lastPlayed(lastPlayedMillis, today, zone)
+                .takeUnless { kind.tab == StorageTab.Foldcade || kind == StorageKind.App && lastPlayedMillis == null },
         volume.label.takeIf { StorageVolume.SdCard in bytesByVolume },
     )
 }
@@ -103,6 +105,8 @@ data class StoragePage(
     val screen: HostScreen = HostScreen.Top,
     val settings: SettingsPage? = null,
     val grid: GridFocus = settings?.grid ?: GridFocus(),
+    /** Until the player moves or acts, the focus stays on the top row, the largest, as sizes arrive and re-sort. */
+    val pinned: Boolean = true,
 ) {
     val rows: List<StorageItem> get() = measured[tab].orEmpty()
     val checked: Set<String> get() = checks[tab].orEmpty()
@@ -118,6 +122,7 @@ data class StoragePage(
             loading = if (complete) loading - tab else loading,
             checks = if (complete) checks + (tab to checks[tab].orEmpty().intersect(items.map { it.id }.toSet())) else checks,
         )
+        if (tab == this.tab && pinned) return next.copy(focus = next.rows.firstOrNull()?.id)
         if (tab != this.tab || next.focused != null) return next
         val previousIndex = rows.indexOfFirst { it.id == focus }
         if (previousIndex < 0) return next.retainFocus(0)
@@ -127,7 +132,7 @@ data class StoragePage(
     }
 
     fun selectTab(tab: StorageTab): StoragePage =
-        if (deleting || this.tab == tab) this else copy(tab = tab, focus = null, message = null).retainFocus(0)
+        if (deleting || this.tab == tab) this else copy(tab = tab, focus = null, message = null, pinned = true).retainFocus(0)
 
     fun retainFocus(index: Int): StoragePage {
         val rows = rows
@@ -321,9 +326,11 @@ fun PickerModel.openStorage(tab: StorageTab = StorageTab.Games, settings: Settin
             capacity = storageInternal?.let { mapOf(StorageVolume.Internal to it) }.orEmpty(),
             grid = settings?.grid ?: focus))
 
-fun applyStorage(model: PickerModel, page: StoragePage, meaning: Meaning, repeatCount: Int = 0): Pair<PickerModel, Effect?> {
-    if (page.deleting) return model to null
+fun applyStorage(model: PickerModel, current: StoragePage, meaning: Meaning, repeatCount: Int = 0): Pair<PickerModel, Effect?> {
+    if (current.deleting) return model to null
     if (repeatCount > 0 && meaning !in setOf(Meaning.MoveUp, Meaning.MoveDown)) return model to null
+    // Checking or opening a row is acting on it, so the focus stays with it from now on.
+    val page = if (meaning == Meaning.Activate || meaning == Meaning.Options) current.copy(pinned = false) else current
     val focused = page.focused
     return when (meaning) {
         Meaning.Back -> if (page.checked.isNotEmpty()) model.copy(storage = page.check(emptySet())) to null
@@ -332,7 +339,7 @@ fun applyStorage(model: PickerModel, page: StoragePage, meaning: Meaning, repeat
             val index = page.rows.indexOfFirst { it.id == page.focus }
             val step = if (meaning == Meaning.MoveUp) -1 else 1
             val row = page.rows.getOrNull((index + step).coerceIn(0, page.rows.lastIndex.coerceAtLeast(0)))
-            model.copy(storage = page.copy(focus = row?.id, message = null)) to null
+            model.copy(storage = page.copy(focus = row?.id, message = null, pinned = false)) to null
         }
         Meaning.MoveLeft, Meaning.LetterBackward, Meaning.MoveRight, Meaning.LetterForward -> {
             val step = if (meaning == Meaning.MoveLeft || meaning == Meaning.LetterBackward) -1 else 1

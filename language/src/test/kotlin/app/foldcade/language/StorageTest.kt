@@ -21,7 +21,8 @@ class StorageTest {
     }
 
     @Test fun theFocusFollowsAnIdThroughMeasurement() {
-        val page = model.storage!!
+        // Once the player has moved, the focus follows its item, not its place.
+        val page = model.storage!!.copy(pinned = false)
         assertEquals(listOf(game.id, only.id), page.rows.map { it.id })
         val updated = page.measure(StorageTab.Games, listOf(only, game.copy(sizeBytes = 10)))
         assertEquals("game", updated.focus)
