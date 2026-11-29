@@ -32,15 +32,20 @@ internal class StorageFiles(private val app: FoldcadeApp) {
     private val resolver = app.contentResolver
 
     fun capacity(): Map<StorageVolume, StorageCapacity> = buildMap {
-        storageRead { uuidCapacity(StorageManager.UUID_DEFAULT) }?.let { put(StorageVolume.Internal, it) }
+        val internal = filesystemCapacity(Environment.getDataDirectory())
+            ?: storageRead { uuidCapacity(StorageManager.UUID_DEFAULT) }
+        internal?.let { put(StorageVolume.Internal, it) }
         val cards = removable.mapNotNull { card ->
-            val uuid = storageRead { manager.getUuidForPath(card.dir) }
-            val measured = uuid?.takeUnless { it == StorageManager.UUID_DEFAULT }?.let { storageRead { uuidCapacity(it) } }
-                // Portable cards have no UUID accepted by StorageStatsManager.
-                ?: storageRead { StatFs(card.dir.path).let { StorageCapacity(it.totalBytes, it.availableBytes) } }
-            measured
+            filesystemCapacity(card.dir) ?: storageRead { manager.getUuidForPath(card.dir) }
+                ?.takeUnless { it == StorageManager.UUID_DEFAULT }
+                ?.let { storageRead { uuidCapacity(it) } }
         }
         if (cards.isNotEmpty()) put(StorageVolume.SdCard, StorageCapacity(cards.sumOf { it.totalBytes }, cards.sumOf { it.freeBytes }))
+    }
+
+    private fun filesystemCapacity(dir: File): StorageCapacity? = storageRead {
+        val fs = StatFs(dir.path)
+        storageFilesystemCapacity(fs.totalBytes, fs.availableBytes)
     }
 
     private fun uuidCapacity(uuid: UUID): StorageCapacity {
@@ -107,6 +112,13 @@ internal class StorageFiles(private val app: FoldcadeApp) {
 
     private fun documentId(uri: Uri): String? = storageRead { DocumentsContract.getDocumentId(uri) }
 }
+
+/**
+ * The capacity strip accounts for bytes on the mounted filesystem. Android's advertised device
+ * size is rounded, and its free figure can already include cache that still occupies blocks.
+ */
+internal fun storageFilesystemCapacity(total: Long, available: Long): StorageCapacity? =
+    total.takeIf { it > 0 }?.let { StorageCapacity(it, available.coerceIn(0, it)) }
 
 /** Art fetches can run together. Cache removal starts only when they have all finished. */
 internal class StorageArtWork {

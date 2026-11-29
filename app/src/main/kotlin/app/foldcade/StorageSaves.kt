@@ -61,7 +61,7 @@ internal class StorageSaves(private val app: FoldcadeApp, private val files: Sto
             val busyPlayers = app.storageBusyPlayers()
             shell.protectionRoutes().map { route ->
                 val player = shell.savePlayer(route)
-                val busy = gameBusy(route) ?: StorageStatus.InUse.takeIf { player?.packageNames.orEmpty().any(busyPlayers::contains) }
+                val busy = shell.storageGameLock(route.tileId) ?: StorageStatus.InUse.takeIf { player?.packageNames.orEmpty().any(busyPlayers::contains) }
                 Subject(route, player, shell.saveHealthOf(route.tileId), shell.storagePlatform(route.play), shell.storageLastPlayed(route.tileId), busy)
             }
         }
@@ -169,9 +169,6 @@ internal class StorageSaves(private val app: FoldcadeApp, private val files: Sto
             player.saveDeclarations(route.saves).singleOrNull()?.slot == spots.singleOrNull()?.slot && spots.size == 1
     }
 
-    private fun gameBusy(route: GameRoute): StorageStatus? =
-        if (shell.isPaused(route.tileId)) StorageStatus.Paused else shell.storageGameLock(route.tileId)
-
     private fun pending(route: GameRoute, player: Player, queued: List<StagedSaveCopy>): Boolean {
         val games = listOf(route.play, route.saves) + route.servers
         return app.store.storageSaveRestore(route) != null || storageSavePending(
@@ -187,7 +184,7 @@ internal class StorageSaves(private val app: FoldcadeApp, private val files: Sto
         val (proof, refusal) = withContext(Dispatchers.Main.immediate) {
             val current = shell.launchRoute(route.tileId)
             val health = shell.saveHealthOf(route.tileId)
-            val busy = gameBusy(route)
+            val busy = shell.storageGameLock(route.tileId)
             when {
                 busy != null -> null to busy.reason
                 player.packageNames.any(app.storageBusyPlayers()::contains) || app.launchWork.active || app.launchWork.waitingToLight -> null to StorageCopy.inUse

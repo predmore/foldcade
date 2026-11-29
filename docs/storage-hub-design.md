@@ -130,7 +130,7 @@ Each rule applies to every item and is checked again at delete time, not only wh
 | --- | --- | --- |
 | RomM download | its game is not running, paused, launching, downloading, or being removed (`busyOnDevice`) | "On RomM" only when the game was in the server's last catalog sync; otherwise **Only copy** (never checked by Y) |
 | Local ROM | Foldcade has write access to every file of the game (picked tree with write grant, or a found folder with all-files access), the plugin can name the game's whole file set (single file, cue + bins, m3u + discs), and the game is not running | **Only copy** unless the same game is on RomM. Its cost line: "No other copy. This removes it for good. Its saves stay." |
-| Saves of one game | `SaveStatus.Protected` for every slot, no open incident, no pending handover, the game not running, and Foldcade can name the per-game files exactly | otherwise locked: "Not on RomM yet", "Shared memory card", or "Playing" |
+| Saves of one game | `SaveStatus.Protected` for every slot, no open incident, no pending handover, the game not running, and Foldcade can name the per-game files exactly | otherwise locked: "Not on RomM yet", "Shared memory card", "Playing", or "Paused" |
 | Foldcade rows | nothing uses them right now (a core download, an art fetch, a BIOS placement, an install) | locked "In use" |
 
 After Storage removes a save, Foldcade fetches and verifies the newest save for that emulator from the original RomM server before the game can start. If RomM cannot send it or the save cannot be placed, the game waits on a dialog with Try again and Not now. If RomM confirms it has no save for that emulator, Start without it resumes the ordinary launch. If the game uses a different emulator, the dialog names the one to switch back to. Playing a save chosen in Saves also settles the restore once Foldcade verifies placement. Deleting saves removes the emulator's working file and Foldcade's held copies for that game. RomM's copies stay. Foldcade keeps its safety copies of replaced saves (`save-backups`) and staged handovers.
@@ -155,7 +155,7 @@ Foldcade's voice is plain and short, and nothing explains itself twice.
 - Locks:
   - "Not on RomM yet. Play and return Home online to sync, or open Saves."
   - "On a shared memory card. Remove it in the emulator."
-  - "Playing now." / "Downloading now." / "In use."
+  - "Playing now." / "Paused. Close it from Home first." / "Downloading now." / "In use."
 - Toasts: "Freed 21.3 GB", "Couldn't delete 1: …".
 - Settings row: **Storage**, with the value "857 GB free".
 

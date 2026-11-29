@@ -647,6 +647,7 @@ class ShellController(
     internal fun storageGameLock(id: String): StorageStatus? {
         val tile = tileOf(id)
         return when {
+            isPaused(id) -> StorageStatus.Paused
             isRunning(tile) || tileIds(tile).any(store.session::runs) -> StorageStatus.Playing
             isDownloading(tile) -> StorageStatus.Downloading
             busyOnDevice(tile) -> StorageStatus.InUse

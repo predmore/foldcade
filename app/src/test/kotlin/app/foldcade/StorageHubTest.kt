@@ -18,9 +18,13 @@ import app.foldcade.language.StorageCopy
 import app.foldcade.language.StorageCost
 import app.foldcade.language.StorageItem
 import app.foldcade.language.StorageKind
+import app.foldcade.language.StoragePage
+import app.foldcade.language.StorageSegmentKind
 import app.foldcade.language.StorageStatus
 import app.foldcade.language.StorageTab
 import app.foldcade.language.StorageVolume
+import app.foldcade.language.storageSegments
+import app.foldcade.language.usedBytes
 import app.foldcade.plugins.romm.RommStorageSlot
 import java.io.IOException
 import java.nio.file.Files
@@ -34,6 +38,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StorageHubTest {
+    @Test fun filesystemCapacityLeavesRoomForUncategorizedFilesOnTheThor() {
+        // On the test Thor, Android reported a rounded 1 TB and the same available bytes.
+        val capacity = storageFilesystemCapacity(1_011_219_808_256, 920_453_324_800)!!
+        val apps = StorageItem("android:apps", StorageKind.App, "Apps", 73_217_669_120, StorageVolume.Internal, StorageArt.App("test.apps"))
+        val games = item("games").copy(sizeBytes = 7_552_882_055, bytesByVolume = mapOf(StorageVolume.Internal to 7_552_882_055))
+        val page = StoragePage(capacity = mapOf(StorageVolume.Internal to capacity))
+            .measure(StorageTab.Apps, listOf(apps)).measure(StorageTab.Games, listOf(games))
+        val strip = storageSegments(page).single()
+        assertEquals(90_766_483_456L, strip.usedBytes)
+        assertEquals(apps.sizeBytes, strip.segments.single { it.kind == StorageSegmentKind.Apps }.bytes)
+        assertEquals(9_995_932_281L, strip.segments.single { it.kind == StorageSegmentKind.Other }.bytes)
+        assertNull(storageFilesystemCapacity(0, 0))
+    }
+
+    @Test fun storageGameLocksDistinguishPlayingFromPaused() {
+        val store = SessionStore(MemoryPrefs())
+        val shell = ShellController(store, PluginHost(Dispatchers.Unconfined, MemoryCredentialStore()))
+        val game = "lib:romm:123"
+        assertNull(shell.storageGameLock(game))
+        shell.running = setOf(game)
+        store.place(Panel.Top, ExternalApp(game))
+        assertEquals(StorageStatus.Playing, shell.storageGameLock(game))
+        store.update { it.home(Panel.Top) }
+        assertEquals(StorageStatus.Paused, shell.storageGameLock(game))
+    }
+
     @Test fun touchHoldWorksOnThePanelWithoutControllerFocus() {
         var time = 0L
         val shell = ShellController(SessionStore(MemoryPrefs()), PluginHost(Dispatchers.Unconfined, MemoryCredentialStore()), nowMillis = { time })
