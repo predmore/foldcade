@@ -96,13 +96,18 @@ data class StorageItem(
     /** A locked save whose fix is in Saves: A opens Saves for the game. Other locks are fixed elsewhere, so A says why. */
     val opensSaves: Boolean get() = kind == StorageKind.Saves && art is StorageArt.Game && lockedReason != null &&
         (lockCopy?.opensSaves ?: (status == StorageStatus.NotOnRommYet || status == StorageStatus.SaveNeedsAttention))
+    /**
+     * Whether "Never played" would be true. A download found on disk before the catalog has named it is
+     * still measuring with no system, and its play date isn't known yet, so it says nothing rather than "never".
+     */
+    val playedKnown: Boolean get() = lastPlayedMillis != null || !(kind == StorageKind.RommGame && measuring && system == null)
     fun subline(today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): List<String> = listOfNotNull(
         // Every row of the Apps tab is an app, so "App" would only repeat itself.
         system ?: kind.label.takeIf { it.isNotEmpty() && it != name && kind != StorageKind.App },
         statusLabel
             // Foldcade's own files are never played; an app Foldcade never launched has no use to speak of.
             ?: StorageCopy.lastPlayed(lastPlayedMillis, today, zone, verb = if (kind == StorageKind.App) "Used" else "Played")
-                .takeUnless { kind.tab == StorageTab.Foldcade || kind == StorageKind.App && lastPlayedMillis == null },
+                .takeUnless { kind.tab == StorageTab.Foldcade || kind == StorageKind.App && lastPlayedMillis == null || !playedKnown },
         volume.label.takeIf { StorageVolume.SdCard in bytesByVolume },
     )
 }
@@ -141,7 +146,12 @@ data class StoragePage(
     fun check(ids: Set<String>): StoragePage = copy(checks = checks + (tab to ids), message = null)
 
     /** Keep the focused item through re-sorts. If it left, take the next surviving item. */
-    fun measure(tab: StorageTab, items: List<StorageItem>, complete: Boolean = true): StoragePage {
+    fun measure(tab: StorageTab, reported: List<StorageItem>, complete: Boolean = true): StoragePage {
+        // A rescan reports rows as it reaches them. Rows it hasn't reached yet stay as they were, still measuring, so
+        // the list doesn't empty to the first row found and fill again; only a complete report says what is gone.
+        val reportedIds = reported.mapTo(HashSet()) { it.id }
+        val items = if (complete || settled[tab] == null) reported
+            else reported + measured[tab].orEmpty().filter { it.id !in reportedIds }.map { it.copy(measuring = true) }
         // A row whose deletion became removal for good loses its check: Check all never takes an only copy, and
         // neither may a check made when the row still came back from RomM.
         val checked = checks[tab].orEmpty()

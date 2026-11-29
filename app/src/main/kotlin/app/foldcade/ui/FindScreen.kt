@@ -479,7 +479,14 @@ internal fun PillCarousel(
             val ring = remember(theme) { FocusRing(theme) }
             val find = theme.style.find
             val round = theme.style.shape.round
-            Box((if (fills) Modifier.fillMaxWidth() else Modifier).fadeEnds(spans, { spans[chosen] }, { scroll }, density)) {
+            // Until the chosen pill is measured and lit, the row would draw at its left edge with nothing chosen,
+            // and on a cold start that first frame stays up long enough to see it jump; so it waits unseen.
+            val waiting = !placed && chosen in labels.indices
+            Box(
+                (if (fills) Modifier.fillMaxWidth() else Modifier)
+                    .graphicsLayer { alpha = if (waiting) 0f else 1f }
+                    .fadeEnds(spans, { spans[chosen] }, { scroll }, density),
+            ) {
                 Row(
                     Modifier
                         .wrapContentWidth(Alignment.Start, unbounded = fills)

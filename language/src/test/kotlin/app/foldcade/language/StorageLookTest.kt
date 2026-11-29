@@ -2,6 +2,7 @@ package app.foldcade.language
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -137,6 +138,11 @@ class StorageLookTest {
         assertEquals(2_000L, total(partial))
         assertFalse(StorageSegmentKind.Saves in storageUnknownKinds(partial.copy(loading = setOf(StorageTab.Saves))))
         assertEquals(1_000L, total(partial.measure(StorageTab.Saves, saves.take(1))))
+        // The row it hasn't reached yet stays listed, still measuring, until the rescan is done.
+        assertEquals(setOf("a", "b"), partial.measured.getValue(StorageTab.Saves).mapTo(HashSet()) { it.id })
+        assertEquals(listOf("a"), partial.measure(StorageTab.Saves, saves.take(1)).measured.getValue(StorageTab.Saves).map { it.id })
+        // A first scan has nothing to keep: its rows arrive as found.
+        assertEquals(listOf("a"), StoragePage().measure(StorageTab.Saves, saves.take(1), complete = false).measured.getValue(StorageTab.Saves).map { it.id })
     }
 
     @Test fun aCheckDoesNotSurviveARowBecomingTheOnlyCopy() {
@@ -184,7 +190,12 @@ class StorageLookTest {
         val a = item("a", StorageKind.Saves, StorageStatus.InUse, StorageCost.Saves)
         val b = item("b", StorageKind.Saves, StorageStatus.OnRomm, StorageCost.Saves)
         val page = StoragePage(tab = StorageTab.Saves, pinned = false).measure(StorageTab.Saves, listOf(a, b)).copy(focus = "a")
-        val gone = page.measure(StorageTab.Saves, listOf(b), complete = false)
+        // A rescan that hasn't reached it yet keeps it where it was, focused, and still measuring.
+        val partial = page.measure(StorageTab.Saves, listOf(b), complete = false)
+        assertEquals("a", partial.focus)
+        assertEquals(listOf("a", "b"), partial.rows.map { it.id }.sorted())
+        assertTrue(partial.rows.single { it.id == "a" }.measuring)
+        val gone = page.measure(StorageTab.Saves, listOf(b))
         assertEquals("b", gone.focus)
         // It comes back unlocked: focus returns to it.
         assertEquals("a", gone.measure(StorageTab.Saves, listOf(a.copy(status = StorageStatus.OnRomm), b)).focus)
@@ -230,6 +241,24 @@ class StorageLookTest {
         assertEquals("60 B used", StorageLookCopy.used(strip))
         assertTrue(StorageTab.entries.all { StorageLookCopy.tabSymbol(it).isNotEmpty() })
         assertFalse(StorageKind.entries.any { StorageLookCopy.markSymbol(it).isEmpty() })
+    }
+
+    @Test fun aDownloadNotYetInTheCatalogNeverClaimsItWasNeverPlayed() {
+        val today = java.time.LocalDate.of(2026, 11, 28)
+        val zone = java.time.ZoneOffset.UTC
+        // Found on disk before the catalog named it: still measuring, no system, no play date known.
+        val found = StorageItem("romm:1", StorageKind.RommGame, "Castlevania (USA)", 1_000, StorageVolume.Internal,
+            StorageArt.Mark(StorageKind.RommGame), measuring = true, sizeKnown = false)
+        assertFalse(found.playedKnown)
+        assertEquals(emptyList<String>(), found.subline(today, zone))
+        // Once the catalog gives it a system, no date really means never played, measuring or not.
+        val named = found.copy(system = "PlayStation")
+        assertEquals(listOf("PlayStation", "Never played"), named.subline(today, zone))
+        assertEquals(listOf("PlayStation", "Never played"), found.copy(measuring = false, system = "PlayStation").subline(today, zone))
+        assertTrue(found.copy(measuring = false).playedKnown)
+        // Saves is the tab whose wait is long, so it says what it waits on.
+        assertNotEquals(StorageCopy.measuring, StorageLookCopy.measuring(StorageTab.Saves))
+        assertEquals(StorageCopy.measuring, StorageLookCopy.measuring(StorageTab.Games))
     }
 
     private fun item(id: String, kind: StorageKind, status: StorageStatus?, cost: StorageCost) =

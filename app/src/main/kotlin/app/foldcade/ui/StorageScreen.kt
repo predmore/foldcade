@@ -225,7 +225,7 @@ private fun ItemFacts(item: StorageItem, theme: Theme, scale: Float, modifier: M
         BasicText(item.name, style = storageStyle(theme.onBackground, title, theme, bold = true, display = true),
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         SizeText(item, design.type.heroTitle * BIG_SIZE, display = true, scale = scale)
-        val played = StorageCopy.lastPlayed(item.lastPlayedMillis, LocalDate.now(), ZoneId.systemDefault())
+        val played = StorageCopy.lastPlayed(item.lastPlayedMillis, LocalDate.now(), ZoneId.systemDefault()).takeIf { item.playedKnown }
         // The facts take what room is left; the cost line under them always shows whole.
         FitColumn(Modifier.weight(1f, fill = false), gap = design.saves.gapDp.dp) {
             storageFacts(item, played).forEach { Fact(it.symbol, it.text, theme) }
@@ -276,7 +276,7 @@ private fun Overview(page: StoragePage, scale: Float) {
                 BasicText(StorageCopy.overview(internal.totalBytes), style = storageStyle(theme.muted, design.type.heroMeta, theme), maxLines = 1)
             }
             if (page.appsHidden) BasicText(StorageLookCopy.usageAsk, style = storageStyle(theme.muted, design.type.heroMeta, theme))
-            else if (page.measuring) Pulse(scale) { BasicText(StorageCopy.measuring, style = storageStyle(theme.muted, design.type.heroMeta, theme)) }
+            else if (page.measuring) Pulse(scale) { BasicText(StorageLookCopy.measuring(page.tab), style = storageStyle(theme.muted, design.type.heroMeta, theme)) }
         }
     }
 }
@@ -826,7 +826,7 @@ internal fun StorageBottom(app: FoldcadeApp, page: StoragePage, single: Boolean,
                                 modifier = Modifier.hostPress { press(Meaning.Activate) }) {
                                 CardButton(app, StorageCopy.allow, scale) { press(Meaning.Activate) }
                             }
-                        shown.rows.isEmpty() && shown.measuring -> CardNote(StorageLookCopy.tabSymbol(shown.tab), StorageCopy.measuring, pulse = true, scale = scale)
+                        shown.rows.isEmpty() && shown.measuring -> CardNote(StorageLookCopy.tabSymbol(shown.tab), StorageLookCopy.measuring(shown.tab), pulse = true, scale = scale)
                         shown.rows.isEmpty() -> CardNote(StorageLookCopy.tabSymbol(shown.tab), StorageCopy.empty(shown.tab), pulse = false, scale = scale)
                         else -> StorageList(app, shown, live = shown.tab == page.tab, single, screen, scale, dispatch)
                     }
@@ -913,7 +913,6 @@ private fun Hints(app: FoldcadeApp, page: StoragePage, screen: HostScreen, scale
 private fun StorageList(app: FoldcadeApp, page: StoragePage, live: Boolean, single: Boolean, screen: HostScreen, scale: Float, dispatch: (Effect?) -> Unit) {
     val theme = LocalFoldTheme.current.theme
     val design = theme.style
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = page.rows.indexOfFirst { it.id == page.focus }.coerceAtLeast(0))
     val rows = page.rows
     val focusIndex = rows.indexOfFirst { it.id == page.focus }
     val reach = ringReach()
@@ -929,13 +928,22 @@ private fun StorageList(app: FoldcadeApp, page: StoragePage, live: Boolean, sing
         val fits = ((maxHeight - pad * 2 + ROW_GAP - extra) / pitch).toInt().coerceAtLeast(1)
         val height = if (rows.size <= fits) maxHeight else (pitch * fits - ROW_GAP + pad * 2 + extra).coerceAtMost(maxHeight)
         val padPx = with(density) { pad.toPx() }
+        // Coming back from Saves, or to a tab, the list starts where scrolling to its focused row would have left
+        // it: as low in the card as the row can sit whole, so a short list returns as it was rather than scrolled.
+        val state = rememberLazyListState(initialFirstVisibleItemIndex = (focusIndex - fits + 1).coerceAtLeast(0))
         LaunchedEffect(page.focus, focusIndex, height) {
             if (focusIndex < 0) return@LaunchedEffect
             // With one screen the focused row grows by its cost line as focus arrives; measure it once it has.
-            if (single) androidx.compose.runtime.withFrameNanos { }
+            // A list just made (back from Saves, or a tab come round) has no layout yet; wait for it, or the row would
+            // look unseen and the list would jump to put it at the top.
+            if (single || state.layoutInfo.visibleItemsInfo.isEmpty()) androidx.compose.runtime.withFrameNanos { }
             val info = state.layoutInfo
             val shown = info.visibleItemsInfo.firstOrNull { it.index == focusIndex }
-            if (shown == null) { state.scrollToItem(focusIndex); return@LaunchedEffect }
+            if (shown == null) {
+                // Off the card: bring it in from the side it is on, no further.
+                state.scrollToItem(if (focusIndex < state.firstVisibleItemIndex) focusIndex else (focusIndex - fits + 1).coerceAtLeast(0))
+                return@LaunchedEffect
+            }
             // The content starts after the card's padding; keep the focused row inside it, whole.
             val end = info.viewportEndOffset - info.viewportStartOffset - padPx * 2
             val delta = when {
@@ -1028,7 +1036,8 @@ private fun StorageRow(app: FoldcadeApp, item: StorageItem, checked: Boolean, fo
                 overflow = TextOverflow.Ellipsis,
             )
             val facts = subline(item, theme)
-            if (facts.isNotEmpty()) BasicText(facts, style = storageStyle(theme.muted, design.type.hint, theme), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // A download the catalog hasn't named yet keeps its subline's line, so the name holds still when it arrives.
+            if (facts.isNotEmpty() || !item.playedKnown) BasicText(facts, style = storageStyle(theme.muted, design.type.hint, theme), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         SizeText(item, design.type.menuRow, display = false, scale = scale)
     }

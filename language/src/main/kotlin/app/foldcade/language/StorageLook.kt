@@ -124,6 +124,13 @@ object StorageLookCopy {
         return item.folder?.let { "$place · $it" } ?: place
     }
 
+    /**
+     * What a tab says while it measures. Saves waits on every save's backup being checked, which can take
+     * a while after startup, so it says what it's doing rather than only "Measuring…".
+     */
+    fun measuring(tab: StorageTab): String =
+        if (tab == StorageTab.Saves) "Checking which saves are backed up…" else StorageCopy.measuring
+
     fun includes(parts: List<String>) = "Includes ${parts.joinToString(", ")}"
 
     /** The symbol for what an item is: its system's console, an app, saves, or Foldcade's own files. */
