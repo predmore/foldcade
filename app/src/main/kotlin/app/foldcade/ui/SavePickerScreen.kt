@@ -183,10 +183,11 @@ private fun SaveFacts(save: SavePickerSave, name: String, dates: DateStyle, them
         if (folder != null) Fact("folder", SavePickerCopy.fromFolder(folder), theme, lines = 2)
         else Fact("handheld", SavePickerCopy.sourceDetail(save), theme, lines = 2)
         Fact("cartridge", formatSaveSize(save.sizeBytes), theme)
-        // Sync paused after a Storage restore: the card says the way back, led by the sync mark, whichever save is focused.
+        // Sync paused after a Storage restore: the card says the way back, led by the head chip's own not-syncing cloud,
+        // whichever save is focused.
         if (resume) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(FACT_ICON), contentAlignment = Alignment.Center) {
-                val sync = themeIcon("badge.sync", R.drawable.ic_badge_sync)
+                val sync = themeIcon("badge.unsynced", R.drawable.ic_badge_unsynced)
                 Image(sync.painter, contentDescription = null, colorFilter = sync.tint(design.colors.attention), modifier = Modifier.size(FACT_ICON))
             }
             BasicText(SavePickerCopy.resumeStorageSync, style = saveStyle(design.colors.attention, design.type.heroMeta, theme), maxLines = 2, overflow = TextOverflow.Ellipsis)
