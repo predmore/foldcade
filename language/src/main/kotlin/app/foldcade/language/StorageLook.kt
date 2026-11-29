@@ -74,7 +74,8 @@ fun storageUnknownKinds(page: StoragePage): Set<StorageSegmentKind> {
         // A tab still measuring has only part of its total, so it is unknown until it is done.
         tab in page.loading || kind == StorageSegmentKind.Apps && page.usageAccessMissing
     }
-    if (page.loading.isNotEmpty()) unknown += StorageSegmentKind.Other
+    // Without usage access, what apps use would be counted as other, so other is unknown too.
+    if (page.loading.isNotEmpty() || page.usageAccessMissing) unknown += StorageSegmentKind.Other
     return unknown
 }
 

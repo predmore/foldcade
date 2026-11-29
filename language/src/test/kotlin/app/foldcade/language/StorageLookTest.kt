@@ -104,6 +104,7 @@ class StorageLookTest {
         val all = StorageTab.entries.fold(measured) { page, tab -> page.measure(tab, page.measured[tab].orEmpty()) }
         assertEquals(emptySet<StorageSegmentKind>(), storageUnknownKinds(all))
         assertTrue(StorageSegmentKind.Apps in storageUnknownKinds(measured.copy(usageAccessMissing = true)))
+        assertTrue(StorageSegmentKind.Other in storageUnknownKinds(measured.copy(usageAccessMissing = true)))
     }
 
     @Test fun playedDatesAreRelativeWithinTheMonth() {

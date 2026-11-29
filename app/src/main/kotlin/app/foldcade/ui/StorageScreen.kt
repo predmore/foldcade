@@ -559,7 +559,7 @@ private fun InternalStrip(strip: StorageStrip, drain: Float, compact: Boolean, u
                 BasicText(freeLabel(strip, theme, total = true), style = storageStyle(theme.onBackground, design.type.heroMeta, theme, bold = true), maxLines = 1)
             }
         }
-        UsedBar(strip, drain, if (compact) COMPACT_BAR else BAR, scale, Modifier.fillMaxWidth())
+        UsedBar(strip, drain, if (compact) COMPACT_BAR else BAR, scale, Modifier.fillMaxWidth(), unknown)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 18.dp)) {
             if (compact) {
                 BasicText(StorageLookCopy.used(strip), style = storageStyle(theme.onBackground, design.type.hint, theme, bold = true), maxLines = 1, softWrap = false)
@@ -617,7 +617,7 @@ private fun LowSpace(strip: StorageStrip) {
  * in the hold's ink as space given back.
  */
 @Composable
-private fun UsedBar(strip: StorageStrip, drain: Float, bar: Dp, scale: Float, modifier: Modifier) {
+private fun UsedBar(strip: StorageStrip, drain: Float, bar: Dp, scale: Float, modifier: Modifier, unknown: Set<StorageSegmentKind> = emptySet()) {
     val theme = LocalFoldTheme.current.theme
     // A volume with next to nothing on it shows an empty track; split, a few megabytes would fill the bar.
     val used = strip.segments.filter { it.kind != StorageSegmentKind.Free }.takeUnless { strip.nearlyEmpty }.orEmpty()
@@ -631,7 +631,8 @@ private fun UsedBar(strip: StorageStrip, drain: Float, bar: Dp, scale: Float, mo
         eased((used.firstOrNull { it.kind == kind }?.checkedBytes ?: 0L) / total, theme.motion.durationFocus, scale)
     }
     val drained = rememberUpdatedState(drain)
-    val colors = USED_KINDS.map { segmentColor(it, theme) }
+    // A kind not measured yet is faint track, not colour: a bar of what isn't known mustn't read as a full disk.
+    val colors = USED_KINDS.map { if (it in unknown) theme.onBackground.copy(alpha = theme.style.menu.quickTileAlpha) else segmentColor(it, theme) }
     Box(modifier.height(bar + LIFT).drawBehind { drawBar(solids, lifts, drained.value, colors, bar.toPx(), LIFT.toPx(), theme) })
 }
 
