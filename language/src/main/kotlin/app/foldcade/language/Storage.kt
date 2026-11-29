@@ -28,6 +28,7 @@ enum class StorageStatus(val label: String, val reason: String? = null) {
     OnRomm("On RomM"),
     OnlyCopy("Only copy"),
     NotOnRommYet("Not on RomM yet", StorageCopy.notOnRomm),
+    SaveNeedsAttention("Check Saves", StorageCopy.openSavesToFix),
     SharedCard("Shared memory card", StorageCopy.sharedCard),
     Playing("Playing", StorageCopy.playing),
     Paused("Paused", StorageCopy.paused),
@@ -56,6 +57,8 @@ data class StorageCapacity(val totalBytes: Long, val freeBytes: Long) {
     val attention: Boolean get() = freeBytes < 10_000_000_000L
 }
 
+data class StorageLockCopy(val label: String, val reason: String)
+
 data class StorageItem(
     val id: String,
     val kind: StorageKind,
@@ -73,8 +76,10 @@ data class StorageItem(
     val cost: StorageCost? = null,
     /** Counts an item on both volumes when its parts live in different places. */
     val bytesByVolume: Map<StorageVolume, Long> = mapOf(volume to sizeBytes),
+    val lockCopy: StorageLockCopy? = null,
 ) {
-    val lockedReason: String? get() = status?.reason
+    val statusLabel: String? get() = lockCopy?.label ?: status?.takeUnless { it == StorageStatus.OnRomm }?.label
+    val lockedReason: String? get() = lockCopy?.reason ?: status?.reason
     val deletable: Boolean get() = art !is StorageArt.App && cost != null && !measuring && lockedReason == null
     val checkAll: Boolean get() = deletable && when (kind) {
         StorageKind.RommGame, StorageKind.Saves -> status == StorageStatus.OnRomm
@@ -84,7 +89,7 @@ data class StorageItem(
     val costLine: String? get() = lockedReason ?: cost?.line
     fun subline(today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): List<String> = listOfNotNull(
         system ?: kind.label.takeIf { it.isNotEmpty() && it != name },
-        status?.takeUnless { it == StorageStatus.OnRomm }?.label
+        statusLabel
             // Foldcade's own files are never played; an app Foldcade never launched has no play to speak of.
             ?: StorageCopy.lastPlayed(lastPlayedMillis, today, zone)
                 .takeUnless { kind.tab == StorageTab.Foldcade || kind == StorageKind.App && lastPlayedMillis == null },
@@ -263,6 +268,7 @@ object StorageCopy {
     const val unknownSize = "—"
     const val updates = "Downloads again when you update."
     const val notOnRomm = "Not on RomM yet. Play and return Home online to sync, or open Saves."
+    const val openSavesToFix = "Open Saves to fix it."
     const val sharedCard = "On a shared memory card. Remove it in the emulator."
     const val playing = "Playing now."
     const val paused = "Paused. Close it from Home first."
@@ -274,6 +280,13 @@ object StorageCopy {
     const val serverUnavailable = "Reconnect this RomM server to remove the download."
     const val gameChanged = "The game files changed."
     const val deleteFailed = "The files could not be removed."
+
+    fun saveProblem(health: SaveStatus): StorageLockCopy? = when (health) {
+        is SaveStatus.Protected, is SaveStatus.Waiting -> null
+        else -> SavePickerCopy.header(health).let { StorageLockCopy(it, "${it.trimEnd('.')}. $openSavesToFix") }
+    }
+
+    fun emulatorOpen(name: String) = StorageLockCopy("$name open", "$name is still open. Close it, then come back.")
 
     fun empty(tab: StorageTab): String = when (tab) {
         StorageTab.Games -> "No games on this Thor"

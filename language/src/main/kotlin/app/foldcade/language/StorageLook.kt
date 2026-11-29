@@ -5,8 +5,9 @@ package app.foldcade.language
  * symbol that leads an item's cost line, its facts, and how the capacity strip is coloured and drawn.
  */
 
-/** An exception the player should notice: the only copy, or a save RomM does not have yet. */
-val StorageStatus.attention: Boolean get() = this == StorageStatus.OnlyCopy || this == StorageStatus.NotOnRommYet
+/** An exception the player should notice: the only copy, or a save that needs attention. */
+val StorageStatus.attention: Boolean get() =
+    this == StorageStatus.OnlyCopy || this == StorageStatus.NotOnRommYet || this == StorageStatus.SaveNeedsAttention
 
 /** What leads the cost line: a copy that comes back, one gone for good, a lock, or Android's way. */
 enum class StorageMark { Returns, Gone, Locked, AppInfo }

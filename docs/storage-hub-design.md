@@ -153,7 +153,9 @@ Foldcade's voice is plain and short, and nothing explains itself twice.
   - "Downloads again over Wi-Fi as you browse."
   - "Android removes it from App info."
 - Locks:
-  - "Not on RomM yet. Play and return Home online to sync, or open Saves."
+  - While waiting to sync: "Not on RomM yet. Play and return Home online to sync, or open Saves."
+  - Save problems use the headline from Saves: "GBA.emu is saving somewhere else. Open Saves to fix it."
+  - When the game's emulator is still open: "Eden open" on the row and "Eden is still open. Close it, then come back." on the card.
   - "On a shared memory card. Remove it in the emulator."
   - "Playing now." / "Paused. Close it from Home first." / "Downloading now." / "In use."
 - Toasts: "Freed 21.3 GB", "Couldn't delete 1: …".

@@ -15,7 +15,8 @@ class StorageLookTest {
     private val cache = item("cache", StorageKind.Art, null, StorageCost.Browsing).copy(name = "Art cache", art = StorageArt.Mark(StorageKind.Art))
 
     @Test fun onlyTheOnlyCopyAndUnsyncedSavesAskForAttention() {
-        assertEquals(setOf(StorageStatus.OnlyCopy, StorageStatus.NotOnRommYet), StorageStatus.entries.filter { it.attention }.toSet())
+        assertEquals(setOf(StorageStatus.OnlyCopy, StorageStatus.NotOnRommYet, StorageStatus.SaveNeedsAttention),
+            StorageStatus.entries.filter { it.attention }.toSet())
         assertNull(game.exception)
         assertEquals(StorageStatus.Playing, playing.exception)
     }

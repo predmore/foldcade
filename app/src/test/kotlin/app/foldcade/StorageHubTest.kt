@@ -127,15 +127,25 @@ class StorageHubTest {
         val slots = listOf(RommStorageSlot("sav", "identical", 8, "player", true))
         val working = mapOf("sav" to "identical")
         val protected = SaveStatus.Protected(1, 2)
-        for (status in listOf(SaveStatus.NothingYet, SaveStatus.Waiting(1), SaveStatus.NotSyncing())) {
-            assertEquals(StorageStatus.NotOnRommYet, storageSaveRefusal(status, null, false, slots, working))
+        for (status in listOf(SaveStatus.NothingYet, SaveStatus.NotSyncing())) {
+            assertEquals(StorageStatus.SaveNeedsAttention, storageSaveRefusal(status, null, false, slots, working))
         }
+        assertEquals(StorageStatus.NotOnRommYet, storageSaveRefusal(SaveStatus.Waiting(1), null, false, slots, working))
         assertNull(storageSaveRefusal(protected, null, false, slots, working))
         assertEquals(StorageStatus.Playing, storageSaveRefusal(protected, StorageStatus.Playing, false, slots, working))
-        assertEquals(StorageStatus.NotOnRommYet, storageSaveRefusal(protected, null, true, slots, working))
-        assertEquals(StorageStatus.NotOnRommYet, storageSaveRefusal(protected, null, false, slots, mapOf("sav" to "changed")))
-        assertEquals(StorageStatus.NotOnRommYet, storageSaveRefusal(protected, null, false,
+        assertEquals(StorageStatus.SaveNeedsAttention, storageSaveRefusal(protected, null, true, slots, working))
+        assertEquals(StorageStatus.SaveNeedsAttention, storageSaveRefusal(protected, null, false, slots, mapOf("sav" to "changed")))
+        assertEquals(StorageStatus.SaveNeedsAttention, storageSaveRefusal(protected, null, false,
             slots + RommStorageSlot("other", "missing", 8, "player", true), working))
+    }
+
+    @Test fun theOpenEmulatorIsTheOneSelectedForTheGame() {
+        val melon = app.foldcade.plugins.melonds.MelonDsPlayer()
+        val duck = app.foldcade.plugins.duckstation.DuckStationPlayer()
+        val packages = (melon.packageNames + duck.packageNames).toSet()
+        assertEquals("melonDS", openStorageEmulator(melon, packages))
+        assertEquals("DuckStation", openStorageEmulator(duck, packages))
+        assertNull(openStorageEmulator(melon, duck.packageNames.toSet()))
     }
 
     @Test fun liveDeleteGuardsRefuseChangesBeforeAnyFileIsTouched() {

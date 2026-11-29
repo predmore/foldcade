@@ -125,6 +125,33 @@ class StorageTest {
         assertFalse(locked.deletable)
     }
 
+    @Test fun problemSavesUseTheSavePickerHeadlineAndKeepTheirLock() {
+        val incident = SaveIncident("gba-wrong-folder", IncidentKind.WrongFolder, "gba-emu", "GBA.emu",
+            listOf("fixture"), null, null, Evidence(EvidenceKind.Config, "Changed folder"), 1)
+        val problem = SaveStatus.Problem(incident)
+        val row = save.copy(status = StorageStatus.SaveNeedsAttention, lockCopy = StorageCopy.saveProblem(problem))
+        assertEquals(SavePickerCopy.header(problem), row.statusLabel)
+        assertEquals("GBA.emu is saving somewhere else. Open Saves to fix it.", row.lockedReason)
+        assertEquals(row.lockedReason, row.costLine)
+        assertFalse(row.deletable)
+        assertEquals(StorageMark.Locked, row.mark)
+        assertEquals(Effect.OpenSaves("save"), press(model.copy(storage = StoragePage(tab = StorageTab.Saves)
+            .measure(StorageTab.Saves, listOf(row))), Meaning.Activate).second)
+    }
+
+    @Test fun onlyWaitingKeepsTheSyncAdviceAndAnOpenEmulatorIsNamed() {
+        val waiting = save.copy(status = StorageStatus.NotOnRommYet, lockCopy = StorageCopy.saveProblem(SaveStatus.Waiting(1)))
+        assertEquals(StorageCopy.notOnRomm, waiting.costLine)
+        val unchecked = SaveStatus.Unconfirmed(UnconfirmedWhy.GameNotChecked)
+        assertEquals("${SavePickerCopy.header(unchecked)}. Open Saves to fix it.", StorageCopy.saveProblem(unchecked)?.reason)
+        assertNull(StorageCopy.saveProblem(SaveStatus.Protected(1, 2)))
+        val open = save.copy(status = StorageStatus.InUse, lockCopy = StorageCopy.emulatorOpen("Eden"))
+        assertTrue("Eden open" in open.subline())
+        assertEquals("Eden is still open. Close it, then come back.", open.lockedReason)
+        assertFalse(open.deletable)
+        assertFalse(open.checkAll)
+    }
+
     @Test fun capacityAccountsForVolumeAndPreviewsOnlyThisTabsChecks() {
         val page = model.storage!!.check(setOf("game", "only")).copy(capacity = mapOf(
             StorageVolume.Internal to StorageCapacity(942_000_000_000, 857_000_000_000),
