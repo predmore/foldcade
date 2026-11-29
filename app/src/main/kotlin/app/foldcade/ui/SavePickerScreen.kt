@@ -119,7 +119,8 @@ internal fun SavePickerTop(app: FoldcadeApp, state: SavePickerState, dates: Date
                         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TOP_GAP)) {
                             TopArt(app, art, subject.save?.screenshotUri, Modifier.fillMaxHeight().widthIn(max = artMax))
                             val shown = subject.save
-                            if (shown != null) SaveFacts(shown, saveNames(state.saves, state.ownSlots, dates, System.currentTimeMillis())[shown.id] ?: SavePickerCopy.slot(shown), dates, theme, Modifier.weight(1f))
+                            if (shown != null) SaveFacts(shown, saveNames(state.saves, state.ownSlots, dates, System.currentTimeMillis())[shown.id] ?: SavePickerCopy.slot(shown), dates, theme, Modifier.weight(1f),
+                                resume = state.showsResumeOnCard)
                             else Overview(state, theme, scale, Modifier.weight(1f))
                         }
                     }
@@ -159,7 +160,7 @@ private fun TopArt(app: FoldcadeApp, art: RunningApp?, screenshot: String?, modi
  * chip, then when, where it came from (a Backup's folder), and how big, each led by its symbol.
  */
 @Composable
-private fun SaveFacts(save: SavePickerSave, name: String, dates: DateStyle, theme: Theme, modifier: Modifier) {
+private fun SaveFacts(save: SavePickerSave, name: String, dates: DateStyle, theme: Theme, modifier: Modifier, resume: Boolean = false) {
     val design = theme.style
     Column(
         modifier
@@ -182,6 +183,15 @@ private fun SaveFacts(save: SavePickerSave, name: String, dates: DateStyle, them
         if (folder != null) Fact("folder", SavePickerCopy.fromFolder(folder), theme, lines = 2)
         else Fact("handheld", SavePickerCopy.sourceDetail(save), theme, lines = 2)
         Fact("cartridge", formatSaveSize(save.sizeBytes), theme)
+        // Sync paused after a Storage restore: the card says the way back, led by the head chip's own not-syncing cloud,
+        // whichever save is focused.
+        if (resume) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(FACT_ICON), contentAlignment = Alignment.Center) {
+                val sync = themeIcon("badge.unsynced", R.drawable.ic_badge_unsynced)
+                Image(sync.painter, contentDescription = null, colorFilter = sync.tint(design.colors.attention), modifier = Modifier.size(FACT_ICON))
+            }
+            BasicText(SavePickerCopy.resumeStorageSync, style = saveStyle(design.colors.attention, design.type.heroMeta, theme), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -210,9 +220,11 @@ private fun Overview(state: SavePickerState, theme: Theme, scale: Float, modifie
         }
         val route = state.route
         when {
-            route != null -> BasicText(route.summary, style = saveStyle(theme.muted, design.type.dialogBody, theme))
-            state.health is SaveStatus.NotSyncing -> BasicText(SavePickerCopy.explanation(state.health, state.target.playerId == "azahar"),
+            state.health is SaveStatus.NotSyncing && (state.needsRommSaveChoice || route == null) ->
+                BasicText(if (state.canResumeStorageSync) SavePickerCopy.resumeDeviceDetail
+                    else SavePickerCopy.explanation(state.health, state.target.playerId == "azahar"),
                 style = saveStyle(theme.muted, design.type.dialogBody, theme))
+            route != null -> BasicText(route.summary, style = saveStyle(theme.muted, design.type.dialogBody, theme))
         }
         // A game RomM doesn't have: the way there, in the Fix page's marks. The bottom card does the step marked now.
         if (route != null && !state.onRomm && route.steps.isNotEmpty()) {
@@ -279,7 +291,8 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
                 StatusChip(
                     state.health,
                     // With nothing on RomM yet, the card's Set up saves, or its route's button, holds the focus instead.
-                    focused = state.index == 0 && state.statusActs && !state.setupInCard && !state.routeInCard && state.copying == null && !state.loading && !state.error && !state.busy,
+                    focused = state.index == 0 && state.statusActs && !state.setupInCard && !state.routeInCard && !state.resumeStorageSyncInCard &&
+                        state.copying == null && !state.loading && !state.error && !state.busy,
                     lit = state.confirmation == null,
                     scale = scale,
                 ) { dispatch(app.shell.touchSavePickerHeader(state.target)) }
@@ -313,6 +326,7 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
                     state.error -> CardMode.Error
                     state.copying != null -> CardMode.Destinations
                     state.setupInCard -> CardMode.SetUp
+                    state.resumeStorageSyncInCard -> CardMode.ResumeSync
                     state.routeInCard -> CardMode.Route
                     state.saves.isEmpty() -> CardMode.Empty
                     else -> CardMode.Saves
@@ -337,6 +351,10 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
                             CardButton(app, if (state.offline) SavePickerCopy.wifi else SavePickerCopy.retry, scale) { press(Meaning.Activate) }
                         }
                         CardMode.Empty -> CardNote("saves", SavePickerCopy.empty, pulse = false, scale = scale)
+                        CardMode.ResumeSync -> CardNote("saves", if (state.onRomm) SavePickerCopy.empty else SaveRouteCopy.notOnRomm,
+                            pulse = false, scale = scale) {
+                            CardButton(app, SavePickerCopy.resumeDeviceSave, scale) { dispatch(app.shell.touchSavePickerHeader(state.target)) }
+                        }
                         CardMode.SetUp -> SetUpInCard(app, scale) { dispatch(app.shell.touchSavePickerHeader(state.target)) }
                         CardMode.Route -> state.route?.let { route -> RouteInCard(app, route, scale) { dispatch(app.shell.touchSavePickerHeader(state.target)) } }
                         CardMode.Saves -> SaveList(app, state, art, dates, scale, dispatch)
@@ -383,7 +401,7 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
 }
 
 /** What the card holds. Choosing a slot is a level in, so it slides in from the right and back out. */
-private enum class CardMode(val depth: Int) { Loading(0), Busy(0), Error(0), Empty(0), SetUp(0), Route(0), Saves(0), Destinations(1) }
+private enum class CardMode(val depth: Int) { Loading(0), Busy(0), Error(0), Empty(0), SetUp(0), ResumeSync(0), Route(0), Saves(0), Destinations(1) }
 
 /**
  * A game RomM doesn't have: the step to do now, with its button when Foldcade can do it, and what
@@ -438,7 +456,7 @@ private fun SetUpInCard(app: FoldcadeApp, scale: Float, onClick: () -> Unit) {
 
 /** The card's one lit button, which A presses: its glyph, then its word, in the focus ring. */
 @Composable
-private fun CardButton(app: FoldcadeApp, label: String, scale: Float, onClick: () -> Unit) {
+internal fun CardButton(app: FoldcadeApp, label: String, scale: Float, onClick: () -> Unit) {
     val theme = LocalFoldTheme.current.theme
     val design = theme.style
     val model = app.shell.model
@@ -619,19 +637,21 @@ private fun Thumb(app: FoldcadeApp?, screenshot: String?, symbol: String?, lit: 
 
 /** The card's one line when there is no list: a symbol over a few words, the symbol breathing while it waits. */
 @Composable
-private fun CardNote(
+internal fun CardNote(
     symbol: String?,
     text: String,
     pulse: Boolean,
     scale: Float,
     modifier: Modifier = Modifier,
     badge: Int? = null,
+    /** A long wait: the mark breathes deep, in the focus colour, as a busy tile's does. */
+    busy: Boolean = false,
     action: (@Composable () -> Unit)? = null,
 ) {
     val theme = LocalFoldTheme.current.theme
-    val breath = if (pulse) {
+    val breath = if (pulse && !(busy && theme.motion.reduced(scale))) {
         val transition = rememberInfiniteTransition()
-        transition.animateFloat(theme.style.menu.labelRestAlpha, 1f, theme.motion.pulse(scale))
+        transition.animateFloat(if (busy) BUSY_BREATH_LOW else theme.style.menu.labelRestAlpha, 1f, theme.motion.pulse(scale))
     } else null
     Column(
         modifier.fillMaxSize().padding(CARD_PAD),
@@ -642,7 +662,7 @@ private fun CardNote(
             if (badge != null) {
                 val art = themeIcon(badge)
                 Image(art.painter, contentDescription = null, colorFilter = art.tint(theme.style.colors.attention), modifier = Modifier.fillMaxSize())
-            } else if (symbol != null) SymbolIcon(symbol, 1f, theme.onBackground)
+            } else if (symbol != null) SymbolIcon(symbol, 1f, if (busy) theme.focus else theme.onBackground)
         }
         BasicText(text, style = saveStyle(theme.onBackground, theme.style.type.menuRow, theme).copy(textAlign = TextAlign.Center))
         action?.invoke()
@@ -740,12 +760,14 @@ private fun Confirmation(app: FoldcadeApp, state: SavePickerState, choice: SaveP
         is SavePickerChoice.Play -> SavePickerCopy.play
         is SavePickerChoice.Copy -> SavePickerCopy.copy
         SavePickerChoice.Setup -> Copy.setUp
+        SavePickerChoice.ResumeStorageSync -> SavePickerCopy.resumeDeviceSave
         is SavePickerChoice.UsePlayer -> SaveRouteCopy.use(choice.choice.label)
     }
     DialogFrame(
         app = app,
         title = SavePickerCopy.confirmationTitle(choice, state.playerName, destination, generic),
-        body = SavePickerCopy.confirmationBody(choice, state.target.playerId, state.playerName, dates, state.restartsOpenGame, state.ownSlots, current, state.deviceName),
+        body = SavePickerCopy.confirmationBody(choice, state.target.playerId, state.playerName, dates, state.restartsOpenGame, state.ownSlots, current,
+            state.deviceName, restoresSync = state.needsRommSaveChoice),
         buttons = listOf(action, SavePickerCopy.cancel),
         focused = state.confirmIndex,
         // B is Cancel, which wears Back's key.
@@ -828,3 +850,6 @@ private val TOP_GAP = 32.dp
 private val FACT_ICON = 24.dp
 private const val COVER_PX = 1024
 private const val OBJECT_FILL = 0.8f
+
+/** How far a busy mark breathes down, as a downloading tile's cloud does. */
+private const val BUSY_BREATH_LOW = 0.35f

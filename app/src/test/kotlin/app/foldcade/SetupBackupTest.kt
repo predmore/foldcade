@@ -39,6 +39,7 @@ class SetupBackupTest {
         val unclassified = keys.filter { BackupSettings.classify(it) == null }
         assertEquals("Persisted keys need a backup decision", emptyList<String>(), unclassified)
         assertEquals(BackupDisposition.DeviceOnly, BackupSettings.classify("player_save_mark:game")?.disposition)
+        assertEquals(BackupDisposition.DeviceOnly, BackupSettings.classify("storage_save_restore:game")?.disposition)
     }
 
     @Test fun interruptedApplyIsReplayedBeforeStoresOpenAndUndoCopyStaysIntact() {

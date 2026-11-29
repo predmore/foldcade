@@ -60,6 +60,8 @@ import app.foldcade.api.plugin.SaveFolderPart
 import app.foldcade.api.plugin.SaveFolderSearch
 import app.foldcade.api.plugin.StartDisplay
 import app.foldcade.artwork.SteamGridDb
+import app.foldcade.language.StorageCopy
+import app.foldcade.language.StorageTab
 import app.foldcade.language.settingsActivityScreen
 import app.foldcade.language.MotionSpeed
 import app.foldcade.language.AboutCopy
@@ -116,6 +118,8 @@ import app.foldcade.plugins.armsx2.ArmsX2Player
 import app.foldcade.plugins.aps3e.Aps3ePlayer
 import app.foldcade.plugins.dolphin.DolphinPlayer
 import app.foldcade.plugins.eden.EdenPlayer
+import app.foldcade.plugins.explus.ExPlusPlayer
+import app.foldcade.plugins.ppsspp.PpssppPlayer
 import app.foldcade.plugins.retroarch.RetroArchPlayer
 import app.foldcade.plugins.romm.ROMM_ORIGIN_KEY
 import app.foldcade.romm.RomProgress
@@ -499,7 +503,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     override fun homeKeys(): HomeKeys = foldcade.shell.homeKeys()
 
-    override fun rowsTakeVerticalKeys(): Boolean = foldcade.shell.model.connectOpen || foldcade.shell.model.savePicker != null
+    override fun rowsTakeVerticalKeys(): Boolean = foldcade.shell.model.connectOpen || foldcade.shell.model.savePicker != null || foldcade.shell.model.storage != null
 
     override fun onMeaning(meaning: app.foldcade.language.Meaning) = onMeaningRepeated(meaning, 0)
 
@@ -544,7 +548,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     /** The command center on this screen, or the grid opened from it, takes the key first. Set up saves covers it and keeps its keys. */
     private fun commandCenterKey(meaning: app.foldcade.language.Meaning): Boolean {
-        if (foldcade.shell.model.saveSetup != null) return false
+        if (foldcade.shell.model.saveSetup != null || foldcade.shell.model.storage != null) return false
         val panel = displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop) ?: return false
         // A page or dialog that moved onto this screen covers the command center and keeps its keys
         // (see FoldcadeApp's browse for displaced pages): B must close a dialog that has no Not now.
@@ -604,6 +608,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is Effect.SetBottomBrightness -> foldcade.deviceControl.setBottomBrightness(app.foldcade.language.bottomBrightnessLevel(effect.position))
             is Effect.CheckDevice -> foldcade.deviceControl.check()
             is Effect.RemoveDownload -> removeDownload(effect.gameId)
+            is Effect.DeleteStorage -> foldcade.storageHub.delete(effect.ids)
+            is Effect.StorageAppInfo -> {
+                val panel = displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop)
+                foldcade.store.handoffAndroidSetting(panel) { openAndroidSetting(AndroidSetting.AppInfo, effect.packageName) }
+            }
+            Effect.StorageUsageAccess -> startFirst(listOf(UsageAccess(this).settingsIntent()))
             is Effect.RestartGame -> askRestart(effect.gameId)
             is Effect.CloseGame -> askCloseGame(effect.gameId)
             is Effect.MoveGame -> moveGame(effect.gameId)
@@ -689,7 +699,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is Effect.OpenNotice -> openNotice(effect.id)
             is Effect.DismissNotice -> foldcade.dismissNotice(effect.id, byUser = true)
             Effect.ClearNotices -> foldcade.clearNotices()
-            is Effect.OpenSaves -> openSaves(effect.gameId)
+            is Effect.OpenSaves -> {
+                if (!openSaves(effect.gameId) && foldcade.launchWork.active) {
+                    foldcade.shell.updateStorage { it.copy(message = StorageCopy.inUse) }
+                }
+            }
             is Effect.LoadSavePicker -> loadSavePicker(effect.target)
             is Effect.OpenSaveFix -> openSaveFix(effect.incidentId)
             is Effect.ChooseRepairSave -> chooseRepairSave(effect.incidentId)
@@ -703,6 +717,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
             is Effect.FixSavePicker -> dispatch(foldcade.shell.savePickerFix(effect.target))
             is Effect.SyncSavePicker -> changeServerSave(effect.target, null)
+            is Effect.ResumeStorageSaveSync -> changeServerSave(effect.target, null, resumeStorageSync = true)
             is Effect.UseSavePlayer -> useSavePlayer(effect.target, effect.choice)
             is Effect.PlayPickedSave -> changeServerSave(effect.target, effect.saveId)
             is Effect.CopyPickedSave -> changeServerSave(effect.target, effect.saveId, effect.destination)
@@ -936,6 +951,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         applySaveConflictPreview(intent)
         applyShelfPreview(intent)
         applySettingsPreview(intent)
+        applyStoragePreview(intent)
         applyIslandPreview(intent)
         if (launchesCompanion) {
             val manager = getSystemService(DisplayManager::class.java)
@@ -986,6 +1002,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     override fun onResume() {
         perfMark("resume ${javaClass.simpleName}")
         super.onResume()
+        foldcade.storageHub.refreshCapacity()
+        foldcade.storageHub.refresh()
         val reopened = reopenedFromIntent
         reopenedFromIntent = false
         if (initialHomeRecallPending) {
@@ -1034,6 +1052,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             foldcade.runningGames.forget(leftPlayer)
         }
         forgetClosedGameActivities(leftRun.takeIf { returned })
+        foldcade.refreshStorageAfterPlayerReturn()
         if (!homeRecalled) {
             val leftApp = displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop)
                 ?.let { foldcade.store.session.externalOn(it)?.id }
@@ -1136,7 +1155,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         foldcade.shell.inputFocus(inputWindow, hasFocus)
-        if (hasFocus) hideSystemBars()
+        if (hasFocus) {
+            hideSystemBars()
+            app.foldcade.ui.noteWindowFocus()
+        }
     }
 
     /** True while this screen is Android's focused display. Each screen's window has focus of its own. */
@@ -1175,8 +1197,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         applySaveConflictPreview(intent)
         applyShelfPreview(intent)
         applySettingsPreview(intent)
+        applyStoragePreview(intent)
         // Home relaunches this activity before a debug capture intent arrives.
         applyIslandPreview(intent, replace = true)
+    }
+
+    private fun applyStoragePreview(intent: Intent) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        val tab = intent.getStringExtra("foldcade.storage") ?: return
+        StorageTab.entries.firstOrNull { it.name.equals(tab, ignoreCase = true) }?.let(foldcade.shell::openStoragePage)
     }
 
     private fun applyDialogPreview(intent: Intent) {
@@ -1387,8 +1416,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }) return
         if (game.emptyShelfHint) return
         if (game.libraryId != null && game.remoteKey != null && resumeRunning(game.id, game.title, game.platformId) {
-                val apiGame = shelfGame(game)
-                val route = foldcade.shell.launchRoute(game.id, pressed = apiGame) ?: GameRoute(game.id, apiGame, apiGame)
+                val route = foldcade.shell.shelfLaunchRoute(game.id, shelfGame(game))
                 launchBackendGame(game.title, game.platformId, route, fresh = true)
             }) return
         if (!coresChecked && game.platformId?.let { foldcade.mayOpenRetroArch(game.id, it) } == true) {
@@ -1436,7 +1464,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             if (foldcade.launchWork.active) return
             val generation = beginLaunch()
             pendingLaunch = index
-            val apiGame = shelfGame(game)
+            val route = foldcade.shell.shelfLaunchRoute(game.id, shelfGame(game))
+            val apiGame = route.play
             foldcade.launchWork.job = foldcade.scope.launch {
                 var notPlaced: SaveNotPlaced? = null
                 if (installedEdenPackage(player, ::packageInstalled) != null &&
@@ -1445,7 +1474,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     val local = foldcade.plugins.ensureLocal(libraryId, apiGame)
                     withContext(Dispatchers.Main.immediate) { foldcade.shell.noteOnDevice(libraryId, remoteKey) }
                     val chosenPackage = saveProbePackage(player, apiGame, local, installedPackages(player.packageNames), foldcade.sharedPaths::target)
-                    prepareSaves(GameRoute(game.id, apiGame, apiGame), player, local, saveSyncDeclinedFor, chosenPackage)
+                    prepareSaves(route, player, local, saveSyncDeclinedFor, chosenPackage)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (fatal: VirtualMachineError) {
@@ -1459,12 +1488,13 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 withContext(Dispatchers.Main.immediate) {
                     if (!launchCurrent(generation) || pendingLaunch != index) return@withContext
                     notPlaced?.let { failure ->
-                        val pending = unresolvedSaveHold(failure) { PendingBackendLaunch(game.title, apiGame.platformId, GameRoute(game.id, apiGame, apiGame), player.id, launchScreen, false) }
-                        showSaveNotPlaced(game.title, pending, protection = failure as? SaveProtectionStop, needsEdenUser = (failure as? UnresolvedSaveNotPlaced)?.needsEdenUser == true, incompatible = (failure as? UnresolvedSaveNotPlaced)?.incompatible == true)
+                        val pending = unresolvedSaveHold(failure) { PendingBackendLaunch(game.title, apiGame.platformId, route, player.id, launchScreen, false) }
+                        showSaveNotPlaced(game.title, pending, protection = failure as? SaveProtectionStop, needsEdenUser = (failure as? UnresolvedSaveNotPlaced)?.needsEdenUser == true, incompatible = (failure as? UnresolvedSaveNotPlaced)?.incompatible == true, storageRestore = failure as? StorageRestoreStop)
                     }
                     if (prepared == null) return@withContext
                     finishLaunch(index, game, player, prepared.target, apiGame, generation, prepared.spots, baseline = prepared.baseline,
-                        edenSession = prepared.edenSession, coresRead = true, edenChecked = true, saveSyncDeclinedFor = saveSyncDeclinedFor)
+                        edenSession = prepared.edenSession, coresRead = true, edenChecked = true, saveSyncDeclinedFor = saveSyncDeclinedFor,
+                        saveOwner = prepared.owner ?: route.saves, storageRestoreSkipped = prepared.storageRestoreSkipped)
                 }
             }
             return
@@ -1496,6 +1526,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         coresRead: Boolean = false,
         edenChecked: Boolean = false,
         saveSyncDeclinedFor: String? = null,
+        saveOwner: Game = apiGame,
+        storageRestoreSkipped: Boolean = false,
     ) {
         if (!launchCurrent(generation)) return
         if (player is RetroArchPlayer && !retroArchChecked) {
@@ -1518,6 +1550,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         coresRead = coresRead,
                         edenChecked = edenChecked,
                         saveSyncDeclinedFor = saveSyncDeclinedFor,
+                        saveOwner = saveOwner,
+                        storageRestoreSkipped = storageRestoreSkipped,
                     )
                 }
             }
@@ -1541,6 +1575,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         coresRead = coresRead,
                         edenChecked = true,
                         saveSyncDeclinedFor = saveSyncDeclinedFor,
+                        saveOwner = saveOwner,
+                        storageRestoreSkipped = storageRestoreSkipped,
                     )
                 }
             }
@@ -1595,7 +1631,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 foldcade.launchWork.job = foldcade.scope.launch {
                     if (target != null && foldcade.launchWork.prepareFiles(
                         generation, apiGame,
-                        saves = { PreparedLaunch(target, spots, apiGame) },
+                        saves = { PreparedLaunch(target, spots, saveOwner) },
                         firmware = { firmwareTarget, backendId -> prepareFirmwareFiles(player, apiGame, firmwareTarget, generation, backendId) },
                     ) == null) return@launch
                     val steps = playerSetupSteps(player)
@@ -1607,7 +1643,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                                 return@withContext
                             }
                             clearPendingLaunch()
-                            startPlayer(game, decision, apiGame, player, generation, spots, saveSyncForLaunch(player, saveSyncDeclinedFor), baseline, target?.saveReadUri(), edenSession)
+                            startPlayer(game, decision, saveOwner, player, generation, spots, saveSyncForLaunch(player, saveSyncDeclinedFor), baseline, target?.saveReadUri(), edenSession, storageRestoreSkipped)
                         }
                     }
                 }
@@ -1849,15 +1885,18 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         route: GameRoute,
         fresh: Boolean = false,
         saveSyncDeclinedFor: String? = null,
+        retryStorageRestore: Boolean = false,
     ) {
         if (foldcade.launchWork.pending(route.tileId)) return
         if (waitForSavePreparation {
             val preparedRoute = foldcade.shell.launchRoute(route.tileId, pressed = route.play) ?: route
-            launchBackendGame(title, platformId, preparedRoute, fresh, saveSyncDeclinedFor)
+            launchBackendGame(title, platformId, preparedRoute, fresh, saveSyncDeclinedFor, retryStorageRestore)
         }) return
         foldcade.noteSaveLaunch(route)
         // A game still open in its player comes back where it was, with nothing downloaded or placed.
-        if (!fresh && resumeRunning(route.tileId, title, platformId) { launchBackendGame(title, platformId, route, fresh = true) }) return
+        if (!fresh && resumeRunning(route.tileId, title, platformId) {
+            launchBackendGame(title, platformId, route, fresh = true, retryStorageRestore = retryStorageRestore)
+        }) return
         val game = route.play
         val libraryId = game.backendId
         // Play history uses the tile's id from every grid.
@@ -1873,7 +1912,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.suppressSaveConflict = true
         foldcade.launchWork.job = foldcade.scope.launch {
             try {
-                runBackendLaunch(title, platformId, route, fetching, generation, fresh, saveSyncDeclinedFor)
+                runBackendLaunch(title, platformId, route, fetching, generation, fresh, saveSyncDeclinedFor, retryStorageRestore)
             } finally {
                 // Opened or not, a half-told download or sync is stale now. A sync's mark stays.
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
@@ -1901,6 +1940,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         generation: Int,
         fresh: Boolean,
         saveSyncDeclinedFor: String?,
+        retryStorageRestore: Boolean,
     ) {
         val game = route.play
         val libraryId = game.backendId
@@ -1997,9 +2037,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             throw cancelled
         } catch (fatal: VirtualMachineError) {
             throw fatal
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
             withContext(Dispatchers.Main.immediate) {
-                if (launchCurrent(generation)) showDownloadFailed(title)
+                if (launchCurrent(generation)) showDownloadFailed(title, noSpace(failure))
             }
             return
         } finally {
@@ -2028,6 +2068,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         var owner = route.saves
         var saveBaseline: app.foldcade.language.ProbeSnapshot? = null
         var edenSession: EdenSaveSession? = null
+        var storageRestoreSkipped = false
         val spots = if (plan is GameLaunch.Installed) {
             try {
                 val prepared = foldcade.launchWork.prepareFiles(
@@ -2035,7 +2076,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     saves = {
                         try {
                             prepareSaves(route, plan.player, local, saveSyncDeclinedFor,
-                                saveProbePackage(plan.player, game, target, setOf(plan.packageName), foldcade.sharedPaths::target))
+                                saveProbePackage(plan.player, game, target, setOf(plan.packageName), foldcade.sharedPaths::target),
+                                retryStorageRestore = retryStorageRestore)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: SaveNotPlaced) {
@@ -2050,6 +2092,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 owner = prepared.owner ?: owner
                 saveBaseline = prepared.baseline
                 edenSession = prepared.edenSession
+                storageRestoreSkipped = prepared.storageRestoreSkipped
                 prepared.spots
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -2059,7 +2102,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 withContext(Dispatchers.Main.immediate) {
                     if (launchCurrent(generation)) {
                         val pending = unresolvedSaveHold(failure) { PendingBackendLaunch(title, platformId, route, plan.player.id, launchScreen, fresh) }
-                        showSaveNotPlaced(title, pending, protection = failure as? SaveProtectionStop, needsEdenUser = (failure as? UnresolvedSaveNotPlaced)?.needsEdenUser == true, incompatible = (failure as? UnresolvedSaveNotPlaced)?.incompatible == true)
+                        showSaveNotPlaced(title, pending, protection = failure as? SaveProtectionStop, needsEdenUser = (failure as? UnresolvedSaveNotPlaced)?.needsEdenUser == true, incompatible = (failure as? UnresolvedSaveNotPlaced)?.incompatible == true, storageRestore = failure as? StorageRestoreStop)
                     }
                 }
                 return
@@ -2109,7 +2152,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     )
                     is GameLaunch.Installed -> if (installedIntent != null) {
                         val startedAt = System.currentTimeMillis()
-                        val activityGrant = markGameActivity(installedIntent)
+                        val activityGrant = markGameActivity(installedIntent, plan.player)
                         val started = startExternal(
                             id,
                             title,
@@ -2121,7 +2164,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         if (started) {
                             foldcade.notePlayerChoiceLaunch(id, game.platformId, resolution)
                             val bypass = !saveSyncForLaunch(plan.player, saveSyncDeclinedFor)
-                            val saves = LibraryReturn(
+                            val saves = if (storageRestoreSkipped) null else LibraryReturn(
                                 owner.backendId,
                                 owner,
                                 plan.player,
@@ -2133,7 +2176,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                                 edenSession = edenSession,
                                 firstLink = if (bypass) foldcade.saveIncidentCopies.firstLinkSession(owner, plan.player) else null,
                             )
-                            rememberReturn(saves)
+                            if (saves != null) rememberReturn(saves)
                             noteRunning(id, title, game.platformId, plan.player, playerIntent, installedIntent, saves, activityGrant)
                         }
                     } else if (launchCurrent(generation)) {
@@ -2164,8 +2207,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             ?.takeIf { it != playerIntent }?.toStartIntent(foldcade.rommFolderAuthority) ?: intent
         val pkg = started.component?.packageName ?: return
         if (pkg == packageName) return
+        val confirmedGrant = activityGrant?.takeIf { it.heldByPlayer(this) == true }
         if (player !is ApkMoonlightPlayer && !resumable(packageManager.getLaunchIntentForPackage(pkg)?.component?.className, started.component?.className, launchFlags)) {
-            foldcade.runningGames.noteHolding(pkg)
+            foldcade.runningGames.noteHolding(pkg, activityGrant = confirmedGrant)
             return
         }
         // Where the game landed, which may not be where it was asked for when that screen was busy.
@@ -2179,7 +2223,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             player.occupiesBothDisplays, System.currentTimeMillis(), saves, resumeStart,
             movesBetweenScreens = movesBetweenScreens, saveFolderKey = player.saveFolderId(), player = player,
             replacesInPlayer = LaunchFlag.ReplaceRunning in launchFlags,
-            activityGrant = activityGrant?.takeIf { it.heldByPlayer(this) == true }))
+            activityGrant = confirmedGrant))
     }
 
     private fun forgetClosedGameActivities(returned: RunningGame?) {
@@ -2191,6 +2235,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 delay(RESUME_CHECK_MS)
                 if (foldcade.runningGames.forPackage(packageName)?.activityGrant == grant && grant.heldByPlayer(this@FoldcadeHomeActivity) == false) {
                     foldcade.runningGames.forget(packageName)
+                    foldcade.storageHub.refresh()
                 }
             }
         }
@@ -2545,33 +2590,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * launch until the copy is gone.
      */
     private fun removeDownload(gameId: String?) {
-        if (foldcade.launchWork.active) return
         val game = foldcade.shell.downloadFor(gameId) ?: return
-        val libraryId = game.backendId
-        val homeId = homeGameId(libraryId, game.remoteKey)
-        if (foldcade.store.session.runs(homeId) || foldcade.store.session.runs(foldcade.shell.tileOf(homeId))) return
-        // A game still open in its player behind Home is reading that copy too.
-        if (foldcade.shell.isRunning(homeId)) return
-        if (!foldcade.shell.beginRemove(libraryId, game.remoteKey)) return
         foldcade.scope.launch {
-            var removed = false
-            try {
-                foldcade.plugins.removeLocal(libraryId, game)
-                removed = true
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (fatal: VirtualMachineError) {
-                throw fatal
-            } catch (_: Exception) {
-                Unit
-            } finally {
-                // In one step, so a press in between never launches a copy that is gone.
-                withContext(NonCancellable + Dispatchers.Main.immediate) {
-                    if (removed) foldcade.shell.noteOffDevice(libraryId, game.remoteKey)
-                    foldcade.shell.endRemove(libraryId, game.remoteKey)
-                }
+            if (foldcade.removeDownloadCopy(game) == DownloadRemoval.Refused()) {
+                withContext(Dispatchers.Main.immediate) { showDeleteFailed(game.label) }
             }
-            if (!removed) withContext(Dispatchers.Main.immediate) { showDeleteFailed(game.label) }
         }
     }
 
@@ -2589,21 +2612,41 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         )
     }
 
-    private fun showDownloadFailed(title: String) {
+    private fun showDownloadFailed(title: String, noSpace: Boolean = false) {
         foldcade.shell.showDialog(
             DialogState(
                 kind = DialogKind.Ok,
                 title = "${Copy.downloadFailed} $title",
-                body = Copy.downloadFailedBody,
-                buttons = listOf(DialogButton.Ok),
+                body = if (noSpace) StorageCopy.noSpace else Copy.downloadFailedBody,
+                buttons = if (noSpace) listOf(DialogButton.Storage, DialogButton.Ok) else listOf(DialogButton.Ok),
                 index = 0,
-                safeIndex = 0,
+                safeIndex = if (noSpace) 1 else 0,
                 screen = hostScreen(),
             ),
         )
     }
 
-    private fun showSaveNotPlaced(title: String, pending: PendingBackendLaunch? = null, needsEdenUser: Boolean = false, incompatible: Boolean = false, protection: SaveProtectionStop? = null) {
+    private fun showSaveNotPlaced(
+        title: String, pending: PendingBackendLaunch? = null, needsEdenUser: Boolean = false, incompatible: Boolean = false,
+        protection: SaveProtectionStop? = null, storageRestore: StorageRestoreStop? = null,
+    ) {
+        if (storageRestore != null) {
+            val problem = storageRestore.problem
+            val dialog = when (problem) {
+                StorageRestoreProblem.Unavailable -> app.foldcade.language.storageSaveRestoreDialog(hostScreen())
+                is StorageRestoreProblem.NoHead -> app.foldcade.language.storageSaveMissingDialog(hostScreen())
+                is StorageRestoreProblem.MissingOwner -> app.foldcade.language.storageSaveUnlinkedDialog(hostScreen())
+                is StorageRestoreProblem.CannotPlace -> app.foldcade.language.storageSaveCannotPlaceDialog(hostScreen(), problem.due != null)
+                is StorageRestoreProblem.DifferentPlayer -> {
+                    val due = problem.due
+                    val name = foldcade.plugins.player(due.playerId)?.displayName ?: due.playerName ?: due.playerId
+                    app.foldcade.language.storageSaveWrongPlayerDialog(hostScreen(), name)
+                }
+            }
+            foldcade.shell.showDialog(dialog)
+            if (pending != null) foldcade.hostedAsk = HostedAsk(pending.playerId, pending, problem)
+            return
+        }
         if (protection != null) {
             val style = foldcade.deviceStatus.status.value.dateStyle
             val dialog = foldcade.shell.showSaveProtection(protection.incident, pending != null, style = style) ?: return
@@ -2688,7 +2731,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * [route]'s saves into the player's folder, see [LaunchSaves.prepare]. One save flow
      * runs at a time, so a second launch or a return read-back waits rather than racing this one.
      */
-    private suspend fun prepareSaves(route: GameRoute, player: Player, local: LaunchTarget, declinedFor: String?, resolvedPackage: String?): PreparedLaunch =
+    private suspend fun prepareSaves(
+        route: GameRoute, player: Player, local: LaunchTarget, declinedFor: String?, resolvedPackage: String?,
+        retryStorageRestore: Boolean = false,
+    ): PreparedLaunch =
         foldcade.saveFlow.withLock {
             var launchReading: app.foldcade.language.ProbeSnapshot? = null
             LaunchSaves(
@@ -2721,6 +2767,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         ?.also { foldcade.publishSaveGate(player, null) }
                 },
                 onHeadPlaced = foldcade.saveIncidentCopies::headPlaced,
+                storageRestoreDue = foldcade.store::storageSaveRestore,
+                clearStorageRestore = foldcade.store::clearStorageSaveRestore,
+                storageRestoreProgress = { restoring ->
+                    withContext(Dispatchers.Main.immediate) { foldcade.shell.noteStorageSaveRestoring(route.play, restoring) }
+                },
                 firmwareAvailable = { picked, game, target -> foldcade.playerFirmware.canPlace(picked, game, foldcade.playerSaveFolder(picked), target) },
                 awaitLoad = { foldcade.store.setSaveAwaitsLoad(it, true) },
                 onSpots = { game, picked, spots ->
@@ -2729,7 +2780,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     withContext(Dispatchers.Main.immediate) { foldcade.shell.noteSaveReachable(game, picked.id, reachable, issue) }
                 },
             )
-                .prepare(route, player, local, syncing = saveSyncForLaunch(player, declinedFor)).also { prepared ->
+                .prepare(route, player, local, syncing = saveSyncForLaunch(player, declinedFor), retryStorageRestore = retryStorageRestore).also { prepared ->
                     foldcade.refreshSaveReceipt(prepared.owner ?: route.saves, player, prepared.spots)
                 }
         }
@@ -2866,7 +2917,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private suspend fun startPlayer(
         game: ShelfGame,
         ready: PlayerLaunch.Ready,
-        apiGame: Game,
+        saveOwner: Game,
         player: Player,
         generation: Int,
         spots: List<SaveSpot>,
@@ -2874,6 +2925,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         baseline: app.foldcade.language.ProbeSnapshot? = null,
         saveReadUri: String? = null,
         edenSession: EdenSaveSession? = null,
+        storageRestoreSkipped: Boolean = false,
     ) {
         foldcade.music.onExternalLaunch()
         val assignment = displays.assignment(foldcade.store.session.defaultDisplayIsTop)
@@ -2903,7 +2955,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         try {
             val intent = foldcade.startIntent(player, ready.intent).withApkPluginDisplays(assignment.topDisplayId, assignment.bottomDisplayId)
             val start = intent.toAndroidIntent(foldcade.rommFolderAuthority)
-            val activityGrant = markGameActivity(start)
+            val activityGrant = markGameActivity(start, player)
             val startedAt = System.currentTimeMillis()
             foldcade.externalPlay.open(foldcade.plays, game.id, game.title, displayId, intent.packageName) {
                 val options = ActivityOptions.makeBasic().apply { launchDisplayId = displayId }
@@ -2923,11 +2975,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             foldcade.noteExternalPlayerOpened()
             foldcade.notePlayScreen()
             if (game.libraryId != null) {
-                val saves = LibraryReturn(game.libraryId, apiGame, player, spots, saveReadUri, baseline, !syncing,
-                    preserveAsBackup = !syncing && foldcade.saveIncidentCopies.beginUnprotected(apiGame, player),
+                val saves = if (storageRestoreSkipped) null else LibraryReturn(saveOwner.backendId, saveOwner, player, spots, saveReadUri, baseline, !syncing,
+                    preserveAsBackup = !syncing && foldcade.saveIncidentCopies.beginUnprotected(saveOwner, player),
                     sessionStartedAtMillis = startedAt, edenSession = edenSession,
-                    firstLink = if (!syncing) foldcade.saveIncidentCopies.firstLinkSession(apiGame, player) else null)
-                rememberReturn(saves)
+                    firstLink = if (!syncing) foldcade.saveIncidentCopies.firstLinkSession(saveOwner, player) else null)
+                if (saves != null) rememberReturn(saves)
                 noteRunning(game.id, game.title, game.platformId, player, intent, start, saves, activityGrant)
             }
             game.platformId?.let { platform -> foldcade.notePlayerChoiceLaunch(game.id, platform, foldcade.playerResolution(game.id, platform).copy(player = player)) }
@@ -3120,6 +3172,33 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
+    private fun retryStorageLaunch(pending: PendingBackendLaunch, retryStorageRestore: Boolean = false) {
+        launchScreen = pending.screen
+        launchBackendGame(pending.title, pending.platformId, pending.route, fresh = pending.fresh, retryStorageRestore = retryStorageRestore)
+    }
+
+    private fun continueStorageLaunch(pending: PendingBackendLaunch, problem: StorageRestoreProblem, button: DialogButton) {
+        val generation = beginLaunch(pending.route.tileId)
+        foldcade.launchWork.job = foldcade.scope.launch {
+            val stopped = try {
+                foldcade.saveFlow.withLock { foldcade.store.answerStorageSaveRestore(problem, button) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w("Foldcade", "Could not record the Storage save restore choice", failure)
+                StorageRestoreProblem.CannotPlace()
+            }
+            withContext(Dispatchers.Main.immediate) {
+                if (!launchCurrent(generation)) return@withContext
+                foldcade.launchWork.job = null
+                if (stopped == null) {
+                    foldcade.shell.noteStorageSaveSyncChanged()
+                    retryStorageLaunch(pending)
+                } else showSaveNotPlaced(pending.title, pending, storageRestore = StorageRestoreStop(problem = stopped))
+            }
+        }
+    }
+
     private fun onDialog(effect: Effect.DialogChoice) {
         if (effect.kind == DialogKind.ThorSetup || effect.kind == DialogKind.RestoreThorSetup) {
             val playerId = effect.subject ?: return
@@ -3147,6 +3226,18 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     foldcade.saveProtection.close(incident.id)
                     foldcade.refreshSaveProtection()
                     withContext(Dispatchers.Main.immediate) { foldcade.shell.closeSaveFix() }
+                }
+            }
+            DialogKind.StorageSaveRestore -> {
+                val ask = foldcade.hostedAsk
+                foldcade.hostedAsk = null
+                cancelLaunches()
+                val pending = ask?.pending ?: return
+                when (effect.button) {
+                    DialogButton.TryAgain -> retryStorageLaunch(pending, retryStorageRestore = true)
+                    DialogButton.StartWithoutIt, DialogButton.PlayWithoutSaveSync ->
+                        ask.storageRestore?.let { continueStorageLaunch(pending, it, effect.button) }
+                    else -> Unit
                 }
             }
             DialogKind.SaveProtection -> when (effect.button) {
@@ -3207,6 +3298,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             DialogKind.Ok -> {
                 cancelLaunches()
                 if (effect.button == DialogButton.Wifi) dispatch(Effect.OpenAndroidSetting(AndroidSetting.Wifi))
+                if (effect.button == DialogButton.Storage) foldcade.shell.openStoragePage(StorageTab.Games)
             }
             DialogKind.ReLogin -> if (effect.button == DialogButton.SignInRomm) {
                 foldcade.shell.openRommRecovery()
@@ -3669,10 +3761,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     }
                     if (closed) {
                         delay(CLOSE_SETTLE_MS)
-                        for (stored in foldcade.store.pendingSaveReturns()) {
-                            val pending = decodeLibraryReturn(stored, foldcade.plugins::player) ?: continue
-                            if (name in pending.player.packageNames) reconcileLocked(pending)
-                        }
+                        reconcileClosedPlayerReturns(name, foldcade.store, foldcade.plugins::player, ::reconcileLocked)
                     }
                 }
             } finally {
@@ -4588,7 +4677,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             target, owner.label, player?.displayName ?: app.foldcade.language.SavePickerCopy.unknown,
             health, ownSlots = player?.saveDeclarations(owner).orEmpty().map { it.slot },
             deviceName = app.foldcade.language.SavePickerCopy.thisDeviceName(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty()),
-            loading = onRomm, message = message, onRomm = onRomm,
+            loading = onRomm, message = message, onRomm = onRomm, canPlay = player != null,
         ).let { it.copy(route = foldcade.shell.savePickerRoute(target, foldcade.shell.savePickerHealth(target))).settled() })
         if (onRomm) loadSavePicker(target)
         return true
@@ -4659,11 +4748,16 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         loadSavePicker(target)
     }
 
-    private fun changeServerSave(target: app.foldcade.language.SavePickerTarget, saveId: String?, destination: app.foldcade.language.SaveDestination? = null) {
+    private fun changeServerSave(target: app.foldcade.language.SavePickerTarget, saveId: String?,
+        destination: app.foldcade.language.SaveDestination? = null, resumeStorageSync: Boolean = false) {
         val request = foldcade.savePickerRequest?.takeIf { it.target == target } ?: return
-        if (foldcade.shell.model.savePicker?.target != target) return
+        val page = foldcade.shell.model.savePicker?.takeIf { it.target == target } ?: return
+        if (resumeStorageSync && !page.canResumeStorageSync) {
+            foldcade.shell.updateSavePicker(target) { it.copy(busy = false) }
+            return
+        }
         val incident = request.player?.let { player -> foldcade.saveProtection.incidents().firstOrNull { it.gatesLaunch(player, request.owner) } }
-        if (saveId != null && incident != null) {
+        if ((saveId != null || resumeStorageSync) && incident != null) {
             foldcade.shell.updateSavePicker(target) { it.copy(busy = false, confirmation = null) }
             openSaveFix(incident.id)
             return
@@ -4674,13 +4768,16 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             return
         }
         val installedPlayer = request.player?.takeIf { it.packageNames.any(::packageInstalled) }
-        val needsPlayer = saveId != null && (destination == null || request.player?.saveDeclarations(request.owner).orEmpty().any { it.slot == destination.slot })
+        val needsPlayer = resumeStorageSync ||
+            saveId != null && (destination == null || request.player?.saveDeclarations(request.owner).orEmpty().any { it.slot == destination.slot })
         if (needsPlayer && installedPlayer == null) {
             foldcade.shell.updateSavePicker(target) { it.copy(busy = false, message = app.foldcade.language.SavePickerCopy.installFirst) }
             return
         }
         foldcade.scope.launch {
             var success = false
+            var resumedStorageSync = false
+            var storagePickFailed = false
             var failure = app.foldcade.language.SavePickerCopy.failed
             try {
                 foldcade.saveFlow.withLock {
@@ -4695,7 +4792,17 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             access
                         }
                     }
-                    ServerSaveFlow(foldcade.playerSaves, foldcade.plugins, foldcade.store::saveAwaitsLoad,
+                    val flow = ServerSaveFlow(foldcade.playerSaves, foldcade.plugins, foldcade.store::saveAwaitsLoad,
+                        storageRestoreDue = foldcade.store::storageSaveRestore,
+                        clearStorageRestore = { due ->
+                            if (foldcade.store.clearStorageSaveRestore(due) && due.withoutSync) {
+                                resumedStorageSync = true
+                                withContext(Dispatchers.Main.immediate) {
+                                    if (resumeStorageSync) foldcade.shell.setSaveDestination(request.owner, app.foldcade.language.OffDeviceFact.Unknown)
+                                    foldcade.shell.noteStorageSaveSyncChanged()
+                                }
+                            }
+                        },
                         preserveOutside = foldcade.saveIncidentCopies::preserveBeforeLaunch,
                         protectionGate = { player, game, local ->
                             if (player is Aps3ePlayer || player is DolphinPlayer) withContext(Dispatchers.IO) {
@@ -4720,7 +4827,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             }
                         },
                         awaitLoad = foldcade.store::setSaveAwaitsLoad)
-                        .perform(request.copy(player = installedPlayer), saveId, destination, eden)
+                    val current = request.copy(player = installedPlayer)
+                    if (resumeStorageSync) flow.resumeStorageSync(current, eden)
+                    else flow.perform(current, saveId, destination, eden)
                 }
                 success = true
             } catch (cancelled: CancellationException) {
@@ -4729,18 +4838,30 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 withContext(Dispatchers.Main.immediate) { openSaveFix(stop.incident.id) }
             } catch (error: Exception) {
                 failure = serverSaveFailure(error)
+                storagePickFailed = page.needsRommSaveChoice && error is StorageSavePickNotPlaced
             } finally {
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
-                    foldcade.shell.updateSavePicker(target) { it.copy(busy = false, copying = null,
-                        message = if (success) { if (saveId == null) app.foldcade.language.SavePickerCopy.synced else app.foldcade.language.SavePickerCopy.copied } else failure) }
+                    foldcade.shell.updateSavePicker(target) { current ->
+                        val message = when {
+                            !success -> failure
+                            resumeStorageSync -> if (current.onRomm) app.foldcade.language.SavePickerCopy.resumeNextPlay else app.foldcade.language.SavePickerCopy.resumeAfterLink
+                            saveId == null -> app.foldcade.language.SavePickerCopy.synced
+                            else -> app.foldcade.language.SavePickerCopy.copied
+                        }
+                        current.copy(busy = false, copying = null, message = message,
+                            storagePickFailed = current.storagePickFailed || storagePickFailed,
+                            index = if (storagePickFailed) 0 else current.index).settled()
+                    }
                 }
             }
             withContext(Dispatchers.Main.immediate) {
                 if (success && saveId != null && destination == null && !isDestroyed && !isFinishing && foldcade.shell.model.savePicker?.target == target) {
                     foldcade.shell.presentSavePicker(null)
                     launchScreen = foldcade.runningOn(target.gameId)?.panel ?: foldcade.shell.model.playScreen().panel()
-                    launchBackendGame(request.owner.label, request.route.play.platformId, request.route, fresh = true)
-                } else if (success) loadSavePicker(target)
+                    // The picked save belongs to this copy. Another copy on the tile may have its own head.
+                    val route = if (resumedStorageSync) request.route.copy(saves = request.owner, servers = listOf(request.owner)) else request.route
+                    launchBackendGame(request.owner.label, route.play.platformId, route, fresh = true)
+                } else if (success && !resumeStorageSync) loadSavePicker(target)
             }
         }
     }
@@ -4846,19 +4967,21 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     /** The caller holds saveFlow, including any shutdown settling time before this read. */
     private suspend fun reconcileLocked(pending: LibraryReturn): Boolean {
-        return try {
-            // Keep upload, lock and retry time out of the launch's minimum session duration.
-            val endedAtMillis = pending.sessionEndedAtMillis ?: System.currentTimeMillis()
-            foldcade.store.setPendingSaveReturn(pending.storeKey, pending.copy(sessionEndedAtMillis = endedAtMillis).encode())
+        var quarantined = false
+        val done = reconcilePendingSaveReturn(foldcade.store, pending, unreachable = { issue ->
+            withContext(Dispatchers.Main.immediate) {
+                foldcade.shell.noteSaveReachable(pending.game, pending.player.id, false, issue)
+            }
+        }) { pending ->
+            val endedAtMillis = checkNotNull(pending.sessionEndedAtMillis)
             val saves = foldcade.playerSaves
             val eden = (pending.player as? EdenPlayer)?.let { player -> planEdenReturn(saves, pending, player) }
             if (eden?.backupOnly == true) {
-                foldcade.store.setPendingSaveReturn(pending.storeKey, pending.copy(sessionEndedAtMillis = endedAtMillis, preserveAsBackup = true).encode())
+                foldcade.store.setPendingSaveReturn(pending.storeKey, pending.copy(preserveAsBackup = true).encode())
                 foldcade.saveIncidentCopies.preserveEdenReturn(pending, eden)
                 foldcade.refreshSaveProtection(pending.player, flowHeld = true)
                 foldcade.refreshSaveReceipt(pending.game, pending.player, emptyList())
-                foldcade.store.setPendingSaveReturn(pending.storeKey, null)
-                return true
+                return@reconcilePendingSaveReturn true
             }
             val legacyBackup = foldcade.saveIncidentCopies.preserveUnsupportedRetroArchReturn(pending)
             // Read the card again, and do not set one up: the player has just been holding it.
@@ -4894,7 +5017,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { Unit }
             if (pending.player is RetroArchPlayer || pending.player is DolphinPlayer || pending.player.probesContentSaves) try {
                 foldcade.saveProbes.captureReturn(pending.player, pending.game, probeTarget, pending.baseline, after, backupOnly)
-            } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { return false }
+            } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { return@reconcilePendingSaveReturn false }
             foldcade.saveProbes.stageDuckStationReturn(pending.player, pending.game, spots, pending.sessionStartedAtMillis, endedAtMillis,
                 startedByFoldcade = pending.startedByFoldcade)
             val preserved = try {
@@ -4913,7 +5036,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (_: Exception) {
                 // Keep both the return record and the durable per-game latch. A later launch must stage it before placement.
-                return false
+                return@reconcilePendingSaveReturn false
             }
             val regressionContext = returnRegressionContext(pending.baseline, after, pending.player is HostedSaveFolder,
                 null, null, // Eden profile changes are handled by the frozen Backup-only return above.
@@ -4925,7 +5048,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     foldcade.saveRegression.capture(pending.libraryId, pending.game, pending.player, spots)
                 else -> saves.changedSince(pending.libraryId, pending.game, pending.player, spots) to null
             }
-            val quarantined = returned?.let {
+            quarantined = returned?.let {
                 foldcade.saveRegression.quarantine(subject.copy(edenContext = eden?.context?.repairKey()), pending.player, it, root, regressionContext)
             } == true
             if (!preserved && !quarantined) {
@@ -4961,23 +5084,16 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { Unit }
             foldcade.refreshSaveProtection(pending.player, flowHeld = true)
             foldcade.refreshSaveReceipt(pending.game, pending.player, spots)
-            foldcade.store.setPendingSaveReturn(pending.storeKey, null)
-            if (quarantined) foldcade.resumeSaveRepairs()
             true
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (fatal: VirtualMachineError) {
-            throw fatal
-        } catch (_: Exception) {
-            // Keep the pending record so the next return or process retries it.
-            false
         }
+        if (done && quarantined) foldcade.resumeSaveRepairs()
+        return done
     }
 
 }
 
 /** The player [askHostedSaves] asked about, and the library launch [pending] on the answer, if any. */
-internal class HostedAsk(val playerId: String, val pending: PendingBackendLaunch?)
+internal class HostedAsk(val playerId: String, val pending: PendingBackendLaunch?, val storageRestore: StorageRestoreProblem? = null)
 
 /**
  * Firmware download progress on one game's tile, the same pulse and fraction a game download uses.
@@ -5119,29 +5235,75 @@ internal data class LibraryReturn(
     val firstLink: FirstLinkSession? = null,
 )
 
+/** Close can recover a task's saved return even after the original Home process is gone. */
+internal suspend fun reconcileClosedPlayerReturns(
+    packageName: String, store: SessionStore, player: (String) -> Player?, reconcile: suspend (LibraryReturn) -> Boolean,
+) {
+    for (stored in store.pendingSaveReturns()) {
+        val pending = decodeLibraryReturn(stored, player) ?: continue
+        if (packageName in pending.player.packageNames) reconcile(pending)
+    }
+}
+
+/** Keep the pending record until the return completes. An unresolvable spot must also clear the all-clear on Home. */
+internal suspend fun reconcilePendingSaveReturn(
+    store: SessionStore, pending: LibraryReturn, unreachable: suspend (SpotFact.Unresolved) -> Unit,
+    reconcile: suspend (LibraryReturn) -> Boolean,
+): Boolean = try {
+    // Keep upload, lock and retry time out of the launch's minimum session duration.
+    val returned = pending.copy(sessionEndedAtMillis = pending.sessionEndedAtMillis ?: System.currentTimeMillis())
+    store.setPendingSaveReturn(pending.storeKey, returned.encode())
+    reconcile(returned).also { done -> if (done) store.setPendingSaveReturn(pending.storeKey, null) }
+} catch (_: ReturnSpotUnavailable) {
+    unreachable(SpotFact.Unresolved(SpotIssue.Unreadable, "Make the original game file available to finish syncing this save."))
+    false
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    false
+}
+
+private class ReturnSpotUnavailable : SaveNotPlaced()
+
 /**
- * The spots to read back. Eden is resolved against its frozen profile in [planEdenReturn].
- * A player whose spots at launch came from a search is looked up again.
- * The card is left as it is, and that look wins when it finds
- * any. The spots stored at launch remain when that look finds nothing, so a game
- * file that cannot be read just now does not drop the saves. Other players keep
- * launch-time spots, except for known unsupported RetroArch formats in old records.
+ * Reads the launch spots unless the player needs a fresh lookup. A persisted
+ * filtered spot can only be read after restoring its filter.
  */
 internal fun returnSpots(saves: PlayerSaves, pending: LibraryReturn): List<SaveSpot> {
     if (unsupportedRetroArchReturn(saves, pending)) return emptyList()
+    val stored = pending.spots
     // Slot A / VFS config can change during play. A cached launch spot still points to the old card.
-    if (pending.player is DolphinPlayer || pending.player is Aps3ePlayer) {
-        val uri = pending.targetUri ?: return emptyList()
-        return saves.spots(pending.player, pending.game, LaunchTarget.ContentUri(uri), forLaunch = false)
+    val refreshProvider = pending.player is DolphinPlayer || pending.player is Aps3ePlayer
+    val restoreFilters = stored.any { it.missingFilter }
+    if (!refreshProvider && !restoreFilters && !pending.unprotectedSession && stored.none { it.search != null }) return stored
+    val uri = pending.targetUri
+    if (uri == null) {
+        if (refreshProvider) return emptyList()
+        if (restoreFilters) throw ReturnSpotUnavailable()
+        return stored
     }
-    val uri = pending.targetUri ?: return pending.spots
-    if (!pending.unprotectedSession && pending.spots.none { it.search != null }) return pending.spots
     val fresh = try {
         saves.spots(pending.player, pending.game, LaunchTarget.ContentUri(uri), forLaunch = false)
-    } catch (_: Exception) {
-        return pending.spots
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        if (restoreFilters && !refreshProvider) throw ReturnSpotUnavailable().apply { initCause(failure) }
+        if (refreshProvider) throw failure
+        return stored
     }
-    return fresh.ifEmpty { pending.spots }
+    val safe = fresh.filter { spot -> spot.filter != null || stored.none { it.slot == spot.slot && it.requiresFilter } }
+    // An unreadable provider spot follows the usual backup fence before a later placement.
+    if (refreshProvider) return safe
+    // Throwing keeps this return pending so an unreadable game file can be retried.
+    if (restoreFilters) return stored.map { spot ->
+        if (!spot.missingFilter) return@map spot
+        val filter = safe.singleOrNull {
+            it.slot == spot.slot && it.fileName == spot.fileName && it.folders == spot.folders && it.search == spot.search
+        }?.filter ?: throw ReturnSpotUnavailable()
+        // Restore the selection for the same game, keeping the folder used for this session.
+        spot.copy(filter = filter)
+    }
+    return safe.ifEmpty { stored }
 }
 
 internal fun unsupportedRetroArchReturn(saves: PlayerSaves, pending: LibraryReturn): Boolean {
@@ -5185,6 +5347,7 @@ internal fun LibraryReturn.encode(): String = JSONObject().apply {
                     put("slot", spot.slot)
                     put("folder", spot.folderUri)
                     put("file", spot.fileName)
+                    if (spot.requiresFilter || spot.filter != null) put("requiresFilter", true)
                     if (spot.folders.isNotEmpty()) {
                         put("parts", JSONArray(spot.folders.map { part ->
                             JSONObject().apply {
@@ -5242,7 +5405,14 @@ private fun decodeLibraryReturn(json: JSONObject, player: Player): LibraryReturn
             val search = spot.optJSONObject("search")?.let {
                 SaveFolderSearch(it.getString("parent"), it.getString("contains"))
             }
-            SaveSpot(spot.getString("slot"), spot.getString("folder"), spot.getString("file"), folders, search)
+            // Early records omitted the marker. These adapters already filtered their folder spots.
+            val requiresFilter = spot.optBoolean("requiresFilter") || when (player) {
+                is ExPlusPlayer, is DolphinPlayer -> folders.isNotEmpty()
+                is PpssppPlayer -> search != null
+                else -> false
+            }
+            SaveSpot(spot.getString("slot"), spot.getString("folder"), spot.getString("file"), folders, search,
+                requiresFilter = requiresFilter)
         },
         targetUri = json.optString("target", "").takeIf { it.isNotEmpty() },
         baseline = json.optJSONObject("baseline")?.let { runCatching { snapshotFromJson(it) }.getOrNull() },

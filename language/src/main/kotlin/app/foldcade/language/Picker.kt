@@ -94,6 +94,7 @@ enum class DialogKind {
     ClosePlayer,
     SaveFolder,
     SaveProtection,
+    StorageSaveRestore,
     SaveFolderFine,
     FirmwareFolder,
 
@@ -185,6 +186,7 @@ enum class DialogButton {
     ContinueGrant,
     Allow,
     Ok,
+    Storage,
     CloseIt,
     ContinueFix,
     ForgetKey,
@@ -197,6 +199,8 @@ enum class DialogButton {
     /** Opens the player [DialogState.subject] names. */
     OpenPlayer,
     TryAgain,
+    StartWithoutIt,
+    PlayWithoutSaveSync,
     ExportPlay,
     ImportPlay,
     PlayHistory,
@@ -251,6 +255,7 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.ContinueGrant -> Copy.continueGrant
     DialogButton.Allow -> Copy.allowUsage
     DialogButton.Ok -> Copy.ok
+    DialogButton.Storage -> StorageCopy.title
     DialogButton.CloseIt -> Copy.closeIt
     DialogButton.ContinueFix -> Copy.continueGrant
     DialogButton.ForgetKey -> Copy.forgetKey
@@ -261,6 +266,8 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.ForgetHost -> Copy.forgetHost
     DialogButton.OpenPlayer -> openPlayerLabel(subject)
     DialogButton.TryAgain -> Copy.tryAgain
+    DialogButton.StartWithoutIt -> "Start without it"
+    DialogButton.PlayWithoutSaveSync -> "Play on this device"
     DialogButton.ExportPlay -> PlayCopy.export
     DialogButton.ImportPlay -> PlayCopy.import
     DialogButton.PlayHistory -> PlayCopy.history
@@ -682,7 +689,52 @@ fun retroArchCoresFirstDialog(screen: HostScreen, systems: List<String>): Dialog
         holdsLaunch = false,
     )
 
-/** An unplaced save stops the launch; unresolved save destinations offer an explicit per-launch opt-out. */
+/** A restore due holds the launch until the save is placed or the player decides how to continue. */
+fun storageSaveRestoreDialog(screen: HostScreen): DialogState = DialogState(
+    kind = DialogKind.StorageSaveRestore,
+    title = "Your save is on RomM",
+    body = "Check your Wi-Fi and RomM sign-in, then try again.",
+    buttons = listOf(DialogButton.TryAgain, DialogButton.NotNow),
+    index = 0,
+    safeIndex = 1,
+    screen = screen,
+    holdsLaunch = true,
+)
+
+fun storageSaveMissingDialog(screen: HostScreen): DialogState = storageSaveRestoreDialog(screen).copy(
+    title = "No save on RomM",
+    body = "RomM no longer has a save for this game.",
+    buttons = listOf(DialogButton.StartWithoutIt, DialogButton.NotNow),
+    // Starting without it drops the restore for good, so it is never a reflex press.
+    index = 1,
+)
+
+fun storageSaveWrongPlayerDialog(screen: HostScreen, player: String): DialogState = storageSaveRestoreDialog(screen).copy(
+    title = "Your save is for $player",
+    body = "Switch this game back to $player to bring it back.",
+    buttons = listOf(DialogButton.NotNow),
+    safeIndex = 0,
+)
+
+fun storageSaveUnlinkedDialog(screen: HostScreen): DialogState = storageSaveRestoreDialog(screen).copy(
+    title = "This game lost its RomM link",
+    body = "Your save is still on RomM, but Foldcade can’t find the game it belongs to. You can play on this device. " +
+        "Open Saves to turn syncing back on.",
+    buttons = listOf(DialogButton.PlayWithoutSaveSync, DialogButton.NotNow),
+    index = 1,
+)
+
+fun storageSaveCannotPlaceDialog(screen: HostScreen, canPlayWithoutSync: Boolean): DialogState = storageSaveRestoreDialog(screen).copy(
+    title = "Couldn’t put your save back",
+    body = if (canPlayWithoutSync) "Your save is still on RomM, but Foldcade couldn’t put it in this emulator’s save folder. " +
+        "You can play on this device. Open Saves to turn syncing back on."
+        else "Foldcade couldn’t check which save to put back. Your save is still on RomM.",
+    buttons = if (canPlayWithoutSync) listOf(DialogButton.TryAgain, DialogButton.PlayWithoutSaveSync, DialogButton.NotNow)
+        else listOf(DialogButton.TryAgain, DialogButton.NotNow),
+    safeIndex = if (canPlayWithoutSync) 2 else 1,
+    index = if (canPlayWithoutSync) 2 else 1,
+)
+
 fun saveNotPlacedDialog(title: String, screen: HostScreen, playAnyway: Boolean = false, needsEdenUser: Boolean = false, incompatible: Boolean = false): DialogState = DialogState(
     kind = if (playAnyway) DialogKind.EdenSaveHold else DialogKind.Ok,
     title = "${Copy.saveNotPlaced} $title",
@@ -932,6 +984,8 @@ sealed interface Row {
     data object FindGames : Row
 
     /** Opens Set up saves, which walks every emulator's remaining step. */
+    data object Storage : Row
+    data class StorageDelete(val ids: Set<String>) : Row
     data object SaveSetup : Row
     /** Settings › System › Layout: which screen has the grid, which the hero, or the grid alone on top. */
     data object ScreenLayout : Row
@@ -1736,6 +1790,8 @@ fun rowText(row: Row, model: PickerModel): RowText = when (row) {
     Row.FindSaves -> RowText(SettingsCopy.findSaves, if (model.allFilesGranted) SettingsCopy.accessAllowed else SettingsCopy.accessAsk)
     Row.FindGames -> RowText(FoundFolderCopy.autoFindGames, if (model.allFilesGranted) SettingsCopy.accessAllowed else SettingsCopy.accessAsk)
     // How many emulators still wait, in the attention colour, until every one syncs.
+    is Row.StorageDelete -> RowText(StorageCopy.hold(0, 0))
+    Row.Storage -> RowText(StorageCopy.title, model.storageInternal?.let { StorageCopy.free(it.freeBytes) })
     Row.SaveSetup -> RowText(SaveSetupCopy.title, savesDue(model).size.takeIf { it > 0 }?.let(SaveSetupCopy::toGo)
         ?: model.savesOnlyHere.takeIf { it > 0 }?.let(SaveSetupCopy::onlyOnThisDevice))
     Row.ScreenLayout -> RowText(ScreenCopy.layout, layoutLabel(model.layout))
@@ -1934,10 +1990,14 @@ fun displayOrder(model: PickerModel): List<Int> {
 }
 
 sealed interface Effect {
+    data class DeleteStorage(val ids: Set<String>) : Effect
+    data class StorageAppInfo(val packageName: String) : Effect
+    data object StorageUsageAccess : Effect
     data class OpenSaves(val gameId: String) : Effect
     data class LoadSavePicker(val target: SavePickerTarget) : Effect
     data class FixSavePicker(val target: SavePickerTarget) : Effect
     data class SyncSavePicker(val target: SavePickerTarget) : Effect
+    data class ResumeStorageSaveSync(val target: SavePickerTarget) : Effect
     /** Y › Saves' route: play [target]'s game with [choice] from now on, then show its saves again. */
     data class UseSavePlayer(val target: SavePickerTarget, val choice: PlayerChoice) : Effect
     data class PlayPickedSave(val target: SavePickerTarget, val saveId: String) : Effect
@@ -2331,6 +2391,8 @@ data class PickerModel(
     val savePicker: SavePickerState? = null,
     /** Set up saves. Null while it is closed. */
     val saveSetup: SaveSetupPage? = null,
+    val storage: StoragePage? = null,
+    val storageInternal: StorageCapacity? = null,
     val saveFix: SaveFixPage? = null,
     val saveIncidents: List<SaveIncident> = emptyList(),
     /** Played games whose saves stay on this device with no way to RomM from here ([savesOnlyHere]). */
@@ -2385,7 +2447,7 @@ fun reduce(
     if (dialog != null) {
         // Asks that open by themselves, or under a held press, take only a fresh one.
         if (dialog.kind in setOf(DialogKind.Backup, DialogKind.RestoreBackup, DialogKind.BackupDone, DialogKind.PlayHistory, DialogKind.RommSignOut,
-                DialogKind.SaveFolderFine, DialogKind.SaveProtection, DialogKind.AddGames, DialogKind.FindGames, DialogKind.RetroArchCores, DialogKind.ThorSetup, DialogKind.RestoreThorSetup) && repeatCount > 0 &&
+                DialogKind.SaveFolderFine, DialogKind.SaveProtection, DialogKind.StorageSaveRestore, DialogKind.AddGames, DialogKind.FindGames, DialogKind.RetroArchCores, DialogKind.ThorSetup, DialogKind.RestoreThorSetup) && repeatCount > 0 &&
             meaning in setOf(Meaning.Activate, Meaning.ActivateBottom, Meaning.Back, Meaning.Dismiss)) return coerced to null
         if (dialog.kind == DialogKind.CloseGame && repeatCount > 0 &&
             (meaning == Meaning.Activate || meaning == Meaning.ActivateBottom)) return coerced to null
@@ -2418,6 +2480,8 @@ fun reduce(
         val (next, effect) = applySavePicker(it, meaning)
         return coerced.copy(savePicker = next) to effect
     }
+    // A save conflict rises over Storage, so it answers the keys until it is settled.
+    coerced.storage?.takeIf { coerced.saveConflict == null }?.let { return applyStorage(coerced, it, meaning, repeatCount) }
     val conflict = coerced.saveConflict
     if (conflict != null) {
         if (meaning == Meaning.LeftPanel || meaning == Meaning.RightPanel) return coerced to null
@@ -3159,6 +3223,7 @@ private fun applySettings(
             if (row is Row.SettingsTile) return model.copy(settings = current.copy(inner = row.page, row = 0)) to pluginPageCheck(row.page, model)
             if (row is Row.RommConnection) return model.copy(settings = current.copy(inner = SettingsInner.Romm, row = 0)) to null
             // Back from Set up saves returns to this row.
+            if (row == Row.Storage) return model.openStorage(settings = current) to null
             if (row == Row.SaveSetup) return model.openSaveSetup(current.screen, settings = current) to null
             // Rows act through the menu path. A stand-in panel tells "stays open" from "leaves".
             val standIn = SidePanel(Side.Left, current.screen, PanelLevel.Root, rowIndex, current.grid)
@@ -3235,6 +3300,8 @@ private fun activateRow(
         // Android adds Undo from the current before-copy; leave presentation to that effect.
         Row.Backup -> model to Effect.OpenBackup
         Row.FindSaves, Row.FindGames -> model to Effect.OpenAllFilesAccess
+        Row.Storage -> model.openStorage(settings = null) to null
+        is Row.StorageDelete -> model to null
         Row.SaveSetup -> model.openSaveSetup(panel.screen, grid = panel.grid) to null
         Row.PlayActivity -> model.copy(
             panel = null,

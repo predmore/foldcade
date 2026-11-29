@@ -78,6 +78,7 @@ private fun SaveRouteFacts.route(): SaveRoute? {
         else -> Unit
     }
     val launchOnly = player != null && !playerSyncs
+    val needsRommSaveChoice = (status as? SaveStatus.NotSyncing)?.needsRommSaveChoice == true
     if (onRomm && !launchOnly) return null
     val steps = buildList {
         // 1. An emulator Foldcade syncs.
@@ -94,7 +95,8 @@ private fun SaveRouteFacts.route(): SaveRoute? {
                 if (onRomm) null else SaveRouteCopy.notOnRommAlso, player?.let(SaveRouteCopy::cantSyncYet))
         }
         // 2. Its setup, when that is what stands in the way.
-        if (player != null && playerSyncs && status is SaveStatus.NotSyncing) add(setupStep(status, player, playerId == "azahar"))
+        if (player != null && playerSyncs && status is SaveStatus.NotSyncing && !needsRommSaveChoice)
+            add(setupStep(status, player, playerId == "azahar"))
         // 3. A RomM copy with the same file name (§7.1, the same-name route).
         if (!onRomm) add(SaveRouteStep(
             if (rommConnected) SaveRouteCopy.stepRomm else SaveRouteCopy.stepSignInRomm,
@@ -113,6 +115,7 @@ private fun SaveRouteFacts.route(): SaveRoute? {
     // A file that can't sync never reaches RomM by these steps, so the promise isn't made beside it.
     val note = when {
         launchOnly -> SaveRouteCopy.staysIn(player!!, supported?.label ?: installable!!)
+        needsRommSaveChoice -> null
         steps.firstOrNull { it.mark == SaveRouteMark.Now }?.title == SaveRouteCopy.stepSpot -> null
         else -> SaveRouteCopy.nextTime
     }

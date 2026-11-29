@@ -4,14 +4,40 @@ import app.foldcade.api.plugin.Availability
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.LaunchRequest
 import app.foldcade.api.plugin.LaunchTarget
+import app.foldcade.api.plugin.MemoryCredentialStore
 import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.PlayerIntent
 import app.foldcade.api.plugin.SaveDeclaration
 import app.foldcade.api.plugin.SaveFolderSearch
 import app.foldcade.api.plugin.StartDisplay
+import app.foldcade.host.PluginHost
+import app.foldcade.language.Copy
+import app.foldcade.language.Evidence
+import app.foldcade.language.EvidenceKind
+import app.foldcade.language.FolderRef
+import app.foldcade.language.LocationFact
+import app.foldcade.language.OffDeviceFact
+import app.foldcade.language.SavePickerCopy
+import app.foldcade.language.SavePickerTarget
+import app.foldcade.language.SaveStatus
+import app.foldcade.language.SpotIssue
+import app.foldcade.language.homeGameId
+import app.foldcade.language.needsAttention
+import app.foldcade.localfolder.LocalFolderEntry
+import app.foldcade.plugins.explus.ExPlusPlayer
+import app.foldcade.plugins.ppsspp.PpssppEntry
+import app.foldcade.plugins.ppsspp.PpssppPlayer
+import java.net.URI
 import java.nio.file.Files
+import java.nio.file.Path
+import java.util.zip.ZipFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.json.JSONObject
 import org.junit.Test
 
 class LibraryReturnTest {
@@ -143,17 +169,149 @@ class LibraryReturnTest {
         assertEquals("game.sav", returnSpots(shelf(), pending).single().fileName)
     }
 
-    private fun shelf(): PlayerSaves {
-        val docs = object : SaveDocuments {
-            override fun displayName(uri: String) = "game.iso"
-            override fun find(folderUri: String, name: String): String? = null
-            override fun create(folderUri: String, name: String): String? = null
-            override fun read(uri: String): ByteArray? = null
-            override fun write(uri: String, bytes: ByteArray) = Unit
-            override fun delete(uri: String) = false
-        }
-        return PlayerSaves(docs, Marks(), Files.createTempDirectory("return-backups"), Files.createTempDirectory("return-handover"))
+    @Test fun aPersistedBatteryReturnHandsOverTheSaveAndClockWithoutSaveStates() {
+        val returning = BatteryReturn("game.sav", "game.rtc", "game.0A.gqs")
+
+        assertTrue(JSONObject(returning.encoded).getJSONArray("spots").getJSONObject(0).getBoolean("requiresFilter"))
+        assertEquals(setOf("game.sav", "game.rtc"), returning.archiveEntries(returning.encoded))
     }
+
+    @Test fun anOlderBatteryReturnDoesNotHandOverAnotherGamesFilesFromTheSameFolder() {
+        val returning = BatteryReturn("game.sav", "other.sav", "other.rtc", "other/saves/work/auto.sav")
+        val old = JSONObject(returning.encoded).apply {
+            getJSONArray("spots").getJSONObject(0).remove("requiresFilter")
+        }.toString()
+
+        assertEquals(setOf("game.sav"), returning.archiveEntries(old))
+    }
+
+    @Test fun aBatteryReturnWithNoFilterToRestoreRefusesToReadTheFolderAndCanRetry() {
+        val returning = BatteryReturn("game.sav", "other.sav")
+        val restored = returning.decode(returning.encoded)
+
+        returning.romName = null
+        assertThrows(SaveNotPlaced::class.java) { returnSpots(returning.saves, restored) }
+        assertTrue(returning.saves.changedSince(restored.libraryId, restored.game, restored.player, restored.spots).slots.isEmpty())
+        assertTrue(returning.read.isEmpty())
+
+        returning.romName = "other.gbc"
+        assertThrows(SaveNotPlaced::class.java) { returnSpots(returning.saves, restored) }
+        returning.romName = "game.gbc"
+        assertEquals(setOf("game.sav"), returning.archiveEntries(restored.encode()))
+    }
+
+    @Test fun aRecoveredPspReturnWithAnUnreadableGameKeepsItsRecordAndShowsTheProblem() = runBlocking {
+        val store = SessionStore(MemoryPrefs())
+        val host = PluginHost(Dispatchers.Unconfined, MemoryCredentialStore()).apply { register(LocalFolderEntry()) }
+        val ppsspp = PpssppEntry().also(host::register).players.single() as PpssppPlayer
+        val folder = "content://psp/tree/saves"
+        ppsspp.bindSaveFolder(folder)
+        val shell = ShellController(store, host)
+        shell.setInstalledApps(emptyList(), ppsspp.packageNames.toSet(), ppsspp.packageNames.toSet())
+        val game = Game("romm", "49", ppsspp.platformId, Availability.Cached, "PSP game")
+        shell.ingestLibrary("romm", listOf(GridEntry(game.remoteKey, game.label, "", game.platformId, null, true, game)), emptyList())
+        val id = homeGameId(game.backendId, game.remoteKey)
+        val root = FolderRef("primary:PSP", "PSP")
+        shell.setSaveProtection(mapOf(ppsspp.saveFolderId() to LocationFact.Verified(root, Evidence(EvidenceKind.SessionWrite, "saved here"), 50)), emptyList())
+        shell.noteSaveReachable(game, ppsspp.id, true)
+        shell.setSaveDestination(game, OffDeviceFact.OnRomm(100))
+        assertEquals(SaveStatus.Protected(100, 50), shell.saveHealthOf(id))
+
+        val saves = shelf()
+        val spot = SaveSpot(PpssppPlayer.SLOT, folder, "game.zip", search = SaveFolderSearch("SAVEDATA", "ULUS12345"))
+        val pending = LibraryReturn("romm", game, ppsspp, listOf(spot), "content://sd/game.iso", sessionEndedAtMillis = 200)
+        val key = "romm\u000049"
+        val encoded = pending.encode()
+        store.setPendingSaveReturn(key, encoded)
+        val restored = checkNotNull(decodeLibraryReturn(store.pendingSaveReturns().single(), host::player))
+        assertTrue(restored.spots.single().missingFilter)
+        assertFalse(reconcilePendingSaveReturn(store, restored, unreachable = {
+            shell.noteSaveReachable(restored.game, restored.player.id, false, it)
+        }) {
+            returnSpots(saves, it)
+            error("An unreadable return must stop before handing over files")
+        })
+
+        assertEquals(200L, decodeLibraryReturn(store.pendingSaveReturns().single(), host::player)?.sessionEndedAtMillis)
+        val health = shell.saveHealthOf(id)
+        assertTrue(health.needsAttention)
+        assertEquals(SpotIssue.Unreadable, (health as SaveStatus.NotSyncing).spot)
+        val picker = shell.savePickerHealth(SavePickerTarget(id, game.backendId, game.remoteKey, ppsspp.id, 1))
+        assertEquals(health, picker)
+        assertEquals(Copy.savesNotSyncing, SavePickerCopy.header(picker))
+        assertTrue(SavePickerCopy.explanation(picker).contains("original game file"))
+    }
+
+    @Test fun closingARecoveredExPlusTaskHandsOverOnlyItsGamesBatteryFiles() = runBlocking {
+        val store = SessionStore(MemoryPrefs())
+        val returning = BatteryReturn("game.sav", "game.rtc", "game.0A.gqs", "other.sav")
+        store.setPendingSaveReturn("romm\u000038", returning.encoded)
+        reconcileClosedPlayerReturns("unrelated", store, returning::playerById) {
+            error("Close must only reconcile the closed player's returns")
+        }
+        assertEquals(listOf(returning.encoded), store.pendingSaveReturns())
+        var archive = emptySet<String>()
+        reconcileClosedPlayerReturns("com.explusalpha.GbcEmu", store, returning::playerById) { pending ->
+            assertTrue(pending.spots.single().missingFilter)
+            reconcilePendingSaveReturn(store, pending, unreachable = { error("The game is reachable") }) {
+                archive = returning.archiveEntries(it)
+                true
+            }
+        }
+        assertEquals(setOf("game.sav", "game.rtc"), archive)
+        assertTrue(store.pendingSaveReturns().isEmpty())
+    }
+
+    private inner class BatteryReturn(vararg names: String) {
+        private val root = "content://shared-saves"
+        private val target = LaunchTarget.ContentUri("content://roms/game.gbc")
+        private val player = ExPlusPlayer("gbc-emu", "GBC.emu", "com.explusalpha.GbcEmu", "GB", "game-boy-color").apply {
+            bindSaveFolder(root)
+        }
+        private val game = Game("romm", "38", player.platformId, Availability.Cached, "Game")
+        private val files = names.mapIndexed { index, name -> "$root/$name" to byteArrayOf((index + 1).toByte()) }.toMap()
+        var romName: String? = "game.gbc"
+        val read = mutableListOf<String>()
+        val saves = shelf(object : SaveDocuments {
+            override fun displayName(uri: String) = romName.takeIf { uri == target.uri }
+            override fun find(folderUri: String, name: String) = error("Save names come from the folder listing")
+            override fun create(folderUri: String, name: String) = error("Return must only read")
+            override fun write(uri: String, bytes: ByteArray) = error("Return must only read")
+            override fun delete(uri: String) = error("Return must only read")
+            override fun read(uri: String): ByteArray? {
+                read += uri
+                return files[uri]
+            }
+            override fun children(folderUri: String, path: String): List<SaveChild>? =
+                list(folderUri, path)?.filter { '/' !in it.path }?.map { SaveChild(it.path, it.uri, false, it.size) }
+            override fun list(folderUri: String, name: String): List<SaveEntry>? =
+                if (folderUri != root || name.isNotEmpty()) null
+                else files.map { (uri, bytes) -> SaveEntry(uri.removePrefix("$root/"), uri, false, bytes.size.toLong()) }
+        })
+        val encoded = LibraryReturn("romm", game, player, saves.spots(player, game, target), target.uri).encode()
+
+        fun playerById(id: String) = player.takeIf { it.id == id }
+
+        fun decode(text: String) = checkNotNull(decodeLibraryReturn(text, ::playerById))
+
+        fun archiveEntries(text: String): Set<String> = archiveEntries(decode(text))
+
+        fun archiveEntries(pending: LibraryReturn): Set<String> {
+            val spots = returnSpots(saves, pending)
+            val observed = saves.changedSince(pending.libraryId, pending.game, pending.player, spots)
+            val file = Path.of(URI(checkNotNull(observed.slots.single().contentUri))).toFile()
+            return ZipFile(file).use { archive -> archive.entries().asSequence().map { it.name }.toSet() }
+        }
+    }
+
+    private fun shelf(docs: SaveDocuments = object : SaveDocuments {
+        override fun displayName(uri: String) = "game.iso"
+        override fun find(folderUri: String, name: String): String? = null
+        override fun create(folderUri: String, name: String): String? = null
+        override fun read(uri: String): ByteArray? = null
+        override fun write(uri: String, bytes: ByteArray) = Unit
+        override fun delete(uri: String) = false
+    }) = PlayerSaves(docs, Marks(), Files.createTempDirectory("return-backups"), Files.createTempDirectory("return-handover"))
 
     private class Marks : SaveMarks {
         override fun mark(key: String): String? = null

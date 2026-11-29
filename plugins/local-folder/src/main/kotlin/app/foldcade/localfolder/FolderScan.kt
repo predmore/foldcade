@@ -55,6 +55,9 @@ data class FolderScan(
     /** Media directories and gamelists to read after publishing the game list. */
     val mediaSources: List<FolderMediaSource> = emptyList(),
     val mediaSystems: List<FolderMediaSystem> = emptyList(),
+    /** File sets proven by the scan. A missing set is never safe to remove. */
+    val removalFiles: Map<String, List<String>> = emptyMap(),
+    val knownFiles: Map<String, List<String>> = emptyMap(),
 )
 
 /**
@@ -141,6 +144,7 @@ fun scanFolderTree(
     val found = LinkedHashMap<String, FolderGame>()
     val steam = LinkedHashMap<String, SteamShortcut>()
     val playlists = LinkedHashMap<String, String>()
+    val descriptors = LinkedHashMap<String, FolderEntry>()
     val parentOf = HashMap<String, String>()
     val childrenByParent = HashMap<String, List<ChildRef>>()
     val mediaSources = ArrayList<FolderMediaSource>()
@@ -184,7 +188,8 @@ fun scanFolderTree(
             if (system != null && folderPlatform != null) {
                 mediaSystems[folderPlatform.id to system.documentUri] = FolderMediaSystem(folderPlatform.id, system)
             }
-            val children = childrenOf(frame.entry)
+            // A failed cleanup or interrupted removal can leave hidden holding files behind.
+            val children = childrenOf(frame.entry).filterNot { it.displayName.startsWith(LOCAL_REMOVAL_PREFIX) }
             val listed = ArrayList<ChildRef>(children.size)
             for (child in children) {
                 val childUri = child.documentUri.trim()
@@ -218,6 +223,7 @@ fun scanFolderTree(
             val system = frame.system ?: frame.parent
             if (system != null) mediaSystems[game.platformId to system.documentUri] = FolderMediaSystem(game.platformId, system)
             if (found.putIfAbsent(game.documentUri, game) != null) continue
+            if (fileExtension(game.fileName) in SHEETS) descriptors[uri] = frame.entry
             val body = frame.entry.text
             if (fileExtension(game.fileName) == "m3u" && !body.isNullOrBlank()) {
                 playlists[game.documentUri] = body
@@ -225,11 +231,25 @@ fun scanFolderTree(
         }
     }
 
+    val sets = if (cancelled) emptyMap() else removalSets(found.keys, descriptors, parentOf, childrenByParent)
     if (!cancelled) hideListedDiscs(found, playlists, parentOf, childrenByParent)
+    val tracks = sets.filterKeys { fileExtension(descriptors[it]?.displayName.orEmpty()) == "cue" }
+        .values.flatMapTo(HashSet()) { it.drop(1) }
+    val rows = found.keys - tracks
+    val shared = sets.filterKeys { it in rows }.values.flatten().groupingBy(::storageDocumentKey).eachCount()
+    val unresolved = descriptors.keys - sets.keys
+    val uncertainTrees = unresolved.mapTo(HashSet()) { it.substringBefore("/document/") }
+    val removal = sets.filter { (uri, files) ->
+        val disc = fileExtension(found[uri]?.fileName.orEmpty()) in DISC_FILES
+        uri in rows && files.none { shared.getValue(storageDocumentKey(it)) > 1 } &&
+            !(uri.substringBefore("/document/") in uncertainTrees && (disc || files.size > 1))
+    }
     return finish(found.values, cancelled).copy(
         steamShortcuts = steam.values.sortedBy { it.title.lowercase(Locale.ROOT) },
         mediaSources = mediaSources,
         mediaSystems = mediaSystems.values.toList(),
+        removalFiles = removal,
+        knownFiles = rows.associateWith { sets[it] ?: listOf(it) },
     )
 }
 
@@ -292,6 +312,73 @@ private fun toGame(
         folderName = folderName,
         displayName = entry.displayName,
     )
+}
+
+/** Two grants can name the same document. A file set must belong to a single row. */
+private fun storageDocumentKey(uri: String): String =
+    if ("/document/" in uri) uri.substringBefore("/tree/") + "/document/" + uri.substringAfter("/document/") else uri
+
+private val CUE_FILE = Regex("""^FILE\s+(?:"([^"]+)"|([^"\s]+))\s+\S+\s*$""", RegexOption.IGNORE_CASE)
+private val DISC_FILES = setOf("cue", "m3u", "bin", "chd", "iso", "cso", "pbp", "img", "gdi", "ccd", "mds", "nrg", "rvz", "gcm")
+private val UNSUPPORTED_SHEETS = setOf("gdi", "ccd", "mds")
+private val SHEETS = UNSUPPORTED_SHEETS + setOf("cue", "m3u")
+private val PLAYLIST_DISCS = DISC_FILES - UNSUPPORTED_SHEETS - "m3u"
+
+private fun removalSets(
+    games: Set<String>,
+    descriptors: Map<String, FolderEntry>,
+    parents: Map<String, String>,
+    children: Map<String, List<ChildRef>>,
+): Map<String, List<String>> {
+    val names = children.values.flatten().associate { it.uri to it.name }
+    fun resolve(uri: String, file: String): String? {
+        val raw = file.trim()
+        if (raw.startsWith('/') || raw.startsWith('\\') || ':' in raw) return null
+        val parts = raw.split('/', '\\')
+        // Destructive actions use exact paths within the descriptor's directory tree.
+        if (parts.any { it.isEmpty() || it == "." || it == ".." }) return null
+        var parent = parents[uri] ?: return null
+        for ((index, part) in parts.withIndex()) {
+            val match = children[parent].orEmpty().singleOrNull {
+                it.directory == (index != parts.lastIndex) && it.name == part
+            } ?: return null
+            parent = match.uri
+        }
+        return parent
+    }
+    fun cue(uri: String): List<String>? {
+        val text = descriptors[uri]?.text ?: return null
+        val tracks = text.lines().map { it.trim().removePrefix("\uFEFF") }
+            .filter { it.substringBefore(' ').substringBefore('\t').equals("FILE", ignoreCase = true) }
+            .map { line ->
+                val match = CUE_FILE.matchEntire(line) ?: return null
+                val track = resolve(uri, match.groupValues[1].ifEmpty { match.groupValues[2] }) ?: return null
+                if (fileExtension(names[track].orEmpty()) != "bin") return null
+                track
+            }.toList()
+        return tracks.takeIf { it.isNotEmpty() }?.let { listOf(uri) + it.distinct() }
+    }
+    fun playlist(uri: String): List<String>? {
+        val text = descriptors[uri]?.text ?: return null
+        val files = mutableListOf(uri)
+        for (line in text.lineSequence().map { it.trim().removePrefix("\uFEFF") }) {
+            if (line.isEmpty() || line.startsWith('#')) continue
+            val disc = resolve(uri, line.removeSurrounding("\"")) ?: return null
+            val extension = fileExtension(names[disc].orEmpty())
+            if (extension !in PLAYLIST_DISCS) return null
+            if (extension == "cue") files += cue(disc) ?: return null else files += disc
+        }
+        return files.distinct().takeIf { it.size > 1 }
+    }
+    return games.mapNotNull { uri ->
+        val files = when (fileExtension(names[uri].orEmpty())) {
+            "cue" -> cue(uri)
+            "m3u" -> playlist(uri)
+            in UNSUPPORTED_SHEETS -> null
+            else -> listOf(uri)
+        }
+        files?.let { uri to it }
+    }.toMap()
 }
 
 private fun hideListedDiscs(

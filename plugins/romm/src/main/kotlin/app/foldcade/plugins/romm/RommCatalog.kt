@@ -111,6 +111,10 @@ internal class RommCatalog(
 
     fun rom(remoteKey: String): RomSummary? = roms[remoteKey]
 
+    /** Metadata survives a delisting. Only a complete catalog page proves RomM still has the game. */
+    @Synchronized
+    fun listedKeys(): Set<String> = platforms.orEmpty().flatMapTo(HashSet()) { listings[it.id].orEmpty() }
+
     @Synchronized
     fun platforms(): List<PlatformSummary> = platforms.orEmpty().toList()
 

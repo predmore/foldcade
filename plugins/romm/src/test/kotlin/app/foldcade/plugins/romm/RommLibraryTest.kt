@@ -79,6 +79,344 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RommLibraryTest {
+    @Test fun storageEstimatesReadASidecarWithoutAConnectedLibrary() {
+        val root = Files.createTempDirectory("romm-storage-estimate")
+        writeRomSpec(root, 12, RomBytes("Game.chd", emptyList(), 200, addOns = listOf(AddOn(1, "update.cia", 23))))
+        val game = rommStorageEstimate(root, 12)!!
+        assertEquals("12", game.remoteKey)
+        assertEquals("Game", game.label)
+        assertEquals(223L, game.sizeBytes)
+        writeRomSpec(root, 13, RomBytes("Unknown.zip", emptyList(), null))
+        assertNull(rommStorageEstimate(root, 13)?.sizeBytes)
+        assertNull(rommStorageEstimate(root, 14))
+    }
+
+    @Test fun storageIncludesOnlyDownloadedUpdatesAndDlcAcrossCatalogRestarts() = runBlocking {
+        val h = harness(ScriptedOps())
+        val game = rom("psx", 3).copy(files = listOf(
+            RomFileSummary(10, "Game.cue", 1, isTopLevel = true),
+            RomFileSummary(11, "Game (Track 1).bin", 1, isTopLevel = true),
+            RomFileSummary(12, "Game Update v2.2.0.bin", 1, category = "update", isTopLevel = true),
+            RomFileSummary(13, "Expansion.bin", 1, category = "dlc", isTopLevel = true),
+            RomFileSummary(14, "Missing.bin", 1, category = "update", isTopLevel = true),
+        ), hasSimpleSingleFile = false, hasMultipleFiles = true)
+        val spec = game.bytes()
+        val boot = RommClient.romCacheFile(h.wiring.romRoot, game.id, spec.fileName, spec.fileIds)
+        Files.createDirectories(boot.parent)
+        Files.write(boot, byteArrayOf(1))
+        spec.addOns.filter { it.id != 14L }.forEach {
+            Files.write(RommClient.besideRom(boot, it.fileName), byteArrayOf(1))
+        }
+        val gate = RommGate { h.wiring }
+        gate.restoreCatalog().rememberRoms(listOf(game))
+        writeRomSpec(h.wiring.romRoot, game.id, spec.copy(addOns = spec.addOns.map { it.copy(category = null) }))
+        assertEquals(listOf("Update v2.2.0", "DLC"), RommLibrary(gate).storageDownloads().single().includes)
+
+        val unlisted = rom("psx", 3).id + 1
+        val offlineBoot = RommClient.romCacheFile(h.wiring.romRoot, unlisted, spec.fileName, spec.fileIds)
+        Files.createDirectories(offlineBoot.parent)
+        Files.write(offlineBoot, byteArrayOf(1))
+        Files.write(RommClient.besideRom(offlineBoot, "Expansion.bin"), byteArrayOf(1))
+        writeRomSpec(h.wiring.romRoot, unlisted, spec)
+        val copy = RommLibrary(RommGate { h.wiring }).storageDownloads().single { it.game.remoteKey == unlisted.toString() }
+        assertFalse(copy.onRomm)
+        assertEquals(listOf("DLC"), copy.includes)
+    }
+
+    @Test fun storageRemovalUsesTheDownloadFolderAndRefusesAChangedRecoveryCost() = runBlocking {
+        val ops = ScriptedOps()
+        val platform = platform(3, "3ds")
+        val summary = rom("3ds", 3)
+        ops.onPlatforms = { listOf(platform) }
+        ops.onRoms = { page(summary) }
+        val h = harness(ops)
+        val root = h.wiring.romRoot.resolve("roms/${summary.id}")
+        Files.createDirectories(root)
+        Files.writeString(root.resolve(summary.fsName), "rom")
+        Files.writeString(root.resolve("update.bin"), "update")
+        val held = h.wiring.data.slotFile(summary.id, "title")
+        Files.createDirectories(held.parent)
+        Files.writeString(held, "working progress")
+        h.library.listPlatforms()
+        h.library.listGames("3ds", GameQuery())
+        val confirmed = h.library.storageDownloads().single()
+        assertTrue(confirmed.onRomm)
+        ops.onRoms = { RomPage(emptyList(), total = 0, limit = 50, offset = 0) }
+        h.library.listGames("3ds", GameQuery())
+        assertFalse(h.library.storageDownloads().single().onRomm)
+        val restored = RommLibrary(RommGate { h.wiring })
+        assertFalse(restored.storageDownloads().single().onRomm)
+        val refused = try {
+            h.library.removeRommStorageDownload(confirmed)
+            false
+        } catch (_: PluginException.Unavailable) { true }
+        assertTrue(refused)
+        assertTrue(Files.isRegularFile(root.resolve("update.bin")))
+        h.library.removeRommStorageDownload(h.library.storageDownloads().single())
+        assertFalse(Files.exists(root))
+        assertEquals("working progress", Files.readString(held))
+    }
+
+    @Test fun removingProtectedSlotsClearsTheLedgerAndExplicitRestoreWorksEvenWithoutANegotiatedDownload() = runBlocking {
+        val ops = ScriptedOps()
+        val h = harness(ops)
+        val game = Game("romm", "1234", "nintendo-3ds", Availability.Cached, "Mario")
+        val player = NamedPlayer("player")
+        val slot = h.wiring.data.slotFile(1234, "title")
+        Files.createDirectories(slot.parent)
+        Files.writeString(slot, "last synced")
+        val ledger = h.wiring.data.ledger(1234)
+        ledger.markSynced("title", app.foldcade.romm.md5File(slot), player.id)
+        val lock = Any()
+        val origin = h.wiring.origin
+        assertNull(h.library.removeRommStorageSaves(game, "http://different.example", lock) { error("Wrong server") })
+        assertNull(h.library.removeRommStorageSaves(game, origin, lock) { null })
+        assertTrue(Files.exists(slot))
+        Files.writeString(slot, "local progress")
+        assertNull(h.library.removeRommStorageSaves(game, origin, lock) { error("Unsynced") })
+        ledger.markSynced("title", app.foldcade.romm.md5File(slot), player.id)
+        val freed = h.library.removeRommStorageSaves(game, origin, lock) { known ->
+            assertTrue(Thread.holdsLock(lock))
+            assertTrue(known.single().onRomm)
+            7L
+        }
+        assertEquals(21L, freed)
+        assertFalse(Files.exists(slot))
+        assertTrue(ledger.slots().isEmpty())
+        val newest = "newer save from RomM".toByteArray()
+        var negotiated = 0
+        ops.onSync = { _, held, ids, emulators ->
+            negotiated++
+            assertTrue(held.isEmpty())
+            assertEquals(listOf(1234L), ids)
+            assertEquals(listOf(player.id), emulators)
+            assertTrue(ledger.slots().isEmpty())
+            SaveSyncReport(1, "5.4.1", emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), true)
+        }
+        val ordinary = h.library.prepareSaves(game, player, LaunchTarget.ContentUri("content://games/mario"))
+        assertTrue(ordinary.savesToPlace.isEmpty())
+        assertEquals(1, negotiated)
+        val hash = app.foldcade.romm.rommSaveHash(newest)!!
+        val head = app.foldcade.romm.RommSave(2, 1234L, "save.sav", "title", player.id, hash,
+            java.time.Instant.ofEpochMilli(200), newest.size.toLong(), null, emptyList(), null)
+        val old = head.copy(id = 1, updatedAt = java.time.Instant.ofEpochMilli(100))
+        val archive = head.copy(id = 3, slot = null, updatedAt = java.time.Instant.ofEpochMilli(300))
+        val foreign = head.copy(id = 4, emulator = "another-player", updatedAt = java.time.Instant.ofEpochMilli(400))
+        ops.onListSaves = { id, _ -> assertEquals(1234L, id); listOf(old, archive, head, foreign) }
+        ops.onDownloadSave = { choice, _, path ->
+            assertEquals(head.id, choice.id)
+            Files.write(path, newest)
+        }
+        var placed = false
+        val confirmed = mutableListOf<Long>()
+        ops.onConfirmSaveDownloaded = { id, _, downloaded ->
+            assertTrue(placed)
+            assertEquals(hash, downloaded)
+            confirmed += id
+        }
+        val restored = h.library.restoreStorageSave(game, origin, player, "title") { save ->
+            assertEquals("title", save.slot)
+            val staged = h.wiring.contentUris.pathFor(save.contentUri)!!
+            assertEquals(app.foldcade.romm.md5File(staged), save.contentHash)
+            assertArrayEquals(newest, Files.readAllBytes(staged))
+            placed = true
+            true
+        }
+        assertEquals(RommStorageRestore.Restored, restored)
+        assertEquals(listOf(head.id), confirmed)
+        assertEquals(1, negotiated)
+        assertArrayEquals(newest, Files.readAllBytes(slot))
+        assertEquals(app.foldcade.romm.md5File(slot), ledger.slot("title")?.syncedHash)
+    }
+
+    @Test fun noStorageHeadIsDistinctFromAnUnavailableServer() = runBlocking {
+        val ops = ScriptedOps()
+        val h = harness(ops)
+        val game = Game("romm", "1234", "nintendo-3ds", Availability.Cached, "Mario")
+        val player = NamedPlayer("player")
+        ops.onListSaves = { _, _ -> emptyList() }
+        assertEquals(RommStorageRestore.NoHead, h.library.restoreStorageSave(game, h.wiring.origin, player, "title") {
+            error("There is no save to place")
+        })
+        ops.onListSaves = { _, _ -> throw RommUnavailable("offline") }
+        assertTrue(runCatching {
+            h.library.restoreStorageSave(game, h.wiring.origin, player, "title") { error("No listing") }
+        }.isFailure)
+    }
+
+    @Test fun aStorageHeadWithNoUsableHashOrDestinationIsNeverConfirmed() = runBlocking {
+        val ops = ScriptedOps()
+        val h = harness(ops)
+        val game = Game("romm", "1234", "nintendo-3ds", Availability.Cached, "Mario")
+        val player = NamedPlayer("player")
+        val bytes = "save".toByteArray()
+        val hash = app.foldcade.romm.rommSaveHash(bytes)!!
+        val head = app.foldcade.romm.RommSave(1, 1234L, "save.sav", "title", player.id, hash,
+            java.time.Instant.ofEpochMilli(100), bytes.size.toLong(), null, emptyList(), null)
+        val slot = h.wiring.data.slotFile(1234L, "title")
+        Files.createDirectories(slot.parent)
+        ops.onConfirmSaveDownloaded = { _, _, _ -> error("Nothing was placed") }
+        for (badHash in listOf(null, "not-a-hash")) {
+            ops.onListSaves = { _, _ -> listOf(head.copy(contentHash = badHash)) }
+            assertEquals(PluginException.SaveFormatMismatch::class.java, runCatching {
+                h.library.restoreStorageSave(game, h.wiring.origin, player, "title") { error("Unverified bytes") }
+            }.exceptionOrNull()?.javaClass)
+        }
+        ops.onListSaves = { _, _ -> listOf(head) }
+        ops.onDownloadSave = { _, _, _ -> throw app.foldcade.romm.RommResponseException("The download hash is wrong") }
+        assertEquals(PluginException.SaveFormatMismatch::class.java, runCatching {
+            h.library.restoreStorageSave(game, h.wiring.origin, player, "title") { error("Unverified bytes") }
+        }.exceptionOrNull()?.javaClass)
+        ops.onDownloadSave = { _, _, path -> Files.write(path, bytes) }
+        val unmapped = object : Player by player {
+            override fun canPlaceSave(slot: String, bytes: ByteArray) = false
+        }
+        assertEquals(PluginException.SaveFormatMismatch::class.java, runCatching {
+            h.library.restoreStorageSave(game, h.wiring.origin, unmapped, "title") { error("Unmapped save") }
+        }.exceptionOrNull()?.javaClass)
+        assertEquals(RommStorageRestore.NotPlaced, h.library.restoreStorageSave(game, h.wiring.origin, player, "title") { false })
+        assertFalse(Files.exists(slot))
+        assertTrue(h.wiring.data.ledger(1234L).slots().isEmpty())
+    }
+
+    @Test fun storageOnlyConfirmsListedCopiesThatStillExistOnRomm() = runBlocking {
+        val ops = ScriptedOps()
+        val listed = rom("3ds", 3)
+        val key = listed.id.toString()
+        ops.onPlatforms = { listOf(platform(3, "3ds")) }
+        ops.onRoms = { page(listed) }
+        val h = harness(ops)
+        try {
+            h.library.listPlatforms()
+            h.library.listGames("3ds", GameQuery())
+            assertEquals(setOf(key), h.library.storageListedKeys())
+            assertNull(h.library.storageConfirmedKeys(setOf(key)))
+
+            h.library.connect()
+            ops.onRom = { id -> assertEquals(listed.id, id); listed }
+            assertEquals(setOf(key), h.library.storageConfirmedKeys(setOf(key, "999")))
+            ops.onRom = { throw RommUnavailable("offline after the last scan") }
+            assertNull(h.library.storageConfirmedKeys(setOf(key)))
+            ops.onRom = { throw app.foldcade.romm.RommHttpException(404, "") }
+            assertEquals(emptySet<String>(), h.library.storageConfirmedKeys(setOf(key)))
+            assertEquals(setOf(key), h.library.storageListedKeys())
+        } finally {
+            h.library.disconnect()
+            h.wiring.cacheRoot.toFile().deleteRecursively()
+            h.wiring.dataRoot.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun anExplicitStorageChoiceRefusesAnotherOriginBeforeSyncOrPromotion() = runBlocking {
+        val ops = ScriptedOps()
+        val h = harness(ops)
+        ops.onRegister = { _, _, _ -> error("This server does not own the restore") }
+        val game = Game("romm", "1234", "nintendo-3ds", Availability.Cached, "Mario")
+        assertTrue(runCatching {
+            h.library.pickRommStorageSave(game, "https://different.example", NamedPlayer("player"), "1") {
+                error("There is no save to place")
+            }
+        }.exceptionOrNull() is PluginException.Unavailable)
+    }
+
+    @Test fun aRestoredCatalogWithMetadataButNoCompletedPlatformListingIsOnlyCopy() = runBlocking {
+        val h = harness(ScriptedOps())
+        val gate = RommGate { h.wiring }
+        val catalog = gate.restoreCatalog()
+        val game = rom("3ds", 3)
+        catalog.rememberPlatforms(listOf(platform(3, "3ds")))
+        catalog.rememberRoms(listOf(game))
+        val dir = Files.createDirectories(h.wiring.romRoot.resolve("roms/${game.id}"))
+        Files.writeString(dir.resolve(game.fsName), "cached game")
+        val copy = RommLibrary(RommGate { h.wiring }).storageDownloads().single()
+        assertEquals(game.name, copy.game.label)
+        assertFalse(copy.onRomm)
+    }
+
+    @Test fun heldSaveRemovalRefusesASelectionAConflictAnArchiveOrALinkBeforeWorkingDeletion() = runBlocking {
+        val h = harness(ScriptedOps())
+        val game = Game("romm", "1234", "nintendo-3ds", Availability.Cached, "Mario")
+        val data = h.wiring.data
+        val dir = data.romSaves(1234)
+        val file = data.slotFile(1234, "title")
+        Files.createDirectories(file.parent)
+        Files.writeString(file, "protected")
+        val hash = app.foldcade.romm.md5File(file)
+        val ledger = data.ledger(1234)
+        ledger.markSynced("title", hash, "player")
+        val lock = Any()
+        suspend fun refused() {
+            assertNull(h.library.removeRommStorageSaves(game, h.wiring.origin, lock) { error("Must never touch working saves") })
+            assertEquals("protected", Files.readString(file))
+        }
+
+        val selection = SaveSelection(dir)
+        selection.begin("title", "player", hash, hash, hash)
+        refused()
+        selection.abandon()
+
+        val conflicts = SaveConflictLog(data.conflictsFile())
+        conflicts.record(ConflictEntry("conflict", 1234, "title", "Mario", "This device", 1, 9, hash,
+            "RomM", 2, 9, "different", "", "", file.toString(), ConflictStatus.Open, null))
+        refused()
+        Files.delete(data.conflictsFile())
+
+        val archive = data.slotFile(1234, ARCHIVE_SLOT)
+        Files.createDirectories(archive.parent)
+        Files.writeString(archive, "protected")
+        ledger.markSynced(ARCHIVE_SLOT, hash, "player")
+        refused()
+        assertTrue(Files.exists(archive))
+        Files.delete(archive)
+
+        val outside = Files.writeString(dir.resolve("elsewhere"), "protected")
+        Files.delete(file)
+        Files.createSymbolicLink(file, outside)
+        refused()
+        assertTrue(Files.isSymbolicLink(file))
+        assertEquals("protected", Files.readString(outside))
+    }
+
+    @Test fun aLedgerRemovalFailureLeavesTheRestoreRequestInPlace() = runBlocking {
+        val h = harness(ScriptedOps())
+        val game = Game("romm", "1234", "nintendo-3ds", Availability.Cached, "Mario")
+        val data = h.wiring.data
+        val file = data.slotFile(1234, "title")
+        Files.createDirectories(file.parent)
+        Files.writeString(file, "protected")
+        data.ledger(1234).markSynced("title", app.foldcade.romm.md5File(file), "player")
+        val ledger = data.romSaves(1234).resolve(SaveLedger.FILE_NAME)
+        val restoreRequest = data.root.resolve("restore-due")
+        val failure = runCatching {
+            h.library.removeRommStorageSaves(game, h.wiring.origin, Any()) {
+                // The shell has journaled before removing working files. Simulate the last delete failing.
+                Files.writeString(restoreRequest, "title")
+                Files.delete(ledger)
+                Files.createDirectory(ledger)
+                Files.writeString(ledger.resolve("hold"), "inaccessible ledger")
+                1L
+            }
+        }.exceptionOrNull()
+        assertTrue(failure is java.io.IOException)
+        assertEquals("title", Files.readString(restoreRequest))
+        assertFalse(Files.exists(file))
+    }
+
+    @Test fun dropRomRefusesALinkedGameDirectoryOrParent() {
+        val root = Files.createTempDirectory("storage-rom-links")
+        val actual = Files.createDirectories(root.resolve("actual/1234"))
+        val file = Files.writeString(actual.resolve("game"), "keep")
+        val parent = Files.createDirectory(root.resolve("roms"))
+        val linked = Files.createSymbolicLink(parent.resolve("1234"), actual)
+        assertTrue(runCatching { dropRom(root, 1234) }.exceptionOrNull() is java.io.IOException)
+        assertTrue(Files.isSymbolicLink(linked))
+        Files.delete(linked)
+        Files.delete(parent)
+        Files.createSymbolicLink(parent, actual.parent)
+        assertTrue(runCatching { dropRom(root, 1234) }.exceptionOrNull() is java.io.IOException)
+        assertEquals("keep", Files.readString(file))
+    }
+
     @Test fun conversionAndNetworkBlipsStayOnTheSameLaunchAndReportTheirWaits() = runBlocking {
         val ops = ScriptedOps()
         ops.onPlatforms = { listOf(platform(3, "3ds")) }
@@ -1291,7 +1629,7 @@ class RommLibraryTest {
 
             // Offline, the kept file list still knows the update.
             val spec = readRomSpec(wiring.romRoot, 35)!!
-            assertEquals(listOf(AddOn(36, "Fantasy Life i [Update v2.2.0].nsp", 3, md5Hex(update))), spec.addOns)
+            assertEquals(listOf(AddOn(36, "Fantasy Life i [Update v2.2.0].nsp", 3, md5Hex(update), "update")), spec.addOns)
             assertEquals(gameFile, verifiedRom(wiring.romRoot, 35, spec))
             val hits = server.recorded.size
             assertEquals(target, library.ensureLocal(listed))
@@ -2348,6 +2686,10 @@ internal class ScriptedOps : RommOps {
     override suspend fun listSaves(romId: Long, deviceId: String?) = onListSaves(romId, deviceId)
     override suspend fun devices() = onDevices()
     override suspend fun downloadSave(save: app.foldcade.romm.RommSave, deviceId: String, destination: Path) = onDownloadSave(save, deviceId, destination)
+    var onConfirmSaveDownloaded: suspend (Long, String, String) -> Unit = { _, _, _ -> }
+    override suspend fun confirmSaveDownloaded(saveId: Long, deviceId: String, contentHash: String) =
+        onConfirmSaveDownloaded(saveId, deviceId, contentHash)
+
     override suspend fun uploadArchive(save: app.foldcade.romm.RommSave, deviceId: String, hash: String, bytes: ByteArray) = onArchive(save, deviceId, hash, bytes)
     override suspend fun uploadSave(romId: Long, fileName: String, slot: String, emulator: String?, deviceId: String, hash: String, bytes: ByteArray) = onUploadSave(romId, fileName, slot, emulator, deviceId, hash, bytes)
     override suspend fun artwork(uri: String) = onArtwork(uri)

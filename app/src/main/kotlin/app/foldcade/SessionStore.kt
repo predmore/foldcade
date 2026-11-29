@@ -1,10 +1,12 @@
 package app.foldcade
 
 import android.content.SharedPreferences
+import android.util.Log
 import app.foldcade.language.FALLBACK_THEME_ID
 import app.foldcade.language.BackgroundMotion
 import app.foldcade.language.MotionSpeed
 import app.foldcade.language.decodeSameGames
+import app.foldcade.language.homeGameId
 import app.foldcade.language.encodeSameGames
 import app.foldcade.language.savedBeforeCollections
 import app.foldcade.language.HomeMusicSetting
@@ -298,6 +300,74 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
 
     override fun clearMark(key: String) {
         prefs.edit().remove(saveMarkKey(key)).commit()
+    }
+
+    private fun storageSaveRestores(): Sequence<Pair<String, StorageRestoreDue>> =
+        prefs.all.asSequence().filter { it.key.startsWith(STORAGE_SAVE_RESTORE_PREFIX) }
+            .mapNotNull { (key, value) ->
+                runCatching { key to StorageRestoreDue.decode(value as String) }
+                    .onFailure { Log.w("Foldcade", "Skipping a malformed Storage save restore record") }.getOrNull()
+            }
+
+    internal fun storageSaveRestore(route: GameRoute): StorageRestoreDue? =
+        currentStorageSaveRestores().firstOrNull { it.matches(route) }
+
+    /** Home reads this for every tile. Decode the settings once, and publish changes after they are saved. */
+    private var pausedStorageSaves by mutableStateOf(readPausedStorageSaves())
+
+    private fun readPausedStorageSaves(): List<StorageRestoreDue> =
+        storageSaveRestores().map { it.second }.filter { it.withoutSync }.toList()
+
+    internal fun storageSaveSyncPaused(route: GameRoute): Boolean {
+        val paused = pausedStorageSaves
+        if (paused.isEmpty()) return false
+        val origin = rommOrigin()
+        return paused.any { (origin == null || it.origin == origin) && it.matches(route) }
+    }
+
+    /** With no server, keep fragments fenced. A different server can reuse the same ROM id. */
+    internal fun storageSaveRestorePending(game: app.foldcade.api.plugin.Game): Boolean {
+        val id = homeGameId(game.backendId, game.remoteKey)
+        val origin = rommOrigin()
+        return storageSaveRestores().any { (_, due) -> (origin == null || due.origin == origin) && id in due.games }
+    }
+
+    private fun currentStorageSaveRestores(): Sequence<StorageRestoreDue> {
+        val origin = rommOrigin() ?: return emptySequence()
+        return storageSaveRestores().map { it.second }.filter { it.origin == origin }
+    }
+
+    internal fun markStorageSaveRestore(due: StorageRestoreDue) {
+        val key = "$STORAGE_SAVE_RESTORE_PREFIX${choiceField(due.origin)}:${due.ownerId}"
+        val edit = prefs.edit()
+        // Replace an older record for this server only. ROM ids can repeat on another server.
+        storageSaveRestores().filter { (_, old) -> old.origin == due.origin && old.ownerId == due.ownerId }
+            .forEach { (oldKey, _) -> edit.remove(oldKey) }
+        check(edit.putString(key, due.encode()).commit())
+        pausedStorageSaves = readPausedStorageSaves()
+    }
+
+    internal fun clearStorageSaveRestore(due: StorageRestoreDue): Boolean {
+        val keys = storageSaveRestores().filter { it.second == due }.map { it.first }.toList()
+        if (keys.isEmpty()) return false
+        val edit = prefs.edit()
+        keys.forEach(edit::remove)
+        check(edit.commit())
+        if (due.withoutSync) pausedStorageSaves = readPausedStorageSaves()
+        return true
+    }
+
+    /** Stop the launch prompt while keeping read-back suppressed until a save is placed. */
+    internal fun skipStorageSaveRestore(due: StorageRestoreDue): Boolean {
+        if (rommOrigin() != due.origin || due.withoutSync) return false
+        val keys = storageSaveRestores().filter { it.second == due }.map { it.first }.toList()
+        if (keys.isEmpty()) return false
+        val skipped = due.copy(withoutSync = true).encode()
+        val edit = prefs.edit()
+        keys.forEach { edit.putString(it, skipped) }
+        check(edit.commit())
+        pausedStorageSaves = readPausedStorageSaves()
+        return true
     }
 
     /** Launched games whose saves have not been read back yet, one per game. Survives the process. */
@@ -811,6 +881,8 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
 
         private fun saveFolderKey(playerId: String) = PLAYER_SAVE_FOLDER_PREFIX + playerId
 
+
+        private const val STORAGE_SAVE_RESTORE_PREFIX = "storage_save_restore:"
 
         private fun saveMarkKey(key: String) = "player_save_mark:$key"
 

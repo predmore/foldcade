@@ -28,6 +28,15 @@ import kotlinx.coroutines.sync.withLock
 /** A completed unchanged scan is still an answer from a reconnected library. */
 enum class FolderRescan { NotScanned, Unchanged, Changed }
 
+/** An in-place rename whose new location is known even if its verification fails. */
+class LocalRemovalHold(val ready: () -> Boolean, val restore: () -> Boolean, val delete: () -> Boolean)
+
+data class LocalRemoval(val removed: List<String>, val leftovers: Leftovers? = null) {
+    enum class Leftovers { Rollback, Cleanup }
+}
+
+const val LOCAL_REMOVAL_PREFIX = ".foldcade-remove-"
+
 /**
  * Local-folder [LibraryBackend]. Games come from one cached [scanFolderTree].
  * Later pages read that cache. They do not walk the tree again.
@@ -40,7 +49,7 @@ enum class FolderRescan { NotScanned, Unchanged, Changed }
  * coroutine. This type does not read a filesystem path.
  *
  * Saves stay in memory for this process. A rescan does not drop them, and
- * nothing is written into the folder. [prepareLaunch] does not place save
+ * save sync never writes into the folder. [prepareLaunch] does not place save
  * files. When a different player changes a slot's hash, the displaced save
  * is kept once, at `slot.kept`. The next conflict replaces that copy.
  */
@@ -164,6 +173,50 @@ class LocalFolderBackend(
         }
     }
 
+    /** A bundle is removed from the library only after every file has been moved aside. */
+    suspend fun removeFiles(
+        game: Game,
+        expected: List<String>,
+        canDelete: (String) -> Boolean,
+        hold: (String) -> LocalRemovalHold?,
+        delete: (String) -> Boolean,
+    ): LocalRemoval {
+        requireGame(game)
+        val current = binding.get() ?: throw PluginException.Unavailable("Choose a folder.")
+        val fresh = scanOf(current)
+        val context = coroutineContext
+        return gate.withLock {
+            context.ensureActive()
+            val files = fresh.removalFiles[game.remoteKey]
+            if (binding.get() !== current || files == null || files != expected || !files.all(canDelete)) {
+                throw PluginException.Unavailable("The game files changed or cannot be removed.")
+            }
+            if (files.size == 1) return@withLock LocalRemoval(files.filter { removalAttempt { delete(it) } == true })
+            val held = ArrayList<Pair<String, LocalRemovalHold>>(files.size)
+            var staged = false
+            var restored = true
+            try {
+                // Move the entry point first, before its tracks and discs disappear.
+                val allHeld = files.all { file ->
+                    val moved = removalAttempt { hold(file) } ?: return@all false
+                    held += file to moved
+                    removalAttempt(moved.ready) == true
+                }
+                context.ensureActive()
+                staged = allHeld && binding.get() === current
+            } finally {
+                if (!staged) {
+                    for ((_, moved) in held.asReversed()) {
+                        if (removalAttempt(moved.restore) != true) restored = false
+                    }
+                }
+            }
+            if (!staged) return@withLock LocalRemoval(emptyList(), LocalRemoval.Leftovers.Rollback.takeUnless { restored })
+            val removed = held.mapNotNull { (file, moved) -> file.takeIf { removalAttempt(moved.delete) == true } }
+            LocalRemoval(removed, LocalRemoval.Leftovers.Cleanup.takeUnless { removed.size == files.size })
+        }
+    }
+
     private suspend fun load(): FolderScan {
         while (true) {
             coroutineContext.ensureActive()
@@ -271,6 +324,14 @@ class LocalFolderBackend(
 
         const val DISPLAY_NAME: String = "Local folder"
     }
+}
+
+private inline fun <T> removalAttempt(block: () -> T): T? = try {
+    block()
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    null
 }
 
 private class Binding(

@@ -40,6 +40,7 @@ import app.foldcade.romm.RommException
 import app.foldcade.romm.RommHttpException
 import app.foldcade.romm.RommProtocolMismatch
 import app.foldcade.romm.RommProtocolUnreadable
+import app.foldcade.romm.RommResponseException
 import app.foldcade.romm.RommUnsupportedServer
 import app.foldcade.romm.SaveSyncReport
 import app.foldcade.romm.copySaveToTrash
@@ -86,6 +87,64 @@ fun rommCatalogLive(library: LibraryBackend?): Boolean = (library as? RommLibrar
 /** A verified local ROM for background save checks; never downloads, extracts or adopts files. */
 suspend fun cachedRommSaveTarget(library: LibraryBackend?, game: Game): LaunchTarget? =
     (library as? RommLibrary)?.cachedSaveTarget(game)
+
+data class RommStorageDownload(
+    val root: Path,
+    val game: Game,
+    val onRomm: Boolean,
+    val includes: List<String>,
+)
+
+/** The download's own sidecar gives a cheap first row before the server catalog is wired. */
+fun rommStorageEstimate(root: Path, romId: Long): Game? {
+    val file = romSpecFile(root, romId)
+    if (!Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS) ||
+        runCatching { Files.size(file) }.getOrNull()?.let { it <= 2L * 1024 * 1024 } != true) return null
+    val spec = readRomSpec(root, romId) ?: return null
+    val bytes = spec.expectedSize?.takeIf { it > 0 }?.let { it + spec.addOns.sumOf(AddOn::size) }?.takeIf { it > 0 }
+    val name = spec.fileName.substringBeforeLast('.').ifBlank { spec.fileName }
+    return Game(ROMM_LIBRARY_ID, romId.toString(), "", Availability.Cached, name, sizeBytes = bytes)
+}
+
+data class RommStorageSlot(
+    val slot: String, val hash: String, val bytes: Long, val emulator: String?, val onRomm: Boolean, val file: Path? = null,
+)
+
+enum class RommStorageRestore { Restored, NoHead, NotPlaced }
+
+suspend fun LibraryBackend.rommStorageDownloads(): List<RommStorageDownload> =
+    (this as? RommLibrary)?.storageDownloads().orEmpty()
+
+suspend fun LibraryBackend.rommStorageListedKeys(): Set<String> =
+    (this as? RommLibrary)?.storageListedKeys().orEmpty()
+
+suspend fun LibraryBackend.rommStorageConfirmedKeys(keys: Set<String>): Set<String>? =
+    (this as? RommLibrary)?.storageConfirmedKeys(keys)
+
+suspend fun LibraryBackend.removeRommStorageDownload(download: RommStorageDownload) {
+    (this as? RommLibrary ?: throw PluginException.Unavailable("RomM is unavailable."))
+        .removeStorageDownload(download.game, download)
+}
+
+suspend fun LibraryBackend.clearRommInterruptedDownload(root: Path, romId: Long, clear: (Path) -> Long): Long? =
+    (this as? RommLibrary)?.clearInterruptedDownload(root, romId, clear)
+
+suspend fun LibraryBackend.rommStorageSaveSlots(game: Game): List<RommStorageSlot> =
+    (this as? RommLibrary)?.storageSaveSlots(game).orEmpty()
+
+suspend fun LibraryBackend.removeRommStorageSaves(
+    game: Game, origin: String, workingLock: Any, removeWorking: (List<RommStorageSlot>) -> Long?,
+): Long? = (this as? RommLibrary)?.removeStorageSaves(game, origin, workingLock, removeWorking)
+
+suspend fun LibraryBackend.restoreRommStorageSave(
+    game: Game, origin: String, player: Player, slot: String, place: (PlacedSave) -> Boolean,
+) = (this as? RommLibrary ?: throw PluginException.Unavailable("RomM is unavailable."))
+    .restoreStorageSave(game, origin, player, slot, place)
+
+suspend fun LibraryBackend?.pickRommStorageSave(
+    game: Game, origin: String, player: Player, saveId: String, beforeCommit: () -> Unit,
+): List<PlacedSave> = (this as? RommLibrary ?: throw PluginException.Unavailable("RomM is unavailable."))
+    .playServerSave(game, player, saveId, origin, beforeCommit)
 
 data class RommRepairSave(val id: String, val slot: String?, val hash: String, val time: Long, val size: Long)
 
@@ -550,13 +609,81 @@ internal class RommLibrary internal constructor(
      * Deletes [game]'s downloaded ROM and the file list kept beside it, with no
      * network call. Saves are under the data root, so they stay and sync as before.
      */
-    override suspend fun removeLocal(game: Game): Unit = fileLock(game.romId()).withLock {
+    override suspend fun removeLocal(game: Game) {
+        removeStorageDownload(game)
+    }
+
+    /** Bind a Storage action to the same server and cost the player confirmed. */
+    suspend fun removeStorageDownload(game: Game, expected: RommStorageDownload? = null) = fileLock(game.romId()).withLock {
         val wiring = gate.wiring()
         val romId = game.romId()
+        if (expected != null && (expected.root != wiring.romRoot ||
+                expected.onRomm != (game.remoteKey in gate.restoreCatalog(wiring).listedKeys()))) {
+            throw PluginException.Unavailable("The RomM copy changed.")
+        }
         try {
             runInterruptible(Dispatchers.IO) { dropRom(wiring.romRoot, romId) }
         } catch (error: IOException) {
             throw PluginException.Unavailable(error.message ?: "The download could not be deleted", error)
+        }
+    }
+
+    suspend fun storageListedKeys(): Set<String> =
+        gate.peek()?.let { gate.restoreCatalog(it).listedKeys() }.orEmpty()
+
+    /** A cached list names candidates, but each copy must still exist when Storage deletes a local ROM. */
+    suspend fun storageConfirmedKeys(keys: Set<String>): Set<String>? {
+        if (!rommCatalogLive(this) || !refreshLock.tryLock()) return null
+        try {
+            return gate.call { wiring, ops ->
+                val listed = gate.catalog(wiring).listedKeys()
+                val confirmed = keys.intersect(listed).filterTo(HashSet()) { key ->
+                    val id = key.toLongOrNull()?.takeIf { it > 0 } ?: return@filterTo false
+                    try {
+                        ops.rom(id).id == id
+                    } catch (missing: RommHttpException) {
+                        if (missing.status != 404) throw missing
+                        false
+                    }
+                }
+                confirmed.takeIf { rommCatalogLive(this) && gate.peek() === wiring }
+            }
+        } catch (_: PluginException) {
+            return null
+        } finally {
+            refreshLock.unlock()
+        }
+    }
+
+    /** List the current server's folders, including downloads the latest catalog no longer names. */
+    suspend fun storageDownloads(): List<RommStorageDownload> {
+        val wiring = gate.peek() ?: return emptyList()
+        val catalog = gate.restoreCatalog(wiring)
+        return runInterruptible(Dispatchers.IO) {
+            val listed = catalog.listedKeys()
+            val dirs = wiring.romRoot.resolve("roms").toFile().listFiles().orEmpty()
+            dirs.mapNotNull { dir ->
+                if (Thread.currentThread().isInterrupted) throw CancellationException()
+                val id = dir.name.toLongOrNull() ?: return@mapNotNull null
+                if (!Files.isDirectory(dir.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) return@mapNotNull null
+                val rom = catalog.rom(dir.name)
+                val spec = readRomSpec(wiring.romRoot, id)
+                val game = rom?.toGame(wiring.romRoot, wiring.platforms, verifyBytes = false)
+                    ?: Game(ROMM_LIBRARY_ID, dir.name, "", Availability.Cached, spec?.fileName ?: dir.name)
+                val includes = (spec ?: rom?.bytes())?.storageIncludes(wiring.romRoot, id, rom).orEmpty()
+                RommStorageDownload(wiring.romRoot, game, game.remoteKey in listed, includes)
+            }
+        }
+    }
+
+    /** Only partial transfer files, under the same lock as the corresponding download. */
+    suspend fun clearInterruptedDownload(root: Path, romId: Long, clear: (Path) -> Long): Long? {
+        val lock = fileLock(romId)
+        if (!lock.tryLock()) return null
+        try {
+            return runInterruptible(Dispatchers.IO) { clear(romDir(root, romId)) }
+        } finally {
+            lock.unlock()
         }
     }
 
@@ -863,6 +990,115 @@ internal class RommLibrary internal constructor(
         }
     }
 
+    suspend fun storageSaveSlots(game: Game): List<RommStorageSlot> {
+        val wiring = gate.peek() ?: return emptyList()
+        val romId = game.romId()
+        return romLock(romId).withLock {
+            runInterruptible(Dispatchers.IO) {
+                val slots = storageSaveSlots(wiring, romId)
+                if (slots.isNotEmpty() && storageSavePending(wiring, romId)) slots.map { it.copy(onRomm = false) } else slots
+            }
+        }
+    }
+
+    private fun storageSavePending(wiring: RommWiring, romId: Long): Boolean =
+        SaveSelection(wiring.data.romSaves(romId)).pending() ||
+            SaveConflictLog(wiring.data.conflictsFile()).hasUnresolved(romId)
+
+    /**
+     * Serialize with server sync first, then with the shell's working-file operations.
+     * No suspend call runs under [workingLock]. The shell verifies the freshly hashed
+     * slots, records the restore due and removes the working files first. If
+     * removing those files fails, all held slots stay.
+     */
+    suspend fun removeStorageSaves(
+        game: Game,
+        origin: String,
+        workingLock: Any,
+        removeWorking: (List<RommStorageSlot>) -> Long?,
+    ): Long? = romLock(game.romId()).withLock {
+        val wiring = gate.peek()?.takeIf { it.origin == origin } ?: return@withLock null
+        val romId = game.romId()
+        withContext(Dispatchers.IO) {
+            synchronized(workingLock) {
+                val dir = wiring.data.romSaves(romId)
+                if (gate.peek() !== wiring || storageSavePending(wiring, romId)) return@synchronized null
+                val slots = storageSaveSlots(wiring, romId)
+                if (slots.isEmpty() || slots.any { !it.onRomm || it.slot == ARCHIVE_SLOT }) return@synchronized null
+                val freed = removeWorking(slots) ?: return@synchronized null
+                for (slot in slots) Files.delete(wiring.data.slotFile(romId, slot.slot))
+                Files.deleteIfExists(dir.resolve(app.foldcade.romm.SaveLedger.FILE_NAME))
+                freed + slots.sumOf { it.bytes }
+            }
+        }
+    }
+
+    private fun storageSaveSlots(wiring: RommWiring, romId: Long): List<RommStorageSlot> {
+        val ledger = wiring.data.ledger(romId).slots()
+        return localSaves(wiring.data, romId, null).map { save ->
+            val slot = checkNotNull(save.slot)
+            val path = save.file
+            val hash = md5File(path)
+            RommStorageSlot(slot, hash, Files.size(path), save.emulator,
+                slot != ARCHIVE_SLOT && ledger[slot]?.syncedHash == hash && storageSavePath(wiring.data, path), path.toRealPath())
+        }
+    }
+
+    /** Fetch the current head explicitly. A same-device negotiate may omit an intentionally removed save. */
+    suspend fun restoreStorageSave(game: Game, origin: String, player: Player, slot: String, place: (PlacedSave) -> Boolean): RommStorageRestore {
+        val romId = game.romId()
+        return romLock(romId).withLock {
+            gate.call { wiring, ops ->
+                if (wiring.origin != origin || slot == ARCHIVE_SLOT ||
+                    player.saveDeclarations(game).singleOrNull()?.slot != slot) throw RommRepairNeedsSync()
+                requireSavePlayer(game, player)
+                rememberDevice(wiring, ops)
+                recoverSelection(wiring, ops, romId)
+                runInterruptible(Dispatchers.IO) {
+                    if (storageSavePending(wiring, romId) || storageSaveSlots(wiring, romId).any { !it.onRomm }) throw RommRepairNeedsSync()
+                }
+                val device = wiring.rememberedDevice!!.deviceId
+                val head = ops.listSaves(romId, device).filter { it.romId == romId && it.slot == slot && it.emulator == player.id }
+                    .maxWithOrNull(compareBy<app.foldcade.romm.RommSave> { it.updatedAt }.thenBy { it.id })
+                    ?: return@call RommStorageRestore.NoHead
+                val hash = head.contentHash?.lowercase()?.takeIf { it.matches(Regex("[0-9a-f]{32}")) }
+                    ?: throw PluginException.SaveFormatMismatch()
+                val selection = SaveSelection(wiring.data.romSaves(romId))
+                val current = wiring.data.slotFile(romId, slot)
+                if (!storageSavePath(wiring.data, current) || !storageSavePath(wiring.data, selection.staged)) throw RommRepairNeedsSync()
+                try {
+                    ops.downloadSave(head, device, selection.staged)
+                } catch (_: RommResponseException) {
+                    throw PluginException.SaveFormatMismatch()
+                }
+                val placed = withContext(Dispatchers.IO) {
+                    val bytes = Files.readAllBytes(selection.staged)
+                    if (bytes.size.toLong() != head.sizeBytes || app.foldcade.romm.rommSaveHash(bytes) != hash ||
+                        !player.canPlaceSave(slot, bytes)) throw PluginException.SaveFormatMismatch()
+                    val raw = md5Hex(bytes)
+                    val saved = PlacedSave(slot, wiring.contentUris.uriFor(selection.staged), raw)
+                    if (!place(saved)) return@withContext false
+                    selection.begin(slot, player.id, raw, hash, current.takeIf { Files.isRegularFile(it) }?.let(::md5File))
+                    selection.finish(wiring.data, romId)
+                    true
+                }
+                if (!placed) return@call RommStorageRestore.NotPlaced
+                ops.confirmSaveDownloaded(head.id, device, hash)
+                RommStorageRestore.Restored
+            }
+        }
+    }
+
+    private fun storageSavePath(data: RommData, path: Path): Boolean {
+        var part = data.root
+        if (Files.isSymbolicLink(part)) return false
+        for (segment in data.root.relativize(path)) {
+            part = part.resolve(segment)
+            if (Files.isSymbolicLink(part)) return false
+        }
+        return true
+    }
+
     suspend fun syncedSave(game: Game, slot: String, limit: Long): ByteArray? {
         val wiring = gate.peek() ?: return null
         val romId = game.romId()
@@ -1063,13 +1299,17 @@ internal class RommLibrary internal constructor(
         strictSaveSync(wiring, ops, romId, player?.id).toResult()
     }
 
-    override suspend fun playServerSave(game: Game, player: Player, saveId: String, beforeCommit: () -> Unit): List<PlacedSave> = serverSaveWork(game) { wiring, ops, romId ->
-        requireSavePlayer(game, player)
-        // Every bundled syncing player owns one slot. Do not guess for a future multi-slot player.
-        val slot = player.saveDeclarations(game).singleOrNull()?.slot
-            ?: throw PluginException.Unavailable("Choose a player with one save slot")
-        chooseSave(wiring, ops, romId, saveId, slot, player.id, player, beforeCommit)
-    }
+    override suspend fun playServerSave(game: Game, player: Player, saveId: String, beforeCommit: () -> Unit): List<PlacedSave> =
+        playServerSave(game, player, saveId, origin = null, beforeCommit)
+
+    internal suspend fun playServerSave(game: Game, player: Player, saveId: String, origin: String?, beforeCommit: () -> Unit): List<PlacedSave> =
+        serverSaveWork(game, origin = origin) { wiring, ops, romId ->
+            requireSavePlayer(game, player)
+            // Every bundled syncing player owns one slot. Do not guess for a future multi-slot player.
+            val slot = player.saveDeclarations(game).singleOrNull()?.slot
+                ?: throw PluginException.Unavailable("Choose a player with one save slot")
+            chooseSave(wiring, ops, romId, saveId, slot, player.id, player, beforeCommit)
+        }
 
     override suspend fun copyServerSave(game: Game, saveId: String, toSlot: String, toEmulator: String?, player: Player?, beforeCommit: () -> Unit): List<PlacedSave> =
         serverSaveWork(game) { wiring, ops, romId ->
@@ -1079,13 +1319,16 @@ internal class RommLibrary internal constructor(
         }
 
     /** Strict sync, download and promotion all share the ROM lock, including concurrent return syncs. */
-    private suspend fun <T> serverSaveWork(game: Game, announce: Boolean = true, action: suspend (RommWiring, RommOps, Long) -> T): T {
+    private suspend fun <T> serverSaveWork(
+        game: Game, announce: Boolean = true, origin: String? = null, action: suspend (RommWiring, RommOps, Long) -> T,
+    ): T {
         val romId = game.romId()
         if (announce) report(romId, GameActivity.SyncingSaves)
         var finished = false
         try {
             return romLock(romId).withLock {
                 gate.session { wiring, ops ->
+                    if (origin != null && wiring.origin != origin) throw PluginException.Unavailable("The RomM server changed.")
                     rememberDevice(wiring, ops)
                     recoverSelection(wiring, ops, romId)
                     action(wiring, ops, romId)
@@ -1444,7 +1687,7 @@ internal fun RomSummary.bytes(): RomBytes {
             // Two files of one name in different folders still get a file each.
             val name = if (taken.add(file.fileName.lowercase())) file.fileName else "${file.id}-${file.fileName}"
             taken += name.lowercase()
-            AddOn(file.id, name, file.fileSizeBytes, file.md5Hash?.takeUnless { RommClient.isArchiveName(file.fileName) })
+            AddOn(file.id, name, file.fileSizeBytes, file.md5Hash?.takeUnless { RommClient.isArchiveName(file.fileName) }, file.category)
         }
         return RomBytes(
             fileName = game.fileName,
@@ -1460,7 +1703,7 @@ internal fun RomSummary.bytes(): RomBytes {
             fileIds = listOf(sheet.id),
             expectedSize = sheet.fileSizeBytes,
             md5 = sheet.md5Hash,
-            addOns = files.filter { it !== sheet }.map { AddOn(it.id, it.fileName, it.fileSizeBytes, it.md5Hash) },
+            addOns = files.filter { it !== sheet }.map { AddOn(it.id, it.fileName, it.fileSizeBytes, it.md5Hash, it.category) },
         )
     }
     // One file in a folder of its own, such as a PS3 ISO: RomM sends that file as it is, so its size and hash check it.
@@ -1538,17 +1781,34 @@ internal data class RomBytes(
     val fileIds: List<Long>,
     val expectedSize: Long?,
     val md5: String? = null,
-    /** Updates and DLC, downloaded into the same folder as the game. */
+    /** Files fetched beside the main file, including tracks, updates and DLC. */
     val addOns: List<AddOn> = emptyList(),
 )
 
-/** A file RomM files as `update` or `dlc` for a game. [fileName] is its name beside the game. */
+/** One separately fetched file. [category] records RomM's classification when known. */
 internal data class AddOn(
     val id: Long,
     val fileName: String,
     val size: Long,
     val md5: String? = null,
+    val category: String? = null,
 )
+
+/** Older downloads can recover a file's category from the catalog's file id. */
+private fun RomBytes.storageIncludes(root: Path, romId: Long, summary: RomSummary?): List<String> {
+    val boot = runCatching { RommClient.romCacheFile(root, romId, fileName, fileIds) }.getOrNull() ?: return emptyList()
+    if (!Files.isDirectory(boot.parent, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return emptyList()
+    val categories = summary?.files.orEmpty().associate { it.id to it.category }
+    return addOns.mapNotNull { file ->
+        val child = runCatching { RommClient.besideRom(boot, file.fileName) }.getOrNull() ?: return@mapNotNull null
+        if (!Files.isRegularFile(child, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return@mapNotNull null
+        when (file.category ?: categories[file.id]) {
+            "update" -> UPDATE_VERSION.find(file.fileName)?.value?.let { "Update ${it.lowercase()}" } ?: "Update"
+            "dlc" -> "DLC"
+            else -> null
+        }
+    }.distinct()
+}
 
 /**
  * For a game of several discs whose folder has no playlist: the `.m3u` name and
@@ -1683,6 +1943,7 @@ internal fun writeRomSpec(cacheRoot: Path, romId: Long, spec: RomBytes) {
                             put("file_name", addOn.fileName)
                             put("size", addOn.size)
                             addOn.md5?.let { put("md5", it) }
+                            addOn.category?.let { put("category", it) }
                         }
                     },
                 ),
@@ -1708,6 +1969,7 @@ internal fun readRomSpec(cacheRoot: Path, romId: Long): RomBytes? = try {
                     fileName = addOn["file_name"]?.jsonPrimitive?.contentOrNull ?: return null,
                     size = addOn["size"]?.jsonPrimitive?.longOrNull ?: return null,
                     md5 = addOn["md5"]?.jsonPrimitive?.contentOrNull,
+                    category = addOn["category"]?.jsonPrimitive?.contentOrNull,
                 )
             } ?: emptyList(),
         )
@@ -1725,7 +1987,12 @@ private fun romDir(cacheRoot: Path, romId: Long): Path =
 
 internal fun dropRom(cacheRoot: Path, romId: Long) {
     val dir = romDir(cacheRoot, romId)
-    if (Files.exists(dir) && !dir.toFile().deleteRecursively()) throw IOException("Could not delete $dir")
+    if (!Files.exists(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
+    val expectedParent = cacheRoot.toRealPath().resolve(cacheRoot.relativize(dir.parent))
+    if (Files.isSymbolicLink(cacheRoot) || dir.parent.toRealPath() != expectedParent || Files.isSymbolicLink(dir)) throw IOException("ROM folder moved")
+    Files.walk(dir).use { paths ->
+        paths.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) }
+    }
 }
 
 internal fun alignedPlatformId(definitions: Iterable<Platform>, slug: String): String =
@@ -1995,6 +2262,7 @@ private const val GAME_CATEGORY = "game"
 
 /** RomM's `category` values for files a player loads with the game, from its folder. */
 private val ADD_ON_CATEGORIES = setOf("update", "dlc")
+private val UPDATE_VERSION = Regex("""(?<![A-Za-z0-9])v\d+(?:\.\d+)*(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE)
 
 /** A list of a game's discs. */
 private val PLAYLIST_EXTENSIONS = setOf("m3u")

@@ -184,6 +184,29 @@ internal class ApkPluginCatalog(
     private var quietAttempt = false
     private val stagedFile = File(context.noBackupFilesDir, "updates/${source.packageName}.apk")
     private val stagedInfo = File(context.noBackupFilesDir, "updates/${source.packageName}.json")
+    internal val storageFile: File get() = stagedFile
+    @Volatile private var storageClearing = false
+    internal val storageBusy: Boolean get() = storageClearing || work?.isActive == true || session != null
+
+    internal suspend fun clearStorage(file: StorageDiskFile): Boolean {
+        val reserved = withContext(Dispatchers.Main.immediate) {
+            if (storageBusy) false else { storageClearing = true; true }
+        }
+        if (!reserved) return false
+        try {
+            val removed = withContext(Dispatchers.IO) { storageRead { file.delete() } == true }
+            if (!removed) return false
+            withContext(Dispatchers.IO) { stagedInfo.delete() }
+            withContext(Dispatchers.Main.immediate) { clearStagedInfo() }
+            return true
+        } finally {
+            withContext(Dispatchers.Main.immediate) {
+                storageClearing = false
+                onStaged()
+            }
+        }
+    }
+
     var stagedCode: Long? = null
         private set
     var stagedName: String? = null
@@ -251,12 +274,16 @@ internal class ApkPluginCatalog(
         return true
     }
 
-    private fun clearStaged() {
+    private fun clearStagedInfo() {
         stagedCode = null
         stagedRelease = null
         stagedAt = 0
         stagedName = null
         needsConfirmation = false
+    }
+
+    private fun clearStaged() {
+        clearStagedInfo()
         stagedFile.delete()
         stagedInfo.delete()
     }
@@ -329,7 +356,7 @@ internal class ApkPluginCatalog(
 
     /** [onlyIfStale] keeps a recent answer, so reopening a page does not ask GitHub again. */
     fun checkRelease(onlyIfStale: Boolean = false) {
-        if (work?.isActive == true) return
+        if (storageClearing || work?.isActive == true) return
         if (session != null && state.status == PluginCatalogStatus.Installing) { reassess(); if (session != null) return }
         val last = checkedAt
         if (onlyIfStale && last != null && SystemClock.elapsedRealtime() - last < PLUGIN_CHECK_FRESH_MS) { reassess(); return }
@@ -380,7 +407,7 @@ internal class ApkPluginCatalog(
     }
 
     fun install(automatic: Boolean = false, stageOnly: Boolean = false, useStaged: Boolean = false) {
-        if (work?.isActive == true || (session != null && state.status == PluginCatalogStatus.Installing)) return
+        if (storageClearing || work?.isActive == true || (session != null && state.status == PluginCatalogStatus.Installing)) return
         quietAttempt = false
         // A new attempt: only the session it commits is waiting on the player.
         session = null

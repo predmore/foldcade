@@ -12,6 +12,12 @@ import app.foldcade.language.SameSource
 import app.foldcade.language.foldSameGames
 import app.foldcade.language.sameGameIds
 import app.foldcade.language.sameKey
+import app.foldcade.language.StorageCapacity
+import app.foldcade.language.StoragePage
+import app.foldcade.language.StorageStatus
+import app.foldcade.language.StorageTab
+import app.foldcade.language.openStorage
+import app.foldcade.language.storageDeleteIds
 import app.foldcade.language.DeleteHold
 import app.foldcade.language.Row
 import app.foldcade.language.promptKeyOf
@@ -241,6 +247,13 @@ class ShellController(
 
     /** Find, open over the grid, which stays as it was under it. Null while it is closed. */
     var find by mutableStateOf<FindSession?>(null)
+        private set
+
+    /**
+     * Counts Home's catalog merges. Art looked up from a tile (Storage's rows) keys on it, so a row drawn before
+     * the catalog arrived looks again rather than keeping the placeholder it saw first. Declared here, before init merges.
+     */
+    var homeCatalogEpoch by mutableStateOf(0)
         private set
 
     /** Counts Show on Home landings. The grid's ring bursts on the focused tile at each new one. */
@@ -509,6 +522,7 @@ class ShellController(
         get() = current
         private set(next) {
             val previousPanelSide = current.panel?.side
+            val returnedToStorage = next.storage != null && current.savePicker != null && next.savePicker == null
             val changedView = next.homeGrid != current.homeGrid || next.libraryGrid != current.libraryGrid ||
                 next.gridKind != current.gridKind || next.layout != current.layout ||
                 (next.settings != null && current.settings == null) ||
@@ -520,13 +534,6 @@ class ShellController(
                 commitHome(catalog = true)
                 if (next.libraryGrid) next else withShelf(next)
             } else next
-            // A session's or a move's hold lives on Play activity, which has no menu: the page changing cancels it.
-            // A folder's Remove lives on its Settings page: the page moving cancels it.
-            val settingsHold = current.deleteHold?.row is Row.ForgetFolder
-            val holdMoved = if (current.deleteHold?.row in pageHolds) next.playActivity != current.playActivity
-                else if (settingsHold) next.settings != current.settings
-                else next.panel == null || next.panel != current.panel
-            val canceled = current.deleteHold != null && (holdMoved || next.dialog != null || (!settingsHold && next.settings != null) || next.connectOpen)
             val previewed = if (shelfPreview > 0 || current.playerSaves.any { it.playerId.startsWith("preview.") }) ShelfPreview.apply(prepared, shelfPreview) else prepared
             // Home's emulators go in before the pages settle, so Set up saves re-ranks the moment they change.
             val stable = app.foldcade.language.retainSaveSetup(current,
@@ -535,6 +542,21 @@ class ShellController(
                 // Off the dark screen, and off one a game holds.
                 .onShownScreens { store.session.pageAvailable(it.panel()) }
                 .let(::withPlayCalendar)
+            // A session's or a move's hold lives on Play activity, which has no menu: the page changing cancels it.
+            // A folder's Remove lives on its Settings page: the page moving cancels it.
+            val settingsHold = current.deleteHold?.row is Row.ForgetFolder
+            val storageHold = current.deleteHold?.row as? Row.StorageDelete
+            val holdMoved = if (storageHold != null) {
+                val before = current.storage
+                // The page as it will show: moved off a dark screen, or one a game holds, the hold is on a screen that changed.
+                val after = stable.storage
+                after == null || before == null || after.tab != before.tab || after.focus != before.focus ||
+                    after.checked != before.checked || after.screen != before.screen || app.foldcade.language.storageCovered(next) ||
+                    after.rows.filter { it.id in storageHold.ids } != before.rows.filter { it.id in storageHold.ids }
+            } else if (current.deleteHold?.row in pageHolds) next.playActivity != current.playActivity
+                else if (settingsHold) next.settings != current.settings
+                else next.panel == null || next.panel != current.panel
+            val canceled = current.deleteHold != null && (holdMoved || next.dialog != null || (!settingsHold && next.settings != null) || next.connectOpen)
             undo = when {
                 stable.panel == null -> undo?.resume(nowMillis())
                 stable.panel?.let { Row.Undo in panelRows(it, stable) } == true -> undo?.pause(nowMillis())
@@ -550,6 +572,10 @@ class ShellController(
                 deleteProgress = if (canceled) 0f else next.deleteProgress,
                 deleteShake = next.deleteShake + if (canceled) 1 else 0)
             if (canceled) cue(next.themeIndex, "back")
+            if ((next.storage != null) != storageShown || returnedToStorage) {
+                storageShown = next.storage != null
+                onStorageShown(storageShown)
+            }
             if (stable.panel?.side == Side.Right && previousPanelSide != Side.Right) onRightOpened()
             publishSavesDue()
             if (stable.saveSetup != null) saveSetupSeen = true
@@ -557,6 +583,105 @@ class ShellController(
             // Each game's name card starts closed: moving on folds the summary R3 opened.
             if (summaryOpenFor != null && summaryOpenFor != focusedHero()?.key) summaryOpenFor = null
         }
+
+    private var storageShown = false
+    internal var onStorageShown: (Boolean) -> Unit = {}
+
+    internal fun openStoragePage(tab: StorageTab) {
+        artPicker = null
+        find = null
+        publish(model.openStorage(tab))
+    }
+
+    internal fun updateStorage(change: (StoragePage) -> StoragePage) {
+        val page = model.storage ?: return
+        val next = change(page)
+        model = model.copy(storage = next, storageInternal = next.capacity[app.foldcade.language.StorageVolume.Internal] ?: model.storageInternal)
+    }
+
+    internal fun noteStorageCapacity(capacity: StorageCapacity) {
+        model = model.copy(storageInternal = capacity)
+    }
+
+    /**
+     * How many of Storage's windows are still waiting, unseen, for Android's bars to go on a cold start. Until they
+     * show, nothing the player can't see may be checked, moved to or held.
+     */
+    @Volatile internal var storageVeiled = 0
+
+    private val storageHidden: Boolean get() = model.storage != null && storageVeiled > 0
+
+    fun touchStorageTab(tab: StorageTab) {
+        if (model.storage != null && !storageHidden && !app.foldcade.language.storageCovered(model) && model.deleteHold == null)
+            updateStorage { it.selectTab(tab) }
+    }
+
+    /**
+     * Focus moves to a row a touch scroll left in sight, without checking it, so X never arms a delete for a row
+     * the player has scrolled away from.
+     */
+    fun focusStorageRow(id: String) {
+        val page = model.storage ?: return
+        if (page.focus == id || page.deleting || storageHidden || app.foldcade.language.storageCovered(model) ||
+            model.deleteHold != null || page.rows.none { it.id == id }) return
+        updateStorage { it.copy(focus = id, returnTo = null, message = null) }
+    }
+
+    fun touchStorageItem(id: String, screen: HostScreen): Effect? {
+        val page = model.storage ?: return null
+        if (page.deleting || storageHidden || app.foldcade.language.storageCovered(model) || model.deleteHold != null || page.rows.none { it.id == id }) return null
+        updateStorage { it.copy(focus = id, message = null, returnTo = null) }
+        return touchStorage(Meaning.Activate, screen)
+    }
+
+    fun touchStorage(meaning: Meaning, screen: HostScreen): Effect? =
+        if (model.storage != null && !app.foldcade.language.storageCovered(model)) onMeaning(meaning, screen) else null
+
+    /** A pointer can hold X on a panel while Android gives controller focus to the other one. */
+    fun touchStorageDelete(down: Boolean, screen: HostScreen, canceled: Boolean = false): Effect? {
+        val window = inputWindow(screen)
+        if (down) {
+            if (model.storage == null || storageHidden || model.savePicker != null || model.saveFix != null || model.dialog != null || model.deleteHold != null) return null
+            val effect = reduce(model, Meaning.ActivateBottom, screen).second as? Effect.DeleteStorage ?: return null
+            startStorageHold(effect.ids, window, touch = true)
+        } else if (model.deleteHold?.let { it.touch && it.inputWindow == window } == true) {
+            if (!canceled) return releaseDeleteHold()
+            cancelDelete()
+        }
+        return null
+    }
+
+    private fun startStorageHold(ids: Set<String>, window: String, touch: Boolean = false) {
+        val meaning = Meaning.ActivateBottom
+        if (!touch) heldActions.capture(meaning.ordinal)
+        val key = actionFaces(model.faceMap).bottomGlyph
+        model = model.copy(deleteHold = DeleteHold(Row.StorageDelete(ids), key, nowMillis(), null,
+            meaning, window, inputKeys[window].takeUnless { touch }, touch), deleteProgress = 0f)
+    }
+
+    internal fun storageGames(): List<Game> = libraryGames.values.toList()
+
+    internal fun storageAndroidGame(app: LaunchableApp, players: Set<String> = playerPackages): Boolean =
+        appKind(app, players) == HomeKind.AndroidGame
+
+    internal fun storagePlatform(game: Game): String = homePlatforms().firstOrNull { it.id == game.platformId }?.name ?: game.platformId
+
+    internal fun storageSaveEpoch(): Int = saveHealthEpoch
+
+    internal fun storageAliases(tile: String): List<String> = tileIds(tileOf(tile))
+
+    internal fun storageLastPlayed(id: String): Long? = lastPlayedMillis(tileOf(id))
+
+    internal fun storageGameLock(id: String): StorageStatus? {
+        val tile = tileOf(id)
+        return when {
+            isPaused(id) -> StorageStatus.Paused
+            isRunning(tile) || tileIds(tile).any(store.session::runs) -> StorageStatus.Playing
+            isDownloading(tile) -> StorageStatus.Downloading
+            busyOnDevice(tile) -> StorageStatus.InUse
+            else -> null
+        }
+    }
 
     /** Debug builds: how many tiles [ShelfPreview] fills Settings' shelves to, or 0 for none. */
     private var shelfPreview = 0
@@ -653,6 +778,7 @@ class ShellController(
     internal fun setUnsyncedSaves(libraryId: String, keys: Set<String>) {
         if (unsyncedSaves[libraryId] == keys) return
         unsyncedSaves = unsyncedSaves + (libraryId to keys)
+        saveHealthEpoch += 1
         refreshSavePickerHealth()
     }
 
@@ -918,10 +1044,11 @@ class ShellController(
         }
         val waiting = route.servers.any { it.remoteKey in unsyncedSaves[it.backendId].orEmpty() }
         // A save still waiting for the server says so even after its emulator is gone.
-        val player = savePlayer(route) ?: return if (waiting) SaveStatus.Waiting(0) else SaveStatus.Unconfirmed(UnconfirmedWhy.NoPlayer)
+        val player = savePlayer(route) ?: return storageSyncHealth(route,
+            if (waiting) SaveStatus.Waiting(0) else SaveStatus.Unconfirmed(UnconfirmedWhy.NoPlayer))
         val saves = saveSupport.getOrPut(player.id to route.saves) { readGameSaveSupport(route.saves, player) }
         val reachability = reachableSaves[homeGameId(route.saves.backendId, route.saves.remoteKey) to player.id]
-        return gameSaveHealth(
+        val health = gameSaveHealth(
             route.saves, player, route.servers.isNotEmpty(),
             waiting = waiting,
             sync = saveSync[player.id],
@@ -935,6 +1062,7 @@ class ShellController(
             incidents = saveIncidents.filter { it.affectsSaveUse(player, route.saves) && it.repair != app.foldcade.language.RepairState.Done },
             playedHere = lastPlayedMillis(route.tileId) != null,
         )
+        return storageSyncHealth(route, health)
     }
 
     fun saveHealthAt(source: Int, game: ShelfGame?): SaveStatus {
@@ -942,6 +1070,18 @@ class ShellController(
         val pressed = if (model.libraryGrid) entries.getOrNull(source)?.game else null
         return saveHealthOf(pressed?.let { homeGameId(it.backendId, it.remoteKey) } ?: game.id, pressed)
     }
+
+    private fun storageSyncHealth(route: GameRoute, health: SaveStatus): SaveStatus {
+        if (health is SaveStatus.Problem || !store.storageSaveSyncPaused(route)) return health
+        val signedOut = store.rommOrigin() == null
+        return SaveStatus.NotSyncing(
+            destination = NoDestinationWhy.SignedOut.takeIf { signedOut },
+            detail = if (signedOut) app.foldcade.language.SaveRouteCopy.signedOut else app.foldcade.language.SavePickerCopy.resumeStorageSync,
+            needsRommSaveChoice = true,
+        )
+    }
+
+    internal fun noteStorageSaveSyncChanged() = refreshSaveHealth()
 
     private fun refreshSaveHealth() {
         if (!saveHealthReady) return
@@ -986,6 +1126,7 @@ class ShellController(
 
     /** Where [route]'s next save goes, from structure and cached metadata: true when it can't leave this device. */
     private fun routeStaysHere(route: GameRoute): Boolean {
+        if (store.storageSaveSyncPaused(route)) return true
         val player = savePlayer(route) ?: return false
         val support = saveSupport.getOrPut(player.id to route.saves) { readGameSaveSupport(route.saves, player) }
         return savesOnlyHere(isSaveEmulator(player, support.supportsSync), support.supportsSync, route.servers.isNotEmpty())
@@ -1093,7 +1234,7 @@ class ShellController(
     fun inputKey(meaning: Meaning?, window: String, key: Int? = null): Boolean {
         if (key != null) inputKeys[window] = key
         val hold = model.deleteHold ?: return false
-        if (hold.meaning == meaning && hold.inputWindow == window && (hold.inputKey == null || hold.inputKey == key)) return false
+        if (!hold.touch && hold.meaning == meaning && hold.inputWindow == window && (hold.inputKey == null || hold.inputKey == key)) return false
         cancelDelete()
         return true
     }
@@ -1103,9 +1244,18 @@ class ShellController(
     fun tickRecovery(): Effect? {
         if (undo != null && activeUndo() == null) { undo = null; publish(model.copy(undoVerb = null)) }
         val hold = model.deleteHold ?: return null
-        if (inputWindows[hold.inputWindow] == false) { cancelDelete(); return null }
+        if (!hold.touch && inputWindows[hold.inputWindow] == false) { cancelDelete(); return null }
         val session = hold.row in pageHolds
-        if (hold.row == Row.RemoveSession) {
+        val storageHold = hold.row as? Row.StorageDelete
+        if (storageHold != null) {
+            val page = model.storage
+            if (page == null || storageDeleteIds(page) != storageHold.ids || app.foldcade.language.storageCovered(model)) { cancelDelete(); return null }
+            if (hold.complete(nowMillis())) {
+                model = model.copy(storage = page.copy(deleting = true), deleteHold = null, deleteProgress = 0f)
+                cue(model.themeIndex, "notify")
+                return Effect.DeleteStorage(storageHold.ids)
+            }
+        } else if (hold.row == Row.RemoveSession) {
             val page = model.playActivity
             if (page?.sessions?.getOrNull(page.session) != hold.gameId) { cancelDelete(); return null }
         } else if (hold.row == Row.MovePlay) {
@@ -1142,6 +1292,8 @@ class ShellController(
 
     fun onMeaning(meaning: Meaning, screen: HostScreen, repeatCount: Int = 0, inputWindow: String = inputWindow(screen)): Effect? {
         if (model.folderGuide != null) return null
+        // Storage still waiting, unseen, on a cold start takes no keys: nothing is done to rows the player can't see.
+        if (storageHidden && model.deleteHold == null) return null
         if (swallowsHomeReturnRepeat(repeatCount)) return null
         landHomeReturn()
         if (ignoreReturnRepeats && repeatCount > 0) return null
@@ -1173,7 +1325,7 @@ class ShellController(
             model.dialog == null && model.settings == null && homeKeys() == HomeKeys.Idle && home.restoredGapAt(model.focus.cellIndex) != null
         val row = if (directGapRemove) Row.RemoveTile else at?.let { rows.getOrNull(it) }
         forgottenHold = null
-        if (find == null && model.homeGrid == HomeGrid.Hidden && model.panel == null && model.playActivity == null && model.gameAbout == null && model.savePicker == null && model.saveSetup == null && (meaning == Meaning.Activate || meaning == Meaning.ActivateBottom)) return null
+        if (find == null && model.homeGrid == HomeGrid.Hidden && model.panel == null && model.playActivity == null && model.gameAbout == null && model.savePicker == null && model.saveSetup == null && model.storage == null && (meaning == Meaning.Activate || meaning == Meaning.ActivateBottom)) return null
         val before = home.board
         val beforeFocus = model.focus
         val beforeGrid = model.homeGrid
@@ -1213,6 +1365,23 @@ class ShellController(
     }
 
     private fun applyMeaning(meaning: Meaning, screen: HostScreen, repeatCount: Int, inputWindow: String): Effect? {
+        if (model.storage != null && model.dialog == null && model.savePicker == null && model.saveFix == null) {
+            val before = model
+            val (next, effect) = reduce(before, meaning, screen, repeatCount)
+            if (effect is Effect.DeleteStorage) {
+                if (repeatCount == 0 && inputWindows[inputWindow] != false) startStorageHold(effect.ids, inputWindow)
+                return null
+            }
+            if (before != next) {
+                publish(next)
+                cue(model.themeIndex, when (meaning) {
+                    Meaning.Back -> "back"
+                    Meaning.MoveUp, Meaning.MoveDown, Meaning.MoveLeft, Meaning.MoveRight, Meaning.LetterBackward, Meaning.LetterForward -> "move"
+                    else -> "confirm"
+                })
+            }
+            return effect
+        }
         if ((model.saveSetup != null || model.saveFix != null) && model.dialog == null) {
             val before = model
             val (next, effect) = reduce(model, meaning, screen, repeatCount)
@@ -1588,6 +1757,7 @@ class ShellController(
     }
 
     fun homeKeys(): app.foldcade.language.HomeKeys {
+        if (model.storage != null) return HomeKeys.Idle
         if (artPicker != null) return app.foldcade.language.HomeKeys.ChoosingArt
         if (model.panel != null && home.selection != null) return HomeKeys.Selecting
         if (model.dialog != null || model.panel != null || model.playActivity != null || model.gameAbout != null ||
@@ -1753,7 +1923,7 @@ class ShellController(
      */
     private fun canOpenFind(): Boolean =
         find == null && artPicker == null && !model.libraryGrid && model.dialog == null && model.panel == null &&
-            model.settings == null && model.playActivity == null && model.gameAbout == null && model.saveConflict == null && model.savePicker == null && model.saveSetup == null && !model.connectOpen &&
+            model.settings == null && model.playActivity == null && model.gameAbout == null && model.saveConflict == null && model.savePicker == null && model.saveSetup == null && model.storage == null && !model.connectOpen &&
             (!showingHome() || home.keys().let { it == HomeKeys.Idle || it == HomeKeys.AllLibrary })
 
     /**
@@ -1780,7 +1950,7 @@ class ShellController(
     /** True while Find has the keys: open, with no menu, page or dialog over it. */
     private fun findActive(): Boolean =
         find != null && artPicker == null && model.dialog == null && model.panel == null && model.settings == null &&
-            model.playActivity == null && model.gameAbout == null && model.saveConflict == null && model.savePicker == null && model.saveSetup == null && !model.connectOpen
+            model.playActivity == null && model.gameAbout == null && model.saveConflict == null && model.savePicker == null && model.saveSetup == null && model.storage == null && !model.connectOpen
 
     /** Everything Find lists: the catalog and the groups on Home, then what only Hidden lists. */
     private fun findEntries(): List<FindEntry> {
@@ -2592,6 +2762,12 @@ class ShellController(
         if (current.untilMillis == untilMillis) activity = activity - id
     }
 
+    internal fun noteStorageSaveRestoring(game: Game, restoring: Boolean) {
+        val id = homeGameId(game.backendId, game.remoteKey)
+        if (restoring) activity = activity + (id to TileActivity.RestoringSave)
+        else if (activity[id] == TileActivity.RestoringSave) activity = activity - id
+    }
+
     /** A launch is over, opened or not. Only a finished sync's mark outlives it. */
     fun settleActivity(libraryId: String, remoteKey: String) {
         val id = homeGameId(libraryId, remoteKey)
@@ -2675,6 +2851,7 @@ class ShellController(
 
     fun releaseMeaning(meaning: Meaning, window: String? = null, canceled: Boolean = false): Effect? {
         heldActions.up(meaning.ordinal, canceled)
+        if (model.deleteHold?.touch == true) return null
         if (canceled) { cancelDeleteHold(window); return null }
         return if (model.deleteHold?.meaning == meaning && (window == null || model.deleteHold?.inputWindow == window)) releaseDeleteHold() else null
     }
@@ -2687,7 +2864,8 @@ class ShellController(
     }
 
     fun setPromptHeld(key: PromptKey, down: Boolean, window: String? = null): Effect? {
-        val effect = if (!down && model.deleteHold?.key == key && (window == null || model.deleteHold?.inputWindow == window)) releaseDeleteHold() else null
+        val effect = if (!down && model.deleteHold?.let { !it.touch && it.key == key && (window == null || it.inputWindow == window) } == true)
+            releaseDeleteHold() else null
         val next = if (down) model.held + key else model.held - key
         if (next != model.held) model = model.copy(held = next)
         return effect
@@ -3088,7 +3266,8 @@ class ShellController(
     /** One tap focuses a tile. A second tap on it activates, and hands back what that opens. */
     /** Whether the grid itself takes touches: nothing covers it. */
     private fun gridTouchable(): Boolean =
-        find == null && artPicker == null && model.dialog == null && model.panel == null && model.savePicker == null && model.saveSetup == null && !model.connectOpen
+        find == null && artPicker == null && model.dialog == null && model.panel == null && model.savePicker == null && model.saveSetup == null && !model.connectOpen &&
+            model.storage == null
 
     fun touchCell(index: Int, screen: HostScreen): Effect? {
         if (!gridTouchable()) return null
@@ -3332,7 +3511,7 @@ class ShellController(
      * A dialog or save choice takes every key, so a touch on the page under it does nothing.
      * A tap on a Settings row once went on to activate the dialog's focused button.
      */
-    private fun modalOpen(): Boolean = model.dialog != null || model.saveConflict != null || model.savePicker != null || (model.saveSetup != null || model.saveFix != null)
+    private fun modalOpen(): Boolean = model.dialog != null || model.saveConflict != null || model.savePicker != null || model.storage != null || (model.saveSetup != null || model.saveFix != null)
 
     /** One tap focuses the button and activates it. Keys still move, then Activate. */
     fun touchDialog(index: Int, screen: HostScreen): Effect? {
@@ -3586,16 +3765,17 @@ class ShellController(
         val owner = route.servers.firstOrNull { it.backendId == target.libraryId && it.remoteKey == target.remoteKey } ?: route.saves
         val waiting = route.servers.any { it.remoteKey in unsyncedSaves[it.backendId].orEmpty() }
         val player = savePickerPlayer(target)
-            ?: return if (waiting) SaveStatus.Waiting(0) else SaveStatus.Unconfirmed(UnconfirmedWhy.NoPlayer)
+            ?: return storageSyncHealth(route, if (waiting) SaveStatus.Waiting(0) else SaveStatus.Unconfirmed(UnconfirmedWhy.NoPlayer))
         val saves = saveSupport.getOrPut(player.id to owner) { readGameSaveSupport(owner, player) }
         val reachability = reachableSaves[homeGameId(owner.backendId, owner.remoteKey) to player.id]
-        return gameSaveHealth(owner, player, route.servers.isNotEmpty(), waiting,
+        val health = gameSaveHealth(owner, player, route.servers.isNotEmpty(), waiting,
             saveSync[player.id], setupSteps[player.id],
             reachable = checkedSaveReachability(owner, player, reachability?.takeIf { it.locations == saves.declarations }?.reachable), saves = saves,
             spotIssue = reachability?.spot?.reason, spotDetail = reachability?.spot?.detail,
             fileName = catalogFileNames[homeGameId(route.play.backendId, route.play.remoteKey)],
             location = saveLocations[player.saveFolderId()], offDevice = saveDestination(owner),
             incidents = saveIncidents.filter { it.affectsSaveUse(player, owner) && it.repair != app.foldcade.language.RepairState.Done }, playedHere = lastPlayedMillis(tileOf(target.gameId)) != null) // The target names the tile; playId would qualify it again.
+        return storageSyncHealth(route, health)
     }
 
     /**
@@ -3704,7 +3884,7 @@ class ShellController(
      * sign-in started there.
      */
     fun offerSaveSetup(screen: HostScreen) {
-        if ((model.saveSetup != null || model.saveFix != null) || model.savePicker != null || model.saveConflict != null || model.connectOpen || model.dialog != null) return
+        if ((model.saveSetup != null || model.saveFix != null) || model.storage != null || model.savePicker != null || model.saveConflict != null || model.connectOpen || model.dialog != null) return
         if (!saveSetupWanted(model)) return
         artPicker = null
         find = null
@@ -3936,6 +4116,14 @@ class ShellController(
         val copies = home.copies(tileId).ifEmpty { listOfNotNull(pressed) }
         if (copies.isEmpty()) return null
         return routeSameGame(tileId, copies, pressed, ::libraryRank)
+    }
+
+    /** A shelf tile carries an id, but its library entry knows whether the copy lives on RomM. */
+    internal fun shelfLaunchRoute(tileId: String, shelfCopy: Game): GameRoute {
+        val tile = tileOf(tileId)
+        val copy = home.copies(tile).firstOrNull { it.backendId == shelfCopy.backendId && it.remoteKey == shelfCopy.remoteKey }
+            ?: shelfCopy
+        return launchRoute(tile, pressed = copy) ?: GameRoute(tile, copy, copy)
     }
 
     /** RomM keeps a folded game's saves and gives its tile a name and art. */
@@ -4743,7 +4931,7 @@ class ShellController(
 
     private fun homeActive(): Boolean =
         showingHome() && model.dialog == null && model.panel == null && model.settings == null &&
-            model.playActivity == null && model.gameAbout == null && model.saveConflict == null && model.savePicker == null && model.saveSetup == null && !model.connectOpen
+            model.playActivity == null && model.gameAbout == null && model.saveConflict == null && model.savePicker == null && model.saveSetup == null && model.storage == null && !model.connectOpen
 
     /**
      * A or X with the cursor on L1's or R1's pill opens that drawer, as the grid reducer
@@ -4877,6 +5065,7 @@ class ShellController(
             deletedGameNativeExports.removeAll(home.catalog().mapTo(HashSet()) { it.id })
         }
         commitHome(catalog = true)
+        homeCatalogEpoch++
         find?.refresh(findEntries())
         refreshSaveHealth()
     }
@@ -4922,9 +5111,9 @@ class ShellController(
      * it is hidden, then the system's game flag, so All, Find and art follow a move between
      * Android Games and Android Apps.
      */
-    private fun appKind(app: LaunchableApp): HomeKind {
+    private fun appKind(app: LaunchableApp, players: Set<String> = playerPackages): HomeKind {
         return when {
-            app.packageName in playerPackages || app.packageName in EMULATOR_APPS -> HomeKind.Emulator
+            app.packageName in players || app.packageName in EMULATOR_APPS -> HomeKind.Emulator
             else -> when (androidFolderOf(home.board, androidHomeId(app.packageName))) {
                 HOME_ANDROID_GAMES -> HomeKind.AndroidGame
                 HOME_ANDROID_APPS -> HomeKind.AndroidApp

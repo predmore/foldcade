@@ -22,6 +22,8 @@ sealed interface TileActivity {
     /** The game's saves are syncing. */
     data object Syncing : TileActivity
 
+    data object RestoringSave : TileActivity
+
     /** A sync ended. Its mark shows until [untilMillis], then the tile is quiet again. */
     data class Synced(val mark: SyncMark, val untilMillis: Long) : TileActivity
 
@@ -56,6 +58,7 @@ fun activityLine(activity: TileActivity): String = when (activity) {
     }
     TileActivity.Checking -> Copy.checkingDownload
     TileActivity.Syncing -> Copy.syncingSaves
+    TileActivity.RestoringSave -> Copy.restoringSave
     TileActivity.Paused -> Copy.paused
     is TileActivity.OnHost -> "Running on ${activity.host}"
     is TileActivity.Synced -> when (activity.mark) {

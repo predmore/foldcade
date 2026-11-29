@@ -28,6 +28,9 @@ class LaunchGateDialogsTest {
         closeBothPanelDialog(screen, "Bravely Second"),
         saveNotPlacedDialog("Tetris", screen, playAnyway = true),
         saveNotPlacedDialog("Tetris", screen, playAnyway = true, incompatible = true),
+        storageSaveUnlinkedDialog(screen),
+        storageSaveCannotPlaceDialog(screen, canPlayWithoutSync = true),
+        storageSaveCannotPlaceDialog(screen, canPlayWithoutSync = false),
         coreDownloadFailedDialog("mGBA", screen),
         retroArchStorageDialog(screen),
     )
@@ -35,6 +38,7 @@ class LaunchGateDialogsTest {
     /** What would carry a held launch on, or start something in its place. */
     private val continues = setOf(
         DialogButton.PlayWithoutSyncing,
+        DialogButton.PlayWithoutSaveSync,
         DialogButton.PlayAnyway,
         DialogButton.CloseIt,
         DialogButton.TryAgain,
@@ -44,6 +48,28 @@ class LaunchGateDialogsTest {
         DialogButton.AllowFiles,
         DialogButton.OpenRetroArch,
     )
+
+    @Test fun localOnlyStorageDialogsExplainTheSavedCopyAndStartOnNotNow() {
+        val lostLink = storageSaveUnlinkedDialog(screen)
+        val cannotPlace = storageSaveCannotPlaceDialog(screen, canPlayWithoutSync = true)
+        val stale = storageSaveCannotPlaceDialog(screen, canPlayWithoutSync = false)
+        for (dialog in listOf(lostLink, cannotPlace, stale)) {
+            assertEquals(DialogButton.NotNow, dialog.buttons[dialog.index])
+            assertEquals(dialog.safeIndex, dialog.index)
+            val model = PickerModel(count = 1, rowsPerPage = 1, dialog = dialog)
+            assertEquals(Effect.DialogChoice(DialogButton.NotNow, DialogKind.StorageSaveRestore), reduce(model, Meaning.Activate, screen).second)
+        }
+        assertEquals("Play on this device", dialogButtonLabel(DialogButton.PlayWithoutSaveSync))
+        assertEquals("This game lost its RomM link", lostLink.title)
+        assertEquals("Your save is still on RomM, but Foldcade can’t find the game it belongs to. You can play on this device. " +
+            "Open Saves to turn syncing back on.", lostLink.body)
+        assertEquals("Couldn’t put your save back", cannotPlace.title)
+        assertEquals("Your save is still on RomM, but Foldcade couldn’t put it in this emulator’s save folder. " +
+            "You can play on this device. Open Saves to turn syncing back on.", cannotPlace.body)
+        assertEquals("Foldcade couldn’t check which save to put back. Your save is still on RomM.", stale.body)
+        assertEquals(listOf(DialogButton.TryAgain, DialogButton.NotNow), stale.buttons)
+        assertTrue(storageSaveRestoreDialog(screen).body.contains("RomM sign-in"))
+    }
 
     @Test fun backOnALaunchGateNeverContinuesTheLaunch() {
         for (dialog in gates) {

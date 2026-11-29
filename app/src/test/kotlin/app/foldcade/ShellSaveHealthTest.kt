@@ -17,6 +17,60 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ShellSaveHealthTest {
+    @Test fun aPausedStorageRestoreShowsNotSyncingOnHomeAndInTheOpenSavesPage() {
+        val prefs = MemoryPrefs()
+        val store = SessionStore(prefs).apply { setRommOrigin("https://romm.example") }
+        val plugins = PluginHost(Dispatchers.Unconfined, MemoryCredentialStore())
+        plugins.register(LocalFolderEntry())
+        plugins.register(MelonDsEntry())
+        val player = plugins.playersFor("nintendo-ds").single()
+        (player as SaveFolderHolder).bindSaveFolder("content://saves")
+        val shell = ShellController(store, plugins)
+        shell.setInstalledApps(emptyList(), plugins.playerPackageNames(), plugins.playerPackageNames())
+        val game = Game("romm", "12", "nintendo-ds", Availability.Cached, "Tetris")
+        shell.ingestLibrary("romm", listOf(GridEntry(game.remoteKey, game.label, "", game.platformId, null, false, game)), emptyList())
+        val id = homeGameId(game.backendId, game.remoteKey)
+        val route = shell.launchRoute(id)!!
+        val target = SavePickerTarget(id, game.backendId, game.remoteKey, player.id)
+        val before = shell.saveHealthOf(id)
+        assertFalse(before.needsAttention)
+        shell.presentSavePicker(SavePickerState(target, game.label, player.displayName, before, loading = false))
+
+        val due = StorageRestoreDue.forRoute(route, store.rommOrigin()!!, player, "sav")
+        store.markStorageSaveRestore(due)
+        assertEquals(before, shell.saveHealthOf(id))
+        assertNull(store.answerStorageSaveRestore(StorageRestoreProblem.CannotPlace(due), DialogButton.PlayWithoutSaveSync))
+        shell.noteStorageSaveSyncChanged()
+
+        val health = shell.saveHealthOf(id) as SaveStatus.NotSyncing
+        assertTrue(health.needsAttention)
+        assertTrue(health.needsRommSaveChoice)
+        assertEquals(Copy.savesNotSyncing, saveStatusLine(health))
+        assertEquals(health, shell.model.savePicker?.health)
+        assertEquals("Pick a save from RomM to sync again.", SavePickerCopy.explanation(health))
+        assertTrue(SessionStore(prefs).storageSaveSyncPaused(route))
+
+        val incident = SaveIncident("WrongFolder:melonds", IncidentKind.WrongFolder, player.saveFolderId(), player.displayName,
+            listOf(id), FolderRef("primary:saves", "saves"), null, Evidence(EvidenceKind.SessionWrite, "another folder"), 100)
+        shell.setSaveProtection(emptyMap(), listOf(incident))
+        assertEquals(SaveStatus.Problem(incident), shell.saveHealthOf(id))
+        val problemPage = shell.model.savePicker!!
+        assertEquals(SaveStatus.Problem(incident), problemPage.health)
+        assertEquals(Effect.FixSavePicker(target), applySavePicker(problemPage, Meaning.Activate).second)
+        shell.setSaveProtection(emptyMap(), emptyList())
+        assertEquals(health, shell.model.savePicker?.health)
+
+        store.setRommOrigin("https://different.example")
+        assertEquals(before, shell.saveHealthOf(id))
+        store.clearRommOrigin()
+        assertEquals(health.copy(destination = NoDestinationWhy.SignedOut, detail = SaveRouteCopy.signedOut), shell.saveHealthOf(id))
+        store.setRommOrigin(due.origin)
+        assertTrue(store.clearStorageSaveRestore(due.copy(withoutSync = true)))
+        shell.noteStorageSaveSyncChanged()
+        assertEquals(before, shell.saveHealthOf(id))
+        assertEquals(before, shell.model.savePicker?.health)
+    }
+
     @Test fun aRepairCloseDialogExpiresWithItsWaitingState() {
         val store = SessionStore(MemoryPrefs()).apply { setRommOrigin("https://romm.example") }
         val shell = ShellController(store, PluginHost(Dispatchers.Unconfined, MemoryCredentialStore()))

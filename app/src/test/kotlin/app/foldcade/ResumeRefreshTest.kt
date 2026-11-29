@@ -1,7 +1,9 @@
 package app.foldcade
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
@@ -93,6 +95,27 @@ class ResumeRefreshTest {
         assertEquals(4, passes.size)
         passes[3].complete()
         laterForce.join()
+    }
+
+    @Test
+    fun theCurrentFolderReportIsReadyBeforeShortcutRoutingFinishes() = runBlocking {
+        val refreshes = FolderRefreshes(this, 5_000) { 0 }
+        val first = Job()
+        val firstReport = CompletableDeferred<Unit>()
+        refreshes.record(first, firstReport)
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) { refreshes.awaitReport() }
+        val reload = Job()
+        val reloadReport = CompletableDeferred<Unit>()
+        refreshes.record(reload, reloadReport)
+        firstReport.complete(Unit)
+        yield()
+        assertFalse(waiting.isCompleted)
+
+        reloadReport.complete(Unit)
+        waiting.await()
+        assertTrue(reload.isActive)
+        first.complete()
+        assertTrue(reload.complete())
     }
 
     @Test

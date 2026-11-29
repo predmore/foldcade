@@ -54,6 +54,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -337,6 +338,7 @@ fun PanelHost(activity: FoldcadeHomeActivity, displays: Displays) {
         // Settings holds its Remove too.
         model.settings?.screen?.panel(),
         model.playActivity?.screen?.panel(),
+        model.storage?.screen?.panel(),
         session.menuPanel(),
         session.gridPanel(),
     ).firstOrNull { session.draws(it) } ?: Panel.Top
@@ -388,7 +390,7 @@ fun PanelHost(activity: FoldcadeHomeActivity, displays: Displays) {
         snap = heldBlur != null,
     )
     // Set up saves beside an emulator shows that emulator's steps, so it stays at the panel's own brightness.
-    val dimmed = panel != null && app.commandCenter.dimmed(panel) && model.saveSetup == null && model.saveFix == null && model.folderGuide == null
+    val dimmed = panel != null && app.commandCenter.dimmed(panel) && model.saveSetup == null && model.saveFix == null && model.storage == null && model.folderGuide == null
     val dark = panel != null && session.surfaceOn(panel) == Surface.Dark
     // Either panel's level can move while dimmed, and a darker one still wins.
     LaunchedEffect(dimmed, dark, app.brightness.revision) { activity.applyCommandCenterDim(dimmed, dark) }
@@ -442,6 +444,19 @@ fun PanelHost(activity: FoldcadeHomeActivity, displays: Displays) {
             if (blurHere && panel != null && session.surfaceOn(panel) == Surface.Picker) MenuHints(app)
             // The blurred grid takes no taps of its own. A tap on it closes the island over it.
             if (blurHere && model.panel != null) Box(Modifier.fillMaxSize().closesIsland(app))
+            val storage = presence(model.storage, motion.durationIsland, scale)
+            storage.shown?.let { shown ->
+                // Storage is opaque: taps on it never reach the Home grid under it, even where it has no control of its own.
+                val settled = barsSettled(app.shell, scale)
+                val ground = LocalFoldTheme.current.theme.background.copy(alpha = 1f)
+                // While it waits for the bars, only its own ground shows: neither Home under it nor a half-settled page.
+                Box(Modifier.fillMaxSize().blocksTouch().rise { storage.progress.value }.drawBehind { if (settled.value < 1f) drawRect(ground) }) {
+                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = settled.value }) {
+                        if (heroHere) StorageTop(app, shown, model.deleteHold?.row is LanguageRow.StorageDelete, model.deleteProgress, scale)
+                        if (controlsHere && screen != null) StorageBottom(app, shown, session.heroPanel() == null, screen, scale, activity::dispatch)
+                    }
+                }
+            }
             // Saves rises over both screens as Settings does, and leaves as it was.
             val saves = presence(model.savePicker, motion.durationIsland, scale)
             saves.shown?.let { shown ->
@@ -591,7 +606,9 @@ private fun PanelBody(
     val motion = LocalFoldTheme.current.theme.motion
     // Settings and Play activity rise over the panel and sink away again. Each keeps its
     // last state while it leaves, so it fades out as it was rather than vanishing.
-    val settingsPage = model.settings?.takeIf { it.screen == screen }
+    // Storage opened from Settings keeps the page it returns to standing under it, so Storage rises over Settings and
+    // sinks back onto it, never over Home caught between the two fades.
+    val settingsPage = (model.settings ?: model.storage?.settings)?.takeIf { it.screen == screen }
     val activityPage = model.playActivity?.takeIf { it.screen == screen }
     val aboutPage = model.gameAbout?.takeIf { it.screen == screen }
     val settings = presence(settingsPage, motion.durationIsland, scale)
@@ -4732,7 +4749,7 @@ private fun TileStatus(
             } else {
                 R.drawable.ic_badge_sync to theme.muted
             }
-            activity == TileActivity.Syncing -> R.drawable.ic_badge_sync to theme.focus
+            activity == TileActivity.Syncing || activity == TileActivity.RestoringSave -> R.drawable.ic_badge_sync to theme.focus
             saveHealth.needsAttention && !busy -> R.drawable.ic_badge_unsynced to theme.style.colors.attention
             waiting -> R.drawable.ic_badge_paused to theme.focus
             busy -> R.drawable.ic_badge_cloud to theme.focus
@@ -5668,3 +5685,43 @@ private fun selectionFeedback(refusals: Int): Modifier {
     }
     return Modifier.graphicsLayer { translationX = shake.value }
 }
+
+/**
+ * Opened straight into Storage on a cold start, Android's bars are still drawn over the panels until the window
+ * first takes focus and hides them, and the page settles under them. Until then the page waits unseen, then fades
+ * in once. Once any of Foldcade's windows has had focus in this process the bars are long gone, so opening it from
+ * Home, or beside another app on one screen, shows it at once; [BAR_WAIT_MS] caps the wait regardless.
+ */
+@Composable
+private fun barsSettled(shell: app.foldcade.ShellController, scale: Float): State<Float> {
+    val motion = LocalFoldTheme.current.theme.motion
+    // Either screen's window taking focus is when Android hides the bars on both, so both screens wait on it together.
+    // The activity notes it too, so the first visit to Storage after Home has shown is never kept waiting.
+    if (LocalWindowInfo.current.isWindowFocused) SideEffect { windowFocusSeen.value = true }
+    val focused = windowFocusSeen.value
+    val initially = remember { focused }
+    var settled by remember { mutableStateOf(initially) }
+    LaunchedEffect(focused) {
+        if (!focused || settled) return@LaunchedEffect
+        // Focus asks Android to hide the bars; give them their slide out before the page shows.
+        delay(BAR_HIDE_MS)
+        settled = true
+    }
+    LaunchedEffect(Unit) { delay(BAR_WAIT_MS); settled = true }
+    // While this window waits unseen, Storage takes no keys or taps.
+    androidx.compose.runtime.DisposableEffect(settled) {
+        if (settled) onDispose { } else {
+            shell.storageVeiled += 1
+            onDispose { shell.storageVeiled -= 1 }
+        }
+    }
+    return motionState(if (settled) 1f else 0f, motion.arrive(motion.durationFocus, scale), snap = initially)
+}
+
+/** Whether a Foldcade window has had focus in this process, which is when Android's bars went. */
+private val windowFocusSeen = mutableStateOf(false)
+
+/** A Foldcade window took focus: Android hides the bars now, so Storage opened from here on shows at once. */
+internal fun noteWindowFocus() { windowFocusSeen.value = true }
+private const val BAR_HIDE_MS = 250L
+private const val BAR_WAIT_MS = 2_500L

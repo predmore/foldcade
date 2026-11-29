@@ -32,13 +32,16 @@ internal suspend fun readSaveReceipt(saves: PlayerSaves, backend: LibraryBackend
     val receipts = backend.saveReceipts(game)
     val held = backend.saves(game).slots.associate { it.slot to it.contentHash }
     val working = spots.mapNotNull { spot -> saves.readSpot(spot, strict = true)?.first?.let { spot.slot to md5Hex(it) } }.toMap()
-    return when {
-        spots.isEmpty() -> OffDeviceFact.Unknown
-        working.isEmpty() && held.isEmpty() -> OffDeviceFact.NothingYet
-        working.isNotEmpty() && working.all { (slot, hash) -> held[slot] == hash && receipts.containsKey(slot) } -> {
-            val times = working.keys.map { receipts[it] }
-            OffDeviceFact.OnRomm(if (times.any { it == null }) null else times.filterNotNull().minOrNull())
-        }
-        else -> OffDeviceFact.Unknown
+    return if (spots.isEmpty()) OffDeviceFact.Unknown else readSaveReceipt(receipts, held, working)
+}
+
+internal fun readSaveReceipt(
+    receipts: Map<String, Long?>, held: Map<String, String>, working: Map<String, String>,
+): OffDeviceFact = when {
+    working.isEmpty() && held.isEmpty() -> OffDeviceFact.NothingYet
+    working.isNotEmpty() && working.all { (slot, hash) -> held[slot] == hash && receipts.containsKey(slot) } -> {
+        val times = working.keys.map { receipts[it] }
+        OffDeviceFact.OnRomm(if (times.any { it == null }) null else times.filterNotNull().minOrNull())
     }
+    else -> OffDeviceFact.Unknown
 }

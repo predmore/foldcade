@@ -37,7 +37,7 @@ class SavePickerTest {
         val here = SavePickerSave("130", "title", "azahar", null, made, 569, true, null,
             origin = SavePickerOrigin("foldcade", "Foldcade", true), emulatorLabel = "Azahar")
         val style = DateStyle(is24Hour = true)
-        assertEquals("From Azahar on this Thor, today, 00:05. Your current save stays on RomM.",
+        assertEquals("From Azahar on this Thor, today, 00:05. Older saves stay in Saves.",
             SavePickerCopy.confirmationBody(SavePickerChoice.Play(here), "azahar", "Azahar", style, device = "Thor", now = now))
         assertTrue(SavePickerCopy.confirmationBody(SavePickerChoice.Play(here), "azahar", "Azahar", style, now = now).startsWith("From Azahar on this device, "))
         assertEquals("Thor", SavePickerCopy.thisDeviceName("AYN", "AYN Thor"))
@@ -46,6 +46,77 @@ class SavePickerTest {
     private val target = SavePickerTarget("original-game", "romm", "3", "melonds")
     private val save = SavePickerSave("17", "autosave", "melonds", "Steam Deck", 1_000, 32_768, false, null)
     private val state = SavePickerState(target, "Mario", "melonDS", SaveStatus.Unconfirmed(app.foldcade.language.UnconfirmedWhy.FolderNotChecked), listOf("sav"), listOf(save), index = 1, loading = false)
+
+    @Test fun aPausedStorageRestoreOffersAnExplicitSaveWithABackupWarning() {
+        val health = SaveStatus.NotSyncing(detail = SavePickerCopy.resumeStorageSync, needsRommSaveChoice = true)
+        val paused = state.copy(health = health, index = 0).settled()
+        assertFalse(paused.statusActs)
+        assertEquals(save, paused.focused)
+        assertEquals(listOf(HintKey(PromptKey.FaceA, SavePickerCopy.playAndSync)), savePickerHints(paused, FaceMap.standard()))
+        assertNull(applySavePicker(paused, Meaning.Options).first?.copying)
+        val asked = applySavePicker(paused, Meaning.Activate).first!!
+        assertEquals(SavePickerChoice.Play(save), asked.confirmation)
+        assertEquals(1, asked.confirmIndex)
+        assertTrue(SavePickerCopy.confirmationBody(asked.confirmation!!, target.playerId, "melonDS", DateStyle(),
+            restoresSync = paused.needsRommSaveChoice).contains("Progress on this device will be backed up."))
+        assertEquals(Effect.PlayPickedSave(target, save.id), applySavePicker(asked.copy(confirmIndex = 0), Meaning.Activate).second)
+        val empty = paused.copy(saves = emptyList(), index = 0)
+        assertFalse(empty.setupInCard)
+        assertTrue(empty.resumeStorageSyncInCard)
+        assertTrue(savePickerHints(empty, FaceMap.standard()).isEmpty())
+    }
+
+    @Test fun aPausedRestoreSaysTheWayBackOnTheFocusedSave() {
+        val health = SaveStatus.NotSyncing(detail = SavePickerCopy.resumeStorageSync, needsRommSaveChoice = true)
+        // Focus starts on the newest RomM save and the chip only reads, so the card and A carry the way back.
+        val paused = state.copy(health = health, index = 0).settled()
+        assertEquals(1, paused.index)
+        assertTrue(paused.showsResumeOnCard)
+        assertEquals(SavePickerCopy.playAndSync, savePickerHints(paused, FaceMap.standard()).first().label)
+        // Not while the page is still loading or can't reach RomM, nor with no RomM saves (the card's own button says it then).
+        assertFalse(paused.copy(loading = true).showsResumeOnCard)
+        assertFalse(paused.copy(error = true).showsResumeOnCard)
+        assertFalse(paused.copy(saves = emptyList(), index = 0).showsResumeOnCard)
+        // An ordinary page keeps Play.
+        assertFalse(state.showsResumeOnCard)
+        assertEquals(SavePickerCopy.play, savePickerHints(state, FaceMap.standard()).first().label)
+        // After a failed placement the chip acts again and is where focus starts: Sync this device's save stays reachable,
+        // and the RomM saves under it still say Play and sync.
+        val failed = paused.copy(storagePickFailed = true, index = 0).settled()
+        assertEquals(0, failed.index)
+        assertEquals(listOf(HintKey(PromptKey.FaceA, "Sync this device’s save")), savePickerHints(failed, FaceMap.standard()))
+        val below = applySavePicker(failed, Meaning.MoveDown).first!!
+        assertTrue(below.showsResumeOnCard)
+        assertEquals(SavePickerCopy.playAndSync, savePickerHints(below, FaceMap.standard()).first().label)
+    }
+
+    @Test fun noPlaceableSaveOffersOneConfirmedWayToSyncThisDevicesSave() {
+        val health = SaveStatus.NotSyncing(detail = SavePickerCopy.resumeStorageSync, needsRommSaveChoice = true)
+        val paused = state.copy(health = health, index = 0)
+        val noSaves = paused.copy(saves = emptyList())
+        val missingLink = noSaves.copy(onRomm = false)
+        val failed = paused.copy(storagePickFailed = true)
+        assertFalse(paused.canResumeStorageSync)
+        assertFalse(noSaves.copy(loading = true).canResumeStorageSync)
+        assertFalse(noSaves.copy(error = true).canResumeStorageSync)
+        assertFalse(missingLink.copy(health = health.copy(destination = NoDestinationWhy.SignedOut)).canResumeStorageSync)
+        assertEquals(listOf(HintKey(PromptKey.FaceA, "Sync this device’s save")), savePickerHints(failed, FaceMap.standard()))
+        for (page in listOf(noSaves, missingLink, failed)) {
+            val (asked, effect) = applySavePicker(page, Meaning.Activate)
+            assertNull(effect)
+            assertEquals(SavePickerChoice.ResumeStorageSync, asked!!.confirmation)
+            assertEquals(1, asked.confirmIndex)
+            assertNull(applySavePicker(asked, Meaning.Activate).second)
+            val (busy, resume) = applySavePicker(asked.copy(confirmIndex = 0), Meaning.Activate)
+            assertTrue(busy!!.busy)
+            assertEquals(Effect.ResumeStorageSaveSync(target), resume)
+        }
+    }
+
+    @Test fun syncingThisDevicesSaveWarnsItCanBecomeTheHead() {
+        assertEquals("Foldcade backs up your save here. Your progress may become the save other devices load. Older saves stay in Saves.",
+            SavePickerCopy.confirmationBody(SavePickerChoice.ResumeStorageSync, target.playerId, "melonDS", DateStyle()))
+    }
 
     @Test fun nothingOnRommAndNotSyncingPutsSetUpSavesInTheCardOnce() {
         val empty = state.copy(health = SaveStatus.NotSyncing(SaveIssue.NoFolder), saves = emptyList(), index = 0)
@@ -255,7 +326,7 @@ class SavePickerTest {
         assertEquals("2h ago", relativeSaveWhen(now - 7_200_000, now, DateStyle(), ZoneId.of("UTC")))
         assertEquals("Oct 3", relativeSaveWhen(Instant.parse("2026-10-03T10:00:00Z").toEpochMilli(), now, DateStyle(), ZoneId.of("UTC")))
         val warning = SavePickerCopy.confirmationBody(SavePickerChoice.Play(save.copy(emulator = "azahar")), "melonds", "melonDS", DateStyle())
-        assertTrue(warning.contains("Your current save stays on RomM."))
+        assertTrue(warning.contains("Older saves stay in Saves."))
         assertTrue(warning.contains("Made by azahar. It may not load in melonDS."))
     }
 

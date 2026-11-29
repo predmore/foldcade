@@ -97,7 +97,7 @@ sealed interface SaveStatus {
     data class Problem(val incident: SaveIncident) : SaveStatus
     /** [badge] is false for a never-played game RomM doesn't have: the line is amber, the tile stays plain (§10.1). */
     data class NotSyncing(val issue: SaveIssue? = null, val spot: SpotIssue? = null, val destination: NoDestinationWhy? = null, val detail: String? = null,
-        val badge: Boolean = true) : SaveStatus
+        val badge: Boolean = true, val needsRommSaveChoice: Boolean = false) : SaveStatus
     data class Waiting(val sinceMillis: Long) : SaveStatus
     data class DeviceOnly(val why: NoDestinationWhy, val playedHere: Boolean = false, val emulator: String? = null) : SaveStatus
     data class Unconfirmed(val why: UnconfirmedWhy, val lastReceiptMillis: Long? = null, val keeper: SaveKeeper? = null) : SaveStatus
@@ -297,7 +297,7 @@ fun saveHealthLeads(health: SaveStatus, activity: TileActivity?): Boolean =
     health is SaveStatus.Problem || health is SaveStatus.NotSyncing ||
         activity is TileActivity.Synced && activity.mark == SyncMark.Synced &&
         (health == SaveStatus.NothingYet || health is SaveStatus.Unconfirmed) ||
-        health is SaveStatus.Waiting && activity != TileActivity.Syncing && activity !is TileActivity.Synced ||
+        health is SaveStatus.Waiting && activity != TileActivity.Syncing && activity != TileActivity.RestoringSave && activity !is TileActivity.Synced ||
         activity == null || activity == TileActivity.Paused || activity is TileActivity.OnHost
 fun heroActivityLine(health: SaveStatus, activity: TileActivity): String? =
     if (saveHealthLeads(health, activity) && (activity == TileActivity.Syncing || activity is TileActivity.Synced)) null else activityLine(activity)

@@ -135,15 +135,16 @@ class BackupTest {
         assertEquals(Row.Backup, rows[rows.indexOf(Row.AndroidSettings) - 1])
         assertTrue(rows.size * 52 + (rows.size - 1) * 4 <= 410)
         val pending = settingsRows(SettingsCategory.Screens, normal.copy(homeRoleHeld = false, askNoticeAccess = true))
-        assertEquals(8, pending.size)
+        assertEquals(9, pending.size)
         assertEquals(listOf(Row.ScreenLayout, Row.PlayOn), pending.take(2))
         assertTrue(Row.SetAsHome in pending)
         assertTrue(Row.NoticeAccess in pending)
+        assertTrue(Row.Storage in pending)
         // System uses the same padding contraction as island menus, including the final row.
         for (height in listOf(388, 410)) for (density in listOf(1f, 2.30625f, 3f)) {
             val fit = menuFit(pending.size, (height * density).roundToInt(), density, (4 * density).roundToInt())
-            assertFalse(fit.scrolls)
-            assertTrue(fit.rowHeights.sum() + (pending.size - 1) * (4 * density).roundToInt() <= (height * density).roundToInt())
+            assertEquals(height == 388, fit.scrolls)
+            if (!fit.scrolls) assertTrue(fit.rowHeights.sum() + (pending.size - 1) * (4 * density).roundToInt() <= (height * density).roundToInt())
         }
     }
 

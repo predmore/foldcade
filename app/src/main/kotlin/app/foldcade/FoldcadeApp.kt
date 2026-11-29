@@ -52,6 +52,7 @@ import app.foldcade.api.plugin.PluginException
 import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.api.plugin.SyncOutcome
 import app.foldcade.language.EdenSetting
+import app.foldcade.language.LaunchableApp
 import app.foldcade.language.RetroArchSetting
 import app.foldcade.plugins.droiddeck.DroidDeckGame
 import app.foldcade.plugins.droiddeck.DroidDeckLibrary
@@ -101,6 +102,8 @@ import app.foldcade.language.brightnessLevel
 import app.foldcade.language.BackgroundMotion
 import app.foldcade.language.Motion
 import app.foldcade.language.Copy
+import app.foldcade.language.StorageCopy
+import app.foldcade.plugins.romm.removeRommStorageDownload
 import app.foldcade.language.EmptyGrid
 import app.foldcade.language.RomFolderOffer
 import app.foldcade.language.GridKind
@@ -108,6 +111,7 @@ import app.foldcade.language.LibraryFolder
 import app.foldcade.language.SignedInBackend
 import app.foldcade.language.builtInTheme
 import app.foldcade.localfolder.LocalFolderBackend
+import app.foldcade.localfolder.LocalRemoval
 import app.foldcade.localfolder.LocalMediaProvider
 import app.foldcade.localfolder.LocalMediaIndex
 import app.foldcade.localfolder.buildLocalMediaIndex
@@ -152,6 +156,21 @@ class FoldcadeApp : Application() {
 
     /** Waits for startup save preparation as well as plugin entries. A player must not launch before it. */
     internal suspend fun awaitPlugins() = pluginsReady.await()
+
+    /** Storage can verify download ownership before the save preparation finishes. */
+    internal suspend fun awaitStorageRomm() = rommReady.await()
+
+    /** Match local copies once RomM's saved catalog has joined Home's games. */
+    internal suspend fun awaitStorageRommCatalog() {
+        awaitStorageRomm()
+        awaitCurrentReport { synchronized(rommTicket) { rommCatalogReport } }
+    }
+
+    /** Local rows need the published folder catalog and its file sets. */
+    internal suspend fun awaitStorageFolders() {
+        startupFoldersScheduled.await()
+        folderRefreshes.awaitReport()
+    }
 
     /** The grid can publish before this; every player launch still waits for save preparation. */
     internal val savePreparationReady: Boolean get() = pluginsReady.isCompleted && !pluginsReady.isCancelled
@@ -205,6 +224,7 @@ class FoldcadeApp : Application() {
             edenGrant = { id -> edenExternalGrant(id, folders.grants(emptyList())) },
             edenReadsAllowed = ::edenSaveReadsAllowed,
             sharedStorageAuthority = packageName + SharedStorageProvider.AUTHORITY_SUFFIX,
+            storageRestorePending = store::storageSaveRestorePending,
         ) { uri -> ContentGameFile(contentResolver, uri) }
     }
 
@@ -350,11 +370,16 @@ class FoldcadeApp : Application() {
         val http = PublicArtHttp(publicArt)
         val sources = listOf(
             SteamStoreArt(http),
-            LibretroThumbnails(http, File(cacheDir, "art/libretro")),
+            lockedStorageArt(LibretroThumbnails(http, File(cacheDir, "art/libretro"))),
             rommCoverArt,
             steamGridDb,
         )
         ArtFinder({ sources }, ArtIndex(File(filesDir, "art/index.tsv"))) { shell.model.artwork }
+    }
+
+    private fun lockedStorageArt(source: app.foldcade.artwork.ArtSource) = object : app.foldcade.artwork.ArtSource by source {
+        override suspend fun find(query: app.foldcade.artwork.ArtQuery) = storageArtWork.read { source.find(query) }
+        override suspend fun scene(query: app.foldcade.artwork.ArtQuery) = storageArtWork.read { source.scene(query) }
     }
 
     private val artBytes: ArtBytes by lazy { ArtBytes(File(cacheDir, "art/images"), PublicArtHttp(publicArt)) }
@@ -381,14 +406,16 @@ class FoldcadeApp : Application() {
             .components {
                 add(
                     CoverFetcher.Factory { uri ->
-                        when {
-                            isMoonlightPosterUri(uri) -> readMoonlightPoster(this@FoldcadeApp, uri)
-                            moonlightStreams.isHostArt(uri) -> readHostArt(uri)
-                            uri.startsWith("content://") -> readLibraryArtwork(contentResolver, uri,
-                                libraryTrees(), localMedia?.index()?.artworkUris.orEmpty())
-                            !publicArt.allows(uri) -> romm.load(uri)
-                            shell.model.artwork -> artBytes.load(uri)
-                            else -> null
+                        storageArtWork.read {
+                            when {
+                                isMoonlightPosterUri(uri) -> readMoonlightPoster(this@FoldcadeApp, uri)
+                                moonlightStreams.isHostArt(uri) -> readHostArt(uri)
+                                uri.startsWith("content://") -> readLibraryArtwork(contentResolver, uri,
+                                    libraryTrees(), localMedia?.index()?.artworkUris.orEmpty())
+                                !publicArt.allows(uri) -> romm.load(uri)
+                                shell.model.artwork -> artBytes.load(uri)
+                                else -> null
+                            }
                         }
                     },
                     CoverImage::class,
@@ -714,6 +741,91 @@ class FoldcadeApp : Application() {
      */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Both displays cancel the same pending launch, including its network transfer. */
+    internal val storageHub by lazy { StorageHub(this) }
+    internal val storageArtWork = StorageArtWork()
+
+    internal fun storageRommRoots(): List<Path> =
+        listOfNotNull(rommPrivateRoot(), rommSharedRoot()).flatMap { directories(it.resolve("servers")) }
+
+    internal fun storageArtRoots(): List<Path> =
+        listOf(File(cacheDir, "art").toPath(), File(cacheDir, "moonlight/art").toPath()) +
+            directories(rommPrivateRoot().resolve("servers")).map { it.resolve("artwork") }
+
+    internal fun storageCoreRoot(): Path? = externalMediaDirs.firstOrNull()?.toPath()?.resolve("retroarch-cores")
+
+    /** Both the tile's Remove download and Storage reserve the copy before changing disk. */
+    internal suspend fun removeDownloadCopy(
+        game: Game,
+        checked: app.foldcade.plugins.romm.RommStorageDownload? = null,
+    ): DownloadRemoval {
+        val libraryId = game.backendId
+        val id = homeGameId(libraryId, game.remoteKey)
+        val busy = withContext(Dispatchers.Main.immediate) {
+            val denied = shell.storageGameLock(id)
+            when {
+                denied != null -> denied
+                launchWork.active || launchWork.waitingToLight -> app.foldcade.language.StorageStatus.InUse
+                !shell.beginRemove(libraryId, game.remoteKey) -> app.foldcade.language.StorageStatus.InUse
+                else -> null
+            }
+        }
+        if (busy != null) return DownloadRemoval.Refused(busy)
+        var removed = false
+        return try {
+            if (checked == null) plugins.removeLocal(libraryId, game)
+            else {
+                val library = plugins.library(libraryId) ?: return DownloadRemoval.Refused()
+                library.removeRommStorageDownload(checked)
+            }
+            removed = true
+            DownloadRemoval.Removed
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            DownloadRemoval.Refused()
+        } finally {
+            withContext(NonCancellable + Dispatchers.Main.immediate) {
+                if (removed) shell.noteOffDevice(libraryId, game.remoteKey)
+                shell.endRemove(libraryId, game.remoteKey)
+            }
+        }
+    }
+
+    internal suspend fun removeStorageLocal(
+        backend: LocalFolderBackend, game: Game, keys: List<String>, expected: List<StorageDocument>,
+    ): StorageRemoval = folderRead.withLock {
+        val id = homeGameId(game.backendId, game.remoteKey)
+        val reserved = withContext(Dispatchers.Main.immediate) {
+            !launchWork.active && !launchWork.waitingToLight && shell.storageGameLock(id) == null &&
+                shell.beginRemove(game.backendId, game.remoteKey)
+        }
+        if (!reserved) return@withLock StorageRemoval.Refused(StorageCopy.inUse)
+        try {
+            val files = StorageFiles(this)
+            val documents = expected.associateBy { it.uri }
+            val operation = java.util.UUID.randomUUID()
+            val result = backend.removeFiles(game, keys,
+                canDelete = { key -> files.document(key)?.takeIf {
+                    it.canDelete && (keys.size == 1 || it.canRename)
+                }?.let { it == documents[key] } == true },
+                hold = { key -> files.holdLocalDocument(documents.getValue(key), operation) },
+                delete = { key -> files.deleteDocument(documents.getValue(key)) })
+            val bytes = result.removed.sumOf { documents.getValue(it).size ?: 0L }
+            if (result.removed.size == keys.size) StorageRemoval.Removed(bytes)
+            else StorageRemoval.Refused(when (result.leftovers) {
+                LocalRemoval.Leftovers.Rollback -> StorageCopy.localRemovalRollbackFailed
+                LocalRemoval.Leftovers.Cleanup -> StorageCopy.localRemovalLeftovers
+                null -> StorageCopy.deleteFailed
+            }, bytes)
+        } finally {
+            withContext(NonCancellable + Dispatchers.Main.immediate) { shell.endRemove(game.backendId, game.remoteKey) }
+        }
+    }
+
+    internal suspend fun refreshStorageFolders() {
+        withContext(Dispatchers.Main.immediate) { refreshFolderQuietly(force = true) }.join()
+    }
+
     internal val launchWork = LaunchWork()
 
     /** Battery, network, Bluetooth, and the clock. Both screens show the same reading. */
@@ -849,6 +961,7 @@ class FoldcadeApp : Application() {
             library = { plugins.library(MoonlightLibrary.ID) as? MoonlightLibrary },
             refreshShelf = ::putMoonlightOnShelf,
             refreshArt = ::refreshMoonlightArt,
+            artWork = storageArtWork,
         )
     }
     private val credentialGate = Mutex()
@@ -859,12 +972,14 @@ class FoldcadeApp : Application() {
     /** RomM needs save bindings and migrated downloads, but not unrelated shelves. */
     private val rommReady = CompletableDeferred<Unit>()
     private val shelfPinsReady = CompletableDeferred<Unit>()
+    private val startupFoldersScheduled = CompletableDeferred<Unit>()
 
     /** The plugin entries are loaded, so their players are known, long before [pluginsReady]. */
     private val playersLoaded = CompletableDeferred<Unit>()
     private val libraryTicket = AtomicInteger()
     private val rommTicket = AtomicInteger()
     private var rommRefreshJob: Job? = null
+    private var rommCatalogReport: Job? = null
     private var libraryRetry: () -> Job = { reloadFolder() }
     private lateinit var rommPublish: RommPublish
 
@@ -933,13 +1048,43 @@ class FoldcadeApp : Application() {
     // The stopped flag can be set before Android kills the processes. Require the system's
     // completed stop broadcast as well, and recheck the flag in case the player reopened.
     private val stoppedRepairPlayers = mutableSetOf<String>()
+    private val storageStoppedOnStart = mutableSetOf<String>()
+    private var storageHoldsReadAt = 0L
+    private var storageHoldCheck: Job? = null
 
-    private fun repairPackageStopped(name: String): Boolean {
-        if (name !in stoppedRepairPlayers) return false
-        return try {
-            packageManager.getApplicationInfo(name, 0).flags and android.content.pm.ApplicationInfo.FLAG_STOPPED != 0
-        } catch (_: PackageManager.NameNotFoundException) { false }
-        catch (_: SecurityException) { false }
+    private fun packageStoppedFlag(name: String): Boolean = try {
+        packageManager.getApplicationInfo(name, 0).flags and android.content.pm.ApplicationInfo.FLAG_STOPPED != 0
+    } catch (_: PackageManager.NameNotFoundException) { false }
+    catch (_: SecurityException) { false }
+
+    private fun repairPackageStopped(name: String): Boolean = name in stoppedRepairPlayers && packageStoppedFlag(name)
+
+    /** A stopped package or a settled, revoked activity grant can release a hold with no live session. */
+    internal fun storageBusyPlayers(): Set<String> {
+        // A flag already set when Home started still has to survive the shutdown's write flush.
+        val now = SystemClock.elapsedRealtime()
+        val startSettled = now - storageHoldsReadAt >= CLOSE_SETTLE_MS
+        val onScreens = Panel.entries.mapNotNull { panel ->
+            val id = store.session.externalOn(panel)?.id ?: return@mapNotNull null
+            if (id.startsWith("android:")) id.removePrefix("android:") else runningOn(id)?.packageName
+        }
+        val active = closingPlayers + onScreens + listOfNotNull(externalPlay.packageName.takeIf { externalPlay.sessionId != null })
+        return runningGames.storageHoldingPackages(active) { name ->
+            repairPackageStopped(name) || (startSettled && name in storageStoppedOnStart && packageStoppedFlag(name)) ||
+                runningGames.storageActivityClosed(name, now, { it.heldByPlayer(this) }, ::refreshStorageAfterPlayerReturn)
+        }
+    }
+
+    /** Home can return before Android removes the finishing task and revokes its grant. */
+    internal fun refreshStorageAfterPlayerReturn(afterMillis: Long = CLOSE_SETTLE_MS) {
+        if (!runningGames.hasStorageActivityHolds() || shell.model.storage == null || storageHoldCheck?.isActive == true) return
+        storageHoldCheck = scope.launch {
+            delay(afterMillis)
+            withContext(Dispatchers.Main.immediate) {
+                storageHoldCheck = null
+                storageHub.refresh()
+            }
+        }
     }
 
     internal val repairPlayerHolds by lazy {
@@ -983,9 +1128,15 @@ class FoldcadeApp : Application() {
                             runningGames.forget(name)
                         }
                         resumeSaveRepairs()
+                        storageHub.refresh()
                     }
                 }
-                Intent.ACTION_PACKAGE_UNSTOPPED -> intent.data?.schemeSpecificPart?.let(stoppedRepairPlayers::remove)
+                Intent.ACTION_PACKAGE_UNSTOPPED -> intent.data?.schemeSpecificPart?.let { name ->
+                    val stopped = stoppedRepairPlayers.remove(name)
+                    val restored = storageStoppedOnStart.remove(name)
+                    if (stopped || restored) storageHub.refresh()
+                }
+                Intent.ACTION_PACKAGE_DATA_CLEARED -> storageHub.refresh()
                 Intent.ACTION_PACKAGE_ADDED,
                 Intent.ACTION_PACKAGE_REMOVED,
                 Intent.ACTION_PACKAGE_CHANGED,
@@ -1004,7 +1155,9 @@ class FoldcadeApp : Application() {
                     // to the game's choice, and Close and Move find the run that replaces it.
                     if (intent.action == Intent.ACTION_PACKAGE_REMOVED && changed != null) {
                         stoppedRepairPlayers.remove(changed)
+                        storageStoppedOnStart.remove(changed)
                         runningGames.forget(changed)
+                        if (!intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) storageHub.refresh()
                     }
                     if (changed in GameNativePlayer.PACKAGES || changed == DroidDeckPlayer.PACKAGE) rerouteSteamFiles()
                     if (changed in RETROARCH_PACKAGES) refreshRetroArchCores()
@@ -1035,6 +1188,8 @@ class FoldcadeApp : Application() {
         store = SessionStore(getSharedPreferences(SessionStore.PREFS_NAME, MODE_PRIVATE))
         val (heldPlayers, closedPlayers) = store.restoreGameHolds(bootAtMillis(), System.currentTimeMillis())
         runningGames.restore(heldPlayers, closedPlayers)
+        heldPlayers.filterTo(storageStoppedOnStart, ::packageStoppedFlag)
+        storageHoldsReadAt = SystemClock.elapsedRealtime()
         runningGames.onPlayersChange = { store.setPlayersHoldingGames(it, runningGames.closedPackages()) }
         buttonPromptFirstSession = !store.buttonPromptSeenLaunch()
         if (buttonPromptFirstSession) store.setButtonPromptSeenLaunch()
@@ -1206,6 +1361,8 @@ class FoldcadeApp : Application() {
         plays.onStarted = { tile -> keepPlayArt(tile, again = true) }
         shell.playSources = ::playSources
         shell.startPlayVisit = ::startPlayVisit
+        shell.onStorageShown = storageHub::visible
+        storageHub.refreshCapacity()
         shell.playTimeOf = ::playTimeOf
         shell.playFoundFor = ::playFoundFor
         shell.anyPlay = plays::hasPlay
@@ -1301,6 +1458,7 @@ class FoldcadeApp : Application() {
             IntentFilter().apply {
                 addAction(Intent.ACTION_PACKAGE_ADDED)
                 addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addAction(Intent.ACTION_PACKAGE_DATA_CLEARED)
                 addAction(Intent.ACTION_PACKAGE_CHANGED)
                 addAction(Intent.ACTION_PACKAGE_REPLACED)
                 addAction(Intent.ACTION_PACKAGE_RESTARTED)
@@ -1345,31 +1503,35 @@ class FoldcadeApp : Application() {
                 onFailure = { Log.w("Foldcade", "Plugin preparation failed", it) },
             ) {
                 try {
-                    perfMark("entries-start")
-                    plugins.load(classLoader)
-                    perfMark("entries-end")
+                    try {
+                        perfMark("entries-start")
+                        plugins.load(classLoader)
+                        perfMark("entries-end")
+                    } finally {
+                        playersLoaded.complete(Unit)
+                    }
+                    // Found ROM folders join the first scan, so their games never arrive in a second pass.
+                    val rootsChanged = try {
+                        perfMark("rom-roots-start")
+                        romRootLook.withLock { lookForRomRoots() }.changed.also { perfMark("rom-roots-end") }
+                    } finally {
+                        startupRootsLooked.complete(Unit)
+                    }
+                    // Listing games needs entries, not save-folder providers or old ROM copies. Found
+                    // folders whose access was turned off (Android restarts Foldcade then) still reload,
+                    // so their games leave the board rather than stay as tiles that cannot open.
+                    // A found folder deleted while Foldcade was closed leaves the set too, and its games with it.
+                    if (libraryTrees().isNotEmpty() || store.foundRoots().isNotEmpty() || rootsChanged) reloadFolder(startup = true)
                 } finally {
-                    playersLoaded.complete(Unit)
+                    startupFoldersScheduled.complete(Unit)
                 }
-                // Found ROM folders join the first scan, so their games never arrive in a second pass.
-                val rootsChanged = try {
-                    perfMark("rom-roots-start")
-                    romRootLook.withLock { lookForRomRoots() }.changed.also { perfMark("rom-roots-end") }
-                } finally {
-                    startupRootsLooked.complete(Unit)
-                }
-                // Listing games needs entries, not save-folder providers or old ROM copies. Found
-                // folders whose access was turned off (Android restarts Foldcade then) still reload,
-                // so their games leave the board rather than stay as tiles that cannot open.
-                // A found folder deleted while Foldcade was closed leaves the set too, and its games with it.
-                if (libraryTrees().isNotEmpty() || store.foundRoots().isNotEmpty() || rootsChanged) reloadFolder(startup = true)
                 perfMark("save-prepare-start")
                 saveFoldersReady.await()
                 readRetroArchCores()
                 moveRommDownloadsToSharedStorage()
                 publishRomm()
-                rommReady.complete(Unit)
                 syncRomm()
+                rommReady.complete(Unit)
                 refreshUnsyncedSaves()
                 initialSaveRefresh.await()
                 perfMark("save-prepare-end")
@@ -1478,15 +1640,26 @@ class FoldcadeApp : Application() {
         shell.setBrightness(brightness.level(), brightness.allowed())
     }
 
+    /** Home and Storage classify the same launcher entries with the same player list. */
+    internal suspend fun scanInstalledApps(): Pair<List<LaunchableApp>, Set<String>> {
+        val apps = InstalledAppCatalog(packageManager, packageName).list()
+        val apkPlayers = discoverApkPlugins(packageManager).map { it.packageName }
+        // Player entry metadata is enough. Save preparation and library scans can continue independently.
+        playersLoaded.await()
+        return apps to (plugins.playerPackageNames() + apkPlayers)
+    }
+
     /** MAIN / LAUNCHER list. Package add, remove, and change call this again. */
     fun reloadInstalledApps() {
         scope.launch {
-            val apps = InstalledAppCatalog(packageManager, packageName).list()
-            val players = plugins.playerPackageNames() + discoverApkPlugins(packageManager).map { it.packageName }
+            val (apps, players) = scanInstalledApps()
             // Checked as a launch checks them: an emulator may hide its launcher entry.
             val installedPlayers = players.filterTo(HashSet(), ::packageInstalled)
             withContext(Dispatchers.Main.immediate) {
-                if (::shell.isInitialized) shell.setInstalledApps(apps, players, installedPlayers)
+                if (::shell.isInitialized) {
+                    shell.setInstalledApps(apps, players, installedPlayers)
+                    storageHub.refreshAppKinds(apps)
+                }
             }
         }
     }
@@ -2529,7 +2702,7 @@ class FoldcadeApp : Application() {
     }
 
     /** Tiles of the computer [hostKey] ask for their art again. Main thread. */
-    private fun refreshMoonlightArt(hostKey: String) {
+    internal fun refreshMoonlightArt(hostKey: String) {
         (plugins.metadata(MoonlightArt.ID) as? MoonlightArt)?.forgetHost(hostKey)
         covers.forget(MoonlightLibrary.ID) { it.startsWith("$hostKey|") }
         artRevision++
@@ -3122,6 +3295,7 @@ class FoldcadeApp : Application() {
     fun reloadFolder(startup: Boolean = false): Job {
         libraryRetry = { reloadFolder() }
         val ticket = libraryTicket.incrementAndGet()
+        val report = CompletableDeferred<Unit>()
         return folderRefreshes.record(pluginLoad.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             playersLoaded.await()
             if (ticket != libraryTicket.get()) return@launch
@@ -3143,6 +3317,7 @@ class FoldcadeApp : Application() {
                     // (found folders whose access was turned off) Home keeps its board, as a fresh one does.
                     if (shell.hasLibraryGames() || startup) shell.showCuratedHome(fromStartup = startup) else shell.showNoLibrary()
                 }
+                report.complete(Unit)
                 useSteamFiles(FoundSteamFiles(emptyList()) { boundForest == null && libraryTrees().isEmpty() })
                 return@launch
             }
@@ -3160,6 +3335,8 @@ class FoldcadeApp : Application() {
             val read = readFolders(ticket, backend, saved)
             deliverLibrary(ticket, LocalFolderBackend.ID, read.library, startup = startup,
                 hasSteamFiles = read.steam?.files?.isNotEmpty() ?: steamFiles.files.isNotEmpty())
+            // Storage can use the games now, while this reload finishes routing shortcut files.
+            report.complete(Unit)
             withContext(Dispatchers.Main.immediate) {
                 if (ticket != libraryTicket.get()) return@withContext
                 announceFoundGames()
@@ -3167,7 +3344,10 @@ class FoldcadeApp : Application() {
                 if (!startup) offerCoresForNewGames()
             }
             read.steam?.let { useSteamFiles(it) }
-        }).also { it.start() }
+        }, report).also {
+            it.invokeOnCompletion { report.complete(Unit) }
+            it.start()
+        }
     }
 
     /** One folder read at a time, since each binds the backend to its own tree. */
@@ -3466,6 +3646,8 @@ class FoldcadeApp : Application() {
             val ticket = rommTicket.incrementAndGet()
             val readAt = shell.deviceMark()
             rommRefreshJob?.cancel()
+            val report = CompletableDeferred<Unit>()
+            rommCatalogReport = report
             return pluginLoad.launch {
                 rommReady.await()
                 if (ticket != rommTicket.get()) return@launch
@@ -3500,6 +3682,8 @@ class FoldcadeApp : Application() {
                             }
                         },
                     ) {
+                        // The cached callback has answered. Storage need not wait for the live server.
+                        report.complete(Unit)
                         val listed = when (val loaded = loadPlatforms(
                             plugins,
                             libraryId,
@@ -3557,7 +3741,10 @@ class FoldcadeApp : Application() {
                     Log.w("Foldcade", "RomM library failed", failure)
                     withContext(Dispatchers.Main.immediate) { if (ticket == rommTicket.get() && store.rommOrigin() != null) shell.setRommReached(false) }
                 }
-            }.also { rommRefreshJob = it }
+            }.also {
+                rommRefreshJob = it
+                it.invokeOnCompletion { report.complete(Unit) }
+            }
         }
     }
 

@@ -85,6 +85,12 @@ adb shell am start -n app.foldcade.debug/app.foldcade.PrimaryHomeActivity --es f
 
 The category is its title or its name. Release builds ignore the extra.
 
+Open Storage on `games`, `saves`, `apps`, or `foldcade` with `--es foldcade.storage <tab>`.
+
+```sh
+adb shell am start -n app.foldcade.debug/app.foldcade.PrimaryHomeActivity --es foldcade.storage games
+```
+
 ## Lint
 
 ```sh

@@ -28,6 +28,7 @@ internal class FolderRefreshes(
 ) {
     private var lastStarted: Long? = null
     private var running: Job? = null
+    private var reporting: Job? = null
     private var followUp: Job? = null
 
     @Synchronized
@@ -57,10 +58,24 @@ internal class FolderRefreshes(
     }
 
     @Synchronized
-    fun record(job: Job): Job {
+    fun record(job: Job, report: Job? = null): Job {
         lastStarted = now()
         running = job
+        // A quiet walk keeps the published catalog available while it looks for changes.
+        if (report != null) reporting = report
         return job
+    }
+
+    /** Wait for the current folder catalog, even if a reload superseded the one we joined. */
+    suspend fun awaitReport() = awaitCurrentReport { synchronized(this) { reporting } }
+}
+
+/** A superseded read can finish without publishing. Wait for its replacement as well. */
+internal suspend fun awaitCurrentReport(current: () -> Job?) {
+    while (true) {
+        val report = current() ?: return
+        report.join()
+        if (current() === report) return
     }
 }
 

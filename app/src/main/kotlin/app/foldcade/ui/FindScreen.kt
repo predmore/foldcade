@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
@@ -445,7 +446,17 @@ internal fun PillCarousel(
                 // Centred on the chosen pill, as far as the row allows; a short row sits centred.
                 if (end <= room) (end - room) / 2f else (span.center.x - room / 2f).coerceIn(0f, end - room)
             } ?: 0f
-            val scroll by eased(target, motion.durationTravel, scale)
+            // The first time the pills are measured the row snaps to its place; easing there from the left edge
+            // showed the tabs slide sideways as the page opened, most of all on a busy cold start.
+            val measured = spans[chosen] != null
+            var scrollPlaced by remember { mutableStateOf(false) }
+            val scroll by motionState(target, motion.arrive(motion.durationTravel, scale), snap = !scrollPlaced)
+            LaunchedEffect(measured) {
+                if (!measured) return@LaunchedEffect
+                withFrameNanos { }
+                withFrameNanos { }
+                scrollPlaced = true
+            }
             val highlight = remember { Animatable(0f) }
             val width = remember { Animatable(0f) }
             // State, so the draw that skipped the highlight before it was placed runs again once it is.
@@ -468,7 +479,14 @@ internal fun PillCarousel(
             val ring = remember(theme) { FocusRing(theme) }
             val find = theme.style.find
             val round = theme.style.shape.round
-            Box((if (fills) Modifier.fillMaxWidth() else Modifier).fadeEnds(spans, { spans[chosen] }, { scroll }, density)) {
+            // Until the chosen pill is measured and lit, the row would draw at its left edge with nothing chosen,
+            // and on a cold start that first frame stays up long enough to see it jump; so it waits unseen.
+            val waiting = !placed && chosen in labels.indices
+            Box(
+                (if (fills) Modifier.fillMaxWidth() else Modifier)
+                    .graphicsLayer { alpha = if (waiting) 0f else 1f }
+                    .fadeEnds(spans, { spans[chosen] }, { scroll }, density),
+            ) {
                 Row(
                     Modifier
                         .wrapContentWidth(Alignment.Start, unbounded = fills)

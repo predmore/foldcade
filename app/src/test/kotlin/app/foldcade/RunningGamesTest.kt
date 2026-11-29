@@ -401,6 +401,35 @@ class RunningGamesTest {
         assertTrue(games.mayHold("closed"))
     }
 
+    @Test fun storageReleasesAFinishedActivityAfterItsWritesSettleAndKeepsEitherLiveDisplayLocked() {
+        val games = RunningGames()
+        val emulator = "com.explusalpha.GbcEmu"
+        val grant = GameActivityGrant("content://foldcade/game-activity/gbc", 100)
+        games.noteHolding(emulator, activityGrant = grant)
+        var held: Boolean? = true
+        val retries = mutableListOf<Long>()
+        fun busy(now: Long, active: Set<String> = emptySet()) = games.storageHoldingPackages(active) { name ->
+            games.storageActivityClosed(name, now, { marker ->
+                assertEquals(grant, marker)
+                held
+            }, retries::add)
+        }
+
+        assertEquals(setOf(emulator), busy(10))
+        held = false
+        assertEquals(setOf(emulator), busy(20))
+        assertEquals(listOf(CLOSE_SETTLE_MS), retries)
+        assertEquals(emptySet<String>(), busy(20 + CLOSE_SETTLE_MS))
+        assertTrue(games.mayHold(emulator))
+
+        // A session present on either display overrides a stale closure observation.
+        assertEquals(setOf(emulator, "bottom"), busy(2_000, setOf(emulator, "bottom")))
+        assertEquals(setOf("top", emulator), busy(3_000, setOf("top", emulator)))
+        assertEquals(setOf(emulator), busy(4_000))
+        held = null
+        assertEquals(setOf(emulator), busy(4_000 + CLOSE_SETTLE_MS))
+    }
+
     @Test fun aPlayerThatMayStillHoldAnotherLibraryGameIsNotACompanion() {
         val games = RunningGames()
         games.note(game("current", "player").copy(occupiesBoth = false))

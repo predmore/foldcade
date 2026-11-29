@@ -3,7 +3,11 @@ package app.foldcade
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.LaunchTarget
 import app.foldcade.api.plugin.Placement
+import app.foldcade.api.plugin.PlacedSave
 import app.foldcade.api.plugin.Player
+import app.foldcade.api.plugin.PluginException
+import app.foldcade.plugins.romm.RommStorageRestore
+import app.foldcade.plugins.romm.restoreRommStorageSave
 import app.foldcade.host.PluginHost
 import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.eden.EdenProfile
@@ -11,6 +15,9 @@ import app.foldcade.plugins.dolphin.DolphinPlayer
 import app.foldcade.plugins.ppsspp.PpssppPlayer
 import app.foldcade.plugins.explus.ExPlusPlayer
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * A launch's saves, before the player starts. The copy of the game that keeps them,
@@ -32,6 +39,15 @@ internal class LaunchSaves(
      */
     private val firstLink: suspend (GameRoute, Game, Player, LaunchTarget, List<SaveSpot>, app.foldcade.api.plugin.ObservedSaves) -> app.foldcade.language.SaveIncident? =
         { _, _, _, _, _, _ -> null },
+    private val storageRestoreDue: (GameRoute) -> StorageRestoreDue? = { null },
+    private val clearStorageRestore: (StorageRestoreDue) -> Unit = {},
+    private val storageRestoreProgress: suspend (Boolean) -> Unit = {},
+    private val fetchStorageHead: suspend (Game, StorageRestoreDue, Player, (PlacedSave) -> Boolean) -> RommStorageRestore =
+        { game, due, player, place ->
+            val library = plugins.library(game.backendId)
+                ?: throw StorageRestoreStop(problem = StorageRestoreProblem.MissingOwner(due))
+            library.restoreRommStorageSave(game, due.origin, player, due.slot, place)
+        },
     /** A save was written for the player with this save folder key, which must load it. */
     private val awaitLoad: (String) -> Unit,
 ) {
@@ -42,27 +58,44 @@ internal class LaunchSaves(
      * fails: the game must not start from a save the library does not know.
      * The caller runs one save flow at a time.
      */
-    suspend fun prepare(route: GameRoute, player: Player, local: LaunchTarget, syncing: Boolean = true): PreparedLaunch {
-        if (!syncing) {
+    suspend fun prepare(
+        route: GameRoute, player: Player, local: LaunchTarget, syncing: Boolean = true, retryStorageRestore: Boolean = false,
+    ): PreparedLaunch {
+        val due = try {
+            storageRestoreDue(route)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            throw StorageRestoreStop(failure, StorageRestoreProblem.CannotPlace())
+        }
+        if (due != null && !due.withoutSync) {
+            try {
+                storageRestoreProgress(true)
+                return restoreFromStorage(due, route, player, local, retryStorageRestore)
+            } finally {
+                withContext(NonCancellable) { storageRestoreProgress(false) }
+            }
+        }
+        val storageRestoreSkipped = due?.withoutSync == true
+        if (!syncing || storageRestoreSkipped) {
             if (player is EdenPlayer) {
                 val eden = saves.edenSaveAccess(player, route.saves)
                 val spots = saves.spots(player, route.saves, local, eden = eden)
-                return PreparedLaunch(local, spots, route.saves, unprotectedSession = true, edenSession = (eden as? EdenSaveAccess.Ready)?.session())
+                return PreparedLaunch(local, spots, route.saves, unprotectedSession = true,
+                    edenSession = (eden as? EdenSaveAccess.Ready)?.session(), storageRestoreSkipped = storageRestoreSkipped)
             }
             val firmware = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 player.firmwareFileName("bios.bin") != null || player.firmwareFileName("PS3UPDAT.PUP") != null
             }
             val available = firmware && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { firmwareAvailable(player, route.saves, local) }
-            if (!available) {
-                return PreparedLaunch(local, emptyList(), route.saves, baseline(player, route.saves, local, emptyList()), unprotectedSession = true)
-            }
             // Firmware is independent of save sync. Ask the library with no save slots.
             val firmwareOnly = object : Player by player {
                 override fun supportsSaveSync(game: Game) = false
                 override fun saveDeclarations(game: Game) = emptyList<app.foldcade.api.plugin.SaveDeclaration>()
             }
-            val placement = plugins.prepareSaves(route.saves.backendId, route.saves, firmwareOnly, local)
-            return PreparedLaunch(placement.target, emptyList(), route.saves, baseline(player, route.saves, local, emptyList()), unprotectedSession = true)
+            val target = if (available) plugins.prepareSaves(route.saves.backendId, route.saves, firmwareOnly, local).target else local
+            return PreparedLaunch(target, emptyList(), route.saves, baseline(player, route.saves, local, emptyList()),
+                unprotectedSession = true, storageRestoreSkipped = storageRestoreSkipped)
         }
         val eden = (player as? EdenPlayer)?.let { saves.edenSaveAccess(it, route.saves) }
         try {
@@ -155,6 +188,70 @@ internal class LaunchSaves(
         }
     }
 
+    /**
+     * A restore due owns this launch before the ordinary sync or its opt-out. It
+     * never hands a partial working copy over, and needs verified placement even
+     * when the same RomM device would otherwise negotiate no download.
+     */
+    private suspend fun restoreFromStorage(
+        due: StorageRestoreDue, route: GameRoute, player: Player, local: LaunchTarget, retry: Boolean,
+    ): PreparedLaunch {
+        val owner = (listOf(route.saves) + route.servers).firstOrNull(due::owns)
+            ?: throw StorageRestoreStop(problem = StorageRestoreProblem.MissingOwner(due))
+        if (player.id != due.playerId) throw StorageRestoreStop(problem = StorageRestoreProblem.DifferentPlayer(due))
+        val cannotPlace = StorageRestoreProblem.CannotPlace(due)
+        val spots = try {
+            if (!player.supportsSaveSync(owner)) throw StorageRestoreStop(problem = cannotPlace)
+            protectionGate(route.copy(saves = owner), player, null)
+            val spots = saves.spots(player, owner, local, forLaunch = true)
+            val spot = spots.singleOrNull { it.slot == due.slot } ?: throw StorageRestoreStop(problem = cannotPlace)
+            onSpots(owner, player, spots)
+            var placed = false
+            val syncingPlayer = saves.playerForPlacement(playerForSaveSpots(player, owner, spots, allowFirmware = false), listOf(spot))
+            suspend fun fetch() = fetchStorageHead(owner, due, syncingPlayer) { save ->
+                if (storageRestoreDue(route) != due || save.slot != spot.slot) return@fetchStorageHead false
+                // A crash can leave fragments with no torn mark; placement backs up those bytes.
+                placed = synchronized(SaveFileLock) {
+                    saves.noteStorageTorn(owner, player, spot)
+                    saves.place(owner.backendId, owner, player, listOf(spot), listOf(save))
+                }
+                if (placed) awaitLoad(player.saveFolderId())
+                placed
+            }
+            // A retry can keep a slow transfer running. RomM's client still times out stalled reads.
+            val downloaded = if (retry) fetch()
+                else withTimeoutOrNull(STORAGE_RESTORE_TIMEOUT_MS) { fetch() } ?: throw StorageRestoreStop()
+            if (downloaded == RommStorageRestore.NoHead) throw StorageRestoreStop(problem = StorageRestoreProblem.NoHead(due))
+            if (downloaded != RommStorageRestore.Restored || !placed) throw StorageRestoreStop(problem = cannotPlace)
+            clearStorageRestore(due)
+            spots
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (stop: StorageRestoreStop) {
+            throw stop
+        } catch (stop: SaveProtectionStop) {
+            throw stop
+        } catch (failure: Exception) {
+            val problem = when (failure) {
+                is PluginException.Unavailable, is PluginException.NotAuthenticated, is PluginException.ProtocolMismatch ->
+                    StorageRestoreProblem.Unavailable
+                is PluginException.NotFound -> StorageRestoreProblem.MissingOwner(due)
+                else -> cannotPlace
+            }
+            throw StorageRestoreStop(failure, problem)
+        }
+        onHeadPlaced(owner, player)
+        // A later firmware failure belongs to launch preparation once the save is verified.
+        val firmware = if (firmwareAvailable(player, owner, local)) {
+            val firmwarePlayer = object : Player by player {
+                override fun supportsSaveSync(game: Game) = false
+                override fun saveDeclarations(game: Game) = emptyList<app.foldcade.api.plugin.SaveDeclaration>()
+            }
+            plugins.prepareSaves(owner.backendId, owner, firmwarePlayer, local).target
+        } else local
+        return PreparedLaunch(firmware, spots, owner, baseline(player, owner, local, spots))
+    }
+
     /** [owner]'s saves for this launch: any outside change handed to it first, then its sync. */
     private suspend fun negotiate(
         route: GameRoute,
@@ -229,6 +326,7 @@ internal class PreparedLaunch(
     val baseline: app.foldcade.language.ProbeSnapshot? = null,
     val unprotectedSession: Boolean = false,
     val edenSession: EdenSaveSession? = null,
+    val storageRestoreSkipped: Boolean = false,
 )
 
 /** A library save could not be written into the player's folder and checked. */
@@ -236,6 +334,20 @@ internal open class SaveNotPlaced : Exception("save could not be placed")
 
 /** No compatible destination, before any write; an explicit per-launch opt-out is safe. */
 internal open class UnresolvedSaveNotPlaced(val needsEdenUser: Boolean = false, val incompatible: Boolean = false) : SaveNotPlaced()
+
+internal sealed interface StorageRestoreProblem {
+    data object Unavailable : StorageRestoreProblem
+    data class NoHead(val due: StorageRestoreDue) : StorageRestoreProblem
+    data class DifferentPlayer(val due: StorageRestoreDue) : StorageRestoreProblem
+    data class MissingOwner(val due: StorageRestoreDue) : StorageRestoreProblem
+    data class CannotPlace(val due: StorageRestoreDue? = null) : StorageRestoreProblem
+}
+
+internal class StorageRestoreStop(cause: Throwable? = null, val problem: StorageRestoreProblem = StorageRestoreProblem.Unavailable) : UnresolvedSaveNotPlaced() {
+    init { if (cause != null) initCause(cause) }
+}
+
+private const val STORAGE_RESTORE_TIMEOUT_MS = 20_000L
 
 internal class SaveProtectionStop(val incident: app.foldcade.language.SaveIncident) : UnresolvedSaveNotPlaced()
 

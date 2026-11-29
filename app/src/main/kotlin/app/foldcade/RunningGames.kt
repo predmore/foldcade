@@ -54,6 +54,9 @@ internal class RunningGames {
      * replaces the task instead of opening a second one beside it.
      */
     private val holdingOnly = LinkedHashSet<String>()
+    private val holdingActivities = mutableMapOf<String, HoldingActivity>()
+
+    private data class HoldingActivity(val grant: GameActivityGrant, var revokedAt: Long? = null)
 
     /** Close keeps a replacement guard, but its player may later be opened as an app beside another game. */
     private val closedPlayers = LinkedHashSet<String>()
@@ -74,15 +77,18 @@ internal class RunningGames {
         dropCompanion(game.packageName)
         closedPlayers -= game.packageName
         holdingOnly -= game.packageName
+        holdingActivities.remove(game.packageName)
         byPackage[game.packageName] = game
         changed()
     }
 
     /** Keep the replacement guard without a Paused tile. [closed] lets its app be a companion after Close. */
-    fun noteHolding(packageName: String, closed: Boolean = false) {
+    fun noteHolding(packageName: String, closed: Boolean = false, activityGrant: GameActivityGrant? = null) {
         dropCompanion(packageName)
         byPackage.remove(packageName)
         holdingOnly += packageName
+        if (activityGrant != null && !closed) holdingActivities[packageName] = HoldingActivity(activityGrant)
+        else holdingActivities.remove(packageName)
         if (closed) closedPlayers += packageName else closedPlayers -= packageName
         changed()
     }
@@ -109,6 +115,27 @@ internal class RunningGames {
      */
     fun holdingPackages(): Set<String> = byPackage.keys + (holdingOnly - closedPlayers)
 
+    /** A finished task can keep its replacement guard after Storage is safe. Active displays always win. */
+    fun storageHoldingPackages(active: Set<String> = emptySet(), released: (String) -> Boolean): Set<String> {
+        for (name in active) holdingActivities[name]?.revokedAt = null
+        return active + byPackage.keys + (holdingOnly - closedPlayers).filterNot { it !in active && released(it) }
+    }
+
+    fun hasStorageActivityHolds(): Boolean = holdingActivities.isNotEmpty()
+
+    /** Android revokes the confirmed grant when the owning activity leaves its task. Allow its writes to settle. */
+    fun storageActivityClosed(packageName: String, now: Long, held: (GameActivityGrant) -> Boolean?, recheck: (Long) -> Unit): Boolean {
+        val activity = holdingActivities[packageName] ?: return false
+        if (held(activity.grant) != false) {
+            activity.revokedAt = null
+            return false
+        }
+        val revokedAt = activity.revokedAt ?: now.also { activity.revokedAt = it }
+        val remaining = CLOSE_SETTLE_MS - (now - revokedAt)
+        if (remaining > 0) recheck(remaining)
+        return remaining <= 0
+    }
+
     fun closedPackages(): Set<String> = closedPlayers.toSet()
 
     /** True when [packageName] may still hold a game Foldcade started, in this process or an earlier one. */
@@ -116,6 +143,7 @@ internal class RunningGames {
 
     fun forget(packageName: String) {
         closedPlayers -= packageName
+        holdingActivities.remove(packageName)
         val known = byPackage.remove(packageName) != null
         if (holdingOnly.remove(packageName) || known) changed()
     }
