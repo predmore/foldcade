@@ -15,14 +15,15 @@ import app.foldcade.language.Copy
 import app.foldcade.language.Evidence
 import app.foldcade.language.EvidenceKind
 import app.foldcade.language.FolderRef
-import app.foldcade.language.GridEntry
 import app.foldcade.language.LocationFact
 import app.foldcade.language.OffDeviceFact
 import app.foldcade.language.SavePickerCopy
 import app.foldcade.language.SavePickerTarget
 import app.foldcade.language.SaveStatus
 import app.foldcade.language.SpotIssue
+import app.foldcade.language.homeGameId
 import app.foldcade.language.needsAttention
+import app.foldcade.localfolder.LocalFolderEntry
 import app.foldcade.plugins.explus.ExPlusPlayer
 import app.foldcade.plugins.ppsspp.PpssppEntry
 import app.foldcade.plugins.ppsspp.PpssppPlayer
@@ -201,7 +202,7 @@ class LibraryReturnTest {
 
     @Test fun aRecoveredPspReturnWithAnUnreadableGameKeepsItsRecordAndShowsTheProblem() = runBlocking {
         val store = SessionStore(MemoryPrefs())
-        val host = PluginHost(Dispatchers.Unconfined, MemoryCredentialStore())
+        val host = PluginHost(Dispatchers.Unconfined, MemoryCredentialStore()).apply { register(LocalFolderEntry()) }
         val ppsspp = PpssppEntry().also(host::register).players.single() as PpssppPlayer
         val folder = "content://psp/tree/saves"
         ppsspp.bindSaveFolder(folder)
