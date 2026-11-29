@@ -152,13 +152,17 @@ fun storageDeleteIds(page: StoragePage): Set<String> = when {
 
 data class StorageBasket(val items: List<StorageItem>) {
     val sizeBytes: Long get() = items.sumOf { it.sizeBytes }
-    val shown: List<StorageItem> get() = items.take(5)
+    /** The only copies first, so a name that goes for good is never the one folded into "and N more". */
+    val ordered: List<StorageItem> get() = items.sortedBy { it.status != StorageStatus.OnlyCopy }
+    val shown: List<StorageItem> get() = ordered.take(5)
     val more: Int get() = (items.size - shown.size)
     val title: String get() = StorageCopy.basket(items.size, sizeBytes)
     val onlyCopies: Int get() = items.count { it.status == StorageStatus.OnlyCopy }
     val onlyCopiesLabel: String? get() = onlyCopies.takeIf { it > 0 }?.let(StorageCopy::basketOnlyCopies)
     val summary: String get() = listOfNotNull(title, onlyCopiesLabel).joinToString(" · ")
-    val costs: List<Pair<StorageCost, String>> get() = items.mapNotNull { it.cost }.groupingBy { it }.eachCount().map { (cost, count) ->
+    /** What deleting costs, once each. Removal for good always leads, because it is the one that can't be undone. */
+    val costs: List<Pair<StorageCost, String>> get() = items.mapNotNull { it.cost }.groupingBy { it }.eachCount()
+        .entries.sortedBy { it.key != StorageCost.OnlyCopy }.map { (cost, count) ->
         cost to when (cost) {
             StorageCost.RommGame -> if (count > 1) StorageCopy.rommGames(count) else cost.line
             StorageCost.OnlyCopy -> StorageCopy.onlyCopies(count)

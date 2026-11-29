@@ -92,6 +92,16 @@ class StorageLookTest {
         assertEquals("+ 252 MB", StorageLookCopy.freeAfter(920_000_000_000, 252_000_000))
     }
 
+    @Test fun aKindNotMeasuredYetIsUnknownRatherThanEmpty() {
+        val opened = StoragePage()
+        assertEquals(StorageSegmentKind.entries.toSet() - StorageSegmentKind.Free, storageUnknownKinds(opened))
+        val measured = opened.measure(StorageTab.Games, emptyList()).measure(StorageTab.Apps, listOf(app))
+        assertEquals(setOf(StorageSegmentKind.Saves, StorageSegmentKind.Foldcade, StorageSegmentKind.Other), storageUnknownKinds(measured))
+        val all = StorageTab.entries.fold(measured) { page, tab -> page.measure(tab, page.measured[tab].orEmpty()) }
+        assertEquals(emptySet<StorageSegmentKind>(), storageUnknownKinds(all))
+        assertTrue(StorageSegmentKind.Apps in storageUnknownKinds(measured.copy(usageAccessMissing = true)))
+    }
+
     @Test fun theStripColoursEachCountedKindAndKeepsTheRestNeutral() {
         val tints = StorageSegmentKind.entries.mapNotNull(::storageSegmentTint)
         assertEquals(4, tints.toSet().size)

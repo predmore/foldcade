@@ -65,6 +65,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -111,6 +112,7 @@ import app.foldcade.language.storageHints
 import app.foldcade.language.storageLegend
 import app.foldcade.language.storageSegmentTint
 import app.foldcade.language.storageSegments
+import app.foldcade.language.storageUnknownKinds
 import app.foldcade.language.usedBytes
 import java.time.LocalDate
 import java.time.ZoneId
@@ -317,7 +319,7 @@ private fun BasketCard(app: FoldcadeApp, basket: StorageBasket, progress: Float,
                 if (filled > 0f) drawRect(Brush.horizontalGradient(listOf(ring.start, ring.end), endX = size.width), topLeft = Offset(0f, top), size = Size(filled, bar))
             }
             .padding(start = CARD_PAD, end = CARD_PAD, top = CARD_PAD - 4.dp, bottom = CARD_PAD + BASKET_BAR),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(BASKET_GAP),
     ) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             BasicText(basket.title, Modifier.weight(1f, fill = false), style = storageStyle(theme.onBackground, design.type.heroTitle, theme, bold = true, display = true),
@@ -326,34 +328,80 @@ private fun BasketCard(app: FoldcadeApp, basket: StorageBasket, progress: Float,
                 BasicText(it, style = storageStyle(design.colors.attention, design.type.heroMeta, theme, bold = true), maxLines = 1)
             }
         }
-        Spacer(Modifier.height(2.dp))
-        basket.shown.forEach { item ->
-            Row(Modifier.fillMaxWidth().height(BASKET_ROW), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(
-                    Modifier.size(BASKET_THUMB).clip(RoundedCornerShape(design.shape.thumbCornerDp.dp / 3))
-                        .background(theme.onBackground.copy(alpha = design.menu.quickTileAlpha)),
-                    contentAlignment = Alignment.Center,
-                ) { ItemArt(app, item, big = false, Modifier.fillMaxSize()) }
-                BasicText(item.name, Modifier.weight(1f), style = storageStyle(theme.onBackground, design.type.heroMeta, theme),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (item.status == StorageStatus.OnlyCopy) {
-                    BasicText(StorageStatus.OnlyCopy.label, style = storageStyle(design.colors.attention, design.type.hint, theme), maxLines = 1)
+        BasketBody(app, basket)
+    }
+}
+
+/**
+ * The names and the costs, fitted to the card's room. The costs always show whole, removal for
+ * good first; the names give way to them, as many as fit with "and N more" for the rest.
+ */
+@Composable
+private fun BasketBody(app: FoldcadeApp, basket: StorageBasket) {
+    val theme = LocalFoldTheme.current.theme
+    val design = theme.style
+    SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
+        val gap = BASKET_GAP.roundToPx()
+        val loose = constraints.copy(minWidth = constraints.maxWidth, minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
+        val costs = subcompose("costs") {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(BASKET_GAP)) {
+                Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(design.settings.borderDp.dp).background(theme.onBackground.copy(alpha = design.dialog.borderAlpha)))
+                basket.costs.forEach { (cost, line) ->
+                    val mark = when (cost) {
+                        StorageCost.OnlyCopy -> StorageMark.Gone
+                        StorageCost.AppInfo -> StorageMark.AppInfo
+                        else -> StorageMark.Returns
+                    }
+                    CostLine(mark, line, attention = false, theme, design.type.dialogBody, lines = 3)
                 }
-                BasicText(item.sizeLabel, style = storageStyle(theme.onBackground, design.type.heroMeta, theme, bold = true).copy(textAlign = TextAlign.End),
-                    modifier = Modifier.widthIn(min = BASKET_SIZE), maxLines = 1)
             }
-        }
-        if (basket.more > 0) BasicText(StorageCopy.more(basket.more), Modifier.padding(start = BASKET_THUMB + 14.dp),
-            style = storageStyle(theme.muted, design.type.dialogBody, theme))
-        Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(design.settings.borderDp.dp).background(theme.onBackground.copy(alpha = design.dialog.borderAlpha)))
-        basket.costs.forEach { (cost, line) ->
-            val mark = when (cost) {
-                StorageCost.OnlyCopy -> StorageMark.Gone
-                StorageCost.AppInfo -> StorageMark.AppInfo
-                else -> StorageMark.Returns
+        }.map { it.measure(loose) }
+        val costsHeight = costs.sumOf { it.height }
+        // Whatever room is left holds names, at most five; when not all fit, the last place says how many more.
+        val pitch = (BASKET_ROW + BASKET_GAP).roundToPx()
+        val room = if (constraints.hasBoundedHeight) constraints.maxHeight - costsHeight else Int.MAX_VALUE
+        val fits = ((room - BASKET_GAP.roundToPx()) / pitch).coerceIn(0, BASKET_NAMES)
+        val all = basket.ordered
+        val names = if (all.size <= fits) all.size else (fits - 1).coerceAtLeast(0)
+        val more = all.size - names
+        // With room for no name at all, the title's count says it; a lone "and 5 more" would not.
+        val listed = names > 0
+        val list = subcompose("names") {
+            Column(Modifier.fillMaxWidth().padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(BASKET_GAP)) {
+                all.take(names).forEach { item -> BasketRow(app, item) }
+                if (more > 0) BasicText(StorageCopy.more(more), Modifier.height(BASKET_ROW).padding(start = BASKET_THUMB + 14.dp, top = 4.dp),
+                    style = storageStyle(theme.muted, design.type.dialogBody, theme))
             }
-            CostLine(mark, line, attention = false, theme, design.type.dialogBody, lines = 2)
+        }.map { it.measure(loose) }
+        val listHeight = if (listed) list.sumOf { it.height } + gap else 0
+        val height = listHeight + costsHeight
+        layout(constraints.maxWidth, height) {
+            var y = 0
+            if (listed) list.forEach { it.place(0, y); y += it.height }
+            y = listHeight
+            costs.forEach { it.place(0, y); y += it.height }
         }
+    }
+}
+
+/** One item going: its picture, its name, "Only copy" when it is, and its size in the card's right column. */
+@Composable
+private fun BasketRow(app: FoldcadeApp, item: StorageItem) {
+    val theme = LocalFoldTheme.current.theme
+    val design = theme.style
+    Row(Modifier.fillMaxWidth().height(BASKET_ROW), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(
+            Modifier.size(BASKET_THUMB).clip(RoundedCornerShape(design.shape.thumbCornerDp.dp / 3))
+                .background(theme.onBackground.copy(alpha = design.menu.quickTileAlpha)),
+            contentAlignment = Alignment.Center,
+        ) { ItemArt(app, item, big = false, Modifier.fillMaxSize()) }
+        BasicText(item.name, Modifier.weight(1f), style = storageStyle(theme.onBackground, design.type.heroMeta, theme),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (item.status == StorageStatus.OnlyCopy) {
+            BasicText(StorageStatus.OnlyCopy.label, style = storageStyle(design.colors.attention, design.type.hint, theme), maxLines = 1)
+        }
+        BasicText(item.sizeLabel, style = storageStyle(theme.onBackground, design.type.heroMeta, theme, bold = true).copy(textAlign = TextAlign.End),
+            modifier = Modifier.widthIn(min = BASKET_SIZE), maxLines = 1)
     }
 }
 
@@ -466,8 +514,7 @@ private fun CapacityStrips(page: StoragePage, holding: Boolean, progress: Float,
     Column(verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp)) {
         strips.forEach { strip ->
             androidx.compose.runtime.key(strip.volume) {
-                // Without usage access, what apps use is unknown, not nothing.
-                if (strip.volume == StorageVolume.Internal) InternalStrip(strip, drain, compact, unknown = if (page.usageAccessMissing) setOf(StorageSegmentKind.Apps) else emptySet(), scale = scale)
+                if (strip.volume == StorageVolume.Internal) InternalStrip(strip, drain, compact, unknown = storageUnknownKinds(page), scale = scale)
                 else CardStrip(strip, drain, scale)
             }
         }
@@ -489,7 +536,13 @@ private fun InternalStrip(strip: StorageStrip, drain: Float, compact: Boolean, u
                 Fullness(strip, Modifier.padding(start = 16.dp))
             }
         }
-        UsedBar(strip, drain, if (compact) COMPACT_BAR else BAR, scale, Modifier.fillMaxWidth())
+        if (compact) {
+            // With one screen, how full the whole volume is sits beside the bar, as it sits above it on the top screen.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                UsedBar(strip, drain, COMPACT_BAR, scale, Modifier.weight(1f))
+                Fullness(strip)
+            }
+        } else UsedBar(strip, drain, BAR, scale, Modifier.fillMaxWidth())
         FlowRow(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             storageLegend(strip).forEach { segment ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -711,6 +764,15 @@ internal fun StorageBottom(app: FoldcadeApp, page: StoragePage, single: Boolean,
                         else -> StorageList(app, shown, live = shown.tab == page.tab, screen, scale, dispatch)
                     }
                 }
+                // With one screen there is no top to explain the hold, so the basket rises over the list while X is held.
+                val holdingHere = single && model.deleteHold?.row is app.foldcade.language.Row.StorageDelete
+                val full = presence(storageBasket(page, holdingHere).takeIf { holdingHere && it.items.isNotEmpty() }, theme.motion.durationFocus, scale)
+                full.shown?.let { shown ->
+                    Box(Modifier.fillMaxSize().background(theme.background.copy(alpha = design.saves.backdropDim * full.progress.value)).padding(10.dp),
+                        contentAlignment = Alignment.Center) {
+                        BasketCard(app, shown, if (holdingHere) model.deleteProgress else 0f, Modifier.fillMaxWidth().rise { full.progress.value })
+                    }
+                }
                 val message = presence(page.message, theme.motion.durationFocus, scale)
                 message.shown?.let { text ->
                     Box(Modifier.fillMaxSize().padding(CARD_PAD), contentAlignment = Alignment.BottomCenter) {
@@ -719,7 +781,8 @@ internal fun StorageBottom(app: FoldcadeApp, page: StoragePage, single: Boolean,
                             modifier = Modifier
                                 .rise { message.progress.value }
                                 .clip(RoundedCornerShape(design.shape.toastCornerDp.dp))
-                                .background(theme.surface.copy(alpha = design.dialog.toastAlpha))
+                                // Opaque: the list behind it is dense, and a reason read through rows is hard to read.
+                                .background(lerp(theme.surface, theme.onBackground, design.settings.cardLift * 2))
                                 .border(design.settings.borderDp.dp, theme.onBackground.copy(alpha = design.dialog.borderAlpha), RoundedCornerShape(design.shape.toastCornerDp.dp))
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             style = storageStyle(theme.onBackground, design.type.dialogBody, theme).copy(textAlign = TextAlign.Center),
@@ -1080,6 +1143,8 @@ private val BASKET_BAR = 6.dp
 private val BASKET_ROW = 34.dp
 private val BASKET_THUMB = 30.dp
 private val BASKET_SIZE = 96.dp
+private val BASKET_GAP = 8.dp
+private const val BASKET_NAMES = 5
 private const val OVERVIEW_SIZE = 2f
 private const val OVERVIEW_MARK = 0.42f
 private const val BASKET_SINK = 1f

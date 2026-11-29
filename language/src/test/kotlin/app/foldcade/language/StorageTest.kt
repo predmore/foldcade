@@ -96,7 +96,9 @@ class StorageTest {
     @Test fun anOnlyCopyRequiresAnIndividualCheckAndTheBasketNamesTheCost() {
         val checked = press(press(press(model, Meaning.Options).first, Meaning.MoveDown).first, Meaning.Activate).first.storage!!
         assertEquals("2 to delete · 21.3 GB · 1 is the only copy", storageBasket(checked).summary)
-        assertEquals(listOf(StorageCopy.rommGame, "1 has no other copy and is removed for good."), storageBasket(checked).costs.map { it.second })
+        // Removal for good leads the costs, and its item leads the names.
+        assertEquals(listOf("1 has no other copy and is removed for good.", StorageCopy.rommGame), storageBasket(checked).costs.map { it.second })
+        assertEquals(listOf("only", "game"), storageBasket(checked).shown.map { it.id })
         assertTrue(storageHints(checked, model.faceMap).any { it.label == "Hold to delete 2 · 21.3 GB" })
         assertEquals(emptySet<String>(), press(model.copy(storage = checked), Meaning.Options).first.storage!!.checked)
     }

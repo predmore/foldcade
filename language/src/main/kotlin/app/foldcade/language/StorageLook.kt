@@ -55,6 +55,19 @@ fun storageSegmentTint(kind: StorageSegmentKind): CollectionTint? = when (kind) 
 fun storageLegend(strip: StorageStrip): List<StorageSegment> =
     strip.segments.filter { it.kind != StorageSegmentKind.Free }
 
+/**
+ * Kinds whose size isn't known yet: still being measured, or apps without usage access. They read
+ * "—", not "0 B". "Android and other" is what the rest leave over, so it waits for all of them.
+ */
+fun storageUnknownKinds(page: StoragePage): Set<StorageSegmentKind> {
+    val unknown = StorageSegmentKind.entries.filterTo(HashSet()) { kind ->
+        val tab = kind.tab ?: return@filterTo false
+        page.measured[tab].isNullOrEmpty() && tab in page.loading || kind == StorageSegmentKind.Apps && page.usageAccessMissing
+    }
+    if (page.loading.isNotEmpty()) unknown += StorageSegmentKind.Other
+    return unknown
+}
+
 /** What is used on a volume: everything but its free space. */
 val StorageStrip.usedBytes: Long get() = segments.filter { it.kind != StorageSegmentKind.Free }.sumOf { it.bytes }
 
