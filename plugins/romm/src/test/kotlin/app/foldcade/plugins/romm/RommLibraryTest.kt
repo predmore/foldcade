@@ -79,6 +79,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RommLibraryTest {
+    @Test fun storageEstimatesReadASidecarWithoutAConnectedLibrary() {
+        val root = Files.createTempDirectory("romm-storage-estimate")
+        writeRomSpec(root, 12, RomBytes("Game.chd", emptyList(), 200, addOns = listOf(AddOn(1, "update.cia", 23))))
+        val game = rommStorageEstimate(root, 12)!!
+        assertEquals("12", game.remoteKey)
+        assertEquals("Game", game.label)
+        assertEquals(223L, game.sizeBytes)
+        writeRomSpec(root, 13, RomBytes("Unknown.zip", emptyList(), null))
+        assertNull(rommStorageEstimate(root, 13)?.sizeBytes)
+        assertNull(rommStorageEstimate(root, 14))
+    }
+
     @Test fun storageIncludesOnlyDownloadedUpdatesAndDlcAcrossCatalogRestarts() = runBlocking {
         val h = harness(ScriptedOps())
         val game = rom("psx", 3).copy(files = listOf(

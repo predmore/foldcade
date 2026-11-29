@@ -155,6 +155,9 @@ class FoldcadeApp : Application() {
     /** Waits for startup save preparation as well as plugin entries. A player must not launch before it. */
     internal suspend fun awaitPlugins() = pluginsReady.await()
 
+    /** Storage can verify download ownership before the save preparation finishes. */
+    internal suspend fun awaitStorageRomm() = rommReady.await()
+
     /** The grid can publish before this; every player launch still waits for save preparation. */
     internal val savePreparationReady: Boolean get() = pluginsReady.isCompleted && !pluginsReady.isCancelled
 

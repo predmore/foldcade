@@ -1,9 +1,7 @@
 package app.foldcade
 
-import app.foldcade.api.plugin.Availability
+import android.util.Log
 import app.foldcade.api.plugin.Game
-import app.foldcade.api.plugin.LibraryBackend
-import app.foldcade.language.LaunchableApp
 import app.foldcade.language.StorageArt
 import app.foldcade.language.StorageCopy
 import app.foldcade.language.StorageCost
@@ -18,15 +16,19 @@ import app.foldcade.localfolder.LocalFolderBackend
 import app.foldcade.plugins.romm.RommStorageDownload
 import app.foldcade.plugins.romm.clearRommInterruptedDownload
 import app.foldcade.plugins.romm.rommStorageDownloads
+import app.foldcade.plugins.romm.rommStorageEstimate
 import app.foldcade.plugins.romm.rommStorageListedKeys
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 
 private typealias StorageReport = suspend (StorageTab, List<StorageTarget>, Boolean) -> Unit
@@ -36,83 +38,132 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
     private val shell get() = app.shell
     private val romm get() = app.plugins.library(RommCredentials.PLUGIN_ID)
 
-    suspend fun scan(first: StorageTab, usageGranted: Boolean, report: StorageReport) {
-        val launchables = InstalledAppCatalog(app.packageManager, app.packageName).list()
-        val (android, games) = withContext(Dispatchers.Main.immediate) {
-            launchables.associateWith(shell::storageAndroidGame) to shell.storageGames().map { game ->
-                val id = homeGameId(game.backendId, game.remoteKey)
-                val tile = shell.tileOf(id)
-                LibraryGame(game, id, tile, shell.storagePlatform(game), shell.storageLastPlayed(tile), shell.storageGameLock(tile))
-            }
-        }
-        val androidRows = android.map { (launchable, isGame) -> androidRow(launchable, isGame, usageGranted) }
-        val gameApps = androidRows.filter { it.kind == StorageKind.AndroidGame }
-        val apps = androidRows.filter { it.kind == StorageKind.App }
-        val folderGames = games.filter { it.game.backendId == LocalFolderBackend.ID }
-        val knownLocal = (app.plugins.library(LocalFolderBackend.ID) as? LocalFolderBackend)?.mediaScan()?.knownFiles.orEmpty()
-        val local = folderGames.filter { it.game.remoteKey in knownLocal }
-        val linked = listedRommTiles(games.map { it.game to it.tile }, romm?.rommStorageListedKeys().orEmpty())
-        val scans = romm?.rommStorageDownloads().orEmpty()
-        val downloads = scans.map { download ->
-            val game = games.firstOrNull { it.game.backendId == download.game.backendId && it.game.remoteKey == download.game.remoteKey }
-            download to (game ?: withContext(Dispatchers.Main.immediate) {
-                val id = homeGameId(download.game.backendId, download.game.remoteKey)
-                LibraryGame(download.game, id, shell.tileOf(id), shell.storagePlatform(download.game),
-                    shell.storageLastPlayed(id), shell.storageGameLock(id))
-            })
-        }
-        val guesses = downloads.filter { (download, game) ->
-            game.game.availability == Availability.Cached || download.game.availability == Availability.Cached
-        }.map { (download, game) ->
-            StorageTarget(downloadRow(download, game).copy(measuring = true, sizeKnown = download.game.sizeBytes != null))
-        }
-        val localGuesses = local.map { game ->
-            StorageTarget(localRow(game, game.tile in linked).copy(measuring = true, sizeKnown = false))
-        }
-        report(StorageTab.Games, guesses + localGuesses + gameApps.map(::StorageTarget), false)
-        report(StorageTab.Apps, apps.map(::StorageTarget), !usageGranted)
+    suspend fun scan(first: StorageTab, usageGranted: Boolean, report: StorageReport) = supervisorScope {
+        val roots = async { app.storageRommRoots() }
+        val android = async { androidRows(usageGranted) }
+        scanStorageTabs(first, app::awaitPlugins,
+            games = { localReady -> scanGames(roots.await(), { android.await().filter { it.kind == StorageKind.AndroidGame } }, usageGranted, localReady, report) },
+            apps = { scanApps(android.await().filter { it.kind == StorageKind.App }, usageGranted, report) },
+            saves = { StorageSaves(app, files).scan { rows, complete -> report(StorageTab.Saves, rows, complete) } },
+            foldcade = { scanCaches(roots.await(), report) },
+            failed = { tab, error ->
+                Log.w("Foldcade", "Storage measurement failed for $tab", error)
+                withContext(Dispatchers.Main.immediate) { shell.updateStorage { it.copy(loading = it.loading - tab) } }
+            },
+        )
+    }
 
-        val serverRoots = app.storageRommRoots()
-        val tabs = (listOf(first) + StorageTab.entries).distinct()
-        coroutineScope {
-            for (tab in tabs) launch {
-                when (tab) {
-                    StorageTab.Games -> {
-                        val rows = (guesses + localGuesses + gameApps.map(::StorageTarget)).associateByTo(LinkedHashMap()) { it.item.id }
-                        var measured = 0
-                        suspend fun update(id: String, row: StorageTarget?) {
-                            if (row == null) rows.remove(id) else rows[id] = row
-                            if (++measured % REPORT_EVERY == 0) report(tab, rows.values.toList(), false)
-                        }
-                        for ((download, game) in downloads) {
-                            currentCoroutineContext().ensureActive()
-                            update(downloadRow(download, game).id, measureDownload(download, game))
-                        }
-                        for (game in local) {
-                            currentCoroutineContext().ensureActive()
-                            update(game.id, measureLocal(game, game.tile in linked))
-                        }
-                        val active = scans.firstOrNull()?.root
-                        for (row in inactiveDownloads(serverRoots.filter { it != active })) update(row.item.id, row)
-                        for (item in gameApps) {
-                            currentCoroutineContext().ensureActive()
-                            update(item.id, StorageTarget(measureApp(item, usageGranted)))
-                        }
-                        report(tab, rows.values.toList(), true)
-                    }
-                    StorageTab.Apps -> {
-                        val rows = apps.map(::StorageTarget).toMutableList()
-                        apps.forEachIndexed { index, item ->
-                            currentCoroutineContext().ensureActive()
-                            rows[index] = StorageTarget(measureApp(item, usageGranted))
-                            if ((index + 1) % REPORT_EVERY == 0) report(tab, rows.toList(), false)
-                        }
-                        report(tab, rows.toList(), true)
-                    }
-                    StorageTab.Saves -> StorageSaves(app, files).scan { rows, complete -> report(tab, rows, complete) }
-                    StorageTab.Foldcade -> report(tab, cacheRows(serverRoots), true)
-                }
+    private suspend fun libraryGames(): List<LibraryGame> = withContext(Dispatchers.Main.immediate) {
+        shell.storageGames().map(::libraryGame)
+    }
+
+    private fun libraryGame(game: Game): LibraryGame {
+        val id = homeGameId(game.backendId, game.remoteKey)
+        val tile = shell.tileOf(id)
+        return LibraryGame(game, id, tile, shell.storagePlatform(game), shell.storageLastPlayed(tile), shell.storageGameLock(tile))
+    }
+
+    private suspend fun androidRows(granted: Boolean): List<StorageItem> {
+        val launchables = InstalledAppCatalog(app.packageManager, app.packageName).list()
+        return withContext(Dispatchers.Main.immediate) {
+            launchables.map { launchable ->
+                val id = androidHomeId(launchable.packageName)
+                val isGame = shell.storageAndroidGame(launchable)
+                StorageItem(id, if (isGame) StorageKind.AndroidGame else StorageKind.App, launchable.label, 0,
+                    StorageVolume.Internal, StorageArt.App(launchable.packageName), lastPlayedMillis = shell.storageLastPlayed(id),
+                    cost = StorageCost.AppInfo, measuring = granted, sizeKnown = false)
             }
+        }
+    }
+
+    private suspend fun scanApps(apps: List<StorageItem>, granted: Boolean, report: StorageReport) {
+        val rows = apps.map(::StorageTarget).toMutableList()
+        report(StorageTab.Apps, rows.toList(), !granted)
+        if (!granted) return
+        apps.forEachIndexed { index, item ->
+            currentCoroutineContext().ensureActive()
+            rows[index] = StorageTarget(measureApp(item, granted))
+            if ((index + 1) % REPORT_EVERY == 0) report(StorageTab.Apps, rows.toList(), false)
+        }
+        report(StorageTab.Apps, rows, true)
+    }
+
+    private suspend fun scanGames(
+        roots: List<Path>, android: suspend () -> List<StorageItem>, granted: Boolean,
+        localReady: suspend () -> Unit, report: StorageReport,
+    ) {
+        val known = withContext(Dispatchers.Main.immediate) {
+            shell.model.storage?.settled?.get(StorageTab.Games).orEmpty().associateBy { it.id }
+        }
+        val rows = provisionalDownloads(roots, known, report).associateByTo(LinkedHashMap()) { it.item.id }
+        if (rows.isNotEmpty()) report(StorageTab.Games, rows.values.toList(), false)
+        val gameApps = android()
+        gameApps.forEach { rows[it.id] = StorageTarget(it) }
+        if (gameApps.isNotEmpty()) report(StorageTab.Games, rows.values.toList(), false)
+
+        var measured = 0
+        suspend fun update(id: String, row: StorageTarget?) {
+            if (row == null) rows.remove(id) else rows[id] = row
+            if (++measured % REPORT_EVERY == 0) report(StorageTab.Games, rows.values.toList(), false)
+        }
+        for (item in gameApps) {
+            currentCoroutineContext().ensureActive()
+            update(item.id, StorageTarget(measureApp(item, granted)))
+        }
+
+        // The disk estimates carry no deletion proof. Settle RomM with its own catalog,
+        // without making either the first rows or finished downloads wait for save preparation.
+        app.awaitStorageRomm()
+        val scans = romm?.rommStorageDownloads().orEmpty()
+        val downloads = withContext(Dispatchers.Main.immediate) {
+            scans.map { it to libraryGame(it.game) }
+        }
+        val resolved = HashSet<String>()
+        for ((download, game) in downloads) {
+            currentCoroutineContext().ensureActive()
+            val id = downloadId(download.root, download.game.remoteKey)
+            resolved += id
+            update(id, measureDownload(download, game))
+        }
+        val active = scans.firstOrNull()?.root
+        for (row in inactiveDownloads(app.storageRommRoots().filter { it != active })) {
+            resolved += row.item.id
+            update(row.item.id, row)
+        }
+        rows.entries.removeAll { (id, target) -> target.item.kind == StorageKind.RommGame && id !in resolved }
+        report(StorageTab.Games, rows.values.toList(), false)
+
+        localReady()
+        val games = libraryGames()
+        val knownLocal = (app.plugins.library(LocalFolderBackend.ID) as? LocalFolderBackend)?.mediaScan()?.knownFiles.orEmpty()
+        val local = games.filter { it.game.backendId == LocalFolderBackend.ID && it.game.remoteKey in knownLocal }
+        val linked = listedRommTiles(games.map { it.game to it.tile }, romm?.rommStorageListedKeys().orEmpty())
+        for (game in local) {
+            rows[game.id] = StorageTarget(localRow(game, false).copy(measuring = true, sizeKnown = false, status = null, cost = null))
+        }
+        if (local.isNotEmpty()) report(StorageTab.Games, rows.values.toList(), false)
+        for (game in local) {
+            currentCoroutineContext().ensureActive()
+            update(game.id, measureLocal(game, game.tile in linked))
+        }
+        report(StorageTab.Games, rows.values.toList(), true)
+    }
+
+    private suspend fun provisionalDownloads(
+        roots: List<Path>, known: Map<String, StorageItem>, report: StorageReport,
+    ): List<StorageTarget> = buildList {
+        for (root in roots) for (folder in directories(root.resolve("roms"))) {
+            currentCoroutineContext().ensureActive()
+            val id = folder.fileName.toString()
+            val romId = id.toLongOrNull() ?: continue
+            if (!hasDownloadFiles(folder)) continue
+            val previous = known[downloadId(root, id)]
+            val knownSize = previous?.takeIf { it.sizeKnown }?.sizeBytes
+            val sidecar = if (knownSize == null) rommStorageEstimate(root, romId) else null
+            add(StorageTarget(provisionalRommRow(root, id, previous?.name ?: sidecar?.label,
+                knownSize ?: sidecar?.sizeBytes, files.volume(root.toFile()),
+                (previous?.art as? StorageArt.Game)?.id, previous?.system, previous?.lastPlayedMillis)))
+            if (size % REPORT_EVERY == 0) report(StorageTab.Games, toList(), false)
         }
     }
 
@@ -121,7 +172,7 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
             val bytes = files.diskFiles(folder) { !isPartial(it) }.sumOf { it.size }
             if (bytes == 0L) continue
             val volume = files.volume(folder.toFile())
-            add(StorageTarget(StorageItem("romm:$folder", StorageKind.RommGame, StorageCopy.rommDownload(folder.fileName.toString()),
+            add(StorageTarget(StorageItem(downloadId(root, folder.fileName.toString()), StorageKind.RommGame, StorageCopy.rommDownload(folder.fileName.toString()),
                 bytes, volume, StorageArt.Mark(StorageKind.RommGame), status = StorageStatus.ServerUnavailable)))
         }
     }
@@ -129,14 +180,6 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
     private data class LibraryGame(
         val game: Game, val id: String, val tile: String, val platform: String, val lastPlayed: Long?, val lock: StorageStatus?,
     )
-
-    private suspend fun androidRow(launchable: LaunchableApp, isGame: Boolean, granted: Boolean): StorageItem {
-        val id = androidHomeId(launchable.packageName)
-        val played = if (isGame) withContext(Dispatchers.Main.immediate) { shell.storageLastPlayed(id) } else null
-        return StorageItem(id, if (isGame) StorageKind.AndroidGame else StorageKind.App, launchable.label, 0,
-            StorageVolume.Internal, StorageArt.App(launchable.packageName), lastPlayedMillis = played,
-            cost = StorageCost.AppInfo, measuring = granted, sizeKnown = false)
-    }
 
     private fun measureApp(item: StorageItem, granted: Boolean): StorageItem {
         val measured = if (granted) files.appSize((item.art as StorageArt.App).packageName) else null
@@ -146,7 +189,7 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
 
     private fun downloadRow(copy: RommStorageDownload, game: LibraryGame): StorageItem {
         val onRomm = copy.onRomm
-        return StorageItem("romm:${copy.root}:${copy.game.remoteKey}", StorageKind.RommGame, game.game.label,
+        return StorageItem(downloadId(copy.root, copy.game.remoteKey), StorageKind.RommGame, game.game.label,
             copy.game.sizeBytes ?: 0L, files.volume(copy.root.toFile()), StorageArt.Game(game.tile),
             system = game.platform.takeIf { it.isNotEmpty() }, includes = copy.includes, lastPlayedMillis = game.lastPlayed,
             status = game.lock ?: if (onRomm) StorageStatus.OnRomm else StorageStatus.OnlyCopy,
@@ -210,8 +253,14 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
         }
     }
 
-    private suspend fun cacheRows(serverRoots: List<Path>): List<StorageTarget> = buildList {
-        measuredCache(StorageKind.Art, StorageCost.Browsing, app.storageArtRoots(), app.storageArtWork.busy) { records ->
+    private suspend fun scanCaches(serverRoots: List<Path>, report: StorageReport) {
+        val rows = mutableListOf<StorageTarget>()
+        suspend fun add(row: StorageTarget?) {
+            if (row == null) return
+            rows += row
+            report(StorageTab.Foldcade, rows.toList(), false)
+        }
+        add(measuredCache(StorageKind.Art, StorageCost.Browsing, app.storageArtRoots(), app.storageArtWork.busy) { records ->
             val result = app.storageArtWork.remove { deleteDiskRecords(records) }
             val freed = when (result) {
                 is StorageRemoval.Removed -> result.bytes
@@ -224,17 +273,15 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
                 withContext(Dispatchers.Main.immediate) { hosts.forEach(app::refreshMoonlightArt) }
             }
             result
-        }?.let(::add)
+        })
 
         val coreInUse = withContext(Dispatchers.Main.immediate) {
             app.launchWork.active || app.launchWork.retroArchCore != null
         }
-        measuredCache(StorageKind.Cores, StorageCost.Playing, listOfNotNull(app.storageCoreRoot()), coreInUse || app.retroArchCoreDownload.storageBusy) { records ->
+        add(measuredCache(StorageKind.Cores, StorageCost.Playing, listOfNotNull(app.storageCoreRoot()), coreInUse || app.retroArchCoreDownload.storageBusy) { records ->
             val launching = withContext(Dispatchers.Main.immediate) { app.launchWork.active || app.launchWork.retroArchCore != null }
             if (launching) StorageRemoval.Refused(StorageCopy.inUse) else app.retroArchCoreDownload.clearStorage { deleteDiskRecords(records) }
-        }?.let(::add)
-
-        partials(serverRoots, romm)?.let(::add)
+        })
 
         val updates = app.apkPluginCatalogs.values.mapNotNull { catalog ->
             catalog.storageFile.takeIf { it.isFile }?.let { file ->
@@ -253,6 +300,8 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
                 if (failed) StorageRemoval.Refused(StorageCopy.inUse, freed) else StorageRemoval.Removed(freed)
             })
         }
+        add(partials(serverRoots))
+        report(StorageTab.Foldcade, rows, true)
     }
 
     private suspend fun measuredCache(
@@ -268,8 +317,7 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
         StorageItem("cache:${kind.name}", kind, kind.label, 0, StorageVolume.Internal, StorageArt.Mark(kind), cost = cost,
             status = StorageStatus.InUse.takeIf { busy }).measured(records.groupingBy { files.volume(it.path.toFile()) }.fold(0L) { total, file -> total + file.size })
 
-    private suspend fun partials(roots: List<Path>, library: LibraryBackend?): StorageTarget? {
-        if (library == null) return null
+    private suspend fun partials(roots: List<Path>): StorageTarget? {
         val folders = roots.flatMap { root ->
             directories(root.resolve("roms")).mapNotNull { dir -> dir.fileName.toString().toLongOrNull()?.let { Triple(root, dir, it) } }
         }
@@ -283,6 +331,10 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
         val records = parts.flatMap { it.third }
         if (records.isEmpty()) return null
         return StorageTarget(cacheItem(StorageKind.Unfinished, StorageCost.Retries, records, false)) {
+            // Wait out the startup cache move before touching measured partials. The plugin's
+            // download lock and the file identities are still checked immediately before unlinking.
+            app.awaitStorageRomm()
+            val library = romm ?: return@StorageTarget StorageRemoval.Refused(StorageCopy.inUse)
             var freed = 0L
             var failed = false
             for ((root, id, pending) in parts) {
@@ -304,6 +356,55 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
         }
     }
 }
+
+/** Only local file sets and save health depend on startup save preparation. */
+internal suspend fun scanStorageTabs(
+    first: StorageTab,
+    awaitPlugins: suspend () -> Unit,
+    games: suspend (localReady: suspend () -> Unit) -> Unit,
+    apps: suspend () -> Unit,
+    saves: suspend () -> Unit,
+    foldcade: suspend () -> Unit,
+    failed: suspend (StorageTab, Exception) -> Unit,
+) = coroutineScope {
+    for (tab in (listOf(first) + StorageTab.entries).distinct()) launch {
+        try {
+            when (tab) {
+                StorageTab.Games -> games(awaitPlugins)
+                StorageTab.Apps -> apps()
+                StorageTab.Saves -> { awaitPlugins(); saves() }
+                StorageTab.Foldcade -> foldcade()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            failed(tab, failure)
+        }
+    }
+}
+
+/** Use the same id when the catalog and measured bytes replace a disk estimate. */
+private fun downloadId(root: Path, id: String): String = "romm:$root:$id"
+
+internal fun provisionalRommRow(
+    root: Path, id: String, name: String?, size: Long?, volume: StorageVolume,
+    tile: String? = null, platform: String? = null, lastPlayed: Long? = null,
+): StorageItem = StorageItem(
+    downloadId(root, id), StorageKind.RommGame, name ?: StorageCopy.rommDownload(id), size ?: 0L, volume,
+    tile?.let { StorageArt.Game(it) } ?: StorageArt.Mark(StorageKind.RommGame), system = platform?.takeIf { it.isNotEmpty() },
+    lastPlayedMillis = lastPlayed, measuring = true, sizeKnown = size != null,
+)
+
+/** Ignore transfer-only folders and their sidecars before taking the more expensive tree measurement. */
+private fun hasDownloadFiles(folder: Path): Boolean = storageRead {
+    Files.list(folder).use { children ->
+        children.anyMatch { file ->
+            val name = file.fileName.toString()
+            name != "rom.json" && !name.endsWith(".verified") && !isPartial(file) &&
+                (Files.isRegularFile(file, NOFOLLOW_LINKS) || Files.isDirectory(file, NOFOLLOW_LINKS))
+        }
+    }
+} == true
 
 /** SameGames supplies the tile identity. Only a completed catalog listing proves the server copy. */
 internal fun listedRommTiles(games: List<Pair<Game, String>>, listed: Set<String>): Set<String> =

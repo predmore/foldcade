@@ -94,6 +94,17 @@ data class RommStorageDownload(
     val includes: List<String>,
 )
 
+/** The download's own sidecar gives a cheap first row before the server catalog is wired. */
+fun rommStorageEstimate(root: Path, romId: Long): Game? {
+    val file = romSpecFile(root, romId)
+    if (!Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS) ||
+        runCatching { Files.size(file) }.getOrNull()?.let { it <= 2L * 1024 * 1024 } != true) return null
+    val spec = readRomSpec(root, romId) ?: return null
+    val bytes = spec.expectedSize?.takeIf { it > 0 }?.let { it + spec.addOns.sumOf(AddOn::size) }?.takeIf { it > 0 }
+    val name = spec.fileName.substringBeforeLast('.').ifBlank { spec.fileName }
+    return Game(ROMM_LIBRARY_ID, romId.toString(), "", Availability.Cached, name, sizeBytes = bytes)
+}
+
 data class RommStorageSlot(
     val slot: String, val hash: String, val bytes: Long, val emulator: String?, val onRomm: Boolean, val file: Path? = null,
 )

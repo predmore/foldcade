@@ -92,7 +92,7 @@ data class StorageItem(
         else -> kind.tab == StorageTab.Foldcade
     }
     val sizeLabel: String get() = if (sizeKnown) StorageCopy.size(sizeBytes) else StorageCopy.unknownSize
-    val costLine: String? get() = lockedReason ?: cost?.line
+    val costLine: String? get() = lockedReason ?: cost?.line?.takeUnless { measuring && status == null && art !is StorageArt.App }
     /** A locked save whose fix is in Saves: A opens Saves for the game. Other locks are fixed elsewhere, so A says why. */
     val opensSaves: Boolean get() = kind == StorageKind.Saves && art is StorageArt.Game && lockedReason != null &&
         (lockCopy?.opensSaves ?: (status == StorageStatus.NotOnRommYet || status == StorageStatus.SaveNeedsAttention))
@@ -144,12 +144,17 @@ data class StoragePage(
     fun measure(tab: StorageTab, items: List<StorageItem>, complete: Boolean = true): StoragePage {
         // A row whose deletion became removal for good loses its check: Check all never takes an only copy, and
         // neither may a check made when the row still came back from RomM.
-        val before = measured[tab].orEmpty().associateBy { it.id }
-        val nowPermanent = items.filter { it.cost == StorageCost.OnlyCopy && before[it.id]?.let { old -> old.cost != StorageCost.OnlyCopy } == true }
-            .mapTo(HashSet()) { it.id }
-        val kept = checks[tab].orEmpty() - nowPermanent
+        val checked = checks[tab].orEmpty()
+        val before = if (checked.isEmpty()) emptyMap() else measured[tab].orEmpty().associateBy { it.id }
+        // Retain the last cost for this comparison even while an estimate hides it from the card.
+        val rows = if (checked.isEmpty()) items else items.map { item ->
+            if (item.id in checked && item.measuring && item.cost == null) item.copy(cost = before[item.id]?.cost) else item
+        }
+        val kept = if (checked.isEmpty()) checked else checked - rows.mapNotNull { item ->
+            item.id.takeIf { it in checked && item.cost == StorageCost.OnlyCopy && before[it]?.cost != StorageCost.OnlyCopy }
+        }.toSet()
         val next = copy(
-            measured = measured + (tab to storageSort(items)),
+            measured = measured + (tab to storageSort(rows)),
             loading = if (complete) loading - tab else loading,
             checks = checks + (tab to if (complete) kept.intersect(items.map { it.id }.toSet()) else kept),
             settled = if (complete) settled + (tab to items) else settled,

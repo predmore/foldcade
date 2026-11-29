@@ -6,6 +6,7 @@ import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.ObservedSlot
 import app.foldcade.host.PluginHost
 import app.foldcade.language.Effect
+import app.foldcade.language.FaceMap
 import app.foldcade.language.HostScreen
 import app.foldcade.language.Meaning
 import app.foldcade.language.SaveStatus
@@ -23,13 +24,19 @@ import app.foldcade.language.StorageSegmentKind
 import app.foldcade.language.StorageStatus
 import app.foldcade.language.StorageTab
 import app.foldcade.language.StorageVolume
+import app.foldcade.language.storageDeleteIds
+import app.foldcade.language.storageHints
 import app.foldcade.language.storageSegments
 import app.foldcade.language.usedBytes
 import app.foldcade.plugins.romm.RommStorageSlot
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.Path
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -38,6 +45,76 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StorageHubTest {
+    @Test fun appsAndFoldcadeSettleWhileGamesShowEstimatesAndSavesWaitForPlugins() = runBlocking {
+        val ready = CompletableDeferred<Unit>()
+        val gamesVisible = CompletableDeferred<Unit>()
+        val appsSettled = CompletableDeferred<Unit>()
+        val foldcadeSettled = CompletableDeferred<Unit>()
+        var page = StoragePage()
+        val scan = launch {
+            scanStorageTabs(StorageTab.Foldcade, { ready.await() },
+                games = { localReady ->
+                    val row = provisionalRommRow(Path.of("/cache"), "32", "Romm", 800, StorageVolume.Internal)
+                    page = page.measure(StorageTab.Games, listOf(row), complete = false)
+                    gamesVisible.complete(Unit)
+                    localReady()
+                    page = page.measure(StorageTab.Games, listOf(item("local")))
+                },
+                apps = {
+                    page = page.measure(StorageTab.Apps, emptyList())
+                    appsSettled.complete(Unit)
+                },
+                saves = { page = page.measure(StorageTab.Saves, emptyList()) },
+                foldcade = {
+                    page = page.measure(StorageTab.Foldcade, emptyList())
+                    foldcadeSettled.complete(Unit)
+                },
+                failed = { _, failure -> throw failure },
+            )
+        }
+        withTimeout(2_000) {
+            gamesVisible.await()
+            appsSettled.await()
+            foldcadeSettled.await()
+            assertEquals(setOf(StorageTab.Games, StorageTab.Saves), page.loading)
+            assertTrue(page.rows.single().measuring)
+            ready.complete(Unit)
+            scan.join()
+        }
+        assertTrue(page.loading.isEmpty())
+    }
+
+    @Test fun firstFramePutsUnknownSizesLastAndNeverOffersToCheckAnEstimate() = runBlocking {
+        val root = Path.of("/cache")
+        val unknown = provisionalRommRow(root, "1", "A unknown", null, StorageVolume.Internal)
+        val zero = provisionalRommRow(root, "2", "B known", 0, StorageVolume.Internal)
+        val large = provisionalRommRow(root, "3", "C known", 500, StorageVolume.Internal)
+        val page = StoragePage().measure(StorageTab.Games, listOf(unknown, zero, large), complete = false)
+        assertEquals(listOf(large, zero, unknown), page.rows)
+        assertTrue(page.rows.none { it.deletable || it.checkAll })
+        assertTrue(storageDeleteIds(page).isEmpty())
+        assertTrue(storageHints(page, FaceMap.standard()).none { it.label == StorageCopy.check || it.label == StorageCopy.checkAll })
+        val attempt = deleteStorageRows(setOf(large.id), mapOf(large.id to StorageTarget(large) { throw AssertionError("Unsettled") }))
+        assertEquals(setOf(large.id), attempt.failures.keys)
+    }
+
+    @Test fun aDiskEstimatePreservesOnlyTheOnlyCopyChecksThatWereAlreadyConfirmed() {
+        val estimate = provisionalRommRow(Path.of("/cache"), "4", "Game", 500, StorageVolume.Internal)
+        val confirmed = estimate.copy(measuring = false, status = StorageStatus.OnlyCopy, cost = StorageCost.OnlyCopy)
+        val onRomm = confirmed.copy(status = StorageStatus.OnRomm, cost = StorageCost.RommGame)
+        fun rescan(row: StorageItem): StoragePage = StoragePage()
+            .measure(StorageTab.Games, listOf(row)).check(setOf(row.id))
+            .measure(StorageTab.Games, listOf(estimate), complete = false)
+            .measure(StorageTab.Games, listOf(confirmed))
+        assertEquals(setOf(confirmed.id), rescan(confirmed).checked)
+        assertTrue(rescan(onRomm).checked.isEmpty())
+        val partial = StoragePage().measure(StorageTab.Games, listOf(confirmed))
+            .measure(StorageTab.Games, listOf(onRomm), complete = false).check(setOf(onRomm.id))
+            .measure(StorageTab.Games, listOf(estimate), complete = false)
+        assertNull(partial.focused?.costLine)
+        assertTrue(partial.measure(StorageTab.Games, listOf(confirmed)).checked.isEmpty())
+    }
+
     @Test fun filesystemCapacityLeavesRoomForUncategorizedFilesOnTheThor() {
         // On the test Thor, Android reported a rounded 1 TB and the same available bytes.
         val capacity = storageFilesystemCapacity(1_011_219_808_256, 920_453_324_800)!!

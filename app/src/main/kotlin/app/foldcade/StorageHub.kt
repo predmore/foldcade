@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -64,12 +65,17 @@ internal class StorageHub(private val app: FoldcadeApp) {
     private var space: Job? = null
     private var deletion: Job? = null
     private val targets = mutableMapOf<StorageTab, List<StorageTarget>>()
+    private val firstRows = mutableSetOf<StorageTab>()
     private var failed = emptySet<String>()
 
     fun visible(shown: Boolean) {
-        if (shown) refresh() else {
+        if (shown) {
+            perfMark("storage-open tab=${app.shell.model.storage?.tab}")
+            refresh()
+        } else {
             scan?.cancel()
             targets.clear()
+            firstRows.clear()
             failed = emptySet()
         }
     }
@@ -86,17 +92,31 @@ internal class StorageHub(private val app: FoldcadeApp) {
         val page = app.shell.model.storage ?: return
         if (deletion?.isActive == true || page.deleting) return
         val previous = scan
+        previous?.cancel()
+        val allTabs = StorageTab.entries.toSet()
+        if (page.measured.isNotEmpty()) {
+            app.shell.updateStorage { current ->
+                current.copy(loading = allTabs, measured = current.measured.mapValues { (_, rows) ->
+                    rows.map { it.copy(measuring = true) }
+                })
+            }
+            targets.replaceAll { _, rows -> rows.map { StorageTarget(it.item.copy(measuring = true)) } }
+        }
         scan = app.scope.launch {
             previous?.cancelAndJoin()
             try {
                 val files = StorageFiles(app)
-                val capacity = files.capacity()
                 val granted = UsageAccess(app).granted()
                 withContext(Dispatchers.Main.immediate) {
-                    app.shell.updateStorage { it.copy(capacity = capacity, usageAccessMissing = !granted) }
+                    app.shell.updateStorage { it.copy(usageAccessMissing = !granted) }
                 }
-                app.awaitPlugins()
-                StorageScanner(app, files).scan(page.tab, granted, ::report)
+                coroutineScope {
+                    launch {
+                        val capacity = files.capacity()
+                        withContext(Dispatchers.Main.immediate) { app.shell.updateStorage { it.copy(capacity = capacity) } }
+                    }
+                    StorageScanner(app, files).scan(page.tab, granted, ::report)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -117,6 +137,8 @@ internal class StorageHub(private val app: FoldcadeApp) {
         val shown = rows + retry
         targets[tab] = shown
         app.shell.updateStorage { it.measure(tab, shown.map(StorageTarget::item), complete) }
+        if (shown.isNotEmpty() && firstRows.add(tab)) perfMark("storage-first tab=$tab rows=${shown.size}")
+        if (complete) perfMark("storage-settled tab=$tab rows=${shown.size}")
     }
 
     fun delete(ids: Set<String>) {
