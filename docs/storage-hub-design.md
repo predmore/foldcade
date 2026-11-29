@@ -75,7 +75,7 @@ The normal case, safely on RomM, is quiet.
 **Loading:**
 - Rows start from sizes Foldcade already knows (RomM's catalog size, its own folders), so the list appears at once.
 - Measured sizes replace them in place. A row whose size is still being measured shows a quiet shimmer on its size.
-- Newly found games without a size estimate wait for a size check before joining the list. Local folder results appear together once their sizes are checked. Games whose size can't be read go after the known sizes.
+- Newly found games without a size estimate wait for a size check before joining the list. Local folder results appear together once their sizes are checked, independently of save preparation. Games whose size can't be read go after the known sizes.
 - The first Saves scan says "Checking which saves are backed up…" until it can show every row together. Later scans keep the previous rows visible as they remeasure.
 - The focus follows its item through any re-sort.
 

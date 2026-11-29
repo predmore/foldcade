@@ -45,20 +45,35 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StorageHubTest {
-    @Test fun appsAndFoldcadeSettleWhileGamesShowEstimatesAndSavesWaitForPlugins() = runBlocking {
-        val ready = CompletableDeferred<Unit>()
-        val gamesVisible = CompletableDeferred<Unit>()
+    @Test fun localSizesArriveTogetherBeforeDownloadsAndSavePreparationFinish() = runBlocking {
+        val savesReady = CompletableDeferred<Unit>()
+        val foldersReady = CompletableDeferred<Unit>()
+        val downloadsReady = CompletableDeferred<Unit>()
+        val estimatesVisible = CompletableDeferred<Unit>()
+        val localVisible = CompletableDeferred<Unit>()
+        val gamesSettled = CompletableDeferred<Unit>()
         val appsSettled = CompletableDeferred<Unit>()
         val foldcadeSettled = CompletableDeferred<Unit>()
+        val estimate = provisionalRommRow(Path.of("/cache"), "32", "Romm", 800, StorageVolume.Internal)
+        val local = listOf("local-1", "local-2").map { item(it).copy(kind = StorageKind.LocalGame) }
         var page = StoragePage()
         val scan = launch {
-            scanStorageTabs(StorageTab.Foldcade, { ready.await() },
-                games = { localReady ->
-                    val row = provisionalRommRow(Path.of("/cache"), "32", "Romm", 800, StorageVolume.Internal)
-                    page = page.measure(StorageTab.Games, listOf(row), complete = false)
-                    gamesVisible.complete(Unit)
-                    localReady()
-                    page = page.measure(StorageTab.Games, listOf(item("local")))
+            scanStorageTabs(StorageTab.Foldcade, { savesReady.await() },
+                games = {
+                    scanStorageGames(
+                        localGames = { foldersReady.await(); local.map(::StorageTarget) },
+                        otherGames = { report ->
+                            report(listOf(StorageTarget(estimate)), false)
+                            downloadsReady.await()
+                            report(listOf(StorageTarget(estimate.copy(measuring = false))), true)
+                        },
+                        report = { targets, complete ->
+                            page = page.measure(StorageTab.Games, targets.map(StorageTarget::item), complete)
+                            if (page.rows.any { it.kind == StorageKind.LocalGame }) localVisible.complete(Unit)
+                            else estimatesVisible.complete(Unit)
+                            if (complete) gamesSettled.complete(Unit)
+                        },
+                    )
                 },
                 apps = {
                     page = page.measure(StorageTab.Apps, emptyList())
@@ -73,12 +88,19 @@ class StorageHubTest {
             )
         }
         withTimeout(2_000) {
-            gamesVisible.await()
+            estimatesVisible.await()
             appsSettled.await()
             foldcadeSettled.await()
             assertEquals(setOf(StorageTab.Games, StorageTab.Saves), page.loading)
             assertTrue(page.rows.single().measuring)
-            ready.complete(Unit)
+            foldersReady.complete(Unit)
+            localVisible.await()
+            assertEquals(listOf(estimate) + local, page.rows)
+            assertTrue(page.measuring)
+            downloadsReady.complete(Unit)
+            gamesSettled.await()
+            assertEquals(setOf(StorageTab.Saves), page.loading)
+            savesReady.complete(Unit)
             scan.join()
         }
         assertTrue(page.loading.isEmpty())

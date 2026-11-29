@@ -268,7 +268,7 @@ fun storageSegments(page: StoragePage, holding: Boolean = false): List<StorageSt
             val bytes = items.sumOf { it.bytesByVolume[volume] ?: 0 }.coerceIn(0, remaining)
             remaining -= bytes
             val checked = items.filter { it.id in preview }.sumOf { it.bytesByVolume[volume] ?: 0 }.coerceIn(0, bytes)
-            StorageSegment(kind, bytes, checked, measuring = tab in page.loading && tab !in page.settled)
+            StorageSegment(kind, bytes, checked, measuring = tab in page.loading && (tab == StorageTab.Games || tab !in page.settled))
         }
         val segments = StorageSegmentKind.entries.map { kind ->
             when (kind) {

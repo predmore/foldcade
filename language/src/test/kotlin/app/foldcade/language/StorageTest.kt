@@ -251,6 +251,19 @@ class StorageTest {
         assertEquals("857 GB free → 871 GB", storageSegments(page.check(emptySet()), holding = true).first().label)
     }
 
+    @Test fun gamesLegendKeepsItsApproximationUntilTheRescanFinishes() {
+        val page = model.storage!!.copy(
+            capacity = mapOf(StorageVolume.Internal to StorageCapacity(40_000_000_000, 10_000_000_000)),
+            loading = setOf(StorageTab.Games),
+        )
+        fun gamesSegment(current: StoragePage) =
+            storageSegments(current).single().segments.single { it.kind == StorageSegmentKind.Games }
+        val partial = page.measure(StorageTab.Games, listOf(game), complete = false)
+        assertTrue(gamesSegment(partial).measuring)
+        assertEquals(game.sizeBytes + only.sizeBytes, gamesSegment(partial).bytes)
+        assertFalse(gamesSegment(partial.measure(StorageTab.Games, listOf(game))).measuring)
+    }
+
     @Test fun copyUsesLastPlayedUnlessThereIsAnException() {
         val today = LocalDate.of(2026, 11, 28)
         val played = Instant.parse("2026-03-01T01:00:00Z").toEpochMilli()

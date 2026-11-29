@@ -158,6 +158,12 @@ class FoldcadeApp : Application() {
     /** Storage can verify download ownership before the save preparation finishes. */
     internal suspend fun awaitStorageRomm() = rommReady.await()
 
+    /** Local rows need the published folder catalog and its file sets. */
+    internal suspend fun awaitStorageFolders() {
+        startupFoldersScheduled.await()
+        folderRefreshes.awaitReport()
+    }
+
     /** The grid can publish before this; every player launch still waits for save preparation. */
     internal val savePreparationReady: Boolean get() = pluginsReady.isCompleted && !pluginsReady.isCancelled
 
@@ -949,6 +955,7 @@ class FoldcadeApp : Application() {
     /** RomM needs save bindings and migrated downloads, but not unrelated shelves. */
     private val rommReady = CompletableDeferred<Unit>()
     private val shelfPinsReady = CompletableDeferred<Unit>()
+    private val startupFoldersScheduled = CompletableDeferred<Unit>()
 
     /** The plugin entries are loaded, so their players are known, long before [pluginsReady]. */
     private val playersLoaded = CompletableDeferred<Unit>()
@@ -1478,24 +1485,28 @@ class FoldcadeApp : Application() {
                 onFailure = { Log.w("Foldcade", "Plugin preparation failed", it) },
             ) {
                 try {
-                    perfMark("entries-start")
-                    plugins.load(classLoader)
-                    perfMark("entries-end")
+                    try {
+                        perfMark("entries-start")
+                        plugins.load(classLoader)
+                        perfMark("entries-end")
+                    } finally {
+                        playersLoaded.complete(Unit)
+                    }
+                    // Found ROM folders join the first scan, so their games never arrive in a second pass.
+                    val rootsChanged = try {
+                        perfMark("rom-roots-start")
+                        romRootLook.withLock { lookForRomRoots() }.changed.also { perfMark("rom-roots-end") }
+                    } finally {
+                        startupRootsLooked.complete(Unit)
+                    }
+                    // Listing games needs entries, not save-folder providers or old ROM copies. Found
+                    // folders whose access was turned off (Android restarts Foldcade then) still reload,
+                    // so their games leave the board rather than stay as tiles that cannot open.
+                    // A found folder deleted while Foldcade was closed leaves the set too, and its games with it.
+                    if (libraryTrees().isNotEmpty() || store.foundRoots().isNotEmpty() || rootsChanged) reloadFolder(startup = true)
                 } finally {
-                    playersLoaded.complete(Unit)
+                    startupFoldersScheduled.complete(Unit)
                 }
-                // Found ROM folders join the first scan, so their games never arrive in a second pass.
-                val rootsChanged = try {
-                    perfMark("rom-roots-start")
-                    romRootLook.withLock { lookForRomRoots() }.changed.also { perfMark("rom-roots-end") }
-                } finally {
-                    startupRootsLooked.complete(Unit)
-                }
-                // Listing games needs entries, not save-folder providers or old ROM copies. Found
-                // folders whose access was turned off (Android restarts Foldcade then) still reload,
-                // so their games leave the board rather than stay as tiles that cannot open.
-                // A found folder deleted while Foldcade was closed leaves the set too, and its games with it.
-                if (libraryTrees().isNotEmpty() || store.foundRoots().isNotEmpty() || rootsChanged) reloadFolder(startup = true)
                 perfMark("save-prepare-start")
                 saveFoldersReady.await()
                 readRetroArchCores()
@@ -3258,6 +3269,7 @@ class FoldcadeApp : Application() {
     fun reloadFolder(startup: Boolean = false): Job {
         libraryRetry = { reloadFolder() }
         val ticket = libraryTicket.incrementAndGet()
+        val report = CompletableDeferred<Unit>()
         return folderRefreshes.record(pluginLoad.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             playersLoaded.await()
             if (ticket != libraryTicket.get()) return@launch
@@ -3279,6 +3291,7 @@ class FoldcadeApp : Application() {
                     // (found folders whose access was turned off) Home keeps its board, as a fresh one does.
                     if (shell.hasLibraryGames() || startup) shell.showCuratedHome(fromStartup = startup) else shell.showNoLibrary()
                 }
+                report.complete(Unit)
                 useSteamFiles(FoundSteamFiles(emptyList()) { boundForest == null && libraryTrees().isEmpty() })
                 return@launch
             }
@@ -3296,6 +3309,8 @@ class FoldcadeApp : Application() {
             val read = readFolders(ticket, backend, saved)
             deliverLibrary(ticket, LocalFolderBackend.ID, read.library, startup = startup,
                 hasSteamFiles = read.steam?.files?.isNotEmpty() ?: steamFiles.files.isNotEmpty())
+            // Storage can use the games now, while this reload finishes routing shortcut files.
+            report.complete(Unit)
             withContext(Dispatchers.Main.immediate) {
                 if (ticket != libraryTicket.get()) return@withContext
                 announceFoundGames()
@@ -3303,7 +3318,10 @@ class FoldcadeApp : Application() {
                 if (!startup) offerCoresForNewGames()
             }
             read.steam?.let { useSteamFiles(it) }
-        }).also { it.start() }
+        }, report).also {
+            it.invokeOnCompletion { report.complete(Unit) }
+            it.start()
+        }
     }
 
     /** One folder read at a time, since each binds the backend to its own tree. */
