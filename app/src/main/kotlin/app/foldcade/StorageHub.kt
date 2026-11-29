@@ -152,8 +152,9 @@ internal class StorageHub(private val app: FoldcadeApp) {
         if (updated === page) return@withContext
         targets[tab] = shown
         app.shell.updateStorage { updated }
-        if (shown.isNotEmpty() && firstRows.add(tab)) perfMark("storage-first tab=$tab rows=${shown.size}")
-        if (complete) perfMark("storage-settled tab=$tab rows=${shown.size}")
+        val visibleCount = updated.measured[tab].orEmpty().size
+        if (visibleCount > 0 && firstRows.add(tab)) perfMark("storage-first tab=$tab rows=$visibleCount")
+        if (complete) perfMark("storage-settled tab=$tab rows=$visibleCount")
     }
 
     fun delete(ids: Set<String>) {

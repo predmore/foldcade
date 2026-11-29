@@ -44,6 +44,29 @@ class StorageTest {
         assertEquals("only", updated.measure(StorageTab.Games, listOf(only)).focus)
     }
 
+    @Test fun aNewGameWaitingForItsSizeDoesNotTakeAVisibleSlot() {
+        val fan = only.copy(id = "fan", name = "Fan QA", sizeBytes = 0, sizeKnown = false, measuring = true)
+        val tetris = only.copy(id = "tetris", name = "Tetris DS", sizeBytes = 16_800_000)
+        val unreadable = only.copy(id = "unknown", name = "A game", sizeKnown = false)
+
+        val first = StoragePage().measure(StorageTab.Games, listOf(fan, game, unreadable), complete = false)
+        assertEquals(listOf(game.id, unreadable.id), first.rows.map { it.id })
+        val earlier = first.measure(StorageTab.Games, listOf(tetris, game, unreadable)).copy(focus = tetris.id)
+        val reopened = model.copy(storage = earlier).openStorage(StorageTab.Games).storage!!
+        val sizingTetris = tetris.copy(sizeBytes = 0, sizeKnown = false, measuring = true)
+        val partial = reopened.measure(StorageTab.Games, listOf(fan, sizingTetris, unreadable), complete = false)
+        assertEquals(listOf(game.id, tetris.id, unreadable.id), partial.rows.map { it.id })
+        assertEquals(tetris.id, partial.focus)
+        assertEquals(tetris.sizeBytes, partial.focused?.sizeBytes)
+        assertTrue(partial.focused!!.measuring)
+        assertFalse(partial.focused!!.deletable)
+
+        val sizedFan = fan.copy(sizeBytes = 24_600, sizeKnown = true, measuring = false)
+        val complete = partial.measure(StorageTab.Games, listOf(unreadable, sizedFan, tetris, game))
+        assertEquals(listOf(game.id, tetris.id, fan.id, unreadable.id), complete.rows.map { it.id })
+        assertEquals(tetris.id, complete.focus)
+    }
+
     @Test fun theFirstSavesListWaitsForEveryRowsProtectionStatus() {
         val checking = StoragePage(tab = StorageTab.Saves)
         val partial = checking.measure(StorageTab.Saves, listOf(locked.copy(measuring = true)), complete = false)

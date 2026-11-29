@@ -147,11 +147,14 @@ data class StoragePage(
     fun measure(tab: StorageTab, reported: List<StorageItem>, complete: Boolean = true): StoragePage {
         // The first Saves list appears together, after all rows have their final protection status.
         if (tab == StorageTab.Saves && !complete && tab !in settled) return this
-        // A rescan reports rows as it reaches them. Rows it hasn't reached yet stay as they were, still measuring, so
-        // the list doesn't empty to the first row found and fill again; only a complete report says what is gone.
-        val reportedIds = reported.mapTo(HashSet()) { it.id }
-        val items = if (complete || settled[tab] == null) reported
-            else reported + measured[tab].orEmpty().filter { it.id !in reportedIds }.map { it.copy(measuring = true) }
+        // An unsized game waiting for its probe could fill a slot that a measured game will need.
+        val ready = if (tab == StorageTab.Games && !complete) reported.filterNot { it.measuring && !it.sizeKnown } else reported
+        val retainPrevious = !complete && (tab == StorageTab.Games || tab in settled)
+        // Keep rows a partial report hasn't reached, including earlier Games estimates, until the complete report.
+        val items = if (!retainPrevious) ready else {
+            val reportedIds = ready.mapTo(HashSet()) { it.id }
+            ready + measured[tab].orEmpty().filter { it.id !in reportedIds }.map { it.copy(measuring = true) }
+        }
         // A row whose deletion became removal for good loses its check: Check all never takes an only copy, and
         // neither may a check made when the row still came back from RomM.
         val checked = checks[tab].orEmpty()
