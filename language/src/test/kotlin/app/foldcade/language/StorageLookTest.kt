@@ -239,6 +239,23 @@ class StorageLookTest {
         assertEquals("b", deleted.copy(deleting = false).measure(StorageTab.Saves, listOf(a, b)).focus)
     }
 
+    @Test fun aPartialDeleteKeepsItsToastShortAndItsWayBackWhole() {
+        val name = "The Legend of Zelda: Oracle of Seasons (USA, Europe) (Rev 1)"
+        val message = StorageCopy.freed(2_600_000) + " · " + StorageCopy.failed(1, StorageCopy.itemFailed(name, StorageCopy.localRemovalLeftovers))
+        val note = storageFailureNote(message)!!
+        // The toast says what happened in one line; the name and what was left, ".foldcade-remove-", get their own room.
+        assertEquals("Freed 2.6 MB · Couldn’t delete 1", note.summary)
+        assertEquals(name, note.name)
+        assertEquals(StorageCopy.localRemovalLeftovers, note.reason)
+        assertTrue(note.reason.contains(".foldcade-remove-"))
+        assertEquals(StorageMessageKind.Failed, storageMessageKind(message))
+        // A failure without a row's name keeps its whole reason; freed space and lock reasons are no failure.
+        assertEquals(StorageFailureNote("Couldn’t delete 2", null, "The files could not be removed."),
+            storageFailureNote(StorageCopy.failed(2, "The files could not be removed.")))
+        assertNull(storageFailureNote(StorageCopy.freed(1_000)))
+        assertNull(storageFailureNote("Azahar is still open. Close it, then come back."))
+    }
+
     @Test fun aOnALockedRowNudgesItsLockEachTime() {
         val open = item("a", StorageKind.Saves, StorageStatus.InUse, StorageCost.Saves).copy(lockCopy = StorageCopy.emulatorOpen("GBC.emu"))
         val base = PickerModel(count = 0, rowsPerPage = 1).openStorage(StorageTab.Saves).let { it.copy(storage = it.storage!!.measure(StorageTab.Saves, listOf(open))) }

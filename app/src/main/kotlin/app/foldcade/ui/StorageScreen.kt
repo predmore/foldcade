@@ -1,5 +1,7 @@
 package app.foldcade.ui
 
+import app.foldcade.language.storageFailureNote
+import app.foldcade.language.StorageFailureNote
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -176,6 +178,11 @@ internal fun StorageTop(app: FoldcadeApp, page: StoragePage, holding: Boolean, p
             val lineShown = presence(line, theme.motion.durationFocus, scale)
             Box(Modifier.collapsing { 1f - lineShown.progress.value }.graphicsLayer { alpha = lineShown.progress.value }) {
                 lineShown.shown?.let { BasketLine(it, Modifier.padding(top = 14.dp)) }
+            }
+            // What a partial delete left behind, and the name to look for, with room for all of it, over the strip.
+            val failure = presence(page.message?.let(::storageFailureNote), theme.motion.durationFocus, scale)
+            Box(Modifier.collapsing { 1f - failure.progress.value }.graphicsLayer { alpha = failure.progress.value }) {
+                failure.shown?.let { FailureNote(it, theme, design.type.heroMeta, Modifier.padding(top = 14.dp)) }
             }
             Spacer(Modifier.height(18.dp))
             // The overview already shows free space. Used space always heads the bar.
@@ -464,6 +471,26 @@ private fun CostLine(mark: StorageMark?, line: String, attention: Boolean, theme
             Image(glyph.painter, contentDescription = null, colorFilter = glyph.tint(tint), modifier = Modifier.size(iconSize))
         }
         BasicText(line, style = storageStyle(ink, size, theme), maxLines = lines, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * What a partial delete left behind: the row's name on a line of its own, cut short if it must be, then the reason
+ * whole, so ".foldcade-remove-", the name to look for, is never what gets cut.
+ */
+@Composable
+private fun FailureNote(note: StorageFailureNote, theme: Theme, size: TextUnit, modifier: Modifier) {
+    val design = theme.style
+    Row(modifier, verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val lineHeight = with(LocalDensity.current) { size.toDp() } * 1.3f
+        Box(Modifier.size(FACT_ICON, lineHeight), contentAlignment = Alignment.Center) {
+            val cloud = themeIcon("badge.unsynced", R.drawable.ic_badge_unsynced)
+            Image(cloud.painter, contentDescription = null, colorFilter = cloud.tint(design.colors.attention), modifier = Modifier.size(FACT_ICON))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            note.name?.let { BasicText(it, style = storageStyle(theme.onBackground, size, theme, bold = true), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            BasicText(note.reason, style = storageStyle(design.colors.attention, size, theme), maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -791,7 +818,11 @@ internal fun StorageBottom(app: FoldcadeApp, page: StoragePage, single: Boolean,
                                 Modifier.widthIn(max = MESSAGE_MAX).clip(RoundedCornerShape(design.shape.toastCornerDp.dp)).background(fill)
                                     .border(design.settings.borderDp.dp, theme.onBackground.copy(alpha = design.dialog.borderAlpha), RoundedCornerShape(design.shape.toastCornerDp.dp))
                                     .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                            ) { CostLine(mark, shown, attention, theme, design.type.hint, lines = if (kind == StorageMessageKind.Failed) 3 else 2, icon = COST_ROW_ICON) }
+                            ) {
+                                // A partial delete says only what happened here, in one line, so the head never grows; what was
+                                // left and where to look has its own room, on the top screen or at the card's foot with one screen.
+                                CostLine(mark, storageFailureNote(shown)?.summary ?: shown, attention, theme, design.type.hint, lines = 2, icon = COST_ROW_ICON)
+                            }
                         }
                         single && internal != null && head != null -> BasicText(
                             // With one screen, the head carries the free space, and what a delete would make it.
@@ -854,6 +885,22 @@ internal fun StorageBottom(app: FoldcadeApp, page: StoragePage, single: Boolean,
                         }
                         shown.rows.isEmpty() -> CardNote(StorageLookCopy.tabSymbol(shown.tab), StorageCopy.empty(shown.tab), pulse = false, scale = scale)
                         else -> StorageList(app, shown, live = shown.tab == page.tab, single, screen, scale, dispatch)
+                    }
+                }
+                // With one screen there is no top card, so what a partial delete left behind rises at the card's foot, over
+                // the rows there, and leaves with the message; nothing above it moves.
+                if (single) {
+                    val failure = presence(page.message?.let(::storageFailureNote), theme.motion.durationFocus, scale)
+                    failure.shown?.let { note ->
+                        Box(Modifier.fillMaxSize().padding(BASKET_INSET), contentAlignment = Alignment.BottomCenter) {
+                            Box(
+                                Modifier.fillMaxWidth().rise { failure.progress.value }
+                                    .clip(RoundedCornerShape(design.shape.toastCornerDp.dp))
+                                    .background(lerp(theme.surface, design.colors.attention, MESSAGE_ATTENTION_TINT))
+                                    .border(design.settings.borderDp.dp, theme.onBackground.copy(alpha = design.dialog.borderAlpha), RoundedCornerShape(design.shape.toastCornerDp.dp))
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                            ) { FailureNote(note, theme, design.type.hint, Modifier) }
+                        }
                     }
                 }
                 // With one screen there is no top to explain the hold, so the basket rises over the list while X is

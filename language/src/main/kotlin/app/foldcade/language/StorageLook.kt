@@ -111,6 +111,22 @@ fun storageMessageKind(message: String): StorageMessageKind = when {
     else -> StorageMessageKind.Reason
 }
 
+/**
+ * A delete that left something behind, split so each part has room: the [summary] the head's toast keeps to one
+ * line, "Freed 2.6 MB · Couldn’t delete 1", and the row's [name] and [reason], which say what to look for.
+ */
+data class StorageFailureNote(val summary: String, val name: String?, val reason: String)
+
+fun storageFailureNote(message: String): StorageFailureNote? {
+    val marker = StorageCopy.failed(1, "").substringBefore(" 1")
+    val at = message.indexOf(marker).takeIf { it >= 0 } ?: return null
+    val colon = message.indexOf(": ", at).takeIf { it >= 0 } ?: return null
+    val detail = message.substring(colon + 2)
+    val dot = detail.indexOf(" · ")
+    return if (dot > 0) StorageFailureNote(message.substring(0, colon), detail.substring(0, dot), detail.substring(dot + 3))
+        else StorageFailureNote(message.substring(0, colon), null, detail)
+}
+
 object StorageLookCopy {
     const val usageAsk = "Allow usage access to see app sizes."
 
