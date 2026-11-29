@@ -178,28 +178,35 @@ data class StorageStrip(val volume: StorageVolume, val capacity: StorageCapacity
         else StorageCopy.sdCard(capacity, freeLabel)
 }
 
-/** Clamp category totals to the measured used space, including while the two measurements catch up. */
+/**
+ * Clamp category totals to the measured used space, including while the two measurements catch up.
+ * Apps are clamped last: Android's size for an app includes Foldcade's own data, which Games, Saves
+ * and Foldcade already count file by file, so Apps must not crowd out what can be checked.
+ */
 fun storageSegments(page: StoragePage, holding: Boolean = false): List<StorageStrip> {
     val preview = storageBasket(page, holding).items.filter { it.deletable }.mapTo(HashSet()) { it.id }
     return StorageVolume.entries.mapNotNull { volume ->
         val capacity = page.capacity[volume] ?: return@mapNotNull null
         var remaining = (capacity.totalBytes - capacity.freeBytes).coerceAtLeast(0)
+        val counted = STORAGE_CLAMP_ORDER.associateWith { kind ->
+            val items = page.measured[kind.tab].orEmpty()
+            val bytes = items.sumOf { it.bytesByVolume[volume] ?: 0 }.coerceIn(0, remaining)
+            remaining -= bytes
+            val checked = items.filter { it.id in preview }.sumOf { it.bytesByVolume[volume] ?: 0 }.coerceIn(0, bytes)
+            StorageSegment(kind, bytes, checked)
+        }
         val segments = StorageSegmentKind.entries.map { kind ->
             when (kind) {
                 StorageSegmentKind.Free -> StorageSegment(kind, capacity.freeBytes)
                 StorageSegmentKind.Other -> StorageSegment(kind, remaining)
-                else -> {
-                    val items = page.measured[kind.tab].orEmpty()
-                    val bytes = items.sumOf { it.bytesByVolume[volume] ?: 0 }.coerceIn(0, remaining)
-                    remaining -= bytes
-                    val checked = items.filter { it.id in preview }.sumOf { it.bytesByVolume[volume] ?: 0 }.coerceIn(0, bytes)
-                    StorageSegment(kind, bytes, checked)
-                }
+                else -> counted.getValue(kind)
             }
         }
         StorageStrip(volume, capacity, segments)
     }
 }
+
+private val STORAGE_CLAMP_ORDER = listOf(StorageSegmentKind.Games, StorageSegmentKind.Saves, StorageSegmentKind.Foldcade, StorageSegmentKind.Apps)
 
 fun storageHints(page: StoragePage, faces: FaceMap): List<HintKey> = buildList {
     val focused = page.focused

@@ -438,7 +438,7 @@ private fun SetUpInCard(app: FoldcadeApp, scale: Float, onClick: () -> Unit) {
 
 /** The card's one lit button, which A presses: its glyph, then its word, in the focus ring. */
 @Composable
-private fun CardButton(app: FoldcadeApp, label: String, scale: Float, onClick: () -> Unit) {
+internal fun CardButton(app: FoldcadeApp, label: String, scale: Float, onClick: () -> Unit) {
     val theme = LocalFoldTheme.current.theme
     val design = theme.style
     val model = app.shell.model
@@ -619,7 +619,7 @@ private fun Thumb(app: FoldcadeApp?, screenshot: String?, symbol: String?, lit: 
 
 /** The card's one line when there is no list: a symbol over a few words, the symbol breathing while it waits. */
 @Composable
-private fun CardNote(
+internal fun CardNote(
     symbol: String?,
     text: String,
     pulse: Boolean,

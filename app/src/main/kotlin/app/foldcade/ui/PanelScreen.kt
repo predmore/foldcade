@@ -446,8 +446,8 @@ fun PanelHost(activity: FoldcadeHomeActivity, displays: Displays) {
             val storage = presence(model.storage, motion.durationIsland, scale)
             storage.shown?.let { shown ->
                 Box(Modifier.fillMaxSize().rise { storage.progress.value }) {
-                    if (heroHere) StorageTop(shown, model.deleteHold?.row is LanguageRow.StorageDelete, model.deleteProgress)
-                    if (controlsHere && screen != null) StorageBottom(app, shown, session.heroPanel() == null, screen, activity::dispatch)
+                    if (heroHere) StorageTop(app, shown, model.deleteHold?.row is LanguageRow.StorageDelete, model.deleteProgress, scale)
+                    if (controlsHere && screen != null) StorageBottom(app, shown, session.heroPanel() == null, screen, scale, activity::dispatch)
                 }
             }
             // Saves rises over both screens as Settings does, and leaves as it was.

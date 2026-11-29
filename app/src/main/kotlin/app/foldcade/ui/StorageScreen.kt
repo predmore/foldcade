@@ -1,122 +1,1031 @@
 package app.foldcade.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import app.foldcade.FoldcadeApp
+import app.foldcade.R
 import app.foldcade.language.Effect
 import app.foldcade.language.HostScreen
+import app.foldcade.language.MARK_CONSOLE
 import app.foldcade.language.Meaning
+import app.foldcade.language.PromptKey
+import app.foldcade.language.StorageArt
+import app.foldcade.language.StorageBasket
 import app.foldcade.language.StorageCopy
+import app.foldcade.language.StorageCost
+import app.foldcade.language.StorageItem
+import app.foldcade.language.StorageLookCopy
+import app.foldcade.language.StorageMark
 import app.foldcade.language.StoragePage
+import app.foldcade.language.StorageRowMark
+import app.foldcade.language.StorageSegmentKind
+import app.foldcade.language.StorageStrip
 import app.foldcade.language.StorageTab
 import app.foldcade.language.StorageVolume
+import app.foldcade.language.Theme
+import app.foldcade.language.actionFaces
+import app.foldcade.language.attention
+import app.foldcade.language.exception
+import app.foldcade.language.mark
+import app.foldcade.language.promptKeyOf
+import app.foldcade.language.rowMark
 import app.foldcade.language.storageBasket
+import app.foldcade.language.storageFacts
 import app.foldcade.language.storageHints
+import app.foldcade.language.storageLegend
+import app.foldcade.language.storageSegmentTint
 import app.foldcade.language.storageSegments
+import app.foldcade.language.storageSubline
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
+/**
+ * The top screen explains the list: the focused item large, with what deleting it costs; what is
+ * checked, in one line that grows into the whole basket while X is held; and the device's capacity,
+ * with the checked bytes lifted out of their segments and draining into free space as the hold fills.
+ */
 @Composable
-internal fun StorageTop(page: StoragePage, holding: Boolean, progress: Float) {
+internal fun StorageTop(app: FoldcadeApp, page: StoragePage, holding: Boolean, progress: Float, scale: Float) {
     val theme = LocalFoldTheme.current.theme
-    Column(Modifier.fillMaxSize().background(theme.background.copy(alpha = 1f)).padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val item = page.focused
-        val basket = storageBasket(page, holding)
-        if (holding && basket.items.isNotEmpty()) {
-            StorageLabel(basket.title + " · " + (progress * 100).toInt() + "%")
-            basket.shown.forEach { StorageLabel("${it.name} · ${it.sizeLabel}") }
-            if (basket.more > 0) StorageLabel(StorageCopy.more(basket.more))
-            basket.costs.forEach { StorageLabel(it.second) }
-        } else if (item != null) {
-            StorageLabel(item.name)
-            StorageLabel(item.sizeLabel)
-            item.costLine?.let { StorageLabel(it) }
-        } else page.capacity[StorageVolume.Internal]?.let {
-            StorageLabel(StorageCopy.free(it.freeBytes))
-            StorageLabel(StorageCopy.overview(it.totalBytes))
+    val design = theme.style
+    Box(Modifier.fillMaxSize().background(theme.background.copy(alpha = 1f))) {
+        Column(Modifier.fillMaxSize().padding(horizontal = TOP_EDGE_H, vertical = TOP_EDGE_V)) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                val item = page.focused
+                val basket = storageBasket(page, holding)
+                // Over the item, the basket rises while X is held; the item settles back under it.
+                val full = presence(basket.takeIf { holding && it.items.isNotEmpty() }, theme.motion.durationFocus, scale)
+                Box(Modifier.fillMaxSize().sinking { full.progress.value * BASKET_SINK }) {
+                    SlideSwap(
+                        target = StorageSubject(item, page.rows.indexOfFirst { it.id == item?.id }.coerceAtLeast(0), page.tab),
+                        scale = scale,
+                        distance = 28.dp,
+                        vertical = true,
+                        direction = { from, to -> if (from.tab != to.tab) to.tab.compareTo(from.tab) else to.order.compareTo(from.order) },
+                        key = { it.item?.id ?: "overview:${it.tab}" },
+                    ) { subject ->
+                        val shown = subject.item
+                        if (shown != null) ItemShowcase(app, shown, scale)
+                        else Overview(page, scale)
+                    }
+                }
+                full.shown?.let { shown ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        BasketCard(shown, if (holding) progress else 0f, Modifier.fillMaxWidth().rise { full.progress.value })
+                    }
+                }
+            }
+            val line = storageBasket(page).takeIf { it.items.isNotEmpty() && !holding }
+            val lineShown = presence(line, theme.motion.durationFocus, scale)
+            Box(Modifier.collapsing { 1f - lineShown.progress.value }.graphicsLayer { alpha = lineShown.progress.value }) {
+                lineShown.shown?.let { BasketLine(it, Modifier.padding(top = 14.dp)) }
+            }
+            Spacer(Modifier.height(18.dp))
+            CapacityStrips(page, holding, progress, compact = false, scale = scale)
         }
-        if (!holding && basket.items.isNotEmpty()) StorageLabel(basket.summary)
-        storageSegments(page, holding).forEach { StorageLabel(it.label) }
+    }
+}
+
+/** What the top screen is showing, and where it sits in the list, so it slides the way focus went. */
+private data class StorageSubject(val item: StorageItem?, val order: Int, val tab: StorageTab)
+
+/** The focused item: its art on the left, and a card of what it is and what deleting it costs. */
+@Composable
+private fun ItemShowcase(app: FoldcadeApp, item: StorageItem, scale: Float) {
+    val theme = LocalFoldTheme.current.theme
+    BoxWithConstraints(Modifier.fillMaxSize().padding(top = 8.dp)) {
+        val artMax = maxWidth * ART_SHARE
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TOP_GAP)) {
+            Box(Modifier.fillMaxHeight().widthIn(max = artMax), contentAlignment = Alignment.Center) {
+                ItemArt(app, item, big = true, Modifier.fillMaxHeight())
+            }
+            ItemFacts(item, theme, scale, Modifier.weight(1f))
+        }
+    }
+}
+
+/**
+ * The item, large: its name, its size as the big fact, then what it is, where it is, what it
+ * includes and when it was played, each led by its symbol, and last the line about deleting it.
+ */
+@Composable
+private fun ItemFacts(item: StorageItem, theme: Theme, scale: Float, modifier: Modifier) {
+    val design = theme.style
+    Column(
+        modifier
+            .clip(RoundedCornerShape(design.metrics.cardCornerDp.dp))
+            .background(theme.surface.copy(alpha = design.hero.cardAlpha))
+            .padding(CARD_PAD),
+        verticalArrangement = Arrangement.spacedBy(design.saves.gapDp.dp),
+    ) {
+        // The name, and its size bold at the end, as the row it came from wears it.
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            BasicText(item.name, Modifier.weight(1f), style = storageStyle(theme.onBackground, design.type.heroTitle, theme, bold = true, display = true),
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Measuring(item.measuring, scale) {
+                BasicText(item.sizeLabel, style = storageStyle(if (item.sizeKnown) theme.onBackground else theme.muted, design.type.heroTitle * BIG_SIZE, theme,
+                    bold = true, display = true), maxLines = 1, softWrap = false)
+            }
+        }
+        val played = StorageCopy.lastPlayed(item.lastPlayedMillis, LocalDate.now(), ZoneId.systemDefault())
+        // The facts take what room is left; the cost line under them always shows whole.
+        FitColumn(Modifier.weight(1f, fill = false), gap = design.saves.gapDp.dp) {
+            storageFacts(item, played).forEach { Fact(it.symbol, it.text, theme) }
+        }
+        item.costLine?.let { line ->
+            Spacer(Modifier.height(2.dp))
+            CostLine(item.mark, line, item.status?.attention == true, theme, design.type.heroMeta, lines = 3)
+        }
+    }
+}
+
+/** Its children top to bottom, as many as fit whole; the rest wait off the card rather than show cut. */
+@Composable
+private fun FitColumn(modifier: Modifier, gap: Dp, content: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(content, modifier) { measurables, constraints ->
+        val space = gap.roundToPx()
+        val loose = constraints.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
+        val placed = ArrayList<androidx.compose.ui.layout.Placeable>()
+        var used = 0
+        for (measurable in measurables) {
+            val placeable = measurable.measure(loose)
+            val next = used + (if (placed.isEmpty()) 0 else space) + placeable.height
+            if (next > constraints.maxHeight) break
+            placed += placeable
+            used = next
+        }
+        layout(constraints.maxWidth, used.coerceAtLeast(constraints.minHeight)) {
+            var y = 0
+            placed.forEach { it.place(0, y); y += it.height + space }
+        }
+    }
+}
+
+/** No rows yet, or none to focus: the free space, large, and what it is out of. */
+@Composable
+private fun Overview(page: StoragePage, scale: Float) {
+    val theme = LocalFoldTheme.current.theme
+    val design = theme.style
+    val internal = page.capacity[StorageVolume.Internal]
+    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TOP_GAP)) {
+        Box(Modifier.fillMaxHeight(OVERVIEW_MARK).aspectRatio(1f), contentAlignment = Alignment.Center) {
+            SymbolIcon(StorageLookCopy.tabSymbol(page.tab), 1f, theme.onBackground, alpha = { design.menu.artRestAlpha })
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (internal != null) {
+                BasicText(StorageCopy.free(internal.freeBytes), style = storageStyle(if (internal.attention) design.colors.attention else theme.onBackground,
+                    design.type.heroTitle * OVERVIEW_SIZE, theme, bold = true, display = true), maxLines = 1)
+                BasicText(StorageCopy.overview(internal.totalBytes), style = storageStyle(theme.muted, design.type.heroMeta, theme), maxLines = 1)
+            }
+            if (page.measuring) Pulse(scale) { BasicText(StorageCopy.measuring, style = storageStyle(theme.muted, design.type.heroMeta, theme)) }
+        }
+    }
+}
+
+/** What is checked, in one line over the strip: how many, how much, and how many are the only copy. */
+@Composable
+private fun BasketLine(basket: StorageBasket, modifier: Modifier = Modifier) {
+    val theme = LocalFoldTheme.current.theme
+    val design = theme.style
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(FACT_ICON), contentAlignment = Alignment.Center) { CheckDot(theme) }
+        BasicText(
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = theme.onBackground)) { append(basket.title) }
+                basket.onlyCopiesLabel?.let {
+                    withStyle(SpanStyle(color = theme.muted)) { append(" · ") }
+                    withStyle(SpanStyle(color = design.colors.attention)) { append(it) }
+                }
+            },
+            style = storageStyle(theme.onBackground, design.type.heroMeta, theme, bold = true),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** A small filled check, as a checked row's circle, leading the basket line. */
+@Composable
+private fun CheckDot(theme: Theme) {
+    val ring = remember(theme) { FocusRing(theme) }
+    val check = themeIconOrNull("control.check", 128)
+    val filter = remember(check, theme) { check?.tint(theme.onBackground) }
+    Box(Modifier.size(20.dp).drawBehind {
+        drawCircle(Brush.linearGradient(listOf(ring.onStart, ring.onEnd)))
+        if (check != null) with(check.painter) { draw(size, colorFilter = filter) }
+    })
+}
+
+/**
+ * The whole basket while X is held: how many and how much, up to five names with sizes, and the
+ * costs that apply, once each. It fills from the left as the hold does, in the hold's ink.
+ */
+@Composable
+private fun BasketCard(basket: StorageBasket, progress: Float, modifier: Modifier) {
+    val theme = LocalFoldTheme.current.theme
+    val design = theme.style
+    val motion = theme.motion
+    val corner = design.metrics.cardCornerDp.dp
+    Column(
+        modifier
+            .clip(RoundedCornerShape(corner))
+            .background(theme.surface)
+            .drawBehind {
+                drawRoundRect(
+                    theme.focus.copy(alpha = design.menu.holdAlpha),
+                    size = Size(size.width * motion.holdFill(progress), size.height),
+                    cornerRadius = CornerRadius(corner.toPx()),
+                )
+            }
+            .border(design.settings.borderDp.dp, theme.onBackground.copy(alpha = design.settings.borderAlpha), RoundedCornerShape(corner))
+            .padding(CARD_PAD),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        BasicText(
+            buildAnnotatedString {
+                append(basket.title)
+                basket.onlyCopiesLabel?.let {
+                    withStyle(SpanStyle(color = theme.muted)) { append(" · ") }
+                    withStyle(SpanStyle(color = design.colors.attention)) { append(it) }
+                }
+            },
+            style = storageStyle(theme.onBackground, design.type.heroTitle, theme, bold = true, display = true),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(4.dp))
+        basket.shown.forEach { item ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                BasicText(item.name, Modifier.weight(1f), style = storageStyle(theme.onBackground, design.type.heroMeta, theme),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(item.sizeLabel, style = storageStyle(theme.onBackground, design.type.heroMeta, theme, bold = true), maxLines = 1)
+            }
+        }
+        if (basket.more > 0) BasicText(StorageCopy.more(basket.more), style = storageStyle(theme.muted, design.type.heroMeta, theme))
+        Spacer(Modifier.height(10.dp))
+        basket.costs.forEach { (cost, line) ->
+            val mark = when (cost) {
+                StorageCost.OnlyCopy -> StorageMark.Gone
+                StorageCost.AppInfo -> StorageMark.AppInfo
+                else -> StorageMark.Returns
+            }
+            CostLine(mark, line, attention = false, theme, design.type.dialogBody, lines = 2)
+        }
+    }
+}
+
+/** The line about deleting, led by its symbol: the sync check for what comes back, the attention cloud for what does not, a shield for a lock. */
+@Composable
+private fun CostLine(mark: StorageMark?, line: String, attention: Boolean, theme: Theme, size: TextUnit, lines: Int) {
+    val design = theme.style
+    val (slot, fallback, tint) = when (mark) {
+        StorageMark.Returns -> Triple("badge.check", R.drawable.ic_badge_check, theme.focus)
+        StorageMark.Gone -> Triple("badge.unsynced", R.drawable.ic_badge_unsynced, design.colors.attention)
+        StorageMark.Locked -> Triple("symbol.shield", R.drawable.symbol_shield, if (attention) design.colors.attention else theme.muted)
+        StorageMark.AppInfo, null -> Triple("status.info", R.drawable.ic_status_info, theme.muted)
+    }
+    val ink = if (mark == StorageMark.Gone || (mark == StorageMark.Locked && attention)) design.colors.attention else theme.onBackground
+    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val icon = themeIcon(slot, fallback)
+        val lineHeight = with(LocalDensity.current) { size.toDp() } * 1.3f
+        Box(Modifier.size(FACT_ICON, lineHeight), contentAlignment = Alignment.Center) {
+            Image(icon.painter, contentDescription = null, colorFilter = icon.tint(tint), modifier = Modifier.size(FACT_ICON))
+        }
+        BasicText(line, style = storageStyle(ink, size, theme), maxLines = lines, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-internal fun StorageBottom(app: FoldcadeApp, page: StoragePage, single: Boolean, screen: HostScreen, dispatch: (Effect?) -> Unit) {
-    val theme = LocalFoldTheme.current.theme
-    val shell = app.shell
-    val state = rememberLazyListState()
-    LaunchedEffect(page.focus, page.rows) {
-        val index = page.rows.indexOfFirst { it.id == page.focus }
-        if (index >= 0 && state.layoutInfo.visibleItemsInfo.none { it.index == index }) state.scrollToItem(index)
+private fun Fact(symbol: String, value: String, theme: Theme) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(FACT_ICON), contentAlignment = Alignment.Center) { SymbolIcon(symbol, 1f, theme.muted) }
+        BasicText(value, style = storageStyle(theme.onBackground, theme.style.type.heroMeta, theme), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-    Column(Modifier.fillMaxSize().background(theme.background.copy(alpha = 1f)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val free = page.capacity[StorageVolume.Internal]?.freeBytes?.let(StorageCopy::free)
-        StorageLabel(if (single && free != null) "${StorageCopy.title} · $free" else StorageCopy.title,
-            Modifier.clickable { dispatch(shell.touchStorage(Meaning.Back, screen)) })
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            StorageTab.entries.forEach { tab ->
-                StorageLabel(tab.label, Modifier.clickable { shell.touchStorageTab(tab) }.padding(4.dp))
-            }
-        }
-        if (single) storageSegments(page).forEach { StorageLabel(it.label) }
-        if (page.tab == StorageTab.Apps && page.usageAccessMissing) {
-            StorageLabel(StorageCopy.usage)
-            StorageLabel(StorageCopy.allow, Modifier.clickable { dispatch(shell.touchStorage(Meaning.Activate, screen)) })
-        } else if (page.rows.isEmpty()) {
-            StorageLabel(if (page.measuring) StorageCopy.measuring else StorageCopy.empty(page.tab))
-        }
-        LazyColumn(Modifier.weight(1f), state = state) {
-            items(page.rows, key = { it.id }) { item ->
-                val mark = when {
-                    item.id in page.checked -> "✓ "
-                    item.deletable -> "○ "
-                    item.lockedReason != null -> "🔒 "
-                    else -> ""
-                }
-                val color = if (page.focus == item.id) theme.onBackground.copy(alpha = .15f) else theme.background
-                Column(Modifier.fillMaxWidth().background(color).clickable { dispatch(shell.touchStorageItem(item.id, screen)) }.padding(7.dp)) {
-                    StorageLabel("$mark${item.name} · ${item.sizeLabel}")
-                    StorageLabel(item.subline().joinToString(" · "))
+}
+
+/**
+ * An item's picture: a game's cover, an app's icon, or the symbol for one of Foldcade's own
+ * folders. [big] is the top screen's, which keeps a cover's own shape; a row's is a square.
+ */
+@Composable
+private fun ItemArt(app: FoldcadeApp, item: StorageItem, big: Boolean, modifier: Modifier) {
+    val theme = LocalFoldTheme.current.theme
+    val corner = if (big) theme.style.metrics.cardCornerDp.dp / 2 else theme.style.shape.thumbCornerDp.dp / 2
+    when (val art = item.art) {
+        is StorageArt.Game -> {
+            val running = remember(art.id) { app.shell.runningApp(app.shell.homeTileOf(art.id)) }
+            val cover = rememberArt(app, running.record, running.query)?.cover
+            val picture = cover?.let { rememberCoverPainter(app, it, if (big) COVER_PX else THUMB_PX, square = !big) }
+            Box(modifier, contentAlignment = Alignment.Center) {
+                when {
+                    picture != null && big -> Image(picture.painter, contentDescription = null,
+                        modifier = Modifier.aspectRatio(picture.ratio, matchHeightConstraintsFirst = true).clip(RoundedCornerShape(corner)),
+                        contentScale = ContentScale.Crop)
+                    picture != null -> Image(picture.painter, contentDescription = null,
+                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(corner)), contentScale = ContentScale.Crop)
+                    else -> Box(Modifier.fillMaxSize(if (big) OBJECT_FILL else 1f).aspectRatio(1f), contentAlignment = Alignment.Center) {
+                        MarkIcon(running.mark ?: MARK_CONSOLE, if (big) theme.style.hero.markScale else ROW_MARK)
+                    }
                 }
             }
         }
-        page.message?.let { StorageLabel(it) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            for (hint in storageHints(page, shell.model.faceMap)) {
-                val modifier = when {
-                    hint.label.startsWith(StorageCopy.hold(0, 0)) -> Modifier.pointerInput(screen) {
+        is StorageArt.App -> {
+            val glyph = appGlyph(art.packageName, if (big) 640 else 256)
+            val icon = if (glyph == null) launcherIcon(art.packageName) else null
+            Box(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
+                val inner = Modifier.fillMaxSize(if (big) OBJECT_FILL else 1f)
+                when {
+                    glyph != null -> Box(inner, contentAlignment = Alignment.Center) { MarkIcon(glyph, 1f) }
+                    icon != null -> Image(icon.image, contentDescription = null,
+                        modifier = inner.clip(if (icon.fullBleed) RoundedCornerShape(corner) else RoundedCornerShape(0.dp)), contentScale = ContentScale.Fit)
+                }
+            }
+        }
+        is StorageArt.Mark -> Box(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
+            SymbolIcon(StorageLookCopy.markSymbol(art.kind), if (big) BIG_SYMBOL else ROW_SYMBOL, theme.onBackground, alpha = { if (big) theme.style.menu.artRestAlpha else 1f })
+        }
+    }
+}
+
+/**
+ * The capacity of each volume: internal storage full width, and a slimmer bar for an SD card.
+ * After a hold completes, the drained bars stay as they were until the new sizes arrive, then
+ * every segment eases to its new width.
+ */
+@Composable
+private fun CapacityStrips(page: StoragePage, holding: Boolean, progress: Float, compact: Boolean, scale: Float) {
+    val theme = LocalFoldTheme.current.theme
+    // A plain holder, read and written in the same pass, as presence() keeps its last value.
+    val held = remember { arrayOfNulls<List<StorageStrip>>(1) }
+    val live = storageSegments(page, holding)
+    if (holding) held[0] = live
+    else if (!page.deleting) held[0] = null
+    val kept = held[0]
+    val strips = if (!holding && page.deleting && kept != null) kept else live
+    val drain = when {
+        holding -> theme.motion.holdFill(progress)
+        page.deleting && kept != null -> 1f
+        else -> 0f
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 16.dp)) {
+        strips.forEach { strip ->
+            androidx.compose.runtime.key(strip.volume) {
+                CapacityStrip(strip, drain, slim = compact || strip.volume == StorageVolume.SdCard, legend = strip.volume == StorageVolume.Internal,
+                    named = !(compact && strip.volume == StorageVolume.Internal),
+                    // With one screen there is little room: the card's line says enough without its bar.
+                    barred = !(compact && strip.volume == StorageVolume.SdCard), scale = scale)
+            }
+        }
+    }
+}
+
+/**
+ * One volume: its free space (and what it will be once the checked items go), a bar segmented
+ * by what fills it, and under internal storage's bar, the legend. Checked bytes are lifted out of
+ * their segment, striped, and drain into free space as [drain] goes to 1.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CapacityStrip(strip: StorageStrip, drain: Float, slim: Boolean, legend: Boolean, named: Boolean, barred: Boolean, scale: Float) {
+    val theme = LocalFoldTheme.current.theme
+    val design = theme.style
+    val total = strip.capacity.totalBytes.coerceAtLeast(1).toFloat()
+    // Every kind always has a segment, so each eases on its own as sizes arrive or a delete lands.
+    val solids = StorageSegmentKind.entries.map { kind ->
+        val segment = strip.segments.firstOrNull { it.kind == kind }
+        eased(((segment?.bytes ?: 0L) - (segment?.checkedBytes ?: 0L)) / total, theme.motion.durationTravel, scale)
+    }
+    val lifts = StorageSegmentKind.entries.map { kind ->
+        eased((strip.segments.firstOrNull { it.kind == kind }?.checkedBytes ?: 0L) / total, theme.motion.durationFocus, scale)
+    }
+    val drained = rememberUpdatedState(drain)
+    val colors = StorageSegmentKind.entries.map { segmentColor(it, theme) }
+    val label = if (slim) design.type.hint else design.type.heroMeta
+    Column(verticalArrangement = Arrangement.spacedBy(if (slim) 6.dp else 8.dp)) {
+        if (named) BasicText(freeLabel(strip, theme), style = storageStyle(theme.onBackground, label, theme, bold = true), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val barHeight = when {
+            !slim -> BAR
+            strip.volume == StorageVolume.Internal -> COMPACT_BAR
+            else -> SD_BAR
+        }
+        if (barred) Box(
+            Modifier
+                .fillMaxWidth()
+                .height(barHeight + LIFT)
+                .drawBehind { drawBar(solids, lifts, drained.value, colors, barHeight.toPx(), LIFT.toPx(), theme) },
+        )
+        if (legend) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                storageLegend(strip).forEach { segment ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.size(10.dp).clip(design.shape.control()).background(segmentColor(segment.kind, theme)))
+                        BasicText(
+                            buildAnnotatedString {
+                                withStyle(SpanStyle(color = theme.muted)) { append(segment.kind.label + "  ") }
+                                withStyle(SpanStyle(color = theme.onBackground, fontWeight = design.type.strongWeight)) { append(StorageCopy.size(segment.bytes)) }
+                            },
+                            style = storageStyle(theme.muted, design.type.hint, theme),
+                            maxLines = 1, softWrap = false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** "857 GB free", then " → 878 GB" in the focus colour while something is checked; the SD card's line names it and its size. */
+private fun freeLabel(strip: StorageStrip, theme: Theme): AnnotatedString = buildAnnotatedString {
+    val design = theme.style
+    val free = StorageCopy.free(strip.capacity.freeBytes)
+    val freeInk = if (strip.capacity.attention && strip.volume == StorageVolume.Internal) design.colors.attention else theme.onBackground
+    if (strip.volume == StorageVolume.SdCard) withStyle(SpanStyle(color = theme.muted)) { append("${StorageVolume.SdCard.label} · ") }
+    withStyle(SpanStyle(color = freeInk)) { append(free) }
+    if (strip.previewBytes > 0) withStyle(SpanStyle(color = theme.focus)) { append(" " + StorageLookCopy.freeAfter(strip.capacity.freeBytes, strip.previewBytes)) }
+    if (strip.volume == StorageVolume.SdCard) withStyle(SpanStyle(color = theme.muted)) { append(" of " + StorageCopy.size(strip.capacity.totalBytes)) }
+}
+
+private fun segmentColor(kind: StorageSegmentKind, theme: Theme): Color = when (kind) {
+    StorageSegmentKind.Other -> theme.onBackground.copy(alpha = OTHER_ALPHA)
+    StorageSegmentKind.Free -> theme.onBackground.copy(alpha = theme.style.menu.quickTileAlpha)
+    else -> theme.style.collections.color(storageSegmentTint(kind)!!)
+}
+
+/**
+ * The bar: each segment's unchecked part solid, then its checked part lifted and striped,
+ * shrinking with [drain] while free space at the end grows by what it gives up.
+ */
+private fun DrawScope.drawBar(solids: List<State<Float>>, lifts: List<State<Float>>, drain: Float, colors: List<Color>, bar: Float, lift: Float, theme: Theme) {
+    val width = size.width
+    val top = lift
+    val round = bar * theme.style.shape.round
+    val outline = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(Rect(0f, top, width, top + bar), CornerRadius(round))) }
+    val free = StorageSegmentKind.Free.ordinal
+    // A kind too small to see at this scale keeps a sliver, and checked bytes a tab, so both still read.
+    val minSolid = MIN_SEGMENT.dp.toPx()
+    val minLift = MIN_LIFTED.dp.toPx()
+    val liftWidths = lifts.map { if (it.value > 0f) maxOf(it.value * width, minLift) else 0f }
+    val given = liftWidths.sum() * drain
+    var x = 0f
+    val raised = ArrayList<Triple<Float, Float, Color>>()
+    clipPath(outline) {
+        drawRect(colors[free], topLeft = Offset(0f, top), size = Size(width, bar))
+        StorageSegmentKind.entries.forEachIndexed { index, kind ->
+            if (kind == StorageSegmentKind.Free) return@forEachIndexed
+            val solid = solids[index].value.let { if (it > 0f) maxOf(it * width, minSolid) else 0f }
+            if (solid > 0f) drawRect(colors[index], topLeft = Offset(x, top), size = Size(solid, bar))
+            x += solid
+            val raisedWidth = liftWidths[index] * (1f - drain)
+            if (raisedWidth > 0.5f) raised += Triple(x, raisedWidth, colors[index])
+            // The lifted part leaves its room in the bar as a faint slot.
+            if (raisedWidth > 0f) drawRect(colors[index].copy(alpha = SLOT_ALPHA), topLeft = Offset(x, top), size = Size(raisedWidth, bar))
+            x += raisedWidth
+            // A hairline in the page's colour between neighbours.
+            if (solid + raisedWidth > 0f) drawRect(theme.background, topLeft = Offset(x - SEAM / 2f, top), size = Size(SEAM, bar))
+        }
+        // What the hold has drained so far shows as freed space, a little lit.
+        if (given > 0f) drawRect(theme.focus.copy(alpha = theme.style.menu.holdAlpha), topLeft = Offset(x, top), size = Size(given, bar))
+    }
+    raised.forEach { (left, w, color) -> drawLifted(left, w, top - lift, bar, round, color, theme) }
+}
+
+/** A checked part, raised above its slot: its colour, striped, with a soft shadow under it. */
+private fun DrawScope.drawLifted(left: Float, w: Float, top: Float, bar: Float, round: Float, color: Color, theme: Theme) {
+    val corner = CornerRadius(minOf(round, LIFT_CORNER.dp.toPx(), w / 2f))
+    drawRoundRect(theme.style.colors.scrim.copy(alpha = 0.35f), topLeft = Offset(left, top + bar * 0.5f), size = Size(w, bar), cornerRadius = corner)
+    val shape = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(Rect(left, top, left + w, top + bar), corner)) }
+    clipPath(shape) {
+        drawRect(lerp(color, theme.style.colors.shine, 0.18f), topLeft = Offset(left, top), size = Size(w, bar))
+        val step = bar * 0.9f
+        var sx = left - bar
+        while (sx < left + w + bar) {
+            drawLine(color, Offset(sx, top + bar), Offset(sx + bar, top), strokeWidth = step * 0.45f)
+            sx += step
+        }
+    }
+    drawRoundRect(theme.style.colors.shine.copy(alpha = 0.5f), topLeft = Offset(left, top), size = Size(w, bar), cornerRadius = corner, style = Stroke(1.dp.toPx()))
+}
+
+/**
+ * The bottom screen is the list: the head pill, the tabs between L2 and R2, one card of items
+ * largest first under a gliding focus ring, and the keys. With one screen, the head also carries
+ * the free space and the capacity strip sits under the tabs.
+ */
+@Composable
+internal fun StorageBottom(app: FoldcadeApp, page: StoragePage, single: Boolean, screen: HostScreen, scale: Float, dispatch: (Effect?) -> Unit) {
+    val theme = LocalFoldTheme.current.theme
+    val design = theme.style
+    val shell = app.shell
+    val model = shell.model
+    val back = promptKeyOf(model.faceMap.backKey) ?: PromptKey.FaceB
+    val press = { meaning: Meaning -> dispatch(shell.touchStorage(meaning, screen)) }
+    Box(Modifier.fillMaxSize().background(theme.background.copy(alpha = 1f))) {
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = design.saves.edgeDp.dp, vertical = BOTTOM_EDGE_V),
+            verticalArrangement = Arrangement.spacedBy(BOTTOM_GAP),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                HeadPill(back, enabled = !page.deleting, scale = scale) { press(Meaning.Back) }
+                Spacer(Modifier.weight(1f))
+                val internal = page.capacity[StorageVolume.Internal]
+                val head = storageSegments(page, model.deleteHold?.row is app.foldcade.language.Row.StorageDelete).firstOrNull { it.volume == StorageVolume.Internal }
+                if (single && internal != null && head != null) {
+                    // With one screen, the head carries the free space, and what a delete would make it.
+                    BasicText(
+                        freeLabel(head, theme),
+                        Modifier.clip(design.shape.control()).background(theme.surface).padding(horizontal = 16.dp, vertical = 8.dp),
+                        style = storageStyle(if (internal.attention) design.colors.attention else theme.onBackground, design.type.hint, theme, bold = true),
+                        maxLines = 1,
+                    )
+                }
+            }
+            PillCarousel(
+                labels = StorageTab.entries.map { it.label },
+                chosen = page.tab.ordinal,
+                style = storageStyle(theme.muted, design.type.dialogBody, theme, bold = true),
+                scale = scale,
+                modifier = Modifier.fillMaxWidth(),
+                onTap = { shell.touchStorageTab(StorageTab.entries[it]) },
+            )
+            if (single) CapacityStrips(page, model.deleteHold?.row is app.foldcade.language.Row.StorageDelete, model.deleteProgress, compact = true, scale = scale)
+            val card = RoundedCornerShape(design.metrics.cardCornerDp.dp)
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clip(card)
+                    .background(cardFill(theme, design.settings.cardLift))
+                    .border(design.settings.borderDp.dp, theme.onBackground.copy(alpha = design.settings.borderAlpha), card),
+            ) {
+                // Each tab slides in from the side the tabs went; its page is kept, so the leaving one shows its own rows.
+                SlideSwap(
+                    target = page,
+                    scale = scale,
+                    distance = 40.dp,
+                    vertical = false,
+                    direction = { from, to -> to.tab.compareTo(from.tab) },
+                    key = { it.tab },
+                ) { shown ->
+                    when {
+                        shown.tab == StorageTab.Apps && shown.usageAccessMissing ->
+                            CardNote(StorageLookCopy.tabSymbol(StorageTab.Apps), StorageCopy.usage, pulse = false, scale = scale,
+                                modifier = Modifier.hostPress { press(Meaning.Activate) }) {
+                                CardButton(app, StorageCopy.allow, scale) { press(Meaning.Activate) }
+                            }
+                        shown.rows.isEmpty() && shown.measuring -> CardNote(StorageLookCopy.tabSymbol(shown.tab), StorageCopy.measuring, pulse = true, scale = scale)
+                        shown.rows.isEmpty() -> CardNote(StorageLookCopy.tabSymbol(shown.tab), StorageCopy.empty(shown.tab), pulse = false, scale = scale)
+                        else -> StorageList(app, shown, live = shown.tab == page.tab, screen, scale, dispatch)
+                    }
+                }
+                val message = presence(page.message, theme.motion.durationFocus, scale)
+                message.shown?.let { text ->
+                    Box(Modifier.fillMaxSize().padding(CARD_PAD), contentAlignment = Alignment.BottomCenter) {
+                        BasicText(
+                            text,
+                            modifier = Modifier
+                                .rise { message.progress.value }
+                                .clip(RoundedCornerShape(design.shape.toastCornerDp.dp))
+                                .background(theme.surface.copy(alpha = design.dialog.toastAlpha))
+                                .border(design.settings.borderDp.dp, theme.onBackground.copy(alpha = design.dialog.borderAlpha), RoundedCornerShape(design.shape.toastCornerDp.dp))
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            style = storageStyle(theme.onBackground, design.type.dialogBody, theme).copy(textAlign = TextAlign.Center),
+                            maxLines = 3,
+                        )
+                    }
+                }
+            }
+            Hints(app, page, screen, scale, dispatch)
+        }
+    }
+}
+
+/** The keys under the card. A, Y and B tap as they press; X is held, by touch as by the controller, and fills as it is. */
+@Composable
+private fun Hints(app: FoldcadeApp, page: StoragePage, screen: HostScreen, scale: Float, dispatch: (Effect?) -> Unit) {
+    val shell = app.shell
+    val model = shell.model
+    val theme = LocalFoldTheme.current.theme
+    val design = theme.style
+    val motion = theme.motion
+    val keys = actionFaces(model.faceMap)
+    val hold = keys.bottomGlyph
+    val options = keys.optionsGlyph
+    val back = promptKeyOf(keys.back) ?: PromptKey.FaceB
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(model.deleteShake) {
+        if (model.deleteShake == 0) return@LaunchedEffect
+        withContext(SteadyMenu) {
+            shake.snapTo(-design.motion.shakePx)
+            shake.animateTo(design.motion.shakePx, motion.playful(motion.durationShort, scale))
+            shake.animateTo(0f, motion.playful(motion.durationShort, scale))
+        }
+    }
+    val holding = model.deleteHold?.row is app.foldcade.language.Row.StorageDelete
+    Row(
+        Modifier.fillMaxWidth().height(HINT_HEIGHT),
+        horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        storageHints(page, model.faceMap).forEach { hint ->
+            val modifier = when (hint.key) {
+                hold -> Modifier
+                    .graphicsLayer { translationX = shake.value }
+                    .drawBehind {
+                        if (!holding) return@drawBehind
+                        val pad = 6.dp.toPx()
+                        drawRoundRect(
+                            theme.focus.copy(alpha = design.menu.holdAlpha),
+                            topLeft = Offset(-pad, -pad / 2f),
+                            size = Size((size.width + pad * 2) * motion.holdFill(model.deleteProgress), size.height + pad),
+                            cornerRadius = CornerRadius(size.height),
+                        )
+                    }
+                    .pointerInput(screen) {
                         detectTapGestures(onPress = {
                             dispatch(shell.touchStorageDelete(true, screen))
                             try { dispatch(shell.touchStorageDelete(false, screen, canceled = !tryAwaitRelease())) }
                             finally { shell.cancelDeleteHold(shell.inputWindow(screen)) }
                         })
                     }
-                    hint.label == StorageCopy.checkAll || hint.label == StorageCopy.clearChecks ->
-                        Modifier.clickable { dispatch(shell.touchStorage(Meaning.Options, screen)) }
-                    else -> Modifier
-                }
-                StorageLabel(hint.label, modifier)
+                options -> Modifier.hostPress { dispatch(shell.touchStorage(Meaning.Options, screen)) }
+                back -> Modifier.hostPress { dispatch(shell.touchStorage(Meaning.Back, screen)) }
+                else -> Modifier.hostPress { dispatch(shell.touchStorage(Meaning.Activate, screen)) }
+            }
+            Row(modifier) { HintWord(model, hint) }
+        }
+    }
+}
+
+/**
+ * The tab's items, largest first, each the same height so the card shows whole rows. One ring
+ * glides to the focused item; it follows the item, not its place, through a re-sort, and a
+ * deleted row fades out as the rows under it close the gap.
+ */
+@Composable
+private fun StorageList(app: FoldcadeApp, page: StoragePage, live: Boolean, screen: HostScreen, scale: Float, dispatch: (Effect?) -> Unit) {
+    val theme = LocalFoldTheme.current.theme
+    val design = theme.style
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = page.rows.indexOfFirst { it.id == page.focus }.coerceAtLeast(0))
+    val rows = page.rows
+    val focusIndex = rows.indexOfFirst { it.id == page.focus }
+    val reach = ringReach()
+    val pad = reach + CARD_INSET
+    val marks = rows.any { it.rowMark != StorageRowMark.None }
+    val rects = remember { RowRects() }
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val pitch = ROW_HEIGHT + ROW_GAP
+        val fits = ((maxHeight - pad * 2 + ROW_GAP) / pitch).toInt().coerceAtLeast(1)
+        val height = if (rows.size <= fits) maxHeight else (pitch * fits - ROW_GAP + pad * 2).coerceAtMost(maxHeight)
+        val padPx = with(density) { pad.toPx() }
+        LaunchedEffect(page.focus, focusIndex, height) {
+            if (focusIndex < 0) return@LaunchedEffect
+            val info = state.layoutInfo
+            val shown = info.visibleItemsInfo.firstOrNull { it.index == focusIndex }
+            if (shown == null) { state.scrollToItem(focusIndex); return@LaunchedEffect }
+            // The content starts after the card's padding; keep the focused row inside it, whole.
+            val end = info.viewportEndOffset - info.viewportStartOffset - padPx * 2
+            val delta = when {
+                shown.offset < 0 -> shown.offset.toFloat()
+                shown.offset + shown.size > end -> shown.offset + shown.size - end
+                else -> 0f
+            }
+            if (delta != 0f) state.animateScrollBy(delta, theme.motion.arrive(theme.motion.durationSelect, scale))
+        }
+        LazyColumn(
+            Modifier
+                .fillMaxWidth()
+                .height(height)
+                .lazyFade(state, pad + ROW_GAP)
+                .rowHighlight(rects, page.focus.takeIf { live && focusIndex >= 0 }, ring = live, scale = scale),
+            state = state,
+            contentPadding = PaddingValues(pad),
+            verticalArrangement = Arrangement.spacedBy(ROW_GAP),
+        ) {
+            items(rows, key = { it.id }) { item ->
+                StorageRow(
+                    app, item, item.id in page.checked, focused = live && item.id == page.focus, marks = marks, scale = scale,
+                    modifier = Modifier
+                        .animateItem(
+                            fadeInSpec = null,
+                            placementSpec = theme.motion.placement(theme.motion.durationSelect, scale),
+                            fadeOutSpec = theme.motion.dissolve(theme.motion.durationFocus, scale),
+                        )
+                        .rowRect(rects, item.id)
+                        .hostPress { dispatch(app.shell.touchStorageItem(item.id, screen)) },
+                )
             }
         }
     }
 }
 
+/**
+ * One item at one height: its check, lock, or nothing; its picture; its name over the deciding
+ * facts, with an exception in its colour; and its size, bold at the end, breathing while measured.
+ */
 @Composable
-private fun StorageLabel(text: String, modifier: Modifier = Modifier) {
-    BasicText(text, modifier, style = TextStyle(color = LocalFoldTheme.current.theme.onBackground, fontSize = LocalFoldTheme.current.theme.style.type.menuRow))
+private fun StorageRow(app: FoldcadeApp, item: StorageItem, checked: Boolean, focused: Boolean, marks: Boolean, scale: Float, modifier: Modifier) {
+    val theme = LocalFoldTheme.current.theme
+    val design = theme.style
+    val lit = eased(if (focused) 1f else 0f, theme.motion.durationFocus, scale)
+    val lift = bouncy(if (focused) 1f else 0f, scale)
+    val rest = design.menu.labelRestAlpha
+    Row(
+        modifier.fillMaxWidth().height(ROW_HEIGHT).padding(horizontal = ROW_PAD),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        if (marks) {
+            Box(Modifier.size(design.controls.checkSizeDp.dp), contentAlignment = Alignment.Center) {
+                when (item.rowMark) {
+                    StorageRowMark.Check -> CheckMark(checked, focused, scale)
+                    StorageRowMark.Lock -> SymbolIcon("shield", LOCK_FILL, if (item.status?.attention == true) design.colors.attention else theme.muted)
+                    StorageRowMark.None -> Unit
+                }
+            }
+        }
+        Box(
+            Modifier
+                .size(THUMB)
+                .lifted(lit, lift, grow = design.menu.artGrow, rest = design.menu.artRestAlpha)
+                .clip(RoundedCornerShape(design.shape.thumbCornerDp.dp / 2))
+                .background(theme.onBackground.copy(alpha = design.menu.quickTileAlpha)),
+            contentAlignment = Alignment.Center,
+        ) { ItemArt(app, item, big = false, Modifier.fillMaxSize()) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
+            BasicText(
+                item.name,
+                modifier = Modifier.graphicsLayer { alpha = rest + (1f - rest) * lit.value },
+                style = storageStyle(theme.onBackground, design.type.menuRow, theme, bold = true),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val facts = subline(item, theme)
+            if (facts.isNotEmpty()) BasicText(facts, style = storageStyle(theme.muted, design.type.hint, theme), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Measuring(item.measuring, scale) {
+            BasicText(item.sizeLabel, style = storageStyle(if (item.sizeKnown) theme.onBackground else theme.muted, design.type.menuRow, theme, bold = true),
+                maxLines = 1, softWrap = false)
+        }
+    }
 }
+
+/** The subline's facts, with an exception (only copy, not on RomM yet) in the attention colour. */
+private fun subline(item: StorageItem, theme: Theme): AnnotatedString = buildAnnotatedString {
+    val exception = item.exception
+    storageSubline(item).forEachIndexed { index, part ->
+        if (index > 0) append(" · ")
+        if (exception != null && part == exception.label && exception.attention) withStyle(SpanStyle(color = theme.style.colors.attention)) { append(part) }
+        else append(part)
+    }
+}
+
+/** Where each row is on the screen, so one highlight can find the focused item wherever the list has put it. */
+private class RowRects {
+    val rows = mutableStateMapOf<String, Rect>()
+    var origin by mutableStateOf(Offset.Zero)
+}
+
+@Composable
+private fun Modifier.rowRect(rects: RowRects, id: String): Modifier {
+    DisposableEffect(id) { onDispose { rects.rows.remove(id) } }
+    return onGloballyPositioned { coordinates: LayoutCoordinates ->
+        val rect = Rect(coordinates.positionInRoot(), coordinates.size.toSize())
+        if (rects.rows[id] != rect) rects.rows[id] = rect
+    }
+}
+
+/**
+ * The menus' lit glass and focus ring behind the focused row. A scroll carries it with its row at
+ * once; a new focus glides it there from where it was, with the menus' bounce.
+ */
+@Composable
+private fun Modifier.rowHighlight(rects: RowRects, focus: String?, ring: Boolean, scale: Float): Modifier {
+    val theme = LocalFoldTheme.current.theme
+    val design = theme.style
+    val motion = theme.motion
+    val glide = remember { Animatable(0f) }
+    val drawn = remember { floatArrayOf(Float.NaN) }
+    val current = rememberUpdatedState(focus)
+    LaunchedEffect(Unit) {
+        var last: String? = null
+        snapshotFlow { current.value?.let { id -> id to rects.rows[id] } }.collect { pair ->
+            val (id, rect) = pair ?: return@collect
+            if (rect == null) return@collect
+            if (id != last) {
+                val from = drawn[0]
+                last = id
+                if (!from.isNaN()) {
+                    val top = rect.top - rects.origin.y
+                    launch {
+                        withContext(SteadyMenu) {
+                            glide.snapTo(from - top)
+                            glide.animateTo(0f, motion.playful(motion.durationSelect, scale))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val present = focus != null && rects.rows[focus] != null
+    val shown by eased(if (present) 1f else 0f, motion.durationFocus, scale)
+    val ringShown by eased(if (ring) 1f else 0f, motion.durationFocus, scale)
+    val focusRing = remember(theme) { FocusRing(theme) }
+    return onGloballyPositioned { rects.origin = it.positionInRoot() }.drawBehind {
+        val id = current.value ?: return@drawBehind
+        val row = rects.rows[id] ?: return@drawBehind
+        if (shown <= 0f) return@drawBehind
+        val top = row.top - rects.origin.y + glide.value
+        drawn[0] = top
+        val rect = Rect(Offset(row.left - rects.origin.x, top), row.size)
+        val corner = design.shape.highlightCornerDp.dp.toPx()
+        drawRoundRect(
+            brush = Brush.horizontalGradient(
+                listOf(focusRing.highlightStart.copy(alpha = design.menu.highlightStartAlpha * shown), focusRing.highlightEnd.copy(alpha = design.menu.highlightEndAlpha * shown)),
+                startX = rect.left, endX = rect.right,
+            ),
+            topLeft = rect.topLeft, size = rect.size, cornerRadius = CornerRadius(corner, corner),
+        )
+        if (ringShown > 0f) with(focusRing) { drawFocusRing(corner, alpha = shown * ringShown, bounds = rect) }
+    }
+}
+
+/** Fades only the edges with rows beyond them, as [menuFade] does for a scrolling column. */
+private fun Modifier.lazyFade(state: LazyListState, fade: Dp): Modifier =
+    graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }.drawWithContentFade(state, fade)
+
+private fun Modifier.drawWithContentFade(state: LazyListState, fade: Dp): Modifier = this.then(
+    Modifier.drawWithContent {
+        drawContent()
+        if (size.height <= 0f) return@drawWithContent
+        val edge = minOf(fade.toPx(), size.height / 2f)
+        drawRect(
+            Brush.verticalGradient(
+                0f to if (state.canScrollBackward) Color.Transparent else Color.Black,
+                edge / size.height to Color.Black,
+                1f - edge / size.height to Color.Black,
+                1f to if (state.canScrollForward) Color.Transparent else Color.Black,
+            ),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+    },
+)
+
+/** The page's name with the Back glyph, as Saves and Settings wear it. A tap goes back, or clears the checks first. */
+@Composable
+private fun HeadPill(back: PromptKey, enabled: Boolean, scale: Float, onBack: () -> Unit) {
+    val theme = LocalFoldTheme.current.theme
+    val ready = eased(if (enabled) 1f else 0f, theme.motion.durationFocus, scale)
+    Row(
+        Modifier
+            .clip(theme.style.shape.control())
+            .background(theme.surface)
+            .hostPress { if (enabled) onBack() }
+            .padding(start = 12.dp, end = 24.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        PromptImage(promptGlyph(back), 32.dp, Modifier.graphicsLayer { alpha = theme.style.menu.labelRestAlpha.let { it + (1f - it) * ready.value } })
+        BasicText(StorageCopy.title, style = storageStyle(theme.onBackground, theme.style.type.heroTitle, theme, bold = true, display = true), maxLines = 1)
+    }
+}
+
+/** A size still being measured breathes quietly until its number settles. */
+@Composable
+private fun Measuring(active: Boolean, scale: Float, content: @Composable () -> Unit) {
+    if (!active) { content(); return }
+    Pulse(scale, content)
+}
+
+@Composable
+private fun Pulse(scale: Float, content: @Composable () -> Unit) {
+    val theme = LocalFoldTheme.current.theme
+    val transition = rememberInfiniteTransition(label = "measuring")
+    val breath by transition.animateFloat(SHIMMER_LOW, 1f, theme.motion.pulse(scale), label = "measuring")
+    Box(Modifier.graphicsLayer { alpha = breath }) { content() }
+}
+
+private fun storageStyle(color: Color, size: TextUnit, theme: Theme, bold: Boolean = false, display: Boolean = false): TextStyle = TextStyle(
+    color = color,
+    fontSize = size,
+    fontFamily = if (display) theme.displayFont else theme.font,
+    fontWeight = if (bold) theme.style.type.strongWeight else theme.style.type.bodyWeight,
+)
+
+/** The bottom screen's margins, as Saves keeps them. Five rows show in the card on the Thor. */
+private val BOTTOM_EDGE_V = 16.dp
+private val BOTTOM_GAP = 12.dp
+private val HINT_HEIGHT = 28.dp
+private val ROW_HEIGHT = 60.dp
+private val ROW_GAP = 4.dp
+private val ROW_PAD = 12.dp
+private val CARD_INSET = 4.dp
+private val CARD_PAD = 24.dp
+private val THUMB = 44.dp
+private const val THUMB_PX = 144
+private const val ROW_MARK = 0.8f
+private const val ROW_SYMBOL = 0.62f
+private const val LOCK_FILL = 0.78f
+private const val SHIMMER_LOW = 0.35f
+
+/** The top screen keeps Saves' margins. */
+private val TOP_EDGE_H = 40.dp
+private val TOP_EDGE_V = 24.dp
+private val TOP_GAP = 32.dp
+private val FACT_ICON = 24.dp
+private const val ART_SHARE = 0.36f
+private const val COVER_PX = 1024
+private const val OBJECT_FILL = 0.8f
+private const val BIG_SYMBOL = 0.5f
+private const val BIG_SIZE = 1.25f
+private const val OVERVIEW_SIZE = 2f
+private const val OVERVIEW_MARK = 0.42f
+private const val BASKET_SINK = 1f
+
+/** The capacity strip. */
+private val BAR = 20.dp
+private val SD_BAR = 10.dp
+private val COMPACT_BAR = 14.dp
+private val LIFT = 6.dp
+private const val SEAM = 2f
+private const val MIN_SEGMENT = 4f
+private const val MIN_LIFTED = 20f
+private const val LIFT_CORNER = 4f
+private const val OTHER_ALPHA = 0.3f
+private const val SLOT_ALPHA = 0.18f

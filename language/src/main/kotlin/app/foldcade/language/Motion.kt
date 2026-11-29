@@ -131,6 +131,10 @@ open class MotionStyle(private val style: ThemeStyle = ThemeStyle()) {
     fun dissolve(base: Int, animatorScale: Float): FiniteAnimationSpec<Float> =
         spec(base, animatorScale, easingDissolve)
 
+    /** [arrive] for a list's rows moving to new places, as a deleted row's neighbours close its gap. */
+    fun placement(base: Int, animatorScale: Float): FiniteAnimationSpec<androidx.compose.ui.unit.IntOffset> =
+        tween(durationMillis = duration(base, animatorScale), easing = easingArrive)
+
     /** [easingPlayful], or a plain [arrive] when Android removes animations, so nothing bounces then. */
     fun playful(base: Int, animatorScale: Float): FiniteAnimationSpec<Float> =
         if (reduced(animatorScale)) arrive(base, animatorScale) else spec(base, animatorScale, easingPlayful)
