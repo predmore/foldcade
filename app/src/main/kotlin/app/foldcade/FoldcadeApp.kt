@@ -1619,7 +1619,10 @@ class FoldcadeApp : Application() {
             // Checked as a launch checks them: an emulator may hide its launcher entry.
             val installedPlayers = players.filterTo(HashSet(), ::packageInstalled)
             withContext(Dispatchers.Main.immediate) {
-                if (::shell.isInitialized) shell.setInstalledApps(apps, players, installedPlayers)
+                if (::shell.isInitialized) {
+                    shell.setInstalledApps(apps, players, installedPlayers)
+                    storageHub.refreshAppKinds(apps)
+                }
             }
         }
     }

@@ -38,11 +38,14 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
     private val shell get() = app.shell
     private val romm get() = app.plugins.library(RommCredentials.PLUGIN_ID)
 
-    suspend fun scan(first: StorageTab, usageGranted: Boolean, report: StorageReport) = supervisorScope {
+    suspend fun scan(first: StorageTab, usageGranted: Boolean, knownGames: List<StorageItem>, report: StorageReport) = supervisorScope {
         val roots = async { app.storageRommRoots() }
         val android = async { androidRows(usageGranted) }
         scanStorageTabs(first, app::awaitPlugins,
-            games = { localReady -> scanGames(roots.await(), { android.await().filter { it.kind == StorageKind.AndroidGame } }, usageGranted, localReady, report) },
+            games = { localReady ->
+                scanGames(roots.await(), knownGames, { android.await().filter { it.kind == StorageKind.AndroidGame } },
+                    usageGranted, localReady, report)
+            },
             apps = { scanApps(android.await().filter { it.kind == StorageKind.App }, usageGranted, report) },
             saves = { StorageSaves(app, files).scan { rows, complete -> report(StorageTab.Saves, rows, complete) } },
             foldcade = { scanCaches(roots.await(), report) },
@@ -66,9 +69,10 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
     private suspend fun androidRows(granted: Boolean): List<StorageItem> {
         val launchables = InstalledAppCatalog(app.packageManager, app.packageName).list()
         return withContext(Dispatchers.Main.immediate) {
+            val registeredPlayers = app.plugins.playerPackageNames()
             launchables.map { launchable ->
                 val id = androidHomeId(launchable.packageName)
-                val isGame = shell.storageAndroidGame(launchable)
+                val isGame = launchable.packageName !in registeredPlayers && shell.storageAndroidGame(launchable)
                 StorageItem(id, if (isGame) StorageKind.AndroidGame else StorageKind.App, launchable.label, 0,
                     StorageVolume.Internal, StorageArt.App(launchable.packageName), lastPlayedMillis = shell.storageLastPlayed(id),
                     cost = StorageCost.AppInfo, measuring = granted, sizeKnown = false)
@@ -89,13 +93,11 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
     }
 
     private suspend fun scanGames(
-        roots: List<Path>, android: suspend () -> List<StorageItem>, granted: Boolean,
+        roots: List<Path>, knownGames: List<StorageItem>, android: suspend () -> List<StorageItem>, granted: Boolean,
         localReady: suspend () -> Unit, report: StorageReport,
     ) {
-        val known = withContext(Dispatchers.Main.immediate) {
-            shell.model.storage?.settled?.get(StorageTab.Games).orEmpty().associateBy { it.id }
-        }
-        val rows = provisionalDownloads(roots, known, report).associateByTo(LinkedHashMap()) { it.item.id }
+        val rows = provisionalDownloads(roots, knownGames.associateBy { it.id }, report)
+            .associateByTo(LinkedHashMap()) { it.item.id }
         if (rows.isNotEmpty()) report(StorageTab.Games, rows.values.toList(), false)
         val gameApps = android()
         gameApps.forEach { rows[it.id] = StorageTarget(it) }

@@ -1,6 +1,8 @@
 package app.foldcade
 
 import android.util.Log
+import app.foldcade.language.LaunchableApp
+import app.foldcade.language.StorageArt
 import app.foldcade.language.StorageCopy
 import app.foldcade.language.StorageItem
 import app.foldcade.language.StorageKind
@@ -91,6 +93,7 @@ internal class StorageHub(private val app: FoldcadeApp) {
     fun refresh() {
         val page = app.shell.model.storage ?: return
         if (deletion?.isActive == true || page.deleting) return
+        if (scan?.isActive == true && page.measured.isEmpty()) return
         val previous = scan
         previous?.cancel()
         val allTabs = StorageTab.entries.toSet()
@@ -107,15 +110,15 @@ internal class StorageHub(private val app: FoldcadeApp) {
             try {
                 val files = StorageFiles(app)
                 val granted = UsageAccess(app).granted()
-                withContext(Dispatchers.Main.immediate) {
-                    app.shell.updateStorage { it.copy(usageAccessMissing = !granted) }
-                }
                 coroutineScope {
                     launch {
+                        withContext(Dispatchers.Main.immediate) {
+                            app.shell.updateStorage { it.copy(usageAccessMissing = !granted) }
+                        }
                         val capacity = files.capacity()
                         withContext(Dispatchers.Main.immediate) { app.shell.updateStorage { it.copy(capacity = capacity) } }
                     }
-                    StorageScanner(app, files).scan(page.tab, granted, ::report)
+                    StorageScanner(app, files).scan(page.tab, granted, page.settled[StorageTab.Games].orEmpty(), ::report)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -126,6 +129,16 @@ internal class StorageHub(private val app: FoldcadeApp) {
                 }
             }
         }
+    }
+
+    /** A cold scan may see Android's game flag before Foldcade knows the app is an emulator. */
+    fun refreshAppKinds(apps: List<LaunchableApp>) {
+        val page = app.shell.model.storage ?: return
+        val rows = (page.measured[StorageTab.Games].orEmpty() + page.measured[StorageTab.Apps].orEmpty())
+            .mapNotNull { row -> (row.art as? StorageArt.App)?.let { it.packageName to (row.kind == StorageKind.AndroidGame) } }
+        if (rows.isEmpty()) return
+        val androidGames = apps.filter(app.shell::storageAndroidGame).mapTo(HashSet()) { it.packageName }
+        if (rows.any { (packageName, isGame) -> (packageName in androidGames) != isGame }) refresh()
     }
 
     private suspend fun report(tab: StorageTab, rows: List<StorageTarget>, complete: Boolean) = withContext(Dispatchers.Main.immediate) {
