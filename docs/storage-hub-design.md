@@ -88,7 +88,7 @@ The normal case, safely on RomM, is quiet.
 - On a locked row, A shows the reason as an in-card toast, the same line the top screen shows. A locked save also gets a way on: Saves for that game (`openSavePicker`).
 - On an App info row, A opens App info.
 
-**Y: Check all.** Y checks every row in the tab that can come back: RomM downloads, protected saves, and Foldcade's caches. Rows that are the only copy, such as local ROMs not on RomM, are always checked one at a time. So are the player's own ROM files even when RomM has the same game: the match is by catalog, not by bytes, so a player's own dump is never swept up by Y. Their cost line says so: "Your own file, checked one at a time. RomM has this game too." When everything Y would check is already checked, Y reads **Clear checks**.
+**Y: Check all.** Y checks every row in the tab that can come back: RomM downloads, protected saves, and Foldcade's caches. Rows that are the only copy, such as local ROMs not on RomM, are always checked one at a time. So are the player's own ROM files even when RomM has the same game: the match is by catalog, not by bytes, so a player's own dump is never swept up by Y. Their row says "Your own file", muted, where a RomM download says when it was played, and their cost line says why: "Your own file, so Check all skips it. RomM has this game too." When everything Y would check is already checked, Y reads **Clear checks**.
 
 **B:**
 - With checks in the tab, B clears them, the way B in Find clears the typing first.
@@ -113,7 +113,7 @@ While the page has no rows yet, the area shows the overview instead: a large "85
 
 Letting go early folds it back and shakes the hint, as `cancelDelete` does today.
 
-**Capacity strip.** One full-width bar for internal storage, segmented into Games, Saves, Apps, Foldcade, **Android and other** (used minus what was counted), then free space. Each segment has its own palette colour from the theme's categorical colours, and Android and other and free stay neutral. A legend underneath names each segment with its size. With an SD card mounted there is a second, slimmer bar, "SD card · 120 GB free of 128 GB". Checked items are drawn as a lifted, striped part of their segment, and the free label previews the result: "857 GB free → 878 GB". While X is held, the stripes drain into free space in step with the hold.
+**Capacity strip.** One full-width bar for internal storage, segmented into Games, Saves, Apps, Foldcade, **Android and other** (used minus what was counted), then free space. Each segment has its own palette colour from the theme's categorical colours. Android and other is a flat neutral grey and free space is the bare track; stripes only ever mark what is about to be freed. A legend underneath names each segment with its size. With an SD card mounted there is a second, slimmer bar, "SD card · 120 GB free of 128 GB". Checked items are drawn as a lifted, striped part of their segment, and the free label previews the result: "857 GB free → 878 GB". While X is held, the stripes drain into free space in step with the hold.
 
 The used headline comes from the filesystem. The legend marks partial totals with "≈" and replaces them with the final sizes as tabs finish. Without usage access, Apps reads "—" and its bytes stay in "Android and other".
 
@@ -133,7 +133,7 @@ Each rule applies to every item and is checked again at delete time, not only wh
 | Item | Deletable when | Status |
 | --- | --- | --- |
 | RomM download | its game is not running, paused, launching, downloading, or being removed (`busyOnDevice`) | "On RomM" only when the game was in the server's last catalog sync; otherwise **Only copy** (never checked by Y) |
-| Local ROM | Foldcade has write access to every file of the game (picked tree with write grant, or a found folder with all-files access), the plugin can name the game's whole file set (single file, cue + bins, m3u + discs), and the game is not running | **Only copy** unless the same game is on RomM, when its cost line is "Your own file, checked one at a time. RomM has this game too." and Y leaves it out. Its cost line: "No other copy. This removes it for good. Its saves stay." |
+| Local ROM | Foldcade has write access to every file of the game (picked tree with write grant, or a found folder with all-files access), the plugin can name the game's whole file set (single file, cue + bins, m3u + discs), and the game is not running | **Only copy** unless the same game is on RomM, when its row says "Your own file" and its cost line "Your own file, so Check all skips it. RomM has this game too.", and Y leaves it out. Its cost line: "No other copy. This removes it for good. Its saves stay." |
 | Saves of one game | `SaveStatus.Protected` for every slot, no open incident, no pending handover, the game not running, and Foldcade can name the per-game files exactly | otherwise locked: "Not on RomM yet", "Shared memory card", "Playing", or "Paused" |
 | Foldcade rows | nothing uses them right now (a core download, an art fetch, a BIOS placement, an install) | locked "In use" |
 

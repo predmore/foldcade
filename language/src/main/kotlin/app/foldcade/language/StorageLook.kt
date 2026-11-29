@@ -139,6 +139,13 @@ object StorageLookCopy {
      * What a tab says while it measures. Saves waits on every save's backup being checked, which can take
      * a while after startup, so it says what it's doing rather than only "Measuring…".
      */
+    /**
+     * Under a long wait, what to expect and what to do meanwhile, without promising a time the check can't keep.
+     * Only Saves waits long enough to need it.
+     */
+    fun measuringMore(tab: StorageTab): String? =
+        if (tab == StorageTab.Saves) "This can take a little while. The other tabs are ready." else null
+
     fun measuring(tab: StorageTab): String =
         if (tab == StorageTab.Saves) "Checking which saves are backed up…" else StorageCopy.measuring
 
@@ -153,7 +160,8 @@ object StorageLookCopy {
     /** The symbol for what an item is: its system's console, an app, saves, or Foldcade's own files. */
     fun kindSymbol(item: StorageItem): String = when (item.kind) {
         StorageKind.RommGame, StorageKind.LocalGame -> "console"
-        StorageKind.Saves -> "saves"
+        // A save's card names its game's system, as a game's does, with the same controller; the floppy is for saves.
+        StorageKind.Saves -> if (item.system != null) "console" else "saves"
         StorageKind.App -> "android-apps"
         StorageKind.AndroidGame -> "android-games"
         else -> markSymbol(item.kind)

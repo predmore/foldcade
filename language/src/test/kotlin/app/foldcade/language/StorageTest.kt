@@ -162,13 +162,16 @@ class StorageTest {
         val all = press(model.copy(storage = page), Meaning.Options).first.storage!!
         assertEquals(setOf("game"), all.checked)
         assertFalse(own.checkAll)
-        assertEquals("Your own file, checked one at a time. RomM has this game too.", own.costLine)
+        assertEquals("Your own file, so Check all skips it. RomM has this\u00A0game\u00A0too.", own.costLine)
+        // Its row says so quietly where a RomM download says when it was played.
+        assertTrue(StorageCopy.ownFile in own.copy(lastPlayedMillis = 1L).subline())
+        assertFalse(own.copy(lastPlayedMillis = 1L).subline().any { it.startsWith("Played") })
         val both = all.check(setOf("game", "own"))
         assertEquals(listOf(StorageCopy.rommGame, StorageCopy.ownCopies(1)), storageBasket(both).costs.map { it.second })
-        assertEquals("1 is your own file. RomM has this game too.", StorageCopy.ownCopies(1))
+        assertEquals("1 is your own file. RomM has this\u00A0game\u00A0too.", StorageCopy.ownCopies(1))
         val owns = both.measure(StorageTab.Games, listOf(game, own, own.copy(id = "own2")))
             .check(setOf("own", "own2"))
-        assertEquals(listOf("2 are your own files. RomM has these games too."), storageBasket(owns).costs.map { it.second })
+        assertEquals(listOf("2 are your own files. RomM has these\u00A0games\u00A0too."), storageBasket(owns).costs.map { it.second })
     }
 
     @Test fun lockedSavesAndAppInfoHaveTheirOwnActions() {

@@ -105,6 +105,8 @@ data class StorageItem(
         // Every row of the Apps tab is an app, so "App" would only repeat itself.
         system ?: kind.label.takeIf { it.isNotEmpty() && it != name && kind != StorageKind.App },
         statusLabel
+            // A player's own file that RomM also has says so, quietly, where a RomM download says when it was played.
+            ?: StorageCopy.ownFile.takeIf { cost == StorageCost.OwnCopy }
             // Foldcade's own files are never played; an app Foldcade never launched has no use to speak of.
             ?: StorageCopy.lastPlayed(lastPlayedMillis, today, zone, verb = if (kind == StorageKind.App) "Used" else "Played")
                 .takeUnless { kind.tab == StorageTab.Foldcade || kind == StorageKind.App && lastPlayedMillis == null || !playedKnown },
@@ -310,6 +312,11 @@ fun storageHints(page: StoragePage, faces: FaceMap): List<HintKey> = buildList {
             val basket = storageBasket(page)
             add(HintKey(keys.bottomGlyph, StorageCopy.hold(basket.items.size, basket.sizeBytes)))
         }
+        // A tab still measuring with nothing to show yet, as Saves waiting on its check, points to the tabs that are ready.
+        if (page.rows.isEmpty() && page.measuring && !(page.tab == StorageTab.Apps && page.usageAccessMissing)) {
+            add(HintKey(PromptKey.L2, ""))
+            add(HintKey(PromptKey.R2, StorageCopy.otherTabs))
+        }
         // Once everything Y would check is checked, B already says Clear checks; Y still clears, quietly.
         if (recoverable.isNotEmpty() && !recoverable.all { it.id in page.checked }) add(HintKey(keys.optionsGlyph, StorageCopy.checkAll))
         add(HintKey(promptKeyOf(keys.back) ?: PromptKey.FaceB,
@@ -323,6 +330,7 @@ object StorageCopy {
     const val check = "Check"
     const val uncheck = "Uncheck"
     const val checkAll = "Check all"
+    const val otherTabs = "Other tabs"
     const val clearChecks = "Clear checks"
     const val appInfo = "App info"
     const val back = "Back"
@@ -332,7 +340,10 @@ object StorageCopy {
     const val usage = "See how much space apps use"
     const val rommGame = "RomM keeps it. Downloads again over Wi-Fi."
     /** A player's own file of a game RomM also has. Y leaves it out, so the line says why it is one at a time. */
-    const val ownCopy = "Your own file, checked one at a time. RomM has this game too."
+    /** Why Y leaves a player's own file out, with its ending kept whole so "too." never wraps alone. */
+    const val ownCopy = "Your own file, so Check all skips it. RomM has this\u00A0game\u00A0too."
+    /** The row's quiet status in place of when it was played: what sets it apart from a RomM download. */
+    const val ownFile = "Your own file"
     const val onlyCopy = "No other copy. This removes it for good. Its saves stay."
     const val androidRemoves = "Android removes it from App info."
     const val saves = "Saves stay on RomM. Connect to Wi-Fi to bring them back before you play."
@@ -393,8 +404,8 @@ object StorageCopy {
     fun basket(count: Int, bytes: Long) = "$count to delete · ${size(bytes)}"
     fun more(count: Int) = "and $count more"
     fun rommGames(count: Int) = "RomM keeps $count games. They download again over Wi-Fi."
-    fun ownCopies(count: Int) = if (count == 1) "1 is your own file. RomM has this game too."
-        else "$count are your own files. RomM has these games too."
+    fun ownCopies(count: Int) = if (count == 1) "1 is your own file. RomM has this\u00A0game\u00A0too."
+        else "$count are your own files. RomM has these\u00A0games\u00A0too."
     fun onlyCopies(count: Int) = if (count == 1) "1 has no other copy and is removed for good."
         else "$count have no other copy and are removed for good."
     fun basketOnlyCopies(count: Int) = if (count == 1) "1 is the only copy" else "$count are the only copy"

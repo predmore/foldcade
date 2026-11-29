@@ -64,7 +64,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -297,7 +296,11 @@ private fun BasketLine(basket: StorageBasket, modifier: Modifier = Modifier) {
     val theme = LocalFoldTheme.current.theme
     val design = theme.style
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(FACT_ICON), contentAlignment = Alignment.Center) { CheckDot(theme) }
+        // The cost line's own tick, flat in the focus colour: one check mark on the card, not two kinds.
+        Box(Modifier.size(FACT_ICON), contentAlignment = Alignment.Center) {
+            val tick = themeIcon("badge.check", R.drawable.ic_badge_check)
+            Image(tick.painter, contentDescription = null, colorFilter = tick.tint(theme.focus), modifier = Modifier.size(FACT_ICON))
+        }
         BasicText(
             buildAnnotatedString {
                 withStyle(SpanStyle(color = theme.onBackground)) { append(basket.title) }
@@ -311,18 +314,6 @@ private fun BasketLine(basket: StorageBasket, modifier: Modifier = Modifier) {
             overflow = TextOverflow.Ellipsis,
         )
     }
-}
-
-/** A small filled check, as a checked row's circle, leading the basket line. */
-@Composable
-private fun CheckDot(theme: Theme) {
-    val ring = remember(theme) { FocusRing(theme) }
-    val check = themeIconOrNull("control.check", 128)
-    val filter = remember(check, theme) { check?.tint(theme.onBackground) }
-    Box(Modifier.size(20.dp).drawBehind {
-        drawCircle(Brush.linearGradient(listOf(ring.onStart, ring.onEnd)))
-        if (check != null) with(check.painter) { draw(size, colorFilter = filter) }
-    })
 }
 
 /**
@@ -598,9 +589,7 @@ private fun InternalStrip(strip: StorageStrip, drain: Float, compact: Boolean, u
             }
             storageLegend(strip, unknown, minShare = if (compact) LEGEND_MIN_SHARE else 0f).forEach { segment ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(10.dp).clip(design.shape.control()).background(segmentColor(segment.kind, theme)).drawBehind {
-                        if (segment.kind == StorageSegmentKind.Other && segment.kind !in unknown) hatch(0f, size.width, 0f, size.height, theme)
-                    })
+                    Box(Modifier.size(10.dp).clip(design.shape.control()).background(segmentColor(segment.kind, theme)))
                     BasicText(
                         buildAnnotatedString {
                             withStyle(SpanStyle(color = theme.muted)) { append(segment.kind.label + "  ") }
@@ -665,8 +654,7 @@ private fun UsedBar(strip: StorageStrip, drain: Float, bar: Dp, scale: Float, mo
     val drained = rememberUpdatedState(drain)
     // A kind not measured yet is faint track, not colour: a bar of what isn't known mustn't read as a full disk.
     val colors = USED_KINDS.map { if (it in unknown) theme.onBackground.copy(alpha = theme.style.menu.quickTileAlpha) else segmentColor(it, theme) }
-    val other = USED_KINDS.indexOf(StorageSegmentKind.Other).takeUnless { StorageSegmentKind.Other in unknown } ?: -1
-    Box(modifier.height(bar + LIFT).drawBehind { drawBar(solids, lifts, drained.value, colors, bar.toPx(), LIFT.toPx(), theme, other) })
+    Box(modifier.height(bar + LIFT).drawBehind { drawBar(solids, lifts, drained.value, colors, bar.toPx(), LIFT.toPx(), theme) })
 }
 
 private val USED_KINDS = StorageSegmentKind.entries.filter { it != StorageSegmentKind.Free }
@@ -690,7 +678,8 @@ private fun freeLabel(strip: StorageStrip, theme: Theme, total: Boolean): Annota
 }
 
 private fun segmentColor(kind: StorageSegmentKind, theme: Theme): Color = when (kind) {
-    StorageSegmentKind.Other -> theme.onBackground.copy(alpha = OTHER_ALPHA * 0.7f)
+    // Flat neutral grey, plainly brighter than the bare track of free space: stripes only ever mean "about to be freed".
+    StorageSegmentKind.Other -> theme.onBackground.copy(alpha = OTHER_ALPHA)
     StorageSegmentKind.Free -> theme.onBackground.copy(alpha = theme.style.menu.quickTileAlpha)
     else -> theme.style.collections.color(storageSegmentTint(kind)!!)
 }
@@ -699,7 +688,7 @@ private fun segmentColor(kind: StorageSegmentKind, theme: Theme): Color = when (
  * The used bar: each segment's unchecked part solid, then its checked part lifted and striped,
  * shrinking with [drain]. What it gives up is lit at the bar's end, in the hold's ink.
  */
-private fun DrawScope.drawBar(solids: List<State<Float>>, lifts: List<State<Float>>, drain: Float, colors: List<Color>, bar: Float, lift: Float, theme: Theme, hatched: Int = -1) {
+private fun DrawScope.drawBar(solids: List<State<Float>>, lifts: List<State<Float>>, drain: Float, colors: List<Color>, bar: Float, lift: Float, theme: Theme) {
     val width = size.width
     val top = lift
     val round = bar * theme.style.shape.round
@@ -717,8 +706,6 @@ private fun DrawScope.drawBar(solids: List<State<Float>>, lifts: List<State<Floa
         colors.indices.forEach { index ->
             val solid = solidWidths[index] * fit
             if (solid > 0f) drawRect(colors[index], topLeft = Offset(x, top), size = Size(solid, bar))
-            // "Android and other" is hatched, so plain track at the bar's end is never mistaken for it, nor it for free space.
-            if (solid > 0f && index == hatched) clipRect(left = x, top = top, right = x + solid, bottom = top + bar) { hatch(x, solid, top, bar, theme) }
             x += solid
             val raisedWidth = liftWidths[index] * fit * (1f - drain)
             if (raisedWidth > 0.5f) raised += Triple(x, raisedWidth, colors[index])
@@ -731,16 +718,6 @@ private fun DrawScope.drawBar(solids: List<State<Float>>, lifts: List<State<Floa
         // What the hold has drained so far simply leaves the bar: its end is bare track, used no more.
     }
     raised.forEach { (left, w, color) -> drawLifted(left, w, top - lift, bar, round, color, theme) }
-}
-
-/** Thin diagonal lines in a quiet neutral across [w] from [left]. */
-private fun DrawScope.hatch(left: Float, w: Float, top: Float, bar: Float, theme: Theme) {
-    val step = HATCH_STEP.dp.toPx()
-    var sx = left - bar
-    while (sx < left + w) {
-        drawLine(theme.onBackground.copy(alpha = HATCH_ALPHA), Offset(sx, top + bar), Offset(sx + bar, top), strokeWidth = 1.5.dp.toPx())
-        sx += step
-    }
 }
 
 /** A checked part, raised above its slot: its colour, striped, with a soft shadow under it. */
@@ -859,7 +836,13 @@ internal fun StorageBottom(app: FoldcadeApp, page: StoragePage, single: Boolean,
                             }
                         }
                         // Waiting breathes as a busy tile's mark does, in the focus colour, so a long wait never looks stuck.
-                        shown.rows.isEmpty() && shown.measuring -> CardNote(StorageLookCopy.tabSymbol(shown.tab), StorageLookCopy.measuring(shown.tab), pulse = true, scale = scale, busy = true)
+                        shown.rows.isEmpty() && shown.measuring -> {
+                            val more = StorageLookCopy.measuringMore(shown.tab)
+                            CardNote(StorageLookCopy.tabSymbol(shown.tab), StorageLookCopy.measuring(shown.tab), pulse = true, scale = scale, busy = true,
+                                action = more?.let { line -> {
+                                    BasicText(line, style = storageStyle(theme.muted, design.type.hint, theme).copy(textAlign = TextAlign.Center))
+                                } })
+                        }
                         shown.rows.isEmpty() -> CardNote(StorageLookCopy.tabSymbol(shown.tab), StorageCopy.empty(shown.tab), pulse = false, scale = scale)
                         else -> StorageList(app, shown, live = shown.tab == page.tab, single, screen, scale, dispatch)
                     }
@@ -931,6 +914,8 @@ private fun Hints(app: FoldcadeApp, page: StoragePage, screen: HostScreen, scale
                         })
                     }
                 options -> Modifier.hostPress { dispatch(shell.touchStorage(Meaning.Options, screen)) }
+                PromptKey.L2 -> Modifier.hostPress { dispatch(shell.touchStorage(Meaning.MoveLeft, screen)) }
+                PromptKey.R2 -> Modifier.hostPress { dispatch(shell.touchStorage(Meaning.MoveRight, screen)) }
                 back -> Modifier.hostPress { dispatch(shell.touchStorage(Meaning.Back, screen)) }
                 else -> Modifier.hostPress { dispatch(shell.touchStorage(Meaning.Activate, screen)) }
             }
@@ -1117,7 +1102,12 @@ private fun StorageRow(app: FoldcadeApp, item: StorageItem, checked: Boolean, fo
         if (marks) {
             Box(Modifier.size(design.controls.checkSizeDp.dp), contentAlignment = Alignment.Center) {
                 when (item.rowMark) {
-                    StorageRowMark.Check -> CheckMark(checked, focused, scale)
+                    // Its circle shows once the row can be checked, as the A hint does, so the two never disagree; the room
+                    // for it is kept, so nothing moves when it appears.
+                    StorageRowMark.Check -> {
+                        val ready by eased(if (item.deletable || checked) 1f else 0f, theme.motion.durationFocus, scale)
+                        Box(Modifier.graphicsLayer { alpha = ready }) { CheckMark(checked, focused, scale) }
+                    }
                     // One quiet mark for every lock, a filled disc rather than the ring a check fills: this one can't be checked.
                     // Why is the subline's word, and A says it in full.
                     StorageRowMark.Lock -> Box(
@@ -1406,8 +1396,6 @@ private const val LEGEND_MIN_SHARE = 0.01f
 private val MESSAGE_MAX = 360.dp
 private val COST_ROW = 48.dp
 private const val COST_ROW_LINES = 3
-private const val HATCH_STEP = 6f
-private const val HATCH_ALPHA = 0.16f
 private const val MESSAGE_ATTENTION_TINT = 0.16f
 private val COST_ROW_PAD = 10.dp
 private val COST_ROW_ICON = 18.dp
@@ -1419,5 +1407,5 @@ private val METER_H = 6.dp
 private const val MIN_SEGMENT = 4f
 private const val MIN_LIFTED = 20f
 private const val LIFT_CORNER = 4f
-private const val OTHER_ALPHA = 0.3f
+private const val OTHER_ALPHA = 0.38f
 private const val SLOT_ALPHA = 0.18f
