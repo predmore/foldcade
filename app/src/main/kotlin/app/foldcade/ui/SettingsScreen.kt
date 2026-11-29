@@ -981,12 +981,14 @@ private fun settingsRowIcon(row: Row): Int? = when (row) {
     Row.Music -> R.drawable.symbol_music
     Row.MusicTrack -> R.drawable.symbol_disc
     Row.MusicVolume -> R.drawable.ic_status_volume_3
-    // System: the two screens, where games open, Home, Android's permissions, Backup.
+    // System: the two screens, where games open, Home, Android's permissions, Storage, Backup.
     Row.ScreenLayout -> R.drawable.symbol_clamshell
     Row.PlayOn -> R.drawable.symbol_play_badge
     Row.SetAsHome, Row.DefaultHomeApp -> R.drawable.symbol_home
     Row.UsageAccess -> R.drawable.ic_status_playtime
     Row.NoticeAccess -> R.drawable.ic_status_bell
+    // Storage is where space is tidied: the same symbol its own empty Foldcade tab wears.
+    Row.Storage -> R.drawable.symbol_tidy
     Row.Backup -> R.drawable.symbol_saves
     Row.AndroidSettings -> R.drawable.symbol_android_apps
     Row.Version -> R.drawable.ic_status_info

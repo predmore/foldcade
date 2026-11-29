@@ -54,6 +54,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -446,9 +447,14 @@ fun PanelHost(activity: FoldcadeHomeActivity, displays: Displays) {
             val storage = presence(model.storage, motion.durationIsland, scale)
             storage.shown?.let { shown ->
                 // Storage is opaque: taps on it never reach the Home grid under it, even where it has no control of its own.
-                Box(Modifier.fillMaxSize().blocksTouch().rise { storage.progress.value }) {
-                    if (heroHere) StorageTop(app, shown, model.deleteHold?.row is LanguageRow.StorageDelete, model.deleteProgress, scale)
-                    if (controlsHere && screen != null) StorageBottom(app, shown, session.heroPanel() == null, screen, scale, activity::dispatch)
+                val settled = barsSettled(scale)
+                val ground = LocalFoldTheme.current.theme.background.copy(alpha = 1f)
+                // While it waits for the bars, only its own ground shows: neither Home under it nor a half-settled page.
+                Box(Modifier.fillMaxSize().blocksTouch().rise { storage.progress.value }.drawBehind { if (settled.value < 1f) drawRect(ground) }) {
+                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = settled.value }) {
+                        if (heroHere) StorageTop(app, shown, model.deleteHold?.row is LanguageRow.StorageDelete, model.deleteProgress, scale)
+                        if (controlsHere && screen != null) StorageBottom(app, shown, session.heroPanel() == null, screen, scale, activity::dispatch)
+                    }
                 }
             }
             // Saves rises over both screens as Settings does, and leaves as it was.
@@ -5677,3 +5683,32 @@ private fun selectionFeedback(refusals: Int): Modifier {
     }
     return Modifier.graphicsLayer { translationX = shake.value }
 }
+
+/**
+ * Opened straight into Storage on a cold start, Android's bars are still drawn over the panels until the window
+ * first takes focus and hides them, and the page settles under them. Until then the page waits unseen, then fades
+ * in once. Once any of Foldcade's windows has had focus in this process the bars are long gone, so opening it from
+ * Home, or beside another app on one screen, shows it at once; [BAR_WAIT_MS] caps the wait regardless.
+ */
+@Composable
+private fun barsSettled(scale: Float): State<Float> {
+    val motion = LocalFoldTheme.current.theme.motion
+    // Either screen's window taking focus is when Android hides the bars on both, so both screens wait on it together.
+    if (LocalWindowInfo.current.isWindowFocused) SideEffect { windowFocusSeen.value = true }
+    val focused = windowFocusSeen.value
+    val initially = remember { focused }
+    var settled by remember { mutableStateOf(initially) }
+    LaunchedEffect(focused) {
+        if (!focused || settled) return@LaunchedEffect
+        // Focus asks Android to hide the bars; give them their slide out before the page shows.
+        delay(BAR_HIDE_MS)
+        settled = true
+    }
+    LaunchedEffect(Unit) { delay(BAR_WAIT_MS); settled = true }
+    return motionState(if (settled) 1f else 0f, motion.arrive(motion.durationFocus, scale), snap = initially)
+}
+
+/** Whether a Foldcade window has had focus in this process, which is when Android's bars went. */
+private val windowFocusSeen = mutableStateOf(false)
+private const val BAR_HIDE_MS = 250L
+private const val BAR_WAIT_MS = 2_500L

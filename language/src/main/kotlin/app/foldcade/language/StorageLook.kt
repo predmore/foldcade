@@ -154,7 +154,7 @@ object StorageLookCopy {
         StorageKind.Saves -> "saves"
         StorageKind.App -> "android-apps"
         StorageKind.AndroidGame -> "android-games"
-        StorageKind.RommGame -> "cloud"
+        StorageKind.RommGame -> "console"
         StorageKind.LocalGame -> "folder"
     }
 

@@ -249,6 +249,13 @@ class ShellController(
     var find by mutableStateOf<FindSession?>(null)
         private set
 
+    /**
+     * Counts Home's catalog merges. Art looked up from a tile (Storage's rows) keys on it, so a row drawn before
+     * the catalog arrived looks again rather than keeping the placeholder it saw first. Declared here, before init merges.
+     */
+    var homeCatalogEpoch by mutableStateOf(0)
+        private set
+
     /** Counts Show on Home landings. The grid's ring bursts on the focused tile at each new one. */
     var revealPulse by mutableStateOf(0)
         private set
@@ -5013,6 +5020,7 @@ class ShellController(
             deletedGameNativeExports.removeAll(home.catalog().mapTo(HashSet()) { it.id })
         }
         commitHome(catalog = true)
+        homeCatalogEpoch++
         find?.refresh(findEntries())
         refreshSaveHealth()
     }

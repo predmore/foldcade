@@ -83,6 +83,7 @@ import app.foldcade.FoldcadeApp
 import app.foldcade.R
 import app.foldcade.language.Effect
 import app.foldcade.language.HostScreen
+import app.foldcade.language.MARK_CLOUD
 import app.foldcade.language.MARK_CONSOLE
 import app.foldcade.language.Meaning
 import app.foldcade.language.PromptKey
@@ -91,6 +92,7 @@ import app.foldcade.language.StorageBasket
 import app.foldcade.language.StorageCopy
 import app.foldcade.language.StorageCost
 import app.foldcade.language.StorageItem
+import app.foldcade.language.StorageKind
 import app.foldcade.language.StorageLookCopy
 import app.foldcade.language.StorageMark
 import app.foldcade.language.StoragePage
@@ -441,16 +443,17 @@ private fun SizeText(item: StorageItem, size: TextUnit, display: Boolean, scale:
     }
 }
 
-/** The line about deleting, led by its symbol: the sync check for what comes back, the attention cloud for what does not, a shield for a lock. */
+/** The line about deleting, led by its symbol: the sync check for what comes back, the attention cloud for what does not, an hourglass for a lock that passes. */
 @Composable
 private fun CostLine(mark: StorageMark?, line: String, attention: Boolean, theme: Theme, size: TextUnit, lines: Int, icon: Dp = FACT_ICON) {
     val design = theme.style
     val (slot, fallback, tint) = when (mark) {
         StorageMark.Returns -> Triple("badge.check", R.drawable.ic_badge_check, theme.focus)
         StorageMark.Gone -> Triple("badge.unsynced", R.drawable.ic_badge_unsynced, design.colors.attention)
-        // A save that isn't safe yet wears the Saves page's attention cloud; a lock that passes on its own, the quiet shield.
+        // A save that isn't safe yet wears the Saves page's attention cloud. A lock that passes on its own, as an
+        // emulator still open, is busy rather than protected: a quiet hourglass, never the shield that reads "safe".
         StorageMark.Locked -> if (attention) Triple("badge.unsynced", R.drawable.ic_badge_unsynced, design.colors.attention)
-            else Triple("symbol.shield", R.drawable.symbol_shield, theme.muted)
+            else Triple("symbol.hourglass", R.drawable.symbol_hourglass, theme.muted)
         StorageMark.AppInfo, null -> Triple("status.info", R.drawable.ic_status_info, theme.muted)
     }
     val ink = if (mark == StorageMark.Gone || (mark == StorageMark.Locked && attention)) design.colors.attention else theme.onBackground
@@ -483,7 +486,9 @@ private fun ItemArt(app: FoldcadeApp, item: StorageItem, big: Boolean, modifier:
     val corner = if (big) theme.style.metrics.cardCornerDp.dp / 2 else theme.style.shape.thumbCornerDp.dp / 2
     when (val art = item.art) {
         is StorageArt.Game -> {
-            val running = remember(art.id) { app.shell.runningApp(app.shell.homeTileOf(art.id)) }
+            // Looked up again whenever Home's catalog merges: on a cold start the first look finds only a placeholder.
+            val catalog = app.shell.homeCatalogEpoch
+            val running = remember(art.id, catalog) { app.shell.runningApp(app.shell.homeTileOf(art.id)) }
             val cover = rememberArt(app, running.record, running.query)?.cover
             val picture = cover?.let { rememberCoverPainter(app, it, if (big) COVER_PX else THUMB_PX, square = !big) }
             Box(modifier, contentAlignment = Alignment.Center) {
@@ -494,7 +499,8 @@ private fun ItemArt(app: FoldcadeApp, item: StorageItem, big: Boolean, modifier:
                     picture != null -> Image(picture.painter, contentDescription = null,
                         modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(corner)), contentScale = ContentScale.Crop)
                     else -> Box(Modifier.fillMaxSize(if (big) OBJECT_FILL else 1f).aspectRatio(1f), contentAlignment = Alignment.Center) {
-                        MarkIcon(running.mark ?: MARK_CONSOLE, if (big) theme.style.hero.markScale else ROW_MARK)
+                        // The game is here, on this device: a placeholder's "only on RomM" cloud would say otherwise.
+                        MarkIcon(running.mark?.takeUnless { it == MARK_CLOUD } ?: MARK_CONSOLE, if (big) theme.style.hero.markScale else ROW_MARK)
                     }
                 }
             }
@@ -512,7 +518,15 @@ private fun ItemArt(app: FoldcadeApp, item: StorageItem, big: Boolean, modifier:
             }
         }
         is StorageArt.Mark -> Box(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
-            SymbolIcon(StorageLookCopy.markSymbol(art.kind), if (big) BIG_SYMBOL else ROW_SYMBOL, theme.onBackground, alpha = { if (big) theme.style.menu.artRestAlpha else 1f })
+            // A game found before its art is known wears the console mark a game without a cover keeps, so the row
+            // doesn't change kind of picture when the catalog names it; Foldcade's own folders wear their symbols.
+            if (art.kind == StorageKind.RommGame || art.kind == StorageKind.LocalGame) {
+                Box(Modifier.fillMaxSize(if (big) OBJECT_FILL else 1f).aspectRatio(1f), contentAlignment = Alignment.Center) {
+                    MarkIcon(MARK_CONSOLE, if (big) theme.style.hero.markScale else ROW_MARK)
+                }
+            } else {
+                SymbolIcon(StorageLookCopy.markSymbol(art.kind), if (big) BIG_SYMBOL else ROW_SYMBOL, theme.onBackground, alpha = { if (big) theme.style.menu.artRestAlpha else 1f })
+            }
         }
     }
 }
@@ -1014,7 +1028,7 @@ private fun StorageRow(app: FoldcadeApp, item: StorageItem, checked: Boolean, fo
                         if (item.status?.attention == true) {
                             val cloud = themeIcon("badge.unsynced", R.drawable.ic_badge_unsynced)
                             Image(cloud.painter, contentDescription = null, colorFilter = cloud.tint(design.colors.attention), modifier = Modifier.fillMaxSize(LOCK_FILL))
-                        } else SymbolIcon("shield", LOCK_FILL, theme.muted)
+                        } else SymbolIcon("hourglass", LOCK_FILL, theme.muted)
                     }
                     StorageRowMark.None -> Unit
                 }
