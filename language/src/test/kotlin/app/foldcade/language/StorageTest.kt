@@ -156,6 +156,20 @@ class StorageTest {
         assertEquals(emptySet<String>(), press(model.copy(storage = checked), Meaning.Options).first.storage!!.checked)
     }
 
+    @Test fun checkAllLeavesAPlayersOwnFileOutAndItsLineSaysWhy() {
+        val own = item("own", StorageKind.LocalGame, 2_000_000_000, StorageStatus.OnRomm, StorageCost.OwnCopy)
+        val page = StoragePage().measure(StorageTab.Games, listOf(game, own))
+        val all = press(model.copy(storage = page), Meaning.Options).first.storage!!
+        assertEquals(setOf("game"), all.checked)
+        assertFalse(own.checkAll)
+        assertEquals("Your own file, checked one at a time. RomM has this game too.", own.costLine)
+        val both = all.check(setOf("game", "own"))
+        assertEquals(listOf(StorageCopy.rommGame, StorageCopy.ownCopy), storageBasket(both).costs.map { it.second })
+        val owns = both.measure(StorageTab.Games, listOf(game, own, own.copy(id = "own2")))
+            .check(setOf("own", "own2"))
+        assertEquals(listOf("2 are your own files. RomM has these games too."), storageBasket(owns).costs.map { it.second })
+    }
+
     @Test fun lockedSavesAndAppInfoHaveTheirOwnActions() {
         val saves = model.copy(storage = model.storage!!.selectTab(StorageTab.Saves).copy(focus = "locked", message = "Earlier notice"))
         // A shared card is removed in the emulator, not in Saves: A says so rather than open Saves.

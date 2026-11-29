@@ -217,7 +217,7 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
     private fun localRow(game: LibraryGame, onRomm: Boolean): StorageItem =
         StorageItem(game.id, StorageKind.LocalGame, game.game.label, 0, files.volume(game.game.remoteKey), StorageArt.Game(game.tile),
             system = game.platform, lastPlayedMillis = game.lastPlayed, status = game.lock ?: if (onRomm) StorageStatus.OnRomm else StorageStatus.OnlyCopy,
-            cost = if (onRomm) StorageCost.RommGame else StorageCost.OnlyCopy)
+            cost = if (onRomm) StorageCost.OwnCopy else StorageCost.OnlyCopy)
 
     private fun documents(keys: List<String>): List<StorageDocument> = keys.mapNotNull { files.document(it) }
 

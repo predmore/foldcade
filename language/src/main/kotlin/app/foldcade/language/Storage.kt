@@ -42,7 +42,7 @@ enum class StorageStatus(val label: String, val reason: String? = null) {
 }
 
 enum class StorageCost(val line: String) {
-    RommGame(StorageCopy.rommGame), OnlyCopy(StorageCopy.onlyCopy), Saves(StorageCopy.saves),
+    RommGame(StorageCopy.rommGame), OwnCopy(StorageCopy.ownCopy), OnlyCopy(StorageCopy.onlyCopy), Saves(StorageCopy.saves),
     Browsing(StorageCopy.browsing), Playing(StorageCopy.playingAgain), Retries(StorageCopy.retries),
     Updates(StorageCopy.updates), Bios(StorageCopy.bios), AppInfo(StorageCopy.androidRemoves),
 }
@@ -231,6 +231,7 @@ data class StorageBasket(val items: List<StorageItem>) {
         .entries.sortedBy { it.key != StorageCost.OnlyCopy }.map { (cost, count) ->
         cost to when (cost) {
             StorageCost.RommGame -> if (count > 1) StorageCopy.rommGames(count) else cost.line
+            StorageCost.OwnCopy -> if (count > 1) StorageCopy.ownCopies(count) else cost.line
             StorageCost.OnlyCopy -> StorageCopy.onlyCopies(count)
             StorageCost.Saves -> StorageCopy.basketSaves
             else -> cost.line
@@ -327,6 +328,8 @@ object StorageCopy {
     const val fixInSaves = "Fix in Saves"
     const val usage = "See how much space apps use"
     const val rommGame = "RomM keeps it. Downloads again over Wi-Fi."
+    /** A player's own file of a game RomM also has. Y leaves it out, so the line says why it is one at a time. */
+    const val ownCopy = "Your own file, checked one at a time. RomM has this game too."
     const val onlyCopy = "No other copy. This removes it for good. Its saves stay."
     const val androidRemoves = "Android removes it from App info."
     const val saves = "Saves stay on RomM. Connect to Wi-Fi to bring them back before you play."
@@ -387,6 +390,7 @@ object StorageCopy {
     fun basket(count: Int, bytes: Long) = "$count to delete · ${size(bytes)}"
     fun more(count: Int) = "and $count more"
     fun rommGames(count: Int) = "RomM keeps $count games. They download again over Wi-Fi."
+    fun ownCopies(count: Int) = "$count are your own files. RomM has these games too."
     fun onlyCopies(count: Int) = if (count == 1) "1 has no other copy and is removed for good."
         else "$count have no other copy and are removed for good."
     fun basketOnlyCopies(count: Int) = if (count == 1) "1 is the only copy" else "$count are the only copy"
