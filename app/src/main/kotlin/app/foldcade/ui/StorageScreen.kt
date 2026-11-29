@@ -1,5 +1,7 @@
 package app.foldcade.ui
 
+import app.foldcade.language.sdInUse
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -156,7 +158,7 @@ internal fun StorageTop(app: FoldcadeApp, page: StoragePage, holding: Boolean, p
                         key = { it.item?.id ?: "overview:${it.tab}" },
                     ) { subject ->
                         val shown = subject.item
-                        if (shown != null) ItemShowcase(app, shown, scale)
+                        if (shown != null) ItemShowcase(app, shown, page.sdInUse, scale)
                         else Overview(page, scale)
                     }
                 }
@@ -187,12 +189,12 @@ private data class StorageSubject(val item: StorageItem?, val order: Int, val ta
  * taller than that card, both centred on one line, so the art never overhangs the card.
  */
 @Composable
-private fun ItemShowcase(app: FoldcadeApp, item: StorageItem, scale: Float) {
+private fun ItemShowcase(app: FoldcadeApp, item: StorageItem, sdInUse: Boolean, scale: Float) {
     val theme = LocalFoldTheme.current.theme
     androidx.compose.ui.layout.Layout(
         content = {
             Box(contentAlignment = Alignment.Center) { ItemArt(app, item, big = true, Modifier.fillMaxHeight()) }
-            ItemFacts(item, theme, scale, Modifier)
+            ItemFacts(item, sdInUse, theme, scale, Modifier)
         },
         modifier = Modifier.fillMaxSize().padding(top = 8.dp),
     ) { measurables, constraints ->
@@ -214,7 +216,7 @@ private fun ItemShowcase(app: FoldcadeApp, item: StorageItem, scale: Float) {
  * includes and when it was played, each led by its symbol, and last the line about deleting it.
  */
 @Composable
-private fun ItemFacts(item: StorageItem, theme: Theme, scale: Float, modifier: Modifier) {
+private fun ItemFacts(item: StorageItem, sdInUse: Boolean, theme: Theme, scale: Float, modifier: Modifier) {
     val design = theme.style
     Column(
         modifier
@@ -231,7 +233,7 @@ private fun ItemFacts(item: StorageItem, theme: Theme, scale: Float, modifier: M
         val played = StorageCopy.lastPlayed(item.lastPlayedMillis, LocalDate.now(), ZoneId.systemDefault()).takeIf { item.playedKnown }
         // The facts take what room is left; the cost line under them always shows whole.
         FitColumn(Modifier.weight(1f, fill = false), gap = design.saves.gapDp.dp) {
-            storageFacts(item, played).forEach { Fact(it.symbol, it.text, theme) }
+            storageFacts(item, played, sdInUse).forEach { Fact(it.symbol, it.text, theme) }
         }
         item.costLine?.let { line ->
             Spacer(Modifier.height(2.dp))
@@ -780,7 +782,8 @@ internal fun StorageBottom(app: FoldcadeApp, page: StoragePage, single: Boolean,
                 val internal = page.capacity[StorageVolume.Internal]
                 val head = strips.firstOrNull { it.volume == StorageVolume.Internal }
                 // A message takes the head's empty end, where it covers no row; with one screen it stands in for the free space while it shows.
-                val chip = page.message ?: if (single) "" else null
+                // With two screens the top card already says why the focused row is locked; its lock shakes instead.
+                val chip = page.message?.takeUnless { !single && it == page.focused?.lockedReason } ?: if (single) "" else null
                 SlideSwap(target = chip, scale = scale, distance = 16.dp, vertical = true, direction = { _, to -> if (to.isNullOrEmpty()) -1 else 1 }) { shown ->
                     when {
                         !shown.isNullOrEmpty() -> {
@@ -809,14 +812,19 @@ internal fun StorageBottom(app: FoldcadeApp, page: StoragePage, single: Boolean,
                     }
                 }
             }
-            PillCarousel(
-                labels = StorageTab.entries.map { it.label },
-                chosen = page.tab.ordinal,
-                style = storageStyle(theme.muted, design.type.dialogBody, theme, bold = true),
-                scale = scale,
-                modifier = Modifier.fillMaxWidth(),
-                onTap = { shell.touchStorageTab(StorageTab.entries[it]) },
-            )
+            // With one screen, as wide as the top's, the tabs and their L2 and R2 sit together in the middle rather
+            // than the glyphs at the far ends with a wide gap; the bottom's own width keeps them spread to its edges.
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                PillCarousel(
+                    labels = StorageTab.entries.map { it.label },
+                    chosen = page.tab.ordinal,
+                    style = storageStyle(theme.muted, design.type.dialogBody, theme, bold = true),
+                    scale = scale,
+                    modifier = if (single) Modifier else Modifier.fillMaxWidth(),
+                    onTap = { shell.touchStorageTab(StorageTab.entries[it]) },
+                    fills = !single,
+                )
+            }
             if (single) CapacityStrips(page, strips, holdingNow, model.deleteProgress, compact = true, scale = scale)
             val card = RoundedCornerShape(design.metrics.cardCornerDp.dp)
             Box(
@@ -937,8 +945,9 @@ private fun StorageList(app: FoldcadeApp, page: StoragePage, live: Boolean, sing
     val marks = rows.any { it.rowMark != StorageRowMark.None }
     val rects = remember { RowRects() }
     val density = LocalDensity.current
-    // With one screen the rows start at the card's top; the space a short list leaves goes below, not above.
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = if (single) Alignment.TopCenter else Alignment.Center) {
+    // The rows start at the card's top on both layouts: the space a short list leaves goes below, so the first row
+    // never moves when the list grows long enough to scroll.
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val pitch = ROW_HEIGHT + ROW_GAP
         // With one screen the focused row is a line taller; the card keeps room for it so rows stay whole.
         val extra = if (single) COST_ROW else 0.dp
@@ -948,8 +957,11 @@ private fun StorageList(app: FoldcadeApp, page: StoragePage, live: Boolean, sing
         // Coming back from Saves, or to a tab, the list starts where scrolling to its focused row would have left
         // it: as low in the card as the row can sit whole, so a short list returns as it was rather than scrolled.
         val state = rememberLazyListState(initialFirstVisibleItemIndex = (focusIndex - fits + 1).coerceAtLeast(0))
-        LaunchedEffect(page.focus, focusIndex, height) {
+        val looking = page.tab == StorageTab.Games && page.measuring && page.settled[StorageTab.Games] == null
+        LaunchedEffect(page.focus, focusIndex, height, looking) {
             if (focusIndex < 0) return@LaunchedEffect
+            // On the last row while Games is still looking, the line under it comes into view with it.
+            @Suppress("NAME_SHADOWING") val focusIndex = if (looking && focusIndex == rows.lastIndex) focusIndex + 1 else focusIndex
             // With one screen the focused row grows by its cost line as focus arrives; measure it once it has.
             // A list just made (back from Saves, or a tab come round) has no layout yet; wait for it, or the row would
             // look unseen and the list would jump to put it at the top.
@@ -995,7 +1007,8 @@ private fun StorageList(app: FoldcadeApp, page: StoragePage, live: Boolean, sing
         ) {
             items(rows, key = { it.id }) { item ->
                 StorageRow(
-                    app, item, item.id in page.checked, focused = live && item.id == page.focus, marks = marks, costLine = single && live && item.id == page.focus, scale = scale,
+                    app, item, item.id in page.checked, focused = live && item.id == page.focus, marks = marks, costLine = single && live && item.id == page.focus,
+                    nudge = page.lockNudge, scale = scale,
                     modifier = Modifier
                         .animateItem(
                             fadeInSpec = null,
@@ -1006,7 +1019,32 @@ private fun StorageList(app: FoldcadeApp, page: StoragePage, live: Boolean, sing
                         .hostPress { dispatch(app.shell.touchStorageItem(item.id, screen)) },
                 )
             }
+            // Games' first look through the game folders can take a while after the RomM rows are in; until it is done
+            // the list says it is still looking, so it doesn't look finished with the player's own games missing.
+            if (looking) {
+                // It moves straight to its place under a row that just arrived, rather than gliding down over it.
+                item(key = LOOKING_KEY) { StillLooking(scale, Modifier.animateItem(fadeInSpec = null, placementSpec = null,
+                    fadeOutSpec = theme.motion.dissolve(theme.motion.durationFocus, scale))) }
+            }
         }
+    }
+}
+
+/** The quiet line under a list still being looked for: the tab's mark breathing as a busy tile's does, and the words. */
+@Composable
+private fun StillLooking(scale: Float, modifier: Modifier) {
+    val theme = LocalFoldTheme.current.theme
+    val motion = theme.motion
+    val breath = if (!motion.reduced(scale)) rememberInfiniteTransition(label = "looking").animateFloat(SHIMMER_LOW, 1f, motion.pulse(scale), label = "looking") else null
+    Row(
+        modifier.fillMaxWidth().height(LOOKING_HEIGHT).padding(horizontal = ROW_PAD),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+    ) {
+        Box(Modifier.size(FACT_ICON).graphicsLayer { alpha = breath?.value ?: 1f }, contentAlignment = Alignment.Center) {
+            SymbolIcon(StorageLookCopy.tabSymbol(StorageTab.Games), 1f, theme.focus)
+        }
+        BasicText(StorageLookCopy.lookingInFolders, style = storageStyle(theme.muted, theme.style.type.hint, theme), maxLines = 1)
     }
 }
 
@@ -1015,9 +1053,22 @@ private fun StorageList(app: FoldcadeApp, page: StoragePage, live: Boolean, sing
  * facts, with an exception in its colour; and its size, bold at the end, breathing while measured.
  */
 @Composable
-private fun StorageRow(app: FoldcadeApp, item: StorageItem, checked: Boolean, focused: Boolean, marks: Boolean, costLine: Boolean, scale: Float, modifier: Modifier) {
+private fun StorageRow(app: FoldcadeApp, item: StorageItem, checked: Boolean, focused: Boolean, marks: Boolean, costLine: Boolean, nudge: Int, scale: Float, modifier: Modifier) {
     val theme = LocalFoldTheme.current.theme
     val design = theme.style
+    // A on a locked row: its lock shakes, each time, as the hold's hint does for a hold let go too soon.
+    val shake = remember { Animatable(0f) }
+    var nudged by remember { mutableStateOf(nudge) }
+    LaunchedEffect(nudge) {
+        val fresh = nudge != nudged
+        nudged = nudge
+        if (!fresh || !focused || item.rowMark != StorageRowMark.Lock) return@LaunchedEffect
+        withContext(SteadyMenu) {
+            shake.snapTo(-design.motion.shakePx)
+            shake.animateTo(design.motion.shakePx, theme.motion.playful(theme.motion.durationShort, scale))
+            shake.animateTo(0f, theme.motion.playful(theme.motion.durationShort, scale))
+        }
+    }
     val lit = eased(if (focused) 1f else 0f, theme.motion.durationFocus, scale)
     val lift = bouncy(if (focused) 1f else 0f, scale)
     val rest = design.menu.labelRestAlpha
@@ -1037,7 +1088,8 @@ private fun StorageRow(app: FoldcadeApp, item: StorageItem, checked: Boolean, fo
                     // One quiet mark for every lock, a filled disc rather than the ring a check fills: this one can't be checked.
                     // Why is the subline's word, and A says it in full.
                     StorageRowMark.Lock -> Box(
-                        Modifier.fillMaxSize().clip(design.shape.control()).background(theme.onBackground.copy(alpha = design.menu.quickTileAlpha)),
+                        Modifier.fillMaxSize().graphicsLayer { translationX = shake.value }.clip(design.shape.control())
+                            .background(theme.onBackground.copy(alpha = design.menu.quickTileAlpha)),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (item.status?.attention == true) {
@@ -1057,7 +1109,9 @@ private fun StorageRow(app: FoldcadeApp, item: StorageItem, checked: Boolean, fo
                 .background(theme.onBackground.copy(alpha = design.menu.quickTileAlpha)),
             contentAlignment = Alignment.Center,
         ) { ItemArt(app, item, big = false, Modifier.fillMaxSize()) }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
+        // A row with no subline yet centres its name on the size beside it; when the subline arrives the name glides up.
+        Column(Modifier.weight(1f).animateContentSize(theme.motion.resize(theme.motion.durationFocus, scale)),
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
             BasicText(
                 item.name,
                 modifier = Modifier.graphicsLayer { alpha = rest + (1f - rest) * lit.value },
@@ -1066,8 +1120,7 @@ private fun StorageRow(app: FoldcadeApp, item: StorageItem, checked: Boolean, fo
                 overflow = TextOverflow.Ellipsis,
             )
             val facts = subline(item, theme)
-            // A download the catalog hasn't named yet keeps its subline's line, so the name holds still when it arrives.
-            if (facts.isNotEmpty() || !item.playedKnown) BasicText(facts, style = storageStyle(theme.muted, design.type.hint, theme), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (facts.isNotEmpty()) BasicText(facts, style = storageStyle(theme.muted, design.type.hint, theme), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         SizeText(item, design.type.menuRow, display = false, scale = scale)
     }
@@ -1277,6 +1330,8 @@ private const val ROW_MARK = 0.8f
 private const val ROW_SYMBOL = 0.62f
 private const val LOCK_FILL = 0.56f
 private const val SHIMMER_LOW = 0.35f
+private const val LOOKING_KEY = "storage:looking"
+private val LOOKING_HEIGHT = 44.dp
 
 /** The top screen keeps Saves' margins. */
 private val TOP_EDGE_H = 40.dp

@@ -35,13 +35,22 @@ val StorageItem.exception: StorageStatus? get() = status?.takeUnless { it == Sto
 /** One fact on the top screen, led by its symbol. */
 data class StorageFact(val symbol: String, val text: String)
 
-/** The focused item's facts: what it is, where it is, what it includes, and when it was last played. */
-fun storageFacts(item: StorageItem, lastPlayed: String?): List<StorageFact> = listOfNotNull(
-    (item.system ?: item.kind.label.takeIf { it.isNotEmpty() && it != item.name })?.let { StorageFact(StorageLookCopy.kindSymbol(item), it) },
-    StorageFact("folder", StorageLookCopy.where(item)).takeIf { item.art !is StorageArt.App || StorageVolume.SdCard in item.bytesByVolume },
+/**
+ * The focused item's facts: what it is, where it is, what it includes, and when it was last played. Where it is
+ * names the volume only while an SD card is in use ([sdInUse]); with everything internal, "Internal" on every card
+ * says nothing, so only a folder of its own shows. An app says nothing of its kind: every row on Apps is one.
+ */
+fun storageFacts(item: StorageItem, lastPlayed: String?, sdInUse: Boolean = false): List<StorageFact> = listOfNotNull(
+    (item.system ?: item.kind.label.takeIf { it.isNotEmpty() && it != item.name && item.kind != StorageKind.App })
+        ?.let { StorageFact(StorageLookCopy.kindSymbol(item), it) },
+    (if (sdInUse || StorageVolume.SdCard in item.bytesByVolume) StorageLookCopy.where(item) else item.folder)
+        ?.takeIf { item.art !is StorageArt.App || StorageVolume.SdCard in item.bytesByVolume }?.let { StorageFact("folder", it) },
     item.includes.takeIf { it.isNotEmpty() }?.let { StorageFact("add-to", StorageLookCopy.includes(it)) },
     lastPlayed?.takeIf { item.kind.tab != StorageTab.Foldcade && item.kind != StorageKind.App }?.let { StorageFact("clock", it) },
 )
+
+/** Whether anything measured lives on the SD card, so where each item is is worth saying. */
+val StoragePage.sdInUse: Boolean get() = measured.values.any { rows -> rows.any { StorageVolume.SdCard in it.bytesByVolume } }
 
 /** The strip's colours: one categorical colour per kind of thing, and neutral for the rest. */
 fun storageSegmentTint(kind: StorageSegmentKind): CollectionTint? = when (kind) {
@@ -132,6 +141,9 @@ object StorageLookCopy {
      */
     fun measuring(tab: StorageTab): String =
         if (tab == StorageTab.Saves) "Checking which saves are backed up…" else StorageCopy.measuring
+
+    /** The quiet line under a Games list whose first look through the game folders isn't done. */
+    const val lookingInFolders = "Looking in your game folders…"
 
     fun includes(parts: List<String>) = "Includes ${parts.joinToString(", ")}"
 

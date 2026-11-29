@@ -48,7 +48,15 @@ class StorageLookTest {
         )
         // An app's place is Android's to say; Foldcade's own files have no last play.
         assertEquals(listOf(StorageFact("android-games", "Android"), StorageFact("clock", "Played today")), storageFacts(app, "Played today"))
-        assertEquals(listOf(StorageFact("folder", "Internal")), storageFacts(cache, "Never played"))
+        // With nothing on an SD card, "Internal" on every card says nothing: only a folder of its own shows.
+        assertEquals(emptyList<StorageFact>(), storageFacts(cache, "Never played"))
+        assertEquals(listOf(StorageFact("folder", "Internal")), storageFacts(cache, "Never played", sdInUse = true))
+        val moved = cache.copy(folder = "moved-nds")
+        assertEquals(listOf(StorageFact("folder", "moved-nds")), storageFacts(moved, "Never played"))
+        assertEquals(listOf(StorageFact("folder", "Internal · moved-nds")), storageFacts(moved, "Never played", sdInUse = true))
+        // An app's card doesn't say "App": every row on Apps is one.
+        val plain = app.copy(kind = StorageKind.App, system = null)
+        assertTrue(storageFacts(plain, null).none { it.text == StorageKind.App.label })
     }
 
     @Test fun anAppNeverLaunchedSaysOnlyWhatItIs() {
@@ -229,6 +237,17 @@ class StorageLookTest {
         val deleted = page.copy(deleting = true).measure(StorageTab.Saves, listOf(b))
         assertNull(deleted.returnTo)
         assertEquals("b", deleted.copy(deleting = false).measure(StorageTab.Saves, listOf(a, b)).focus)
+    }
+
+    @Test fun aOnALockedRowNudgesItsLockEachTime() {
+        val open = item("a", StorageKind.Saves, StorageStatus.InUse, StorageCost.Saves).copy(lockCopy = StorageCopy.emulatorOpen("GBC.emu"))
+        val base = PickerModel(count = 0, rowsPerPage = 1).openStorage(StorageTab.Saves).let { it.copy(storage = it.storage!!.measure(StorageTab.Saves, listOf(open))) }
+        val once = reduce(base, Meaning.Activate).first
+        val twice = reduce(once, Meaning.Activate).first
+        // The same reason both times, but the lock shakes for each press.
+        assertEquals(once.storage!!.message, twice.storage!!.message)
+        assertEquals(1, once.storage!!.lockNudge)
+        assertEquals(2, twice.storage!!.lockNudge)
     }
 
     @Test fun aLockReasonGoesWhenTheRowUnlocks() {

@@ -135,6 +135,8 @@ data class StoragePage(
      * closed. Focus comes back to it when it returns, unless the player has moved on meanwhile.
      */
     val returnTo: String? = null,
+    /** Counts A on a locked row, so its lock can shake each time even when the reason it says is the same. */
+    val lockNudge: Int = 0,
 ) {
     val rows: List<StorageItem> get() = measured[tab].orEmpty()
     val checked: Set<String> get() = checks[tab].orEmpty()
@@ -448,7 +450,8 @@ fun applyStorage(model: PickerModel, current: StoragePage, meaning: Meaning, rep
             focused?.deletable == true -> model.copy(storage = page.check(page.checked + focused.id)) to null
             focused != null -> {
                 val saves = (focused.art as? StorageArt.Game)?.takeIf { focused.opensSaves }
-                model.copy(storage = page.copy(message = focused.lockedReason.takeIf { saves == null })) to
+                val reason = focused.lockedReason.takeIf { saves == null }
+                model.copy(storage = page.copy(message = reason, lockNudge = page.lockNudge + if (reason != null) 1 else 0)) to
                     saves?.let { Effect.OpenSaves(it.id) }
             }
             else -> model to null

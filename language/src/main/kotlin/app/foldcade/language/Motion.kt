@@ -135,6 +135,10 @@ open class MotionStyle(private val style: ThemeStyle = ThemeStyle()) {
     fun placement(base: Int, animatorScale: Float): FiniteAnimationSpec<androidx.compose.ui.unit.IntOffset> =
         tween(durationMillis = duration(base, animatorScale), easing = easingArrive)
 
+    /** [arrive] for something growing to a new size, as a row's title making room for the subline that arrives under it. */
+    fun resize(base: Int, animatorScale: Float): FiniteAnimationSpec<androidx.compose.ui.unit.IntSize> =
+        tween(durationMillis = duration(base, animatorScale), easing = easingArrive)
+
     /** [easingPlayful], or a plain [arrive] when Android removes animations, so nothing bounces then. */
     fun playful(base: Int, animatorScale: Float): FiniteAnimationSpec<Float> =
         if (reduced(animatorScale)) arrive(base, animatorScale) else spec(base, animatorScale, easingPlayful)
