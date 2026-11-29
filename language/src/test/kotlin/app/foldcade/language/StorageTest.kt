@@ -17,6 +17,7 @@ class StorageTest {
         assertEquals(listOf(DialogButton.StartWithoutIt, DialogButton.NotNow), missing.buttons)
         assertEquals("Start without it", dialogButtonLabel(missing.buttons.first()))
         assertEquals(DialogButton.NotNow, missing.buttons[missing.safeIndex])
+        assertEquals(DialogButton.NotNow, missing.buttons[missing.index])
 
         val player = storageSaveWrongPlayerDialog(HostScreen.Bottom, "melonDS")
         assertEquals("Your save is for melonDS", player.title)

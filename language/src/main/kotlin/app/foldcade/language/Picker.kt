@@ -705,6 +705,8 @@ fun storageSaveMissingDialog(screen: HostScreen): DialogState = storageSaveResto
     title = "No save on RomM",
     body = "RomM no longer has a save for this game.",
     buttons = listOf(DialogButton.StartWithoutIt, DialogButton.NotNow),
+    // Starting without it drops the restore for good, so it is never a reflex press.
+    index = 1,
 )
 
 fun storageSaveWrongPlayerDialog(screen: HostScreen, player: String): DialogState = storageSaveRestoreDialog(screen).copy(
