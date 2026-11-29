@@ -312,8 +312,11 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
     internal fun storageSaveRestore(route: GameRoute): StorageRestoreDue? =
         currentStorageSaveRestores().firstOrNull { it.matches(route) }
 
-    internal fun storageSaveRestorePending(game: app.foldcade.api.plugin.Game): Boolean =
-        currentStorageSaveRestores().any { homeGameId(game.backendId, game.remoteKey) in it.games }
+    /** The working files stay here when the player signs out or connects to a different server. */
+    internal fun storageSaveRestorePending(game: app.foldcade.api.plugin.Game): Boolean {
+        val id = homeGameId(game.backendId, game.remoteKey)
+        return storageSaveRestores().any { (_, due) -> id in due.games }
+    }
 
     private fun currentStorageSaveRestores(): Sequence<StorageRestoreDue> {
         val origin = rommOrigin() ?: return emptySequence()
@@ -334,6 +337,18 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         if (keys.isEmpty()) return false
         val edit = prefs.edit()
         keys.forEach(edit::remove)
+        check(edit.commit())
+        return true
+    }
+
+    /** Stop the launch prompt while keeping read-back suppressed until a save is placed. */
+    internal fun skipStorageSaveRestore(due: StorageRestoreDue): Boolean {
+        if (rommOrigin() != due.origin || due.withoutSync) return false
+        val keys = storageSaveRestores().filter { it.second == due }.map { it.first }.toList()
+        if (keys.isEmpty()) return false
+        val skipped = due.copy(withoutSync = true).encode()
+        val edit = prefs.edit()
+        keys.forEach { edit.putString(it, skipped) }
         check(edit.commit())
         return true
     }

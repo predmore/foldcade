@@ -200,6 +200,7 @@ enum class DialogButton {
     OpenPlayer,
     TryAgain,
     StartWithoutIt,
+    PlayWithoutSaveSync,
     ExportPlay,
     ImportPlay,
     PlayHistory,
@@ -266,6 +267,7 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.OpenPlayer -> openPlayerLabel(subject)
     DialogButton.TryAgain -> Copy.tryAgain
     DialogButton.StartWithoutIt -> "Start without it"
+    DialogButton.PlayWithoutSaveSync -> "Play without sync"
     DialogButton.ExportPlay -> PlayCopy.export
     DialogButton.ImportPlay -> PlayCopy.import
     DialogButton.PlayHistory -> PlayCopy.history
@@ -687,7 +689,7 @@ fun retroArchCoresFirstDialog(screen: HostScreen, systems: List<String>): Dialog
         holdsLaunch = false,
     )
 
-/** A restore due holds the launch until the save can be placed or its absence is confirmed. */
+/** A restore due holds the launch until the save is placed or the player decides how to continue. */
 fun storageSaveRestoreDialog(screen: HostScreen): DialogState = DialogState(
     kind = DialogKind.StorageSaveRestore,
     title = "Your save is on RomM",
@@ -710,6 +712,21 @@ fun storageSaveWrongPlayerDialog(screen: HostScreen, player: String): DialogStat
     body = "Switch this game back to $player to bring it back.",
     buttons = listOf(DialogButton.NotNow),
     safeIndex = 0,
+)
+
+fun storageSaveUnlinkedDialog(screen: HostScreen): DialogState = storageSaveRestoreDialog(screen).copy(
+    title = "This game lost its RomM link",
+    body = "Foldcade can’t find the game that kept this save. You can play on this device without syncing.",
+    buttons = listOf(DialogButton.PlayWithoutSaveSync, DialogButton.NotNow),
+)
+
+fun storageSaveCannotPlaceDialog(screen: HostScreen, canPlayWithoutSync: Boolean): DialogState = storageSaveRestoreDialog(screen).copy(
+    title = "Couldn’t put your save back",
+    body = if (canPlayWithoutSync) "Foldcade couldn’t put this save back. You can play on this device without syncing."
+        else "Foldcade couldn’t check which save to put back.",
+    buttons = if (canPlayWithoutSync) listOf(DialogButton.TryAgain, DialogButton.PlayWithoutSaveSync, DialogButton.NotNow)
+        else listOf(DialogButton.TryAgain, DialogButton.NotNow),
+    safeIndex = if (canPlayWithoutSync) 2 else 1,
 )
 
 fun saveNotPlacedDialog(title: String, screen: HostScreen, playAnyway: Boolean = false, needsEdenUser: Boolean = false, incompatible: Boolean = false): DialogState = DialogState(

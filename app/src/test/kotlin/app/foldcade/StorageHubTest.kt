@@ -310,6 +310,14 @@ class StorageHubTest {
         assertEquals(setOf("same:mario"), listedRommTiles(games, setOf("8")))
     }
 
+    @Test fun deletingAnOwnCopyRequiresItsRommMatchToStillBeListed() {
+        assertEquals(StorageStatus.ServerUnavailable.reason, storageLocalCopyRefusal(onRomm = true, stillOnRomm = null))
+        assertEquals(StorageCopy.gameChanged, storageLocalCopyRefusal(onRomm = true, stillOnRomm = false))
+        assertNull(storageLocalCopyRefusal(onRomm = true, stillOnRomm = true))
+        assertNull(storageLocalCopyRefusal(onRomm = false, stillOnRomm = false))
+        assertEquals(StorageCopy.gameChanged, storageLocalCopyRefusal(onRomm = false, stillOnRomm = true))
+    }
+
     @Test fun heldDeleteFailureStillInvalidatesTheWorkingSaveAndReportsFreedBytes() = runBlocking {
         var destinationInvalidated = false
         val result = finishStorageSaveRemoval(null, StorageRemoval.Removed(48)) { destinationInvalidated = true }

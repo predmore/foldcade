@@ -37,10 +37,7 @@ internal class ServerSaveFlow(
     suspend fun repair(owner: Game, player: Player, spots: List<SaveSpot>, origin: String,
         choice: RepairState.Placing, backedUpLiveHash: String?, beforeWrite: suspend () -> Unit) {
         val spot = spots.singleOrNull() ?: throw RepairFoldersUnavailable()
-        val placingPlayer = object : Player by player {
-            override fun canPlaceSave(slot: String, bytes: ByteArray) =
-                player.canPlaceSave(slot, bytes) && saves.canPlaceSave(listOf(spot), slot, bytes)
-        }
+        val placingPlayer = saves.playerForPlacement(player, listOf(spot))
         val placed = placeRommRepairSave(plugins.library(owner.backendId), owner, placingPlayer,
             choice.saveId, origin, choice.headHash, beforeWrite) { awaitLoad(player.saveFolderId(), true) }
         val selected = placed.singleOrNull()?.takeIf { it.slot == spot.slot } ?: throw SaveNotPlaced()
@@ -97,12 +94,7 @@ internal class ServerSaveFlow(
                 awaitLoad(key, true)
             }
         }
-        val placingPlayer = player?.let { original ->
-            object : Player by original {
-                override fun canPlaceSave(slot: String, bytes: ByteArray) =
-                    original.canPlaceSave(slot, bytes) && saves.canPlaceSave(spots, slot, bytes)
-            }
-        }
+        val placingPlayer = player?.let { saves.playerForPlacement(it, spots) }
         val placed = try {
             when {
                 due != null -> pickStorageSave(owner, due.origin, placingPlayer ?: throw SaveNotPlaced(), saveId, beforeCommit)

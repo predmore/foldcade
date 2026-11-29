@@ -244,6 +244,69 @@ class RommLibraryTest {
         }.isFailure)
     }
 
+    @Test fun aStorageHeadWithNoUsableHashOrDestinationIsNeverConfirmed() = runBlocking {
+        val ops = ScriptedOps()
+        val h = harness(ops)
+        val game = Game("romm", "1234", "nintendo-3ds", Availability.Cached, "Mario")
+        val player = NamedPlayer("player")
+        val bytes = "save".toByteArray()
+        val hash = app.foldcade.romm.rommSaveHash(bytes)!!
+        val head = app.foldcade.romm.RommSave(1, 1234L, "save.sav", "title", player.id, hash,
+            java.time.Instant.ofEpochMilli(100), bytes.size.toLong(), null, emptyList(), null)
+        val slot = h.wiring.data.slotFile(1234L, "title")
+        Files.createDirectories(slot.parent)
+        ops.onConfirmSaveDownloaded = { _, _, _ -> error("Nothing was placed") }
+        for (badHash in listOf(null, "not-a-hash")) {
+            ops.onListSaves = { _, _ -> listOf(head.copy(contentHash = badHash)) }
+            assertEquals(PluginException.SaveFormatMismatch::class.java, runCatching {
+                h.library.restoreStorageSave(game, h.wiring.origin, player, "title") { error("Unverified bytes") }
+            }.exceptionOrNull()?.javaClass)
+        }
+        ops.onListSaves = { _, _ -> listOf(head) }
+        ops.onDownloadSave = { _, _, _ -> throw app.foldcade.romm.RommResponseException("The download hash is wrong") }
+        assertEquals(PluginException.SaveFormatMismatch::class.java, runCatching {
+            h.library.restoreStorageSave(game, h.wiring.origin, player, "title") { error("Unverified bytes") }
+        }.exceptionOrNull()?.javaClass)
+        ops.onDownloadSave = { _, _, path -> Files.write(path, bytes) }
+        val unmapped = object : Player by player {
+            override fun canPlaceSave(slot: String, bytes: ByteArray) = false
+        }
+        assertEquals(PluginException.SaveFormatMismatch::class.java, runCatching {
+            h.library.restoreStorageSave(game, h.wiring.origin, unmapped, "title") { error("Unmapped save") }
+        }.exceptionOrNull()?.javaClass)
+        assertEquals(RommStorageRestore.NotPlaced, h.library.restoreStorageSave(game, h.wiring.origin, player, "title") { false })
+        assertFalse(Files.exists(slot))
+        assertTrue(h.wiring.data.ledger(1234L).slots().isEmpty())
+    }
+
+    @Test fun storageOnlyConfirmsListedCopiesThatStillExistOnRomm() = runBlocking {
+        val ops = ScriptedOps()
+        val listed = rom("3ds", 3)
+        val key = listed.id.toString()
+        ops.onPlatforms = { listOf(platform(3, "3ds")) }
+        ops.onRoms = { page(listed) }
+        val h = harness(ops)
+        try {
+            h.library.listPlatforms()
+            h.library.listGames("3ds", GameQuery())
+            assertEquals(setOf(key), h.library.storageListedKeys())
+            assertNull(h.library.storageConfirmedKeys(setOf(key)))
+
+            h.library.connect()
+            ops.onRom = { id -> assertEquals(listed.id, id); listed }
+            assertEquals(setOf(key), h.library.storageConfirmedKeys(setOf(key, "999")))
+            ops.onRom = { throw RommUnavailable("offline after the last scan") }
+            assertNull(h.library.storageConfirmedKeys(setOf(key)))
+            ops.onRom = { throw app.foldcade.romm.RommHttpException(404, "") }
+            assertEquals(emptySet<String>(), h.library.storageConfirmedKeys(setOf(key)))
+            assertEquals(setOf(key), h.library.storageListedKeys())
+        } finally {
+            h.library.disconnect()
+            h.wiring.cacheRoot.toFile().deleteRecursively()
+            h.wiring.dataRoot.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun anExplicitStorageChoiceRefusesAnotherOriginBeforeSyncOrPromotion() = runBlocking {
         val ops = ScriptedOps()
         val h = harness(ops)

@@ -40,6 +40,7 @@ import app.foldcade.romm.RommException
 import app.foldcade.romm.RommHttpException
 import app.foldcade.romm.RommProtocolMismatch
 import app.foldcade.romm.RommProtocolUnreadable
+import app.foldcade.romm.RommResponseException
 import app.foldcade.romm.RommUnsupportedServer
 import app.foldcade.romm.SaveSyncReport
 import app.foldcade.romm.copySaveToTrash
@@ -109,13 +110,16 @@ data class RommStorageSlot(
     val slot: String, val hash: String, val bytes: Long, val emulator: String?, val onRomm: Boolean, val file: Path? = null,
 )
 
-enum class RommStorageRestore { Restored, NoHead }
+enum class RommStorageRestore { Restored, NoHead, NotPlaced }
 
 suspend fun LibraryBackend.rommStorageDownloads(): List<RommStorageDownload> =
     (this as? RommLibrary)?.storageDownloads().orEmpty()
 
 suspend fun LibraryBackend.rommStorageListedKeys(): Set<String> =
     (this as? RommLibrary)?.storageListedKeys().orEmpty()
+
+suspend fun LibraryBackend.rommStorageConfirmedKeys(keys: Set<String>): Set<String>? =
+    (this as? RommLibrary)?.storageConfirmedKeys(keys)
 
 suspend fun LibraryBackend.removeRommStorageDownload(download: RommStorageDownload) {
     (this as? RommLibrary ?: throw PluginException.Unavailable("RomM is unavailable."))
@@ -627,6 +631,30 @@ internal class RommLibrary internal constructor(
     suspend fun storageListedKeys(): Set<String> =
         gate.peek()?.let { gate.restoreCatalog(it).listedKeys() }.orEmpty()
 
+    /** A cached list names candidates, but each copy must still exist when Storage deletes a local ROM. */
+    suspend fun storageConfirmedKeys(keys: Set<String>): Set<String>? {
+        if (!rommCatalogLive(this) || !refreshLock.tryLock()) return null
+        try {
+            return gate.call { wiring, ops ->
+                val listed = gate.catalog(wiring).listedKeys()
+                val confirmed = keys.intersect(listed).filterTo(HashSet()) { key ->
+                    val id = key.toLongOrNull()?.takeIf { it > 0 } ?: return@filterTo false
+                    try {
+                        ops.rom(id).id == id
+                    } catch (missing: RommHttpException) {
+                        if (missing.status != 404) throw missing
+                        false
+                    }
+                }
+                confirmed.takeIf { rommCatalogLive(this) && gate.peek() === wiring }
+            }
+        } catch (_: PluginException) {
+            return null
+        } finally {
+            refreshLock.unlock()
+        }
+    }
+
     /** List the current server's folders, including downloads the latest catalog no longer names. */
     suspend fun storageDownloads(): List<RommStorageDownload> {
         val wiring = gate.peek() ?: return emptyList()
@@ -1034,21 +1062,27 @@ internal class RommLibrary internal constructor(
                     .maxWithOrNull(compareBy<app.foldcade.romm.RommSave> { it.updatedAt }.thenBy { it.id })
                     ?: return@call RommStorageRestore.NoHead
                 val hash = head.contentHash?.lowercase()?.takeIf { it.matches(Regex("[0-9a-f]{32}")) }
-                    ?: throw RommRepairNeedsSync()
+                    ?: throw PluginException.SaveFormatMismatch()
                 val selection = SaveSelection(wiring.data.romSaves(romId))
                 val current = wiring.data.slotFile(romId, slot)
                 if (!storageSavePath(wiring.data, current) || !storageSavePath(wiring.data, selection.staged)) throw RommRepairNeedsSync()
-                ops.downloadSave(head, device, selection.staged)
-                withContext(Dispatchers.IO) {
+                try {
+                    ops.downloadSave(head, device, selection.staged)
+                } catch (_: RommResponseException) {
+                    throw PluginException.SaveFormatMismatch()
+                }
+                val placed = withContext(Dispatchers.IO) {
                     val bytes = Files.readAllBytes(selection.staged)
                     if (bytes.size.toLong() != head.sizeBytes || app.foldcade.romm.rommSaveHash(bytes) != hash ||
                         !player.canPlaceSave(slot, bytes)) throw PluginException.SaveFormatMismatch()
                     val raw = md5Hex(bytes)
                     val saved = PlacedSave(slot, wiring.contentUris.uriFor(selection.staged), raw)
-                    if (!place(saved)) throw PluginException.Unavailable("The save could not be placed")
+                    if (!place(saved)) return@withContext false
                     selection.begin(slot, player.id, raw, hash, current.takeIf { Files.isRegularFile(it) }?.let(::md5File))
                     selection.finish(wiring.data, romId)
+                    true
                 }
+                if (!placed) return@call RommStorageRestore.NotPlaced
                 ops.confirmSaveDownloaded(head.id, device, hash)
                 RommStorageRestore.Restored
             }

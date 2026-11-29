@@ -15,6 +15,7 @@ import app.foldcade.language.homeGameId
 import app.foldcade.localfolder.LocalFolderBackend
 import app.foldcade.plugins.romm.RommStorageDownload
 import app.foldcade.plugins.romm.clearRommInterruptedDownload
+import app.foldcade.plugins.romm.rommStorageConfirmedKeys
 import app.foldcade.plugins.romm.rommStorageDownloads
 import app.foldcade.plugins.romm.rommStorageEstimate
 import app.foldcade.plugins.romm.rommStorageListedKeys
@@ -256,15 +257,25 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
             },
         ).measured(documents.groupingBy { it.volume }.fold(0L) { total, doc -> total + (doc.size ?: 0) }, measured)
         return StorageTarget(row) {
-            val listed = romm?.rommStorageListedKeys().orEmpty()
+            val listed = if (onRomm) {
+                val linked = withContext(Dispatchers.Main.immediate) {
+                    val tile = shell.tileOf(game.id)
+                    shell.storageGames().filter {
+                        it.backendId == RommCredentials.PLUGIN_ID && shell.tileOf(homeGameId(it.backendId, it.remoteKey)) == tile
+                    }.mapTo(HashSet(), Game::remoteKey)
+                }
+                romm?.rommStorageConfirmedKeys(linked)
+            } else romm?.rommStorageListedKeys().orEmpty()
             val refusal = withContext(Dispatchers.Main.immediate) {
                 val current = shell.storageGames()
                 val tile = shell.tileOf(game.id)
-                val stillOnRomm = tile in listedRommTiles(current.map { it to shell.tileOf(homeGameId(it.backendId, it.remoteKey)) }, listed)
+                val stillOnRomm = listed?.let {
+                    tile in listedRommTiles(current.map { it to shell.tileOf(homeGameId(it.backendId, it.remoteKey)) }, it)
+                }
                 shell.storageGameLock(tile)?.reason ?: when {
                     app.launchWork.active || app.launchWork.waitingToLight -> StorageCopy.inUse
-                    onRomm != stillOnRomm || current.none { it.backendId == game.game.backendId && it.remoteKey == game.game.remoteKey } -> StorageCopy.gameChanged
-                    else -> null
+                    current.none { it.backendId == game.game.backendId && it.remoteKey == game.game.remoteKey } -> StorageCopy.gameChanged
+                    else -> storageLocalCopyRefusal(onRomm, stillOnRomm)
                 }
             }
             if (refusal != null) return@StorageTarget StorageRemoval.Refused(refusal)
@@ -374,6 +385,13 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
             if (failed) StorageRemoval.Refused(StorageCopy.inUse, freed) else StorageRemoval.Removed(freed)
         }
     }
+}
+
+/** Null membership means the cached RomM copy could not be checked against a live listing. */
+internal fun storageLocalCopyRefusal(onRomm: Boolean, stillOnRomm: Boolean?): String? = when {
+    onRomm && stillOnRomm == null -> StorageStatus.ServerUnavailable.reason
+    onRomm != stillOnRomm -> StorageCopy.gameChanged
+    else -> null
 }
 
 /** Saves waits for startup save preparation. The other tabs have their own data sources. */

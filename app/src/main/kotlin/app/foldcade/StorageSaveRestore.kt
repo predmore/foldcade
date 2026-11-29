@@ -15,13 +15,15 @@ internal data class StorageRestoreDue(
     val playerId: String,
     val slot: String,
     val playerName: String? = null,
+    val withoutSync: Boolean = false,
 ) {
     fun matches(route: GameRoute): Boolean = route.storageGameIds().any { it in games }
     fun owns(game: Game): Boolean = homeGameId(game.backendId, game.remoteKey) == ownerId
 
     fun encode(): String = JSONObject()
         .put("owner", ownerId).put("games", JSONArray(games.toList()))
-        .put("origin", origin).put("player", playerId).put("slot", slot).put("playerName", playerName).toString()
+        .put("origin", origin).put("player", playerId).put("slot", slot).put("playerName", playerName)
+        .put("withoutSync", withoutSync).toString()
 
     companion object {
         fun forRoute(route: GameRoute, origin: String, player: Player, slot: String, aliases: Set<String> = emptySet()) =
@@ -32,14 +34,22 @@ internal data class StorageRestoreDue(
             val games = row.getJSONArray("games")
             StorageRestoreDue(row.getString("owner"), (0 until games.length()).map(games::getString).toSet(),
                 row.getString("origin"), row.getString("player"), row.getString("slot"),
-                row.optString("playerName").takeIf { it.isNotBlank() })
+                row.optString("playerName").takeIf { it.isNotBlank() }, row.optBoolean("withoutSync"))
         }
     }
 }
 
-/** Only an explicit answer to the missing-head dialog can abandon a restore. */
-internal fun SessionStore.answerMissingStorageSave(due: StorageRestoreDue, button: DialogButton): Boolean =
-    button == DialogButton.StartWithoutIt && rommOrigin() == due.origin && clearStorageSaveRestore(due)
+/** A player can leave the restore prompt without ever sending leftover bytes as progress. */
+internal fun SessionStore.answerStorageSaveRestore(problem: StorageRestoreProblem, button: DialogButton): Boolean {
+    return when (problem) {
+        is StorageRestoreProblem.NoHead -> button == DialogButton.StartWithoutIt &&
+            rommOrigin() == problem.due.origin && clearStorageSaveRestore(problem.due)
+        is StorageRestoreProblem.MissingOwner -> button == DialogButton.PlayWithoutSaveSync && skipStorageSaveRestore(problem.due)
+        is StorageRestoreProblem.CannotPlace -> button == DialogButton.PlayWithoutSaveSync &&
+            problem.due?.let(::skipStorageSaveRestore) == true
+        else -> false
+    }
+}
 
 internal fun GameRoute.storageGameIds(): Set<String> =
     (listOf(play, saves) + servers).mapTo(linkedSetOf(tileId)) { homeGameId(it.backendId, it.remoteKey) }

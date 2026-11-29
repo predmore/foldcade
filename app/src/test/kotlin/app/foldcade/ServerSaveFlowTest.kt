@@ -2,6 +2,7 @@ package app.foldcade
 
 import app.foldcade.api.plugin.*
 import app.foldcade.host.PluginHost
+import app.foldcade.language.DialogButton
 import app.foldcade.language.SaveDestination
 import app.foldcade.language.SavePickerTarget
 import java.nio.file.Files
@@ -147,8 +148,9 @@ class ServerSaveFlowTest {
         assertEquals(due, store.storageSaveRestore(request.route))
         assertEquals("remaining working copy", docs.current?.decodeToString())
 
+        assertTrue(store.answerStorageSaveRestore(StorageRestoreProblem.CannotPlace(due), DialogButton.PlayWithoutSaveSync))
         docs.readable = true
-        onCommit = { assertEquals(due, store.storageSaveRestore(request.route)) }
+        onCommit = { assertEquals(due.copy(withoutSync = true), store.storageSaveRestore(request.route)) }
         flow.perform(request, "chosen-id")
         assertNull(store.storageSaveRestore(request.route))
         assertTrue(library.observed.isEmpty())

@@ -69,6 +69,12 @@ internal data class SaveSpot(
     val missingFilter: Boolean get() = requiresFilter && filter == null
 }
 
+/** Check the actual destination before allowing a library to make this save its head. */
+internal fun PlayerSaves.playerForPlacement(player: Player, spots: List<SaveSpot>): Player = object : Player by player {
+    override fun canPlaceSave(slot: String, bytes: ByteArray): Boolean =
+        player.canPlaceSave(slot, bytes) && this@playerForPlacement.canPlaceSave(spots, slot, bytes)
+}
+
 internal data class StagedSaveCopy(val game: Game, val playerKey: String, val playerId: String, val slot: ObservedSlot, val origin: String?)
 
 /**
@@ -758,6 +764,7 @@ internal class PlayerSaves(
     /** Pure format check before a server save becomes this player's slot head. */
     fun canPlaceSave(spots: List<SaveSpot>, slot: String, bytes: ByteArray): Boolean {
         val spot = spots.singleOrNull { it.slot == slot } ?: return false
+        if (spot.missingFilter) return false
         return if (spot.folders.isNotEmpty() || spot.search != null) incomingFolderEntries(spot, bytes) != null else true
     }
 
