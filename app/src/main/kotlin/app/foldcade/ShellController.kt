@@ -534,20 +534,6 @@ class ShellController(
                 commitHome(catalog = true)
                 if (next.libraryGrid) next else withShelf(next)
             } else next
-            // A session's or a move's hold lives on Play activity, which has no menu: the page changing cancels it.
-            // A folder's Remove lives on its Settings page: the page moving cancels it.
-            val settingsHold = current.deleteHold?.row is Row.ForgetFolder
-            val storageHold = current.deleteHold?.row as? Row.StorageDelete
-            val holdMoved = if (storageHold != null) {
-                val before = current.storage
-                val after = next.storage
-                after == null || before == null || after.tab != before.tab || after.focus != before.focus ||
-                    after.checked != before.checked || after.screen != before.screen || app.foldcade.language.storageCovered(next) ||
-                    after.rows.filter { it.id in storageHold.ids } != before.rows.filter { it.id in storageHold.ids }
-            } else if (current.deleteHold?.row in pageHolds) next.playActivity != current.playActivity
-                else if (settingsHold) next.settings != current.settings
-                else next.panel == null || next.panel != current.panel
-            val canceled = current.deleteHold != null && (holdMoved || next.dialog != null || (!settingsHold && next.settings != null) || next.connectOpen)
             val previewed = if (shelfPreview > 0 || current.playerSaves.any { it.playerId.startsWith("preview.") }) ShelfPreview.apply(prepared, shelfPreview) else prepared
             // Home's emulators go in before the pages settle, so Set up saves re-ranks the moment they change.
             val stable = app.foldcade.language.retainSaveSetup(current,
@@ -556,6 +542,21 @@ class ShellController(
                 // Off the dark screen, and off one a game holds.
                 .onShownScreens { store.session.pageAvailable(it.panel()) }
                 .let(::withPlayCalendar)
+            // A session's or a move's hold lives on Play activity, which has no menu: the page changing cancels it.
+            // A folder's Remove lives on its Settings page: the page moving cancels it.
+            val settingsHold = current.deleteHold?.row is Row.ForgetFolder
+            val storageHold = current.deleteHold?.row as? Row.StorageDelete
+            val holdMoved = if (storageHold != null) {
+                val before = current.storage
+                // The page as it will show: moved off a dark screen, or one a game holds, the hold is on a screen that changed.
+                val after = stable.storage
+                after == null || before == null || after.tab != before.tab || after.focus != before.focus ||
+                    after.checked != before.checked || after.screen != before.screen || app.foldcade.language.storageCovered(next) ||
+                    after.rows.filter { it.id in storageHold.ids } != before.rows.filter { it.id in storageHold.ids }
+            } else if (current.deleteHold?.row in pageHolds) next.playActivity != current.playActivity
+                else if (settingsHold) next.settings != current.settings
+                else next.panel == null || next.panel != current.panel
+            val canceled = current.deleteHold != null && (holdMoved || next.dialog != null || (!settingsHold && next.settings != null) || next.connectOpen)
             undo = when {
                 stable.panel == null -> undo?.resume(nowMillis())
                 stable.panel?.let { Row.Undo in panelRows(it, stable) } == true -> undo?.pause(nowMillis())
@@ -602,14 +603,33 @@ class ShellController(
         model = model.copy(storageInternal = capacity)
     }
 
+    /**
+     * How many of Storage's windows are still waiting, unseen, for Android's bars to go on a cold start. Until they
+     * show, nothing the player can't see may be checked, moved to or held.
+     */
+    @Volatile internal var storageVeiled = 0
+
+    private val storageHidden: Boolean get() = model.storage != null && storageVeiled > 0
+
     fun touchStorageTab(tab: StorageTab) {
-        if (model.storage != null && !app.foldcade.language.storageCovered(model) && model.deleteHold == null)
+        if (model.storage != null && !storageHidden && !app.foldcade.language.storageCovered(model) && model.deleteHold == null)
             updateStorage { it.selectTab(tab) }
+    }
+
+    /**
+     * Focus moves to a row a touch scroll left in sight, without checking it, so X never arms a delete for a row
+     * the player has scrolled away from.
+     */
+    fun focusStorageRow(id: String) {
+        val page = model.storage ?: return
+        if (page.focus == id || page.deleting || storageHidden || app.foldcade.language.storageCovered(model) ||
+            model.deleteHold != null || page.rows.none { it.id == id }) return
+        updateStorage { it.copy(focus = id, returnTo = null, message = null) }
     }
 
     fun touchStorageItem(id: String, screen: HostScreen): Effect? {
         val page = model.storage ?: return null
-        if (page.deleting || app.foldcade.language.storageCovered(model) || model.deleteHold != null || page.rows.none { it.id == id }) return null
+        if (page.deleting || storageHidden || app.foldcade.language.storageCovered(model) || model.deleteHold != null || page.rows.none { it.id == id }) return null
         updateStorage { it.copy(focus = id, message = null, returnTo = null) }
         return touchStorage(Meaning.Activate, screen)
     }
@@ -621,7 +641,7 @@ class ShellController(
     fun touchStorageDelete(down: Boolean, screen: HostScreen, canceled: Boolean = false): Effect? {
         val window = inputWindow(screen)
         if (down) {
-            if (model.storage == null || model.savePicker != null || model.saveFix != null || model.dialog != null || model.deleteHold != null) return null
+            if (model.storage == null || storageHidden || model.savePicker != null || model.saveFix != null || model.dialog != null || model.deleteHold != null) return null
             val effect = reduce(model, Meaning.ActivateBottom, screen).second as? Effect.DeleteStorage ?: return null
             startStorageHold(effect.ids, window, touch = true)
         } else if (model.deleteHold?.let { it.touch && it.inputWindow == window } == true) {
@@ -1256,6 +1276,8 @@ class ShellController(
 
     fun onMeaning(meaning: Meaning, screen: HostScreen, repeatCount: Int = 0, inputWindow: String = inputWindow(screen)): Effect? {
         if (model.folderGuide != null) return null
+        // Storage still waiting, unseen, on a cold start takes no keys: nothing is done to rows the player can't see.
+        if (storageHidden && model.deleteHold == null) return null
         if (swallowsHomeReturnRepeat(repeatCount)) return null
         landHomeReturn()
         if (ignoreReturnRepeats && repeatCount > 0) return null

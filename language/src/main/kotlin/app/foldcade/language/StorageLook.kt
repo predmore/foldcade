@@ -142,6 +142,9 @@ object StorageLookCopy {
     fun measuring(tab: StorageTab): String =
         if (tab == StorageTab.Saves) "Checking which saves are backed up…" else StorageCopy.measuring
 
+    /** What TalkBack says of a row's check. */
+    fun checkState(checked: Boolean) = if (checked) "Checked" else "Not checked"
+
     /** The quiet line under a Games list whose first look through the game folders isn't done. */
     const val lookingInFolders = "Looking in your game folders…"
 

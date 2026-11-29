@@ -233,7 +233,8 @@ data class StorageBasket(val items: List<StorageItem>) {
         .entries.sortedBy { it.key != StorageCost.OnlyCopy }.map { (cost, count) ->
         cost to when (cost) {
             StorageCost.RommGame -> if (count > 1) StorageCopy.rommGames(count) else cost.line
-            StorageCost.OwnCopy -> if (count > 1) StorageCopy.ownCopies(count) else cost.line
+            // In a basket "checked one at a time" no longer helps: it says how many are the player's own, as only copies do.
+            StorageCost.OwnCopy -> StorageCopy.ownCopies(count)
             StorageCost.OnlyCopy -> StorageCopy.onlyCopies(count)
             StorageCost.Saves -> StorageCopy.basketSaves
             else -> cost.line
@@ -392,7 +393,8 @@ object StorageCopy {
     fun basket(count: Int, bytes: Long) = "$count to delete · ${size(bytes)}"
     fun more(count: Int) = "and $count more"
     fun rommGames(count: Int) = "RomM keeps $count games. They download again over Wi-Fi."
-    fun ownCopies(count: Int) = "$count are your own files. RomM has these games too."
+    fun ownCopies(count: Int) = if (count == 1) "1 is your own file. RomM has this game too."
+        else "$count are your own files. RomM has these games too."
     fun onlyCopies(count: Int) = if (count == 1) "1 has no other copy and is removed for good."
         else "$count have no other copy and are removed for good."
     fun basketOnlyCopies(count: Int) = if (count == 1) "1 is the only copy" else "$count are the only copy"

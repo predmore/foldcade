@@ -1154,7 +1154,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         foldcade.shell.inputFocus(inputWindow, hasFocus)
-        if (hasFocus) hideSystemBars()
+        if (hasFocus) {
+            hideSystemBars()
+            app.foldcade.ui.noteWindowFocus()
+        }
     }
 
     /** True while this screen is Android's focused display. Each screen's window has focus of its own. */

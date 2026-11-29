@@ -447,7 +447,7 @@ fun PanelHost(activity: FoldcadeHomeActivity, displays: Displays) {
             val storage = presence(model.storage, motion.durationIsland, scale)
             storage.shown?.let { shown ->
                 // Storage is opaque: taps on it never reach the Home grid under it, even where it has no control of its own.
-                val settled = barsSettled(scale)
+                val settled = barsSettled(app.shell, scale)
                 val ground = LocalFoldTheme.current.theme.background.copy(alpha = 1f)
                 // While it waits for the bars, only its own ground shows: neither Home under it nor a half-settled page.
                 Box(Modifier.fillMaxSize().blocksTouch().rise { storage.progress.value }.drawBehind { if (settled.value < 1f) drawRect(ground) }) {
@@ -5693,9 +5693,10 @@ private fun selectionFeedback(refusals: Int): Modifier {
  * Home, or beside another app on one screen, shows it at once; [BAR_WAIT_MS] caps the wait regardless.
  */
 @Composable
-private fun barsSettled(scale: Float): State<Float> {
+private fun barsSettled(shell: app.foldcade.ShellController, scale: Float): State<Float> {
     val motion = LocalFoldTheme.current.theme.motion
     // Either screen's window taking focus is when Android hides the bars on both, so both screens wait on it together.
+    // The activity notes it too, so the first visit to Storage after Home has shown is never kept waiting.
     if (LocalWindowInfo.current.isWindowFocused) SideEffect { windowFocusSeen.value = true }
     val focused = windowFocusSeen.value
     val initially = remember { focused }
@@ -5707,10 +5708,20 @@ private fun barsSettled(scale: Float): State<Float> {
         settled = true
     }
     LaunchedEffect(Unit) { delay(BAR_WAIT_MS); settled = true }
+    // While this window waits unseen, Storage takes no keys or taps.
+    androidx.compose.runtime.DisposableEffect(settled) {
+        if (settled) onDispose { } else {
+            shell.storageVeiled += 1
+            onDispose { shell.storageVeiled -= 1 }
+        }
+    }
     return motionState(if (settled) 1f else 0f, motion.arrive(motion.durationFocus, scale), snap = initially)
 }
 
 /** Whether a Foldcade window has had focus in this process, which is when Android's bars went. */
 private val windowFocusSeen = mutableStateOf(false)
+
+/** A Foldcade window took focus: Android hides the bars now, so Storage opened from here on shows at once. */
+internal fun noteWindowFocus() { windowFocusSeen.value = true }
 private const val BAR_HIDE_MS = 250L
 private const val BAR_WAIT_MS = 2_500L

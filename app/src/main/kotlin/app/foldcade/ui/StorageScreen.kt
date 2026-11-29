@@ -1,5 +1,9 @@
 package app.foldcade.ui
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.lazy.itemsIndexed
 import app.foldcade.language.sdInUse
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
@@ -143,7 +147,8 @@ internal fun StorageTop(app: FoldcadeApp, page: StoragePage, holding: Boolean, p
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 // Without usage access the bottom shows only the ask, so the top doesn't describe an app the list hides.
                 val item = page.focused.takeUnless { page.appsHidden }
-                val basket = storageBasket(page, holding)
+                // Built once per page or hold change, not on each frame the hold's progress moves.
+                val basket = remember(page, holding) { storageBasket(page, holding) }
                 // Over the item, the basket rises while X is held; the item settles back under it.
                 val full = presence(basket.takeIf { holding && it.items.isNotEmpty() }, theme.motion.durationFocus, scale)
                 // The item and the basket never show together: the item settles away in the first half, the basket rises in
@@ -168,7 +173,7 @@ internal fun StorageTop(app: FoldcadeApp, page: StoragePage, holding: Boolean, p
                     }
                 }
             }
-            val line = storageBasket(page).takeIf { it.items.isNotEmpty() && !holding }
+            val line = remember(page, holding) { storageBasket(page).takeIf { it.items.isNotEmpty() && !holding } }
             val lineShown = presence(line, theme.motion.durationFocus, scale)
             Box(Modifier.collapsing { 1f - lineShown.progress.value }.graphicsLayer { alpha = lineShown.progress.value }) {
                 lineShown.shown?.let { BasketLine(it, Modifier.padding(top = 14.dp)) }
@@ -845,11 +850,14 @@ internal fun StorageBottom(app: FoldcadeApp, page: StoragePage, single: Boolean,
                     key = { it.tab },
                 ) { shown ->
                     when {
-                        shown.tab == StorageTab.Apps && shown.usageAccessMissing ->
+                        shown.tab == StorageTab.Apps && shown.usageAccessMissing -> {
+                            // Only while Apps is still asking: the card sliding away after L2 or R2 must not act on the tab that came in.
+                            val ask = { if (shell.model.storage?.let { it.tab == StorageTab.Apps && it.usageAccessMissing } == true) press(Meaning.Activate) }
                             CardNote(StorageLookCopy.tabSymbol(StorageTab.Apps), StorageCopy.usage, pulse = false, scale = scale,
-                                modifier = Modifier.hostPress { press(Meaning.Activate) }) {
-                                CardButton(app, StorageCopy.allow, scale) { press(Meaning.Activate) }
+                                modifier = Modifier.hostPress { ask() }) {
+                                CardButton(app, StorageCopy.allow, scale) { ask() }
                             }
+                        }
                         // Waiting breathes as a busy tile's mark does, in the focus colour, so a long wait never looks stuck.
                         shown.rows.isEmpty() && shown.measuring -> CardNote(StorageLookCopy.tabSymbol(shown.tab), StorageLookCopy.measuring(shown.tab), pulse = true, scale = scale, busy = true)
                         shown.rows.isEmpty() -> CardNote(StorageLookCopy.tabSymbol(shown.tab), StorageCopy.empty(shown.tab), pulse = false, scale = scale)
@@ -859,7 +867,8 @@ internal fun StorageBottom(app: FoldcadeApp, page: StoragePage, single: Boolean,
                 // With one screen there is no top to explain the hold, so the basket rises over the list while X is
                 // held. It stays inside the card, under the strip, so the strip stays in sight and drains with the hold.
                 val holdingHere = single && model.deleteHold?.row is app.foldcade.language.Row.StorageDelete
-                val full = presence(storageBasket(page, holdingHere).takeIf { holdingHere && it.items.isNotEmpty() }, theme.motion.durationFocus, scale)
+                val held = remember(page, holdingHere) { storageBasket(page, holdingHere).takeIf { holdingHere && it.items.isNotEmpty() } }
+                val full = presence(held, theme.motion.durationFocus, scale)
                 full.shown?.let { shown ->
                     Box(Modifier.fillMaxSize().background(theme.background.copy(alpha = design.saves.backdropDim * full.progress.value)).padding(BASKET_INSET),
                         contentAlignment = Alignment.Center) {
@@ -899,7 +908,8 @@ private fun Hints(app: FoldcadeApp, page: StoragePage, screen: HostScreen, scale
         horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        storageHints(page, model.faceMap).forEach { hint ->
+        val hints = remember(page, model.faceMap) { storageHints(page, model.faceMap) }
+        hints.forEach { hint ->
             val modifier = when (hint.key) {
                 hold -> Modifier
                     .graphicsLayer { translationX = shake.value }
@@ -994,6 +1004,22 @@ private fun StorageList(app: FoldcadeApp, page: StoragePage, live: Boolean, sing
         val edges = remember { ListEdges() }
         edges.top = glideTop
         edges.bottom = glideBottom
+        // A touch scroll that leaves the focused row out of sight moves focus to the nearest row still whole, so X never
+        // arms a delete for a row the player can't see. Keys scroll to keep focus in sight, so after them it stays put.
+        val shownRows by androidx.compose.runtime.rememberUpdatedState(rows)
+        val shownFocus by androidx.compose.runtime.rememberUpdatedState(page.focus)
+        LaunchedEffect(state, live) {
+            if (!live) return@LaunchedEffect
+            var scrolling = false
+            snapshotFlow { state.isScrollInProgress }.collect { now ->
+                if (scrolling && !now) {
+                    val whole = wholeIndices(state, padPx).filter { it < shownRows.size }
+                    val at = shownRows.indexOfFirst { it.id == shownFocus }
+                    if (whole.isNotEmpty() && at >= 0 && at !in whole) whole.minByOrNull { kotlin.math.abs(it - at) }?.let { app.shell.focusStorageRow(shownRows[it].id) }
+                }
+                scrolling = now
+            }
+        }
         LazyColumn(
             Modifier
                 .fillMaxWidth()
@@ -1005,7 +1031,7 @@ private fun StorageList(app: FoldcadeApp, page: StoragePage, live: Boolean, sing
             contentPadding = PaddingValues(pad),
             verticalArrangement = Arrangement.spacedBy(ROW_GAP),
         ) {
-            items(rows, key = { it.id }) { item ->
+            itemsIndexed(rows, key = { _, it -> it.id }) { index, item ->
                 StorageRow(
                     app, item, item.id in page.checked, focused = live && item.id == page.focus, marks = marks, costLine = single && live && item.id == page.focus,
                     nudge = page.lockNudge, scale = scale,
@@ -1016,7 +1042,8 @@ private fun StorageList(app: FoldcadeApp, page: StoragePage, live: Boolean, sing
                             fadeOutSpec = theme.motion.dissolve(theme.motion.durationFocus, scale),
                         )
                         .rowRect(rects, item.id)
-                        .hostPress { dispatch(app.shell.touchStorageItem(item.id, screen)) },
+                        // A row the edge hides, or one on a tab sliding away, takes no tap: only what the player can see acts.
+                        .hostPress { if (live && index in wholeIndices(state, padPx)) dispatch(app.shell.touchStorageItem(item.id, screen)) },
                 )
             }
             // Games' first look through the game folders can take a while after the RomM rows are in; until it is done
@@ -1074,8 +1101,14 @@ private fun StorageRow(app: FoldcadeApp, item: StorageItem, checked: Boolean, fo
     val rest = design.menu.labelRestAlpha
     // With one screen there is no top card, so the focused row says what deleting it costs, or why it is locked, on a line of its own.
     val line = item.costLine.takeIf { costLine }
-    // The rows under it move with the list's own placement motion as the line comes and goes.
-    Column(modifier.fillMaxWidth()) {
+    // The rows under it move with the list's own placement motion as the line comes and goes. TalkBack hears whether a
+    // row is checked; deleting stays the hold, which is the confirmation, so there is no action for it here.
+    Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+        if (item.rowMark == StorageRowMark.Check) {
+            selected = checked
+            stateDescription = StorageLookCopy.checkState(checked)
+        }
+    }) {
     Row(
         Modifier.fillMaxWidth().height(ROW_HEIGHT).padding(horizontal = ROW_PAD),
         verticalAlignment = Alignment.CenterVertically,
@@ -1223,6 +1256,14 @@ private fun Modifier.rowHighlight(rects: RowRects, focus: String?, ring: Boolean
 
 /** Where the list's whole rows begin and end, in its own pixels; read in the draw so it never recomposes the list. */
 private class ListEdges { var top = 0f; var bottom = 0f }
+
+/** The indices of the rows that show whole, between the card's padding. */
+private fun wholeIndices(state: LazyListState, padPx: Float): Set<Int> {
+    val info = state.layoutInfo
+    val span = (info.viewportEndOffset - info.viewportStartOffset).toFloat()
+    val before = -info.viewportStartOffset.toFloat()
+    return info.visibleItemsInfo.filter { it.offset >= -1 && it.offset + it.size <= span - before - padPx + 1 }.mapTo(HashSet()) { it.index }
+}
 
 /**
  * The top of the first row and the bottom of the last that show whole, in the list's pixels (a negative bottom
