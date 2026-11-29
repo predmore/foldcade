@@ -171,6 +171,22 @@ class StorageHubTest {
         refuse(held = slots.map { it.copy(emulator = "other") })
     }
 
+    @Test fun aFreshFilterObjectForTheSameFilesStillDeletes() {
+        // EX players build a new filter object every time a spot resolves; the files and bytes decide.
+        fun filter() = object : app.foldcade.api.plugin.SaveArchiveFilter {
+            override val headerSize = 0
+            override fun accepts(path: String, header: ByteArray) = path.endsWith(".srm")
+        }
+        val measured = StorageWorking(SaveSpot("sav", "content://saves", "Pair.srm", filter = filter()), "same", emptyList())
+        val live = measured.copy(spot = measured.spot.copy(filter = filter()))
+        assertTrue(measured != live)
+        val slots = listOf(RommStorageSlot("sav", "same", 8, "player", true))
+        val result = recheckStorageSaveAndRemove(SaveStatus.Protected(1, 2), 1, 1, "player",
+            slots, listOf(measured), listOf(live), null, pending = false) { StorageRemoval.Removed(8) }
+        assertEquals(StorageRemoval.Removed(8), result)
+        assertFalse(sameStorageWorking(listOf(measured), listOf(live.copy(hash = "changed"))))
+    }
+
     @Test fun aFoldedLocalGameRequiresACompletedRommListingToHaveAnotherCopy() {
         val local = Game("local-folder", "content://folder/Mario", "nintendo-ds", Availability.LocalOnly, "Mario")
         val romm = local.copy(backendId = "romm", remoteKey = "8", availability = Availability.RemoteOnly)

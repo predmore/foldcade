@@ -219,7 +219,7 @@ internal class StorageSaves(private val app: FoldcadeApp, private val files: Sto
         val backend = app.plugins.library(owner.backendId) ?: return@withLock StorageRemoval.Refused(StorageCopy.openSavesToFix)
         val fresh = resolveSpots(route, player, held = true, played = true)
         val working = fresh.mapNotNull(::workingFile)
-        if (working != expected || !canRestore(route, player, fresh, working, heldOwners = 1)) {
+        if (!sameStorageWorking(working, expected) || !canRestore(route, player, fresh, working, heldOwners = 1)) {
             return@withLock StorageRemoval.Refused(StorageCopy.unknownFiles)
         }
         var result: StorageRemoval = StorageRemoval.Refused(StorageCopy.openSavesToFix)
@@ -249,6 +249,14 @@ internal class StorageSaves(private val app: FoldcadeApp, private val files: Sto
 }
 
 internal data class StorageWorking(val spot: SaveSpot, val hash: String, val documents: List<StorageDocument>)
+
+/**
+ * The same files with the same bytes. A player builds a fresh [SaveSpot.filter] object each time it
+ * resolves a spot, so the filter is compared by what it selected, which [StorageWorking.hash] and
+ * [StorageWorking.documents] already record, never by identity.
+ */
+internal fun sameStorageWorking(a: List<StorageWorking>, b: List<StorageWorking>): Boolean =
+    a.map { it.copy(spot = it.spot.copy(filter = null)) } == b.map { it.copy(spot = it.spot.copy(filter = null)) }
 
 /** An unmeasurable working file never hides the bytes of held slots. */
 internal fun storageSaveBytes(
@@ -280,7 +288,7 @@ internal fun recheckStorageSaveAndRemove(
     remove: () -> StorageRemoval,
 ): StorageRemoval {
     if (busy != null) return StorageRemoval.Refused(busy.reason ?: StorageCopy.inUse)
-    if (live != expected) return StorageRemoval.Refused(StorageCopy.unknownFiles)
+    if (!sameStorageWorking(live, expected)) return StorageRemoval.Refused(StorageCopy.unknownFiles)
     val changed = measuredEpoch != currentEpoch || slots.any { it.emulator != player }
     val refusal = storageSaveRefusal(health, null, pending || changed, slots, live.associate { it.spot.slot to it.hash })
     return if (refusal == null) remove() else StorageRemoval.Refused(storageSaveReason(health))
