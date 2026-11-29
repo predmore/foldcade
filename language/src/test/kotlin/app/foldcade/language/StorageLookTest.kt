@@ -54,7 +54,8 @@ class StorageLookTest {
         val today = java.time.LocalDate.of(2026, 11, 28)
         val zone = java.time.ZoneOffset.UTC
         val plain = item("Files", StorageKind.App, null, StorageCost.AppInfo).copy(art = StorageArt.App("files"))
-        assertEquals(listOf("App"), plain.subline(today, zone))
+        assertEquals(emptyList<String>(), plain.subline(today, zone))
+        assertEquals(listOf("Used today"), plain.copy(lastPlayedMillis = today.atStartOfDay(zone).toInstant().toEpochMilli()).subline(today, zone))
         assertEquals(listOf("Android", "Never played"), app.subline(today, zone))
     }
 
@@ -103,6 +104,18 @@ class StorageLookTest {
         assertTrue(StorageSegmentKind.Apps in storageUnknownKinds(measured.copy(usageAccessMissing = true)))
     }
 
+    @Test fun playedDatesAreRelativeWithinTheMonth() {
+        val today = java.time.LocalDate.of(2026, 11, 28)
+        val zone = java.time.ZoneOffset.UTC
+        fun on(day: java.time.LocalDate) = StorageCopy.lastPlayed(day.atStartOfDay(zone).toInstant().toEpochMilli(), today, zone)
+        assertEquals("Played today", on(today))
+        assertEquals("Played yesterday", on(today.minusDays(1)))
+        assertEquals("Played 3 days ago", on(today.minusDays(3)))
+        assertEquals("Played in October", on(java.time.LocalDate.of(2026, 10, 30)))
+        assertEquals("Played in March 2025", on(java.time.LocalDate.of(2025, 3, 2)))
+        assertEquals("Never played", StorageCopy.lastPlayed(null, today, zone))
+    }
+
     @Test fun theStripColoursEachCountedKindAndKeepsTheRestNeutral() {
         val tints = StorageSegmentKind.entries.mapNotNull(::storageSegmentTint)
         assertEquals(4, tints.toSet().size)
@@ -112,8 +125,13 @@ class StorageLookTest {
             StorageSegment(StorageSegmentKind.Games, 50), StorageSegment(StorageSegmentKind.Saves, 0),
             StorageSegment(StorageSegmentKind.Other, 10), StorageSegment(StorageSegmentKind.Free, 40),
         ))
-        // Every kind has its entry, even one with nothing in it yet; free space is said in words instead.
-        assertEquals(listOf(StorageSegmentKind.Games, StorageSegmentKind.Saves, StorageSegmentKind.Other), storageLegend(strip).map { it.kind })
+        // Free space is said in words, not as a legend entry.
+        // A kind with nothing in it steps out unless it is still unknown; with one screen, so does one under 1% of what is used.
+        assertEquals(listOf(StorageSegmentKind.Games, StorageSegmentKind.Other), storageLegend(strip).map { it.kind })
+        assertEquals(listOf(StorageSegmentKind.Games, StorageSegmentKind.Saves, StorageSegmentKind.Other), storageLegend(strip, setOf(StorageSegmentKind.Saves)).map { it.kind })
+        assertEquals(listOf(StorageSegmentKind.Games), storageLegend(strip, minShare = 0.2f).map { it.kind })
+        assertFalse(strip.nearlyEmpty)
+        assertTrue(strip.copy(capacity = StorageCapacity(1_000_000, 999_900)).nearlyEmpty)
         assertEquals(60L, strip.usedBytes)
         assertEquals("60 B used", StorageLookCopy.used(strip))
         assertTrue(StorageTab.entries.all { StorageLookCopy.tabSymbol(it).isNotEmpty() })

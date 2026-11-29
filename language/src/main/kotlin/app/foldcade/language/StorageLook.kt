@@ -52,9 +52,17 @@ fun storageSegmentTint(kind: StorageSegmentKind): CollectionTint? = when (kind) 
     StorageSegmentKind.Other, StorageSegmentKind.Free -> null
 }
 
-/** The legend: every kind the bar can show, in the bar's order, each with its size even when it is nothing yet. Free is said in words. */
-fun storageLegend(strip: StorageStrip): List<StorageSegment> =
-    strip.segments.filter { it.kind != StorageSegmentKind.Free }
+/**
+ * The legend, in the bar's order. A kind with nothing in it steps out, and so does one under
+ * [minShare] of the used space; a kind still unknown stays, reading "—". Free is said in words.
+ */
+fun storageLegend(strip: StorageStrip, unknown: Set<StorageSegmentKind> = emptySet(), minShare: Float = 0f): List<StorageSegment> {
+    val used = strip.usedBytes
+    return strip.segments.filter { segment ->
+        segment.kind != StorageSegmentKind.Free &&
+            (segment.kind in unknown || segment.bytes > 0 && segment.bytes >= used * minShare)
+    }
+}
 
 /**
  * Kinds whose size isn't known yet: still being measured, or apps without usage access. They read
@@ -71,6 +79,9 @@ fun storageUnknownKinds(page: StoragePage): Set<StorageSegmentKind> {
 
 /** What is used on a volume: everything but its free space. */
 val StorageStrip.usedBytes: Long get() = segments.filter { it.kind != StorageSegmentKind.Free }.sumOf { it.bytes }
+
+/** Under half a percent used: splitting it would fill a bar with a few megabytes. */
+val StorageStrip.nearlyEmpty: Boolean get() = usedBytes * 200 < capacity.totalBytes
 
 object StorageLookCopy {
     fun used(strip: StorageStrip) = "${StorageCopy.size(strip.usedBytes)} used"

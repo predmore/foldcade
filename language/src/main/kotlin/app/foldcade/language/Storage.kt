@@ -88,10 +88,11 @@ data class StorageItem(
     val sizeLabel: String get() = if (sizeKnown) StorageCopy.size(sizeBytes) else StorageCopy.unknownSize
     val costLine: String? get() = lockedReason ?: cost?.line
     fun subline(today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): List<String> = listOfNotNull(
-        system ?: kind.label.takeIf { it.isNotEmpty() && it != name },
+        // Every row of the Apps tab is an app, so "App" would only repeat itself.
+        system ?: kind.label.takeIf { it.isNotEmpty() && it != name && kind != StorageKind.App },
         statusLabel
-            // Foldcade's own files are never played; an app Foldcade never launched has no play to speak of.
-            ?: StorageCopy.lastPlayed(lastPlayedMillis, today, zone)
+            // Foldcade's own files are never played; an app Foldcade never launched has no use to speak of.
+            ?: StorageCopy.lastPlayed(lastPlayedMillis, today, zone, verb = if (kind == StorageKind.App) "Used" else "Played")
                 .takeUnless { kind.tab == StorageTab.Foldcade || kind == StorageKind.App && lastPlayedMillis == null },
         volume.label.takeIf { StorageVolume.SdCard in bytesByVolume },
     )
@@ -237,8 +238,8 @@ fun storageHints(page: StoragePage, faces: FaceMap): List<HintKey> = buildList {
             val basket = storageBasket(page)
             add(HintKey(keys.bottomGlyph, StorageCopy.hold(basket.items.size, basket.sizeBytes)))
         }
-        if (recoverable.isNotEmpty()) add(HintKey(keys.optionsGlyph,
-            if (recoverable.all { it.id in page.checked }) StorageCopy.clearChecks else StorageCopy.checkAll))
+        // Once everything Y would check is checked, B already says Clear checks; Y still clears, quietly.
+        if (recoverable.isNotEmpty() && !recoverable.all { it.id in page.checked }) add(HintKey(keys.optionsGlyph, StorageCopy.checkAll))
         add(HintKey(promptKeyOf(keys.back) ?: PromptKey.FaceB,
             if (page.checked.isEmpty()) StorageCopy.back else StorageCopy.clearChecks))
     }
@@ -318,12 +319,15 @@ object StorageCopy {
         else "$count have no other copy and are removed for good."
     fun basketOnlyCopies(count: Int) = if (count == 1) "1 is the only copy" else "$count are the only copy"
 
-    fun lastPlayed(millis: Long?, today: LocalDate, zone: ZoneId): String {
-        val date = millis?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } ?: return "Never played"
-        return when (date) {
-            today -> "Played today"
-            today.minusDays(1) -> "Played yesterday"
-            else -> "Played in ${date.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}" +
+    /** "Played today", "Played 3 days ago" within this month, then "Played in March"; [verb] is "Used" for an app. */
+    fun lastPlayed(millis: Long?, today: LocalDate, zone: ZoneId, verb: String = "Played"): String {
+        val date = millis?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } ?: return "Never ${verb.lowercase(Locale.ROOT)}"
+        val days = date.until(today, java.time.temporal.ChronoUnit.DAYS)
+        return when {
+            days <= 0 -> "$verb today"
+            days == 1L -> "$verb yesterday"
+            date.year == today.year && date.month == today.month -> "$verb $days days ago"
+            else -> "$verb in ${date.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)}" +
                 if (date.year == today.year) "" else " ${date.year}"
         }
     }

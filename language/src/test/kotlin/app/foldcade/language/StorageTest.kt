@@ -81,7 +81,9 @@ class StorageTest {
     @Test fun basketAndBackAreScopedToTheirTab() {
         val games = press(model, Meaning.Options).first
         assertEquals(setOf("game"), games.storage!!.checked)
-        assertEquals("Clear checks", storageHints(games.storage!!, games.faceMap).single { it.key == PromptKey.FaceY }.label)
+        // Everything Y would check is checked: B says Clear checks, so Y's hint steps aside rather than say it twice.
+        assertTrue(storageHints(games.storage!!, games.faceMap).none { it.key == PromptKey.FaceY })
+        assertEquals("Clear checks", storageHints(games.storage!!, games.faceMap).single { it.key == PromptKey.FaceB }.label)
         val saves = press(games, Meaning.LetterForward).first
         assertEquals(StorageTab.Saves, saves.storage!!.tab)
         assertEquals(emptySet<String>(), saves.storage!!.checked)
