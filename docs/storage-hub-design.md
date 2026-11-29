@@ -88,7 +88,7 @@ The normal case, safely on RomM, is quiet.
 - On a locked row, A shows the reason as an in-card toast, the same line the top screen shows. A locked save also gets a way on: Saves for that game (`openSavePicker`).
 - On an App info row, A opens App info.
 
-**Y: Check all.** Y checks every row in the tab that can come back: RomM downloads, protected saves, and Foldcade's caches. Rows that are the only copy, such as local ROMs not on RomM, are always checked one at a time. So are the player's own ROM files even when RomM has the same game: the match is by catalog, not by bytes, so a player's own dump is never swept up by Y. Their row says "Your own file", muted, where a RomM download says when it was played, and their cost line says why: "Your own file, so Check all skips it. RomM has this game too." When everything Y would check is already checked, Y reads **Clear checks**.
+**Y: Check all.** Y checks every row in the tab that can come back: RomM downloads, protected saves, and Foldcade's caches. Rows that are the only copy, such as local ROMs not on RomM, are always checked one at a time. So are the player's own ROM files even when RomM has the same game: the match is by catalog, not by bytes, so a player's own dump is never swept up by Y. Their row says "Your own file", muted, where a RomM download says when it was played, and their cost line says why: "Your own file, so Check all skips it. RomM has this game too." When everything Y would check is already checked, Y does nothing more and its hint steps aside; B clears the checks.
 
 **B:**
 - With checks in the tab, B clears them, the way B in Find clears the typing first.
@@ -108,7 +108,7 @@ While the page has no rows yet, the area shows the overview instead: a large "85
 
 **Basket line.** It shows only while something in the tab is checked. It is one line above the strip: "2 to delete · 21.3 GB", plus "· 1 is the only copy" in the attention colour when that applies. While X is held, the line grows into the full basket over the focused item:
 - up to five names with sizes, and "and 3 more";
-- the cost lines that apply, deduplicated ("RomM keeps 2 games. They download again over Wi-Fi.", "1 has no other copy and is removed for good.", "Connect to Wi-Fi to bring saves back before you play.");
+- the cost lines that apply, deduplicated and counted whenever the basket holds more than one item ("RomM keeps 2 games. They download again over Wi-Fi.", "RomM keeps 1 game. It downloads again over Wi-Fi.", "1 has no other copy and is removed for good.", "Connect to Wi-Fi to bring saves back before you play.");
 - the fill growing with `deleteProgress`.
 
 Letting go early folds it back and shakes the hint, as `cancelDelete` does today.
@@ -147,7 +147,7 @@ Foldcade's voice is plain and short, and nothing explains itself twice.
 - Free space: "857 GB free". Overview line: "of 942 GB on this Thor". SD card: "SD card · 120 GB free of 128 GB". Strip: "Android and other".
 - Hints:
   - "Check", "Uncheck", "Hold to delete 2 · 21.3 GB" ("Hold to delete" alone with one focused and nothing checked);
-  - "Check all", "Clear checks";
+  - "Check all";
   - "App info";
   - "Back", or "Clear checks" on B while checks exist.
 - Cost lines:

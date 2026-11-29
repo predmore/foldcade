@@ -234,7 +234,8 @@ data class StorageBasket(val items: List<StorageItem>) {
     val costs: List<Pair<StorageCost, String>> get() = items.mapNotNull { it.cost }.groupingBy { it }.eachCount()
         .entries.sortedBy { it.key != StorageCost.OnlyCopy }.map { (cost, count) ->
         cost to when (cost) {
-            StorageCost.RommGame -> if (count > 1) StorageCopy.rommGames(count) else cost.line
+            // "RomM keeps it." only reads right alone; beside other items it says which, by count.
+            StorageCost.RommGame -> if (items.size > 1) StorageCopy.rommGames(count) else cost.line
             // In a basket "checked one at a time" no longer helps: it says how many are the player's own, as only copies do.
             StorageCost.OwnCopy -> StorageCopy.ownCopies(count)
             StorageCost.OnlyCopy -> StorageCopy.onlyCopies(count)
@@ -339,7 +340,6 @@ object StorageCopy {
     const val fixInSaves = "Fix in Saves"
     const val usage = "See how much space apps use"
     const val rommGame = "RomM keeps it. Downloads again over Wi-Fi."
-    /** A player's own file of a game RomM also has. Y leaves it out, so the line says why it is one at a time. */
     /** Why Y leaves a player's own file out, with its ending kept whole so "too." never wraps alone. */
     const val ownCopy = "Your own file, so Check all skips it. RomM has this\u00A0game\u00A0too."
     /** The row's quiet status in place of when it was played: what sets it apart from a RomM download. */
@@ -403,7 +403,8 @@ object StorageCopy {
     fun hold(count: Int, bytes: Long) = if (count == 0) "Hold to delete" else "Hold to delete $count · ${size(bytes)}"
     fun basket(count: Int, bytes: Long) = "$count to delete · ${size(bytes)}"
     fun more(count: Int) = "and $count more"
-    fun rommGames(count: Int) = "RomM keeps $count games. They download again over Wi-Fi."
+    fun rommGames(count: Int) = if (count == 1) "RomM keeps 1 game. It downloads again over Wi-Fi."
+        else "RomM keeps $count games. They download again over Wi-Fi."
     fun ownCopies(count: Int) = if (count == 1) "1 is your own file. RomM has this\u00A0game\u00A0too."
         else "$count are your own files. RomM has these\u00A0games\u00A0too."
     fun onlyCopies(count: Int) = if (count == 1) "1 has no other copy and is removed for good."
@@ -471,8 +472,9 @@ fun applyStorage(model: PickerModel, current: StoragePage, meaning: Meaning, rep
         }
         Meaning.Options -> {
             val allowed = page.rows.filter { it.checkAll }.mapTo(LinkedHashSet()) { it.id }
-            if (allowed.isEmpty()) model to null
-            else model.copy(storage = page.check(if (page.checked.containsAll(allowed)) emptySet() else page.checked + allowed)) to null
+            // Once everything Y would check is checked, Y does nothing more: its hint has stepped aside, and B clears.
+            if (allowed.isEmpty() || page.checked.containsAll(allowed)) model to null
+            else model.copy(storage = page.check(page.checked + allowed)) to null
         }
         Meaning.ActivateBottom -> model to storageDeleteIds(page).takeIf { it.isNotEmpty() }?.let(Effect::DeleteStorage)
         else -> model to null

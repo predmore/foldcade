@@ -643,10 +643,19 @@ private fun UsedBar(strip: StorageStrip, drain: Float, bar: Dp, scale: Float, mo
     // A volume with next to nothing on it shows an empty track; split, a few megabytes would fill the bar.
     val used = strip.segments.filter { it.kind != StorageSegmentKind.Free }.takeUnless { strip.nearlyEmpty }.orEmpty()
     val total = used.sumOf { it.bytes }.coerceAtLeast(1).toFloat()
-    // Every kind always has a segment, so each eases on its own as sizes arrive or a delete lands.
+    // Every kind always has a segment. While sizes are arriving, a kind's first size or an estimate still growing
+    // ("≈" in the legend), the bar takes each at once, so it never draws as grey "Android and other" what the legend
+    // already names; settled changes, as a delete landing, ease.
+    val arrived = remember { HashSet<StorageSegmentKind>() }
+    val fresh = used.any { it.kind != StorageSegmentKind.Other && it.kind !in unknown && (it.measuring || it.bytes > 0 && it.kind !in arrived) }
+    androidx.compose.runtime.SideEffect { used.forEach { if (it.bytes > 0 && it.kind !in unknown) arrived += it.kind } }
+    val now = rememberUpdatedState(fresh)
     val solids = USED_KINDS.map { kind ->
         val segment = used.firstOrNull { it.kind == kind }
-        eased(((segment?.bytes ?: 0L) - (segment?.checkedBytes ?: 0L)) / total, theme.motion.durationTravel, scale)
+        val target = rememberUpdatedState(((segment?.bytes ?: 0L) - (segment?.checkedBytes ?: 0L)) / total)
+        val eased = motionState(target.value, theme.motion.arrive(theme.motion.durationTravel, scale), snap = fresh)
+        // Read in the draw: on the frame a size arrives the bar shows it, not the frame after the snap lands.
+        remember { object : State<Float> { override val value: Float get() = if (now.value) target.value else eased.value } }
     }
     val lifts = USED_KINDS.map { kind ->
         eased((used.firstOrNull { it.kind == kind }?.checkedBytes ?: 0L) / total, theme.motion.durationFocus, scale)
@@ -1068,16 +1077,18 @@ private fun StillLooking(scale: Float, modifier: Modifier) {
 private fun StorageRow(app: FoldcadeApp, item: StorageItem, checked: Boolean, focused: Boolean, marks: Boolean, costLine: Boolean, nudge: Int, scale: Float, modifier: Modifier) {
     val theme = LocalFoldTheme.current.theme
     val design = theme.style
-    // A on a locked row: its lock shakes, each time, as the hold's hint does for a hold let go too soon.
+    // A on a locked row: the row shakes, each time, as the hold's hint does for a hold let go too soon.
     val shake = remember { Animatable(0f) }
     var nudged by remember { mutableStateOf(nudge) }
     LaunchedEffect(nudge) {
         val fresh = nudge != nudged
         nudged = nudge
         if (!fresh || !focused || item.rowMark != StorageRowMark.Lock) return@LaunchedEffect
+        // A whole row is wider than a hint, so it travels a little further to read as the same "no".
+        val reach = design.motion.shakePx * ROW_SHAKE
         withContext(SteadyMenu) {
-            shake.snapTo(-design.motion.shakePx)
-            shake.animateTo(design.motion.shakePx, theme.motion.playful(theme.motion.durationShort, scale))
+            shake.snapTo(-reach)
+            shake.animateTo(reach, theme.motion.playful(theme.motion.durationShort, scale))
             shake.animateTo(0f, theme.motion.playful(theme.motion.durationShort, scale))
         }
     }
@@ -1088,7 +1099,8 @@ private fun StorageRow(app: FoldcadeApp, item: StorageItem, checked: Boolean, fo
     val line = item.costLine.takeIf { costLine }
     // The rows under it move with the list's own placement motion as the line comes and goes. TalkBack hears whether a
     // row is checked; deleting stays the hold, which is the confirmation, so there is no action for it here.
-    Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+    // A on a locked row shakes the whole row, as the hold's hint shakes when let go early: a lock alone is too small to see move.
+    Column(modifier.fillMaxWidth().graphicsLayer { translationX = shake.value }.semantics(mergeDescendants = true) {
         if (item.rowMark == StorageRowMark.Check) {
             selected = checked
             stateDescription = StorageLookCopy.checkState(checked)
@@ -1111,7 +1123,7 @@ private fun StorageRow(app: FoldcadeApp, item: StorageItem, checked: Boolean, fo
                     // One quiet mark for every lock, a filled disc rather than the ring a check fills: this one can't be checked.
                     // Why is the subline's word, and A says it in full.
                     StorageRowMark.Lock -> Box(
-                        Modifier.fillMaxSize().graphicsLayer { translationX = shake.value }.clip(design.shape.control())
+                        Modifier.fillMaxSize().clip(design.shape.control())
                             .background(theme.onBackground.copy(alpha = design.menu.quickTileAlpha)),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1361,6 +1373,7 @@ private const val ROW_MARK = 0.8f
 private const val ROW_SYMBOL = 0.62f
 private const val LOCK_FILL = 0.56f
 private const val SHIMMER_LOW = 0.35f
+private const val ROW_SHAKE = 1.5f
 private const val LOOKING_KEY = "storage:looking"
 private val LOOKING_HEIGHT = 44.dp
 

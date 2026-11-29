@@ -150,10 +150,15 @@ class StorageTest {
         val checked = press(press(press(model, Meaning.Options).first, Meaning.MoveDown).first, Meaning.Activate).first.storage!!
         assertEquals("2 to delete · 21.3 GB · 1 is the only copy", storageBasket(checked).summary)
         // Removal for good leads the costs, and its item leads the names.
-        assertEquals(listOf("1 has no other copy and is removed for good.", StorageCopy.rommGame), storageBasket(checked).costs.map { it.second })
+        // Beside another item, "RomM keeps it." would not say which: the basket counts.
+        assertEquals(listOf("1 has no other copy and is removed for good.", "RomM keeps 1 game. It downloads again over Wi-Fi."), storageBasket(checked).costs.map { it.second })
         assertEquals(listOf("only", "game"), storageBasket(checked).shown.map { it.id })
         assertTrue(storageHints(checked, model.faceMap).any { it.label == "Hold to delete 2 · 21.3 GB" })
-        assertEquals(emptySet<String>(), press(model.copy(storage = checked), Meaning.Options).first.storage!!.checked)
+        // Everything Y would check is checked: Y does nothing more, and B is what clears.
+        assertEquals(checked.checked, press(model.copy(storage = checked), Meaning.Options).first.storage!!.checked)
+        assertTrue(press(model.copy(storage = checked), Meaning.Back).first.storage!!.checked.isEmpty())
+        // Alone, the card's own line is the basket's.
+        assertEquals(listOf(StorageCopy.rommGame), storageBasket(checked.check(setOf("game"))).costs.map { it.second })
     }
 
     @Test fun checkAllLeavesAPlayersOwnFileOutAndItsLineSaysWhy() {
@@ -167,7 +172,7 @@ class StorageTest {
         assertTrue(StorageCopy.ownFile in own.copy(lastPlayedMillis = 1L).subline())
         assertFalse(own.copy(lastPlayedMillis = 1L).subline().any { it.startsWith("Played") })
         val both = all.check(setOf("game", "own"))
-        assertEquals(listOf(StorageCopy.rommGame, StorageCopy.ownCopies(1)), storageBasket(both).costs.map { it.second })
+        assertEquals(listOf(StorageCopy.rommGames(1), StorageCopy.ownCopies(1)), storageBasket(both).costs.map { it.second })
         assertEquals("1 is your own file. RomM has this\u00A0game\u00A0too.", StorageCopy.ownCopies(1))
         val owns = both.measure(StorageTab.Games, listOf(game, own, own.copy(id = "own2")))
             .check(setOf("own", "own2"))
