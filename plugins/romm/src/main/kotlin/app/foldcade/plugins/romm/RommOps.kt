@@ -85,6 +85,8 @@ internal interface RommOps : AutoCloseable {
 
     suspend fun downloadSave(save: app.foldcade.romm.RommSave, deviceId: String, destination: Path)
 
+    suspend fun confirmSaveDownloaded(saveId: Long, deviceId: String, contentHash: String)
+
     suspend fun uploadArchive(save: app.foldcade.romm.RommSave, deviceId: String, hash: String, bytes: ByteArray): Long
 
     suspend fun uploadSave(romId: Long, fileName: String, slot: String, emulator: String?, deviceId: String, hash: String, bytes: ByteArray): Long
@@ -157,6 +159,9 @@ internal class ClientRommOps(private val client: RommClient) : RommOps {
 
     override suspend fun downloadSave(save: app.foldcade.romm.RommSave, deviceId: String, destination: Path) =
         client.downloadSave(save.id, deviceId, null, destination, save.contentHash, save.sizeBytes)
+
+    override suspend fun confirmSaveDownloaded(saveId: Long, deviceId: String, contentHash: String) =
+        client.confirmSaveDownloaded(saveId, deviceId, contentHash)
 
     override suspend fun uploadArchive(save: app.foldcade.romm.RommSave, deviceId: String, hash: String, bytes: ByteArray): Long {
         val extension = if (save.fileName.endsWith(".zip", ignoreCase = true)) ".zip" else ".sav"

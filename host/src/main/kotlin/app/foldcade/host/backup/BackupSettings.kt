@@ -36,7 +36,7 @@ object BackupSettings {
             "folder_tree", "folder_explained", "home_prompted",
             // Found again on each device, whose cards have their own ids.
             "found_roots", "announced_roots", "find_games_offered", "add_games_asked", "usage_prompted", "button_prompt_seen",
-            "player_save_folder:", "player_save_found:", "player_firmware_folder:", "player_save_mark:", "pending_save_return:", "last_player_start:",
+            "player_save_folder:", "player_save_found:", "player_firmware_folder:", "player_save_mark:", "storage_save_restore:", "pending_save_return:", "last_player_start:",
             "players_holding_games", "players_holding_at", "closed_game_players", "repair_player_opened:", "repair_player_closed:",
             "save_awaits_load:", "retroarch_cores_folder:", "retroarch_cores_offered",
             "eden_folder:", "eden_restart_package", "eden_restart_boot", "refused_eden_firmware",

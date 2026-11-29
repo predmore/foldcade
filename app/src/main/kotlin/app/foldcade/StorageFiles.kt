@@ -56,8 +56,19 @@ internal class StorageFiles(private val app: FoldcadeApp) {
         volume to size.appBytes + size.dataBytes
     }
 
+    private val diskRoots = listOf(app.cacheDir, app.noBackupFilesDir) + app.externalMediaDirs.filterNotNull()
+
+    suspend fun diskFiles(root: Path, accept: (Path) -> Boolean = { true }): List<StorageDiskFile> {
+        val anchor = diskRoots.map { it.toPath() }.firstOrNull { root.startsWith(it) } ?: return emptyList()
+        return storageDiskFiles(root, anchor, accept)
+    }
+
     fun volume(file: File): StorageVolume =
         if (removable.any { file.toPath().startsWith(it.dir.toPath()) }) StorageVolume.SdCard else StorageVolume.Internal
+
+    fun heldSaveVolume(file: File): StorageVolume =
+        if (storageRead { manager.getUuidForPath(file) }?.let { it != StorageManager.UUID_DEFAULT } == true)
+            StorageVolume.SdCard else volume(file)
 
     fun volume(uri: String): StorageVolume =
         if (documentId(Uri.parse(uri))?.substringBefore(':') in removable.map { it.id }) StorageVolume.SdCard else StorageVolume.Internal
@@ -144,9 +155,11 @@ internal data class StorageDiskFile(val path: Path, val size: Long, val modified
 }
 
 /** Cache walks are bounded by their known roots and never follow a symbolic link. */
-internal suspend fun storageDiskFiles(root: Path, accept: (Path) -> Boolean = { true }): List<StorageDiskFile> {
-    if (!Files.exists(root, NOFOLLOW_LINKS) || Files.isSymbolicLink(root)) return emptyList()
+internal suspend fun storageDiskFiles(root: Path, anchor: Path, accept: (Path) -> Boolean = { true }): List<StorageDiskFile> {
+    if (!root.startsWith(anchor) || !Files.exists(root, NOFOLLOW_LINKS) || Files.isSymbolicLink(anchor) || Files.isSymbolicLink(root)) return emptyList()
     val real = root.toRealPath()
+    // Android may alias its app data mount. Trust the supplied mount only, never links underneath it.
+    if (real != anchor.toRealPath().resolve(anchor.relativize(root))) return emptyList()
     val context = currentCoroutineContext()
     return Files.walk(real).use { paths ->
         paths.iterator().asSequence().onEach { context.ensureActive() }.filter(accept).mapNotNull(StorageDiskFile::read).toList()

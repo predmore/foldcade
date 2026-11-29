@@ -25,6 +25,7 @@ internal class ServerSaveFlow(
     private val preserveOutside: suspend (Game, Player, List<SaveSpot>, ObservedSaves) -> Boolean = { _, _, _, _ -> false },
     private val onHeadPlaced: suspend (Game, Player) -> Unit = { _, _ -> },
     private val protectionGate: suspend (Player, Game, LaunchTarget?) -> Unit = { _, _, _ -> },
+    private val storageRestoreDue: (GameRoute) -> StorageRestoreDue? = { null },
     private val awaitLoad: (String, Boolean) -> Unit,
 ) {
     /** Repair has already captured the working files. They must never reach ordinary reconcile. */
@@ -44,6 +45,7 @@ internal class ServerSaveFlow(
     }
 
     suspend fun perform(request: SavePickerRequest, saveId: String?, destination: SaveDestination? = null, eden: EdenSaveAccess? = null) {
+        if (storageRestoreDue(request.route) != null) throw StorageRestoreStop()
         val player = request.player
         val owner = request.owner
         val library = owner.backendId

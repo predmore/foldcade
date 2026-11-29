@@ -31,6 +31,19 @@ class StorageTest {
         assertEquals("only", updated.measure(StorageTab.Games, listOf(only)).focus)
     }
 
+    @Test fun deletingTheFocusAndAnEarlierRowMovesToTheNextSurvivor() {
+        val items = listOf("A", "B", "C", "D").mapIndexed { index, id -> game.copy(id = id, sizeBytes = 4L - index) }
+        val page = StoragePage().measure(StorageTab.Games, items).copy(focus = "B")
+        assertEquals("C", page.measure(StorageTab.Games, items.drop(2)).focus)
+    }
+
+    @Test fun roundedSizesPromoteAtUnitBoundaries() {
+        assertEquals("999 MB", StorageCopy.size(999_499_999))
+        assertEquals("1.0 MB", StorageCopy.size(999_500))
+        assertEquals("1.0 GB", StorageCopy.size(999_500_000))
+        assertEquals("1.0 TB", StorageCopy.size(999_500_000_000))
+    }
+
     @Test fun basketAndBackAreScopedToTheirTab() {
         val games = press(model, Meaning.Options).first
         assertEquals(setOf("game"), games.storage!!.checked)

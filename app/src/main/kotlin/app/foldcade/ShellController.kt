@@ -623,6 +623,8 @@ class ShellController(
 
     internal fun storageSaveEpoch(): Int = saveHealthEpoch
 
+    internal fun storageAliases(tile: String): List<String> = tileIds(tileOf(tile))
+
     internal fun storageLastPlayed(id: String): Long? = lastPlayedMillis(tileOf(id))
 
     internal fun storageGameLock(id: String): StorageStatus? {

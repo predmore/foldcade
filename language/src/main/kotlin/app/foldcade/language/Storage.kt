@@ -110,14 +110,19 @@ data class StoragePage(
 
     fun check(ids: Set<String>): StoragePage = copy(checks = checks + (tab to ids), message = null)
 
-    /** Keep the focused item through re-sorts. If it left, take its old list position. */
+    /** Keep the focused item through re-sorts. If it left, take the next surviving item. */
     fun measure(tab: StorageTab, items: List<StorageItem>, complete: Boolean = true): StoragePage {
         val next = copy(
             measured = measured + (tab to storageSort(items)),
             loading = if (complete) loading - tab else loading,
             checks = if (complete) checks + (tab to checks[tab].orEmpty().intersect(items.map { it.id }.toSet())) else checks,
         )
-        return if (tab == this.tab) next.retainFocus(rows.indexOfFirst { it.id == focus }) else next
+        if (tab != this.tab || next.focused != null) return next
+        val previousIndex = rows.indexOfFirst { it.id == focus }
+        if (previousIndex < 0) return next.retainFocus(0)
+        val remaining = items.mapTo(HashSet()) { it.id }
+        val successor = rows.drop(previousIndex + 1).firstOrNull { it.id in remaining }
+        return next.copy(focus = successor?.id ?: next.rows.lastOrNull()?.id)
     }
 
     fun selectTab(tab: StorageTab): StoragePage =
@@ -235,8 +240,8 @@ object StorageCopy {
     const val rommGame = "RomM keeps it. Downloads again over Wi-Fi."
     const val onlyCopy = "No other copy. This removes it for good. Its saves stay."
     const val androidRemoves = "Android removes it from App info."
-    const val saves = "Saves stay on RomM. They come back the next time you play online."
-    const val basketSaves = "Saves come back the next time you play online."
+    const val saves = "Saves stay on RomM. Connect to Wi-Fi to bring them back before you play."
+    const val basketSaves = "Connect to Wi-Fi to bring saves back before you play."
     const val browsing = "Downloads again over Wi-Fi as you browse."
     const val playingAgain = "Downloads again over Wi-Fi when a game needs one."
     const val retries = "Downloads start over."
@@ -266,6 +271,8 @@ object StorageCopy {
         val units = listOf("B", "KB", "MB", "GB", "TB")
         val unit = units.indices.last { it == 0 || bytes >= Math.pow(1_000.0, it.toDouble()) }
         val value = bytes / Math.pow(1_000.0, unit.toDouble())
+        if (unit < units.lastIndex && value.roundToInt() >= 1_000)
+            return String.format(Locale.ROOT, "%.1f %s", value / 1_000, units[unit + 1])
         val number = if (value >= 100 || unit == 0 || (value * 10).roundToInt() % 10 == 0)
             String.format(Locale.ROOT, "%.0f", value) else String.format(Locale.ROOT, "%.1f", value)
         return "$number ${units[unit]}"

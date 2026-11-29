@@ -58,7 +58,7 @@ The normal case, safely on RomM, is quiet.
 
 - **Games** holds RomM downloads, local ROMs, and installed Android games, which are the same set All games calls games.
   - A RomM download's size is its whole `roms/<romId>` folder: the files on disk, with updates and DLC.
-  - When a local file and a RomM entry are one game, the row is the local file's.
+  - A local game and its RomM download each show the bytes they hold, even when they share a Home tile.
   - Android games are not checkable. A opens Android's App info, where Android uninstalls or clears data.
 - **Saves** has one row per game with saves on the device. Its size is Foldcade's held copies plus the emulator's working file when Foldcade can name that file exactly. Shared containers, such as a PS2 memory card or a GameCube card, are not deletable per game; the row is locked with "Shared memory card".
 - **Apps** lists the Apps folder's apps, emulators included, by app + data + cache (`StorageStatsManager`). A opens App info; there is no other action and no checks. Without usage access, the card shows "See how much space apps use" with an **Allow** button that opens Android's usage access page. Android games in Games need the same access, and show "—" for their size without it.
@@ -105,7 +105,7 @@ While the page has no rows yet, the area shows the overview instead: a large "85
 
 **Basket line.** It shows only while something in the tab is checked. It is one line above the strip: "2 to delete · 21.3 GB", plus "· 1 is the only copy" in the attention colour when that applies. While X is held, the line grows into the full basket over the focused item:
 - up to five names with sizes, and "and 3 more";
-- the cost lines that apply, deduplicated ("RomM keeps 2 games. They download again over Wi-Fi.", "1 has no other copy and is removed for good.", "Saves come back the next time you play online.");
+- the cost lines that apply, deduplicated ("RomM keeps 2 games. They download again over Wi-Fi.", "1 has no other copy and is removed for good.", "Connect to Wi-Fi to bring saves back before you play.");
 - the fill growing with `deleteProgress`.
 
 Letting go early folds it back and shakes the hint, as `cancelDelete` does today.
@@ -132,7 +132,7 @@ Each rule applies to every item and is checked again at delete time, not only wh
 | Saves of one game | `SaveStatus.Protected` for every slot, no open incident, no pending handover, the game not running, and Foldcade can name the per-game files exactly | otherwise locked: "Not on RomM yet", "Shared memory card", or "Playing" |
 | Foldcade rows | nothing uses them right now (a core download, an art fetch, a BIOS placement, an install) | locked "In use" |
 
-Saves that are deleted are fetched again from RomM before the next online start, as they are today for a new device. Deleting saves removes the emulator's working file and Foldcade's held copies for that game. It never removes RomM's copies; this page never talks to RomM to delete anything. Foldcade's own safety copies of replaced saves (`save-backups`) and staged handovers are not offered at all.
+After Storage removes a save, Foldcade fetches and verifies the newest save from RomM before the game can start. If RomM cannot send it or the save cannot be placed, the game waits on a dialog with Try again and Not now. Deleting saves removes the emulator's working file and Foldcade's held copies for that game. It never removes RomM's copies; this page never talks to RomM to delete anything. Foldcade's own safety copies of replaced saves (`save-backups`) and staged handovers are not offered at all.
 
 ## Copy
 
@@ -148,7 +148,7 @@ Foldcade's voice is plain and short, and nothing explains itself twice.
 - Cost lines:
   - "RomM keeps it. Downloads again over Wi-Fi."
   - "No other copy. This removes it for good. Its saves stay."
-  - "Saves stay on RomM. They come back the next time you play online."
+  - "Saves stay on RomM. Connect to Wi-Fi to bring them back before you play."
   - "Downloads again over Wi-Fi as you browse."
   - "Android removes it from App info."
 - Locks:

@@ -5,6 +5,7 @@ import app.foldcade.language.FALLBACK_THEME_ID
 import app.foldcade.language.BackgroundMotion
 import app.foldcade.language.MotionSpeed
 import app.foldcade.language.decodeSameGames
+import app.foldcade.language.homeGameId
 import app.foldcade.language.encodeSameGames
 import app.foldcade.language.savedBeforeCollections
 import app.foldcade.language.HomeMusicSetting
@@ -298,6 +299,24 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
 
     override fun clearMark(key: String) {
         prefs.edit().remove(saveMarkKey(key)).commit()
+    }
+
+    private fun storageSaveRestores(): Sequence<StorageRestoreDue> =
+        prefs.all.asSequence().filter { it.key.startsWith(STORAGE_SAVE_RESTORE_PREFIX) }
+            .map { StorageRestoreDue.decode(it.value as String) }
+
+    internal fun storageSaveRestore(route: GameRoute): StorageRestoreDue? =
+        storageSaveRestores().firstOrNull { it.matches(route) }
+
+    internal fun storageSaveRestorePending(game: app.foldcade.api.plugin.Game): Boolean =
+        storageSaveRestores().any { homeGameId(game.backendId, game.remoteKey) in it.games }
+
+    internal fun markStorageSaveRestore(due: StorageRestoreDue) {
+        check(prefs.edit().putString(STORAGE_SAVE_RESTORE_PREFIX + due.ownerId, due.encode()).commit())
+    }
+
+    internal fun clearStorageSaveRestore(due: StorageRestoreDue) {
+        check(prefs.edit().remove(STORAGE_SAVE_RESTORE_PREFIX + due.ownerId).commit())
     }
 
     /** Launched games whose saves have not been read back yet, one per game. Survives the process. */
@@ -811,6 +830,8 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
 
         private fun saveFolderKey(playerId: String) = PLAYER_SAVE_FOLDER_PREFIX + playerId
 
+
+        private const val STORAGE_SAVE_RESTORE_PREFIX = "storage_save_restore:"
 
         private fun saveMarkKey(key: String) = "player_save_mark:$key"
 

@@ -241,6 +241,7 @@ internal class PlayerSaves(
     private val edenGrant: (String) -> String? = { null },
     private val edenReadsAllowed: () -> Boolean = { true },
     private val sharedStorageAuthority: String? = null,
+    private val storageRestorePending: (Game) -> Boolean = { false },
     private val gameFile: (String) -> GameFileReader = { _ -> UnreadableGameFile },
 ) {
     /**
@@ -470,6 +471,8 @@ internal class PlayerSaves(
     fun changedSince(libraryId: String, game: Game, player: Player, spots: List<SaveSpot>, strict: Boolean = false,
         stageSnapshot: Boolean = false,
         onChanged: ((SaveSpot, ObservedSlot, ByteArray) -> Unit)? = null): ObservedSaves {
+        // A process can die after removing one file, before it can mark that fragment torn.
+        if (storageRestorePending(game)) return ObservedSaves(emptyList())
         val changed = spots.mapNotNull { spot ->
             val (bytes, uri) = readSpot(spot, strict) ?: return@mapNotNull null
             val hash = md5Hex(bytes)
@@ -993,6 +996,13 @@ internal class PlayerSaves(
     internal fun storagePlacementPending(game: Game, player: Player, spot: SaveSpot): Boolean {
         val key = key(game.backendId, game, player, spot)
         return marks.mark(pendingKey(key)) != null || marks.mark(tornKey(key)) != null
+    }
+
+    /** The portion left by a failed removal cannot be handed over as emulator progress. */
+    internal fun noteStorageTorn(game: Game, player: Player, spot: SaveSpot) {
+        val key = key(game.backendId, game, player, spot)
+        val hash = readSpot(spot, strict = true)?.first?.let(::md5Hex)
+        if (hash == null) marks.clearMark(tornKey(key)) else marks.setMark(tornKey(key), hash)
     }
 
     internal fun noteStorageRemoved(game: Game, player: Player, spot: SaveSpot) {

@@ -94,10 +94,15 @@ data class RommStorageDownload(
     val includes: List<String>,
 )
 
-data class RommStorageSlot(val slot: String, val hash: String, val bytes: Long, val emulator: String?, val onRomm: Boolean)
+data class RommStorageSlot(
+    val slot: String, val hash: String, val bytes: Long, val emulator: String?, val onRomm: Boolean, val file: Path? = null,
+)
 
 suspend fun LibraryBackend.rommStorageDownloads(): List<RommStorageDownload> =
     (this as? RommLibrary)?.storageDownloads().orEmpty()
+
+suspend fun LibraryBackend.rommStorageListedKeys(): Set<String> =
+    (this as? RommLibrary)?.storageListedKeys().orEmpty()
 
 suspend fun LibraryBackend.removeRommStorageDownload(download: RommStorageDownload) {
     (this as? RommLibrary ?: throw PluginException.Unavailable("RomM is unavailable."))
@@ -113,6 +118,11 @@ suspend fun LibraryBackend.rommStorageSaveSlots(game: Game): List<RommStorageSlo
 suspend fun LibraryBackend.removeRommStorageSaves(
     game: Game, origin: String, workingLock: Any, removeWorking: (List<RommStorageSlot>) -> Long?,
 ): Long? = (this as? RommLibrary)?.removeStorageSaves(game, origin, workingLock, removeWorking)
+
+suspend fun LibraryBackend.restoreRommStorageSave(
+    game: Game, origin: String, player: Player, slot: String, place: (PlacedSave) -> Boolean,
+) = (this as? RommLibrary ?: throw PluginException.Unavailable("RomM is unavailable."))
+    .restoreStorageSave(game, origin, player, slot, place)
 
 data class RommRepairSave(val id: String, val slot: String?, val hash: String, val time: Long, val size: Long)
 
@@ -596,6 +606,9 @@ internal class RommLibrary internal constructor(
         }
     }
 
+    suspend fun storageListedKeys(): Set<String> =
+        gate.peek()?.let { gate.restoreCatalog(it).listedKeys() }.orEmpty()
+
     /** List the current server's folders, including downloads the latest catalog no longer names. */
     suspend fun storageDownloads(): List<RommStorageDownload> {
         val wiring = gate.peek() ?: return emptyList()
@@ -948,7 +961,8 @@ internal class RommLibrary internal constructor(
     /**
      * Serialize with server sync first, then with the shell's working-file operations.
      * No suspend call runs under [workingLock]. The shell verifies the freshly hashed
-     * slots and removes their working files first. Any failure leaves the held files.
+     * slots, records the restore due and removes the working files first. If
+     * removing those files fails, all held slots stay.
      */
     suspend fun removeStorageSaves(
         game: Game,
@@ -963,7 +977,7 @@ internal class RommLibrary internal constructor(
                 val dir = wiring.data.romSaves(romId)
                 if (gate.peek() !== wiring || storageSavePending(wiring, romId)) return@synchronized null
                 val slots = storageSaveSlots(wiring, romId)
-                if (slots.isEmpty() || slots.any { !it.onRomm }) return@synchronized null
+                if (slots.isEmpty() || slots.any { !it.onRomm || it.slot == ARCHIVE_SLOT }) return@synchronized null
                 val freed = removeWorking(slots) ?: return@synchronized null
                 for (slot in slots) Files.delete(wiring.data.slotFile(romId, slot.slot))
                 Files.deleteIfExists(dir.resolve(app.foldcade.romm.SaveLedger.FILE_NAME))
@@ -979,9 +993,56 @@ internal class RommLibrary internal constructor(
             val path = save.file
             val hash = md5File(path)
             RommStorageSlot(slot, hash, Files.size(path), save.emulator,
-                ledger[slot]?.syncedHash == hash && path.toRealPath() ==
-                    wiring.data.root.toRealPath().resolve(wiring.data.root.relativize(path)))
+                slot != ARCHIVE_SLOT && ledger[slot]?.syncedHash == hash && storageSavePath(wiring.data, path), path.toRealPath())
         }
+    }
+
+    /** Fetch the current head explicitly. A same-device negotiate may omit an intentionally removed save. */
+    suspend fun restoreStorageSave(game: Game, origin: String, player: Player, slot: String, place: (PlacedSave) -> Boolean) {
+        val romId = game.romId()
+        romLock(romId).withLock {
+            gate.call { wiring, ops ->
+                if (wiring.origin != origin || slot == ARCHIVE_SLOT ||
+                    player.saveDeclarations(game).singleOrNull()?.slot != slot) throw RommRepairNeedsSync()
+                requireSavePlayer(game, player)
+                rememberDevice(wiring, ops)
+                recoverSelection(wiring, ops, romId)
+                runInterruptible(Dispatchers.IO) {
+                    if (storageSavePending(wiring, romId) || storageSaveSlots(wiring, romId).any { !it.onRomm }) throw RommRepairNeedsSync()
+                }
+                val device = wiring.rememberedDevice!!.deviceId
+                val head = ops.listSaves(romId, device).filter { it.romId == romId && it.slot == slot }
+                    .maxWithOrNull(compareBy<app.foldcade.romm.RommSave> { it.updatedAt }.thenBy { it.id })
+                    ?.takeIf { it.emulator == player.id } ?: throw RommRepairNeedsSync()
+                val hash = head.contentHash?.lowercase()?.takeIf { it.matches(Regex("[0-9a-f]{32}")) }
+                    ?: throw RommRepairNeedsSync()
+                val selection = SaveSelection(wiring.data.romSaves(romId))
+                val current = wiring.data.slotFile(romId, slot)
+                if (!storageSavePath(wiring.data, current) || !storageSavePath(wiring.data, selection.staged)) throw RommRepairNeedsSync()
+                ops.downloadSave(head, device, selection.staged)
+                withContext(Dispatchers.IO) {
+                    val bytes = Files.readAllBytes(selection.staged)
+                    if (bytes.size.toLong() != head.sizeBytes || app.foldcade.romm.rommSaveHash(bytes) != hash ||
+                        !player.canPlaceSave(slot, bytes)) throw PluginException.SaveFormatMismatch()
+                    val raw = md5Hex(bytes)
+                    val saved = PlacedSave(slot, wiring.contentUris.uriFor(selection.staged), raw)
+                    if (!place(saved)) throw PluginException.Unavailable("The save could not be placed")
+                    selection.begin(slot, player.id, raw, hash, current.takeIf { Files.isRegularFile(it) }?.let(::md5File))
+                    selection.finish(wiring.data, romId)
+                }
+                ops.confirmSaveDownloaded(head.id, device, hash)
+            }
+        }
+    }
+
+    private fun storageSavePath(data: RommData, path: Path): Boolean {
+        var part = data.root
+        if (Files.isSymbolicLink(part)) return false
+        for (segment in data.root.relativize(path)) {
+            part = part.resolve(segment)
+            if (Files.isSymbolicLink(part)) return false
+        }
+        return true
     }
 
     suspend fun syncedSave(game: Game, slot: String, limit: Long): ByteArray? {
@@ -1848,7 +1909,7 @@ internal fun dropRom(cacheRoot: Path, romId: Long) {
     val dir = romDir(cacheRoot, romId)
     if (!Files.exists(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
     val expectedParent = cacheRoot.toRealPath().resolve(cacheRoot.relativize(dir.parent))
-    if (dir.parent.toRealPath() != expectedParent || Files.isSymbolicLink(dir)) throw IOException("ROM folder moved")
+    if (Files.isSymbolicLink(cacheRoot) || dir.parent.toRealPath() != expectedParent || Files.isSymbolicLink(dir)) throw IOException("ROM folder moved")
     Files.walk(dir).use { paths ->
         paths.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) }
     }

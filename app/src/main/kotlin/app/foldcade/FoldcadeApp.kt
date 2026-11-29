@@ -207,6 +207,7 @@ class FoldcadeApp : Application() {
             edenGrant = { id -> edenExternalGrant(id, folders.grants(emptyList())) },
             edenReadsAllowed = ::edenSaveReadsAllowed,
             sharedStorageAuthority = packageName + SharedStorageProvider.AUTHORITY_SUFFIX,
+            storageRestorePending = store::storageSaveRestorePending,
         ) { uri -> ContentGameFile(contentResolver, uri) }
     }
 

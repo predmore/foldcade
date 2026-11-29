@@ -94,6 +94,7 @@ enum class DialogKind {
     ClosePlayer,
     SaveFolder,
     SaveProtection,
+    StorageSaveRestore,
     SaveFolderFine,
     FirmwareFolder,
 
@@ -685,6 +686,17 @@ fun retroArchCoresFirstDialog(screen: HostScreen, systems: List<String>): Dialog
     )
 
 /** An unplaced save stops the launch; unresolved save destinations offer an explicit per-launch opt-out. */
+fun storageSaveRestoreDialog(screen: HostScreen): DialogState = DialogState(
+    kind = DialogKind.StorageSaveRestore,
+    title = "Your save is on RomM",
+    body = "Connect to Wi-Fi to bring it back before you play.",
+    buttons = listOf(DialogButton.TryAgain, DialogButton.NotNow),
+    index = 0,
+    safeIndex = 1,
+    screen = screen,
+    holdsLaunch = true,
+)
+
 fun saveNotPlacedDialog(title: String, screen: HostScreen, playAnyway: Boolean = false, needsEdenUser: Boolean = false, incompatible: Boolean = false): DialogState = DialogState(
     kind = if (playAnyway) DialogKind.EdenSaveHold else DialogKind.Ok,
     title = "${Copy.saveNotPlaced} $title",
@@ -2396,7 +2408,7 @@ fun reduce(
     if (dialog != null) {
         // Asks that open by themselves, or under a held press, take only a fresh one.
         if (dialog.kind in setOf(DialogKind.Backup, DialogKind.RestoreBackup, DialogKind.BackupDone, DialogKind.PlayHistory, DialogKind.RommSignOut,
-                DialogKind.SaveFolderFine, DialogKind.SaveProtection, DialogKind.AddGames, DialogKind.FindGames, DialogKind.RetroArchCores, DialogKind.ThorSetup, DialogKind.RestoreThorSetup) && repeatCount > 0 &&
+                DialogKind.SaveFolderFine, DialogKind.SaveProtection, DialogKind.StorageSaveRestore, DialogKind.AddGames, DialogKind.FindGames, DialogKind.RetroArchCores, DialogKind.ThorSetup, DialogKind.RestoreThorSetup) && repeatCount > 0 &&
             meaning in setOf(Meaning.Activate, Meaning.ActivateBottom, Meaning.Back, Meaning.Dismiss)) return coerced to null
         if (dialog.kind == DialogKind.CloseGame && repeatCount > 0 &&
             (meaning == Meaning.Activate || meaning == Meaning.ActivateBottom)) return coerced to null

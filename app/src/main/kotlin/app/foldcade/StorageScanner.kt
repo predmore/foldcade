@@ -18,6 +18,7 @@ import app.foldcade.localfolder.LocalFolderBackend
 import app.foldcade.plugins.romm.RommStorageDownload
 import app.foldcade.plugins.romm.clearRommInterruptedDownload
 import app.foldcade.plugins.romm.rommStorageDownloads
+import app.foldcade.plugins.romm.rommStorageListedKeys
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
@@ -50,8 +51,7 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
         val folderGames = games.filter { it.game.backendId == LocalFolderBackend.ID }
         val knownLocal = (app.plugins.library(LocalFolderBackend.ID) as? LocalFolderBackend)?.mediaScan()?.knownFiles.orEmpty()
         val local = folderGames.filter { it.game.remoteKey in knownLocal }
-        val localTiles = folderGames.mapTo(HashSet()) { it.tile }
-        val linked = games.filter { it.game.backendId == RommCredentials.PLUGIN_ID }.mapTo(HashSet()) { it.tile }
+        val linked = listedRommTiles(games.map { it.game to it.tile }, romm?.rommStorageListedKeys().orEmpty())
         val scans = romm?.rommStorageDownloads().orEmpty()
         val downloads = scans.map { download ->
             val game = games.firstOrNull { it.game.backendId == download.game.backendId && it.game.remoteKey == download.game.remoteKey }
@@ -60,7 +60,7 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
                 LibraryGame(download.game, id, shell.tileOf(id), shell.storagePlatform(download.game),
                     shell.storageLastPlayed(id), shell.storageGameLock(id))
             })
-        }.filter { (_, game) -> game.tile !in localTiles }
+        }
         val guesses = downloads.filter { (download, game) ->
             game.game.availability == Availability.Cached || download.game.availability == Availability.Cached
         }.map { (download, game) ->
@@ -118,7 +118,7 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
 
     private suspend fun inactiveDownloads(roots: List<Path>): List<StorageTarget> = buildList {
         for (root in roots) for (folder in directories(root.resolve("roms"))) {
-            val bytes = storageDiskFiles(folder) { !isPartial(it) }.sumOf { it.size }
+            val bytes = files.diskFiles(folder) { !isPartial(it) }.sumOf { it.size }
             if (bytes == 0L) continue
             val volume = files.volume(folder.toFile())
             add(StorageTarget(StorageItem("romm:$folder", StorageKind.RommGame, StorageCopy.rommDownload(folder.fileName.toString()),
@@ -155,14 +155,14 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
 
     private suspend fun measureDownload(copy: RommStorageDownload, game: LibraryGame): StorageTarget? {
         val dir = copy.root.resolve("roms").resolve(copy.game.remoteKey)
-        val data = storageDiskFiles(dir) { !isPartial(it) }
+        val data = files.diskFiles(dir) { !isPartial(it) }
         // A transfer-only folder is tracked in Unfinished downloads.
         if (data.none { it.path.fileName.toString() != "rom.json" && !it.path.fileName.toString().endsWith(".verified") }) return null
         val row = downloadRow(copy, game).measured(mapOf(files.volume(dir.toFile()) to data.sumOf { it.size }))
         return StorageTarget(row) {
-            val current = storageDiskFiles(dir) { !isPartial(it) }
+            val current = files.diskFiles(dir) { !isPartial(it) }
             if (current.toSet() != data.toSet()) return@StorageTarget StorageRemoval.Refused(StorageCopy.gameChanged)
-            val bytes = current.sumOf { it.size } + storageDiskFiles(dir, ::isPartial).sumOf { it.size }
+            val bytes = current.sumOf { it.size } + files.diskFiles(dir, ::isPartial).sumOf { it.size }
             when (val result = app.removeDownloadCopy(copy.game, copy)) {
                 DownloadRemoval.Removed -> StorageRemoval.Removed(bytes)
                 is DownloadRemoval.Refused -> StorageRemoval.Refused(result.status?.reason ?: StorageCopy.deleteFailed)
@@ -194,13 +194,14 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
             },
         ).measured(documents.groupingBy { it.volume }.fold(0L) { total, doc -> total + (doc.size ?: 0) }, measured)
         return StorageTarget(row) {
+            val listed = romm?.rommStorageListedKeys().orEmpty()
             val refusal = withContext(Dispatchers.Main.immediate) {
                 val current = shell.storageGames()
                 val tile = shell.tileOf(game.id)
-                val stillOnRomm = current.any { it.backendId == RommCredentials.PLUGIN_ID && shell.tileOf(homeGameId(it.backendId, it.remoteKey)) == tile }
+                val stillOnRomm = tile in listedRommTiles(current.map { it to shell.tileOf(homeGameId(it.backendId, it.remoteKey)) }, listed)
                 shell.storageGameLock(tile)?.reason ?: when {
                     app.launchWork.active || app.launchWork.waitingToLight -> StorageCopy.inUse
-                    onRomm != stillOnRomm || game.game.remoteKey !in current.map { it.remoteKey } -> StorageCopy.gameChanged
+                    onRomm != stillOnRomm || current.none { it.backendId == game.game.backendId && it.remoteKey == game.game.remoteKey } -> StorageCopy.gameChanged
                     else -> null
                 }
             }
@@ -237,7 +238,7 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
 
         val updates = app.apkPluginCatalogs.values.mapNotNull { catalog ->
             catalog.storageFile.takeIf { it.isFile }?.let { file ->
-                val record = storageDiskFiles(file.toPath()).singleOrNull() ?: return@let null
+                val record = files.diskFiles(file.toPath()).singleOrNull() ?: return@let null
                 catalog to record
             }
         }
@@ -258,7 +259,7 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
         kind: StorageKind, cost: StorageCost, roots: List<Path>, busy: Boolean,
         delete: suspend (List<StorageDiskFile>) -> StorageRemoval,
     ): StorageTarget? {
-        val records = roots.flatMap { storageDiskFiles(it) }.distinctBy { it.path }
+        val records = roots.flatMap { files.diskFiles(it) }.distinctBy { it.path }
         if (records.isEmpty()) return null
         return StorageTarget(cacheItem(kind, cost, records, busy)) { delete(records) }
     }
@@ -276,7 +277,7 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
             folders.map { it.third }.filter { shell.storageGameLock(homeGameId(RommCredentials.PLUGIN_ID, it.toString())) != null }.toSet()
         }
         val parts = folders.filter { it.third !in active }.mapNotNull { (root, dir, id) ->
-            val pending = storageDiskFiles(dir, ::isPartial)
+            val pending = files.diskFiles(dir, ::isPartial)
             if (pending.isEmpty()) null else Triple(root, id, pending)
         }
         val records = parts.flatMap { it.third }
@@ -303,6 +304,12 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
         }
     }
 }
+
+/** SameGames supplies the tile identity. Only a completed catalog listing proves the server copy. */
+internal fun listedRommTiles(games: List<Pair<Game, String>>, listed: Set<String>): Set<String> =
+    games.mapNotNullTo(HashSet()) { (game, tile) ->
+        tile.takeIf { game.backendId == RommCredentials.PLUGIN_ID && game.remoteKey in listed }
+    }
 
 internal fun StorageItem.measured(bytes: Map<StorageVolume, Long>, known: Boolean = true): StorageItem =
     copy(sizeBytes = bytes.values.sum(), bytesByVolume = bytes, volume = bytes.keys.singleOrNull() ?: volume, sizeKnown = known, measuring = false)

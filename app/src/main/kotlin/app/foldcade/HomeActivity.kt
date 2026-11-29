@@ -1478,7 +1478,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     if (!launchCurrent(generation) || pendingLaunch != index) return@withContext
                     notPlaced?.let { failure ->
                         val pending = unresolvedSaveHold(failure) { PendingBackendLaunch(game.title, apiGame.platformId, GameRoute(game.id, apiGame, apiGame), player.id, launchScreen, false) }
-                        showSaveNotPlaced(game.title, pending, protection = failure as? SaveProtectionStop, needsEdenUser = (failure as? UnresolvedSaveNotPlaced)?.needsEdenUser == true, incompatible = (failure as? UnresolvedSaveNotPlaced)?.incompatible == true)
+                        showSaveNotPlaced(game.title, pending, protection = failure as? SaveProtectionStop, needsEdenUser = (failure as? UnresolvedSaveNotPlaced)?.needsEdenUser == true, incompatible = (failure as? UnresolvedSaveNotPlaced)?.incompatible == true, storageRestore = failure is StorageRestoreStop)
                     }
                     if (prepared == null) return@withContext
                     finishLaunch(index, game, player, prepared.target, apiGame, generation, prepared.spots, baseline = prepared.baseline,
@@ -2077,7 +2077,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 withContext(Dispatchers.Main.immediate) {
                     if (launchCurrent(generation)) {
                         val pending = unresolvedSaveHold(failure) { PendingBackendLaunch(title, platformId, route, plan.player.id, launchScreen, fresh) }
-                        showSaveNotPlaced(title, pending, protection = failure as? SaveProtectionStop, needsEdenUser = (failure as? UnresolvedSaveNotPlaced)?.needsEdenUser == true, incompatible = (failure as? UnresolvedSaveNotPlaced)?.incompatible == true)
+                        showSaveNotPlaced(title, pending, protection = failure as? SaveProtectionStop, needsEdenUser = (failure as? UnresolvedSaveNotPlaced)?.needsEdenUser == true, incompatible = (failure as? UnresolvedSaveNotPlaced)?.incompatible == true, storageRestore = failure is StorageRestoreStop)
                     }
                 }
                 return
@@ -2599,7 +2599,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         )
     }
 
-    private fun showSaveNotPlaced(title: String, pending: PendingBackendLaunch? = null, needsEdenUser: Boolean = false, incompatible: Boolean = false, protection: SaveProtectionStop? = null) {
+    private fun showSaveNotPlaced(
+        title: String, pending: PendingBackendLaunch? = null, needsEdenUser: Boolean = false, incompatible: Boolean = false,
+        protection: SaveProtectionStop? = null, storageRestore: Boolean = false,
+    ) {
+        if (storageRestore) {
+            foldcade.shell.showDialog(app.foldcade.language.storageSaveRestoreDialog(hostScreen()))
+            if (pending != null) foldcade.hostedAsk = HostedAsk(pending.playerId, pending)
+            return
+        }
         if (protection != null) {
             val style = foldcade.deviceStatus.status.value.dateStyle
             val dialog = foldcade.shell.showSaveProtection(protection.incident, pending != null, style = style) ?: return
@@ -2717,6 +2725,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         ?.also { foldcade.publishSaveGate(player, null) }
                 },
                 onHeadPlaced = foldcade.saveIncidentCopies::headPlaced,
+                storageRestoreDue = foldcade.store::storageSaveRestore,
+                clearStorageRestore = foldcade.store::clearStorageSaveRestore,
                 firmwareAvailable = { picked, game, target -> foldcade.playerFirmware.canPlace(picked, game, foldcade.playerSaveFolder(picked), target) },
                 awaitLoad = { foldcade.store.setSaveAwaitsLoad(it, true) },
                 onSpots = { game, picked, spots ->
@@ -3143,6 +3153,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     foldcade.saveProtection.close(incident.id)
                     foldcade.refreshSaveProtection()
                     withContext(Dispatchers.Main.immediate) { foldcade.shell.closeSaveFix() }
+                }
+            }
+            DialogKind.StorageSaveRestore -> {
+                val pending = foldcade.hostedAsk?.pending
+                foldcade.hostedAsk = null
+                cancelLaunches()
+                if (effect.button == DialogButton.TryAgain && pending != null) {
+                    launchScreen = pending.screen
+                    launchBackendGame(pending.title, pending.platformId, pending.route, fresh = pending.fresh)
                 }
             }
             DialogKind.SaveProtection -> when (effect.button) {
@@ -4693,6 +4712,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         }
                     }
                     ServerSaveFlow(foldcade.playerSaves, foldcade.plugins, foldcade.store::saveAwaitsLoad,
+                        storageRestoreDue = foldcade.store::storageSaveRestore,
                         preserveOutside = foldcade.saveIncidentCopies::preserveBeforeLaunch,
                         protectionGate = { player, game, local ->
                             if (player is Aps3ePlayer || player is DolphinPlayer) withContext(Dispatchers.IO) {

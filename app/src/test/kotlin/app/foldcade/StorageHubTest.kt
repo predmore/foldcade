@@ -1,11 +1,18 @@
 package app.foldcade
 
 import app.foldcade.api.plugin.MemoryCredentialStore
+import app.foldcade.api.plugin.Availability
+import app.foldcade.api.plugin.Game
+import app.foldcade.api.plugin.ObservedSlot
 import app.foldcade.host.PluginHost
 import app.foldcade.language.Effect
 import app.foldcade.language.HostScreen
 import app.foldcade.language.Meaning
 import app.foldcade.language.SaveStatus
+import app.foldcade.language.SaveIncident
+import app.foldcade.language.Evidence
+import app.foldcade.language.EvidenceKind
+import app.foldcade.language.IncidentKind
 import app.foldcade.language.StorageArt
 import app.foldcade.language.StorageCopy
 import app.foldcade.language.StorageCost
@@ -16,9 +23,11 @@ import app.foldcade.language.StorageTab
 import app.foldcade.language.StorageVolume
 import app.foldcade.plugins.romm.RommStorageSlot
 import java.io.IOException
+import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -72,6 +81,74 @@ class StorageHubTest {
         assertEquals(StorageStatus.NotOnRommYet, storageSaveRefusal(protected, null, false, slots, mapOf("sav" to "changed")))
         assertEquals(StorageStatus.NotOnRommYet, storageSaveRefusal(protected, null, false,
             slots + RommStorageSlot("other", "missing", 8, "player", true), working))
+    }
+
+    @Test fun liveDeleteGuardsRefuseChangesBeforeAnyFileIsTouched() {
+        val game = Game("romm", "4", "nintendo-ds", Availability.Cached, "Mario")
+        val spot = SaveSpot("sav", "content://saves", "Mario.sav")
+        val result = StorageWorking(spot, "same", emptyList())
+        val slots = listOf(RommStorageSlot("sav", "same", 8, "player", true))
+        val incident = SaveIncident("wrong-folder", IncidentKind.WrongFolder, "folder", "player", emptyList(),
+            bound = null, live = null, evidence = Evidence(EvidenceKind.Config, "changed"), openedAtMillis = 1)
+        val queued = StagedSaveCopy(game, "folder", "player", ObservedSlot("sav", "same", "player", "file:///staged"), null)
+
+        fun refuse(pending: Boolean = false, epoch: Int = 1, live: StorageWorking = result, held: List<RommStorageSlot> = slots) {
+            val refusal = recheckStorageSaveAndRemove(SaveStatus.Protected(1, 2), 1, epoch, "player",
+                held, listOf(result), listOf(live), null, pending) { error("Must refuse before touching files") }
+            assertTrue(refusal is StorageRemoval.Refused)
+        }
+        assertFalse(storageSavePending(listOf(game), "folder", emptyList(), emptyList(), emptyList()))
+        refuse(pending = storageSavePending(listOf(game), "folder", listOf(incident), emptyList(), emptyList()))
+        refuse(pending = storageSavePending(listOf(game), "folder", emptyList(), listOf(queued), emptyList()))
+        refuse(pending = storageSavePending(listOf(game), "folder", emptyList(), emptyList(), listOf(game)))
+        refuse(epoch = 2)
+        refuse(live = result.copy(hash = "changed"))
+        refuse(held = slots.map { it.copy(emulator = "other") })
+    }
+
+    @Test fun aFoldedLocalGameRequiresACompletedRommListingToHaveAnotherCopy() {
+        val local = Game("local-folder", "content://folder/Mario", "nintendo-ds", Availability.LocalOnly, "Mario")
+        val romm = local.copy(backendId = "romm", remoteKey = "8", availability = Availability.RemoteOnly)
+        val games = listOf(local to "same:mario", romm to "same:mario")
+        assertTrue(listedRommTiles(games, emptySet()).isEmpty())
+        assertTrue(listedRommTiles(games, setOf("9")).isEmpty())
+        assertEquals(setOf("same:mario"), listedRommTiles(games, setOf("8")))
+    }
+
+    @Test fun heldDeleteFailureStillInvalidatesTheWorkingSaveAndReportsFreedBytes() = runBlocking {
+        var destinationInvalidated = false
+        val result = finishStorageSaveRemoval(null, StorageRemoval.Removed(48)) { destinationInvalidated = true }
+        assertTrue(destinationInvalidated)
+        assertEquals(StorageRemoval.Refused(StorageCopy.deleteFailed, 48), result)
+    }
+
+    @Test fun sharedWorkingDocumentsLockEveryRowThatNamesThem() {
+        val rows = listOf("one", "two", "three").map {
+            StorageTarget(item(it).copy(kind = StorageKind.Saves, cost = StorageCost.Saves))
+        }
+        val locked = lockSharedWorkingSaves(rows, listOf(setOf("one", "two"), setOf("three")))
+        assertEquals(listOf(false, false, true), locked.map { it.item.deletable })
+    }
+
+    @Test fun diskReadAndWalkRefuseSymlinkedRomFoldersAndParents() = runBlocking {
+        val root = Files.createTempDirectory("storage-links").toRealPath()
+        try {
+            val actual = Files.createDirectories(root.resolve("actual/1"))
+            val bytes = Files.writeString(actual.resolve("rom.bin"), "keep")
+            val roms = Files.createDirectory(root.resolve("roms"))
+            val linked = Files.createSymbolicLink(roms.resolve("1"), actual)
+            assertNull(StorageDiskFile.read(linked.resolve("rom.bin")))
+            assertTrue(storageDiskFiles(linked, root).isEmpty())
+            Files.delete(linked)
+            Files.delete(roms)
+            Files.createSymbolicLink(roms, actual.parent)
+            val throughParent = roms.resolve("1")
+            assertNull(StorageDiskFile.read(throughParent.resolve("rom.bin")))
+            assertTrue(storageDiskFiles(throughParent, root).isEmpty())
+            assertEquals("keep", Files.readString(bytes))
+        } finally {
+            Files.walk(root).use { it.sorted(Comparator.reverseOrder()).forEach(Files::delete) }
+        }
     }
 
     @Test fun noSpaceSurvivesTheDownloadExceptionWrapper() {

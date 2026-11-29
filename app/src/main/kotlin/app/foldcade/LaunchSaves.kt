@@ -3,7 +3,9 @@ package app.foldcade
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.LaunchTarget
 import app.foldcade.api.plugin.Placement
+import app.foldcade.api.plugin.PlacedSave
 import app.foldcade.api.plugin.Player
+import app.foldcade.plugins.romm.restoreRommStorageSave
 import app.foldcade.host.PluginHost
 import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.eden.EdenProfile
@@ -11,6 +13,7 @@ import app.foldcade.plugins.dolphin.DolphinPlayer
 import app.foldcade.plugins.ppsspp.PpssppPlayer
 import app.foldcade.plugins.explus.ExPlusPlayer
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * A launch's saves, before the player starts. The copy of the game that keeps them,
@@ -32,6 +35,13 @@ internal class LaunchSaves(
      */
     private val firstLink: suspend (GameRoute, Game, Player, LaunchTarget, List<SaveSpot>, app.foldcade.api.plugin.ObservedSaves) -> app.foldcade.language.SaveIncident? =
         { _, _, _, _, _, _ -> null },
+    private val storageRestoreDue: (GameRoute) -> StorageRestoreDue? = { null },
+    private val clearStorageRestore: (StorageRestoreDue) -> Unit = {},
+    private val fetchStorageHead: suspend (Game, StorageRestoreDue, Player, (PlacedSave) -> Boolean) -> Unit =
+        { game, due, player, place ->
+            val library = plugins.library(game.backendId) ?: throw StorageRestoreStop()
+            library.restoreRommStorageSave(game, due.origin, player, due.slot, place)
+        },
     /** A save was written for the player with this save folder key, which must load it. */
     private val awaitLoad: (String) -> Unit,
 ) {
@@ -43,6 +53,12 @@ internal class LaunchSaves(
      * The caller runs one save flow at a time.
      */
     suspend fun prepare(route: GameRoute, player: Player, local: LaunchTarget, syncing: Boolean = true): PreparedLaunch {
+        val due = try {
+            storageRestoreDue(route)
+        } catch (failure: Exception) {
+            throw StorageRestoreStop(failure)
+        }
+        if (due != null) return restoreFromStorage(due, route, player, local)
         if (!syncing) {
             if (player is EdenPlayer) {
                 val eden = saves.edenSaveAccess(player, route.saves)
@@ -155,6 +171,52 @@ internal class LaunchSaves(
         }
     }
 
+    /**
+     * A restore due owns this launch before the ordinary sync or its opt-out. It
+     * never hands a partial working copy over, and needs verified placement even
+     * when the same RomM device would otherwise negotiate no download.
+     */
+    private suspend fun restoreFromStorage(due: StorageRestoreDue, route: GameRoute, player: Player, local: LaunchTarget): PreparedLaunch {
+        try {
+            val owner = (listOf(route.saves) + route.servers).firstOrNull(due::owns) ?: throw StorageRestoreStop()
+            if (player.id != due.playerId || !player.supportsSaveSync(owner)) throw StorageRestoreStop()
+            protectionGate(route, player, null)
+            val setup = mutableListOf<String>()
+            val spots = saves.spots(player, owner, local, forLaunch = true, changed = setup)
+            val spot = spots.singleOrNull { it.slot == due.slot } ?: throw StorageRestoreStop()
+            onSpots(owner, player, spots)
+            val changed = mutableListOf<String>()
+            var placed = false
+            val syncingPlayer = playerForSaveSpots(player, owner, spots, allowFirmware = false)
+            val downloaded = withTimeoutOrNull(STORAGE_RESTORE_TIMEOUT_MS) {
+                fetchStorageHead(owner, due, syncingPlayer) { save ->
+                    placed = save.slot == spot.slot && saves.place(owner.backendId, owner, player, listOf(spot), listOf(save), changed)
+                    if (placed) awaitLoad(player.saveFolderId())
+                    placed
+                }
+                placed
+            }
+            if (downloaded != true) throw StorageRestoreStop()
+            onHeadPlaced(owner, player)
+            clearStorageRestore(due)
+            // Keep firmware preparation in the ordinary path, with save negotiation disabled.
+            val firmware = if (firmwareAvailable(player, owner, local)) {
+                val firmwarePlayer = object : Player by player {
+                    override fun supportsSaveSync(game: Game) = false
+                    override fun saveDeclarations(game: Game) = emptyList<app.foldcade.api.plugin.SaveDeclaration>()
+                }
+                plugins.prepareSaves(owner.backendId, owner, firmwarePlayer, local).target
+            } else local
+            return PreparedLaunch(firmware, spots, owner, baseline(player, owner, local, spots))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (stop: StorageRestoreStop) {
+            throw stop
+        } catch (failure: Exception) {
+            throw StorageRestoreStop(failure)
+        }
+    }
+
     /** [owner]'s saves for this launch: any outside change handed to it first, then its sync. */
     private suspend fun negotiate(
         route: GameRoute,
@@ -236,6 +298,12 @@ internal open class SaveNotPlaced : Exception("save could not be placed")
 
 /** No compatible destination, before any write; an explicit per-launch opt-out is safe. */
 internal open class UnresolvedSaveNotPlaced(val needsEdenUser: Boolean = false, val incompatible: Boolean = false) : SaveNotPlaced()
+
+internal class StorageRestoreStop(cause: Throwable? = null) : UnresolvedSaveNotPlaced() {
+    init { if (cause != null) initCause(cause) }
+}
+
+private const val STORAGE_RESTORE_TIMEOUT_MS = 20_000L
 
 internal class SaveProtectionStop(val incident: app.foldcade.language.SaveIncident) : UnresolvedSaveNotPlaced()
 

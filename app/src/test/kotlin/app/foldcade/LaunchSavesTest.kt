@@ -49,6 +49,103 @@ import org.junit.Test
 
 /** A folder copy that plays keeps its saves on the server copy of the same file. */
 class LaunchSavesTest {
+    @Test fun storageRestoresTheHeadBeforeLaunchEvenWhenOrdinaryNegotiationWouldDoNothing() = runBlocking {
+        val route = GameRoute("folded", play, owner)
+        val prefs = MemoryPrefs()
+        val due = StorageRestoreDue.forRoute(route, "http://romm.test", Melon, "sav")
+        SessionStore(prefs).markStorageSaveRestore(due)
+        val restarted = SessionStore(prefs)
+        assertEquals(due, restarted.storageSaveRestore(GameRoute("separate", play, play)))
+        assertTrue(restarted.storageSaveRestorePending(owner))
+        server.toPlace = "newest from RomM"
+        val working = "$SAVES/Tetris DS (USA).sav"
+        var fetched = 0
+        val launch = LaunchSaves(saves, plugins,
+            firmwareAvailable = { _, _, _ -> false },
+            storageRestoreDue = restarted::storageSaveRestore,
+            clearStorageRestore = { restored ->
+                assertEquals("newest from RomM", docs.files.getValue(working).decodeToString())
+                assertEquals(due, restored)
+                restarted.clearStorageSaveRestore(restored)
+            },
+            fetchStorageHead = { game, mark, _, place ->
+                fetched++
+                assertEquals(owner, game)
+                assertEquals(due, mark)
+                assertEquals(due, restarted.storageSaveRestore(route))
+                assertTrue(place(PlacedSave("sav", "lib://server", md5Hex(server.toPlace!!.toByteArray()))))
+                assertEquals(due, restarted.storageSaveRestore(route))
+            },
+            awaitLoad = { awaiting += it },
+        )
+        val prepared = launch.prepare(route, Melon, local)
+        assertEquals(owner, prepared.owner)
+        assertEquals(1, fetched)
+        assertEquals(listOf(Melon.saveFolderId()), awaiting)
+        assertTrue(server.calls.isEmpty())
+        assertNull(SessionStore(prefs).storageSaveRestore(route))
+    }
+
+    @Test fun offlineStorageRestoreStopsEvenWithSyncDeclinedAndKeepsItsMark() = runBlocking {
+        val route = GameRoute("folded", play, owner)
+        val store = SessionStore(MemoryPrefs())
+        val due = StorageRestoreDue.forRoute(route, "http://romm.test", Melon, "sav")
+        store.markStorageSaveRestore(due)
+        val launch = LaunchSaves(saves, plugins, storageRestoreDue = store::storageSaveRestore,
+            clearStorageRestore = { error("Cannot clear a failed restore") },
+            fetchStorageHead = { _, _, _, _ -> throw java.io.IOException("offline") },
+            awaitLoad = { error("Nothing placed") })
+        val result = runCatching { launch.prepare(route, Melon, local, syncing = false) }
+        assertTrue(result.exceptionOrNull() is StorageRestoreStop)
+        assertEquals(due, store.storageSaveRestore(route))
+        assertTrue(server.calls.isEmpty())
+        assertTrue(docs.files.isEmpty())
+    }
+
+    @Test fun storageRestoreMarkSurvivesDownloadWithoutVerifiedPlacement() = runBlocking {
+        val route = GameRoute("folded", play, owner)
+        val store = SessionStore(MemoryPrefs())
+        val due = StorageRestoreDue.forRoute(route, "http://romm.test", Melon, "sav")
+        store.markStorageSaveRestore(due)
+        server.toPlace = "newest from RomM"
+        docs.failWrites = true
+        val launch = LaunchSaves(saves, plugins, storageRestoreDue = store::storageSaveRestore,
+            clearStorageRestore = { error("Must verify placement first") },
+            fetchStorageHead = { _, _, _, place ->
+                assertFalse(place(PlacedSave("sav", "lib://server", md5Hex(server.toPlace!!.toByteArray()))))
+            },
+            awaitLoad = { error("Nothing placed") })
+        val result = runCatching { launch.prepare(route, Melon, local) }
+        assertTrue(result.exceptionOrNull() is StorageRestoreStop)
+        assertEquals(due, store.storageSaveRestore(route))
+        assertTrue(server.calls.isEmpty())
+    }
+
+    @Test fun aPartiallyDeletedFolderNeverReadsBackAsNewProgress() {
+        val spot = SaveSpot("sav", SAVES, "Tetris.zip", folders = listOf(app.foldcade.api.plugin.SaveFolderPart("", "")))
+        val first = "$SAVES/first"
+        val second = "$SAVES/second"
+        docs.files[first] = byteArrayOf(1)
+        docs.files[second] = byteArrayOf(2)
+        val (hash, uris) = saves.storageWorking(spot, 16)!!
+        val documents = uris.sorted().map { StorageDocument(it, StorageVolume.Internal, 1, 0, true) }
+        val store = SessionStore(MemoryPrefs())
+        val route = GameRoute("folded", play, owner)
+        val due = StorageRestoreDue.forRoute(route, "http://romm.test", Melon, spot.slot)
+        val result = synchronized(SaveFileLock) {
+            removeStorageWorking(saves, owner, Melon, listOf(StorageWorking(spot, hash, documents)),
+                markRestore = { store.markStorageSaveRestore(due) },
+                delete = {
+                    assertEquals(due, store.storageSaveRestore(route))
+                    if (it.uri == first) docs.delete(first) else false
+                })
+        }
+        assertEquals(StorageRemoval.Refused(StorageCopy.deleteFailed, 1), result)
+        assertNull(docs.files[first])
+        assertArrayEquals(byteArrayOf(2), docs.files[second])
+        assertTrue(saves.changedSince(owner.backendId, owner, Melon, listOf(spot)).slots.isEmpty())
+    }
+
     @Test fun aFreshProcessResolvesMatchedWorkingSavesWithoutLaunchingOrDownloading() = runBlocking {
         val file = "$SAVES/Tetris DS (USA).sav"
         docs.files[file] = "matched progress".toByteArray()
