@@ -1047,6 +1047,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             foldcade.runningGames.forget(leftPlayer)
         }
         forgetClosedGameActivities(leftRun.takeIf { returned })
+        foldcade.refreshStorageAfterPlayerReturn()
         if (!homeRecalled) {
             val leftApp = displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop)
                 ?.let { foldcade.store.session.externalOn(it)?.id }
@@ -2133,7 +2134,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     )
                     is GameLaunch.Installed -> if (installedIntent != null) {
                         val startedAt = System.currentTimeMillis()
-                        val activityGrant = markGameActivity(installedIntent)
+                        val activityGrant = markGameActivity(installedIntent, plan.player)
                         val started = startExternal(
                             id,
                             title,
@@ -2188,8 +2189,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             ?.takeIf { it != playerIntent }?.toStartIntent(foldcade.rommFolderAuthority) ?: intent
         val pkg = started.component?.packageName ?: return
         if (pkg == packageName) return
+        val confirmedGrant = activityGrant?.takeIf { it.heldByPlayer(this) == true }
         if (player !is ApkMoonlightPlayer && !resumable(packageManager.getLaunchIntentForPackage(pkg)?.component?.className, started.component?.className, launchFlags)) {
-            foldcade.runningGames.noteHolding(pkg)
+            foldcade.runningGames.noteHolding(pkg, activityGrant = confirmedGrant)
             return
         }
         // Where the game landed, which may not be where it was asked for when that screen was busy.
@@ -2203,7 +2205,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             player.occupiesBothDisplays, System.currentTimeMillis(), saves, resumeStart,
             movesBetweenScreens = movesBetweenScreens, saveFolderKey = player.saveFolderId(), player = player,
             replacesInPlayer = LaunchFlag.ReplaceRunning in launchFlags,
-            activityGrant = activityGrant?.takeIf { it.heldByPlayer(this) == true }))
+            activityGrant = confirmedGrant))
     }
 
     private fun forgetClosedGameActivities(returned: RunningGame?) {
@@ -2215,6 +2217,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 delay(RESUME_CHECK_MS)
                 if (foldcade.runningGames.forPackage(packageName)?.activityGrant == grant && grant.heldByPlayer(this@FoldcadeHomeActivity) == false) {
                     foldcade.runningGames.forget(packageName)
+                    foldcade.storageHub.refresh()
                 }
             }
         }
@@ -2925,7 +2928,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         try {
             val intent = foldcade.startIntent(player, ready.intent).withApkPluginDisplays(assignment.topDisplayId, assignment.bottomDisplayId)
             val start = intent.toAndroidIntent(foldcade.rommFolderAuthority)
-            val activityGrant = markGameActivity(start)
+            val activityGrant = markGameActivity(start, player)
             val startedAt = System.currentTimeMillis()
             foldcade.externalPlay.open(foldcade.plays, game.id, game.title, displayId, intent.packageName) {
                 val options = ActivityOptions.makeBasic().apply { launchDisplayId = displayId }

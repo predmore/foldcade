@@ -3,20 +3,23 @@ package app.foldcade
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
+import app.foldcade.api.plugin.Player
 import app.foldcade.plugins.armsx2.ArmsX2Player
 import app.foldcade.plugins.azahar.activityClass
 import app.foldcade.plugins.eden.EDEN_PACKAGES
 import app.foldcade.plugins.eden.EdenPlayer
+import app.foldcade.plugins.explus.ExPlusPlayer
 import app.foldcade.plugins.melonds.EMULATOR_ACTIVITY as MELONDS_GAME_ACTIVITY
 import app.foldcade.plugins.melonds.MelonDsPlayer
 import java.util.UUID
 
 /** Android owns this temporary grant on the activity record that received the game intent. */
-internal data class GameActivityGrant(val uri: Uri, val uid: Int) {
+internal data class GameActivityGrant(val uri: String, val uid: Int) {
     fun heldByPlayer(context: Context): Boolean? = try {
-        context.checkUriPermission(uri, -1, uid, Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
+        context.checkUriPermission(Uri.parse(uri), -1, uid, Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
     } catch (_: SecurityException) {
         null
     }
@@ -30,10 +33,14 @@ internal fun supportsGameActivityGrant(packageName: String, activity: String?): 
     else -> activity != null && activity == activityClass(packageName)
 }
 
-internal fun Context.markGameActivity(start: Intent): GameActivityGrant? {
+internal fun Context.markGameActivity(start: Intent, player: Player? = null): GameActivityGrant? {
     val component = start.component ?: return null
-    if (!supportsGameActivityGrant(component.packageName, component.className)) return null
     val uid = try {
+        if (!supportsGameActivityGrant(component.packageName, component.className)) {
+            // EX runs the game and its menu in one activity. Its task can be held without a Paused tile.
+            if (player !is ExPlusPlayer || component.packageName !in player.packageNames ||
+                packageManager.getActivityInfo(component, 0).launchMode != ActivityInfo.LAUNCH_SINGLE_INSTANCE) return null
+        }
         packageManager.getPackageUid(component.packageName, 0)
     } catch (_: PackageManager.NameNotFoundException) {
         return null
@@ -42,7 +49,7 @@ internal fun Context.markGameActivity(start: Intent): GameActivityGrant? {
     val uri = Uri.parse("content://$packageName.romm.cache/game-activity/${UUID.randomUUID()}")
     start.clipData = start.clipData?.also { it.addItem(ClipData.Item(uri)) } ?: ClipData.newRawUri(null, uri)
     start.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    return GameActivityGrant(uri, uid)
+    return GameActivityGrant(uri.toString(), uid)
 }
 
 internal enum class GameActivityResume { Resume, Warn, Launch }

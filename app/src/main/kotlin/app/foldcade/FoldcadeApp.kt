@@ -1022,6 +1022,7 @@ class FoldcadeApp : Application() {
     private val stoppedRepairPlayers = mutableSetOf<String>()
     private val storageStoppedOnStart = mutableSetOf<String>()
     private var storageHoldsReadAt = 0L
+    private var storageHoldCheck: Job? = null
 
     private fun packageStoppedFlag(name: String): Boolean = try {
         packageManager.getApplicationInfo(name, 0).flags and android.content.pm.ApplicationInfo.FLAG_STOPPED != 0
@@ -1030,16 +1031,32 @@ class FoldcadeApp : Application() {
 
     private fun repairPackageStopped(name: String): Boolean = name in stoppedRepairPlayers && packageStoppedFlag(name)
 
-    /** Restored holds protect live tasks across Home restarts. A confirmed stop releases only the Storage lock. */
+    /** A stopped package or a settled, revoked activity grant can release a hold with no live session. */
     internal fun storageBusyPlayers(): Set<String> {
         // A flag already set when Home started still has to survive the shutdown's write flush.
-        val startSettled = SystemClock.elapsedRealtime() - storageHoldsReadAt >= CLOSE_SETTLE_MS
-        val held = runningGames.storageHoldingPackages { name ->
-            repairPackageStopped(name) || (startSettled && name in storageStoppedOnStart && packageStoppedFlag(name))
+        val now = SystemClock.elapsedRealtime()
+        val startSettled = now - storageHoldsReadAt >= CLOSE_SETTLE_MS
+        val onScreens = Panel.entries.mapNotNull { panel ->
+            val id = store.session.externalOn(panel)?.id ?: return@mapNotNull null
+            if (id.startsWith("android:")) id.removePrefix("android:") else runningOn(id)?.packageName
         }
-        val onScreens = Panel.entries.mapNotNull { store.session.externalOn(it)?.id }
-            .filter { it.startsWith("android:") }.map { it.removePrefix("android:") }
-        return held + closingPlayers + onScreens + listOfNotNull(externalPlay.packageName.takeIf { externalPlay.sessionId != null })
+        val active = closingPlayers + onScreens + listOfNotNull(externalPlay.packageName.takeIf { externalPlay.sessionId != null })
+        return runningGames.storageHoldingPackages(active) { name ->
+            repairPackageStopped(name) || (startSettled && name in storageStoppedOnStart && packageStoppedFlag(name)) ||
+                runningGames.storageActivityClosed(name, now, { it.heldByPlayer(this) }, ::refreshStorageAfterPlayerReturn)
+        }
+    }
+
+    /** Home can return before Android removes the finishing task and revokes its grant. */
+    internal fun refreshStorageAfterPlayerReturn(afterMillis: Long = CLOSE_SETTLE_MS) {
+        if (!runningGames.hasStorageActivityHolds() || shell.model.storage == null || storageHoldCheck?.isActive == true) return
+        storageHoldCheck = scope.launch {
+            delay(afterMillis)
+            withContext(Dispatchers.Main.immediate) {
+                storageHoldCheck = null
+                storageHub.refresh()
+            }
+        }
     }
 
     internal val repairPlayerHolds by lazy {
