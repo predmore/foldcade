@@ -141,7 +141,9 @@ internal fun StorageTop(app: FoldcadeApp, page: StoragePage, holding: Boolean, p
                 val basket = storageBasket(page, holding)
                 // Over the item, the basket rises while X is held; the item settles back under it.
                 val full = presence(basket.takeIf { holding && it.items.isNotEmpty() }, theme.motion.durationFocus, scale)
-                Box(Modifier.fillMaxSize().sinking { full.progress.value * BASKET_SINK }) {
+                // The item and the basket never show together: the item settles away in the first half, the basket rises in
+                // the second, and letting go early runs it back the same way, so neither is ever drawn over the other.
+                Box(Modifier.fillMaxSize().sinking { (full.progress.value * 2f).coerceIn(0f, 1f) * BASKET_SINK }) {
                     SlideSwap(
                         target = StorageSubject(item, page.rows.indexOfFirst { it.id == item?.id }.coerceAtLeast(0), page.tab),
                         scale = scale,
@@ -157,7 +159,7 @@ internal fun StorageTop(app: FoldcadeApp, page: StoragePage, holding: Boolean, p
                 }
                 full.shown?.let { shown ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        BasketCard(app, shown, if (holding) progress else 0f, Modifier.fillMaxWidth().rise { full.progress.value })
+                        BasketCard(app, shown, if (holding) progress else 0f, Modifier.fillMaxWidth().rise { ((full.progress.value - 0.5f) * 2f).coerceIn(0f, 1f) })
                     }
                 }
             }
@@ -196,7 +198,8 @@ private fun ItemShowcase(app: FoldcadeApp, item: StorageItem, scale: Float) {
         val card = measurables[1].measure(constraints.copy(minWidth = constraints.maxWidth - artMax - gap, maxWidth = constraints.maxWidth - artMax - gap, minHeight = 0))
         val art = measurables[0].measure(androidx.compose.ui.unit.Constraints(maxWidth = artMax, minHeight = card.height, maxHeight = card.height))
         layout(constraints.maxWidth, constraints.maxHeight) {
-            val y = (constraints.maxHeight - card.height) / 2
+            // Top-aligned, as Saves' top is: the title stays put from item to item however many facts follow.
+            val y = 0
             art.place((artMax - art.width) / 2, y)
             card.place(artMax + gap, y)
         }
@@ -1097,8 +1100,15 @@ private fun Modifier.rowHighlight(rects: RowRects, focus: String?, ring: Boolean
         }
     }
     val present = focus != null && rects.rows[focus] != null
-    val shown by eased(if (present) 1f else 0f, motion.durationFocus, scale)
-    val ringShown by eased(if (ring) 1f else 0f, motion.durationFocus, scale)
+    // The first time there is a row to light, the ring is simply there; easing it in left fresh rows unfocused for a moment.
+    var lit by remember { mutableStateOf(false) }
+    LaunchedEffect(present) {
+        if (!present) return@LaunchedEffect
+        androidx.compose.runtime.withFrameNanos { }
+        lit = true
+    }
+    val shown by motionState(if (present) 1f else 0f, motion.arrive(motion.durationFocus, scale), snap = !lit)
+    val ringShown by motionState(if (ring) 1f else 0f, motion.arrive(motion.durationFocus, scale), snap = !lit)
     val focusRing = remember(theme) { FocusRing(theme) }
     return onGloballyPositioned { rects.origin = it.positionInRoot() }.drawBehind {
         val id = current.value ?: return@drawBehind
