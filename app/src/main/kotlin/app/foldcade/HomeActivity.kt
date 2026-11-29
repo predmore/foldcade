@@ -118,6 +118,8 @@ import app.foldcade.plugins.armsx2.ArmsX2Player
 import app.foldcade.plugins.aps3e.Aps3ePlayer
 import app.foldcade.plugins.dolphin.DolphinPlayer
 import app.foldcade.plugins.eden.EdenPlayer
+import app.foldcade.plugins.explus.ExPlusPlayer
+import app.foldcade.plugins.ppsspp.PpssppPlayer
 import app.foldcade.plugins.retroarch.RetroArchPlayer
 import app.foldcade.plugins.romm.ROMM_ORIGIN_KEY
 import app.foldcade.romm.RomProgress
@@ -5183,28 +5185,43 @@ internal data class LibraryReturn(
 )
 
 /**
- * The spots to read back. Eden is resolved against its frozen profile in [planEdenReturn].
- * A player whose spots at launch came from a search is looked up again.
- * The card is left as it is, and that look wins when it finds
- * any. The spots stored at launch remain when that look finds nothing, so a game
- * file that cannot be read just now does not drop the saves. Other players keep
- * launch-time spots, except for known unsupported RetroArch formats in old records.
+ * Reads the launch spots unless the player needs a fresh lookup. A persisted
+ * filtered spot can only be read after restoring its filter.
  */
 internal fun returnSpots(saves: PlayerSaves, pending: LibraryReturn): List<SaveSpot> {
     if (unsupportedRetroArchReturn(saves, pending)) return emptyList()
+    val stored = pending.spots
     // Slot A / VFS config can change during play. A cached launch spot still points to the old card.
-    if (pending.player is DolphinPlayer || pending.player is Aps3ePlayer) {
-        val uri = pending.targetUri ?: return emptyList()
-        return saves.spots(pending.player, pending.game, LaunchTarget.ContentUri(uri), forLaunch = false)
+    val refreshProvider = pending.player is DolphinPlayer || pending.player is Aps3ePlayer
+    val restoreFilters = stored.any { it.missingFilter }
+    if (!refreshProvider && !restoreFilters && !pending.unprotectedSession && stored.none { it.search != null }) return stored
+    val uri = pending.targetUri
+    if (uri == null) {
+        if (refreshProvider) return emptyList()
+        if (restoreFilters) throw SaveNotPlaced()
+        return stored
     }
-    val uri = pending.targetUri ?: return pending.spots
-    if (!pending.unprotectedSession && pending.spots.none { it.search != null }) return pending.spots
     val fresh = try {
         saves.spots(pending.player, pending.game, LaunchTarget.ContentUri(uri), forLaunch = false)
-    } catch (_: Exception) {
-        return pending.spots
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Exception) {
+        if (refreshProvider || restoreFilters) throw failure
+        return stored
     }
-    return fresh.ifEmpty { pending.spots }
+    val safe = fresh.filter { spot -> spot.filter != null || stored.none { it.slot == spot.slot && it.requiresFilter } }
+    // An unreadable provider spot follows the usual backup fence before a later placement.
+    if (refreshProvider) return safe
+    // Throwing keeps this return pending so an unreadable game file can be retried.
+    if (restoreFilters) return stored.map { spot ->
+        if (!spot.missingFilter) return@map spot
+        val filter = safe.singleOrNull {
+            it.slot == spot.slot && it.fileName == spot.fileName && it.folders == spot.folders && it.search == spot.search
+        }?.filter ?: throw SaveNotPlaced()
+        // Restore the selection for the same game, keeping the folder used for this session.
+        spot.copy(filter = filter)
+    }
+    return safe.ifEmpty { stored }
 }
 
 internal fun unsupportedRetroArchReturn(saves: PlayerSaves, pending: LibraryReturn): Boolean {
@@ -5248,6 +5265,7 @@ internal fun LibraryReturn.encode(): String = JSONObject().apply {
                     put("slot", spot.slot)
                     put("folder", spot.folderUri)
                     put("file", spot.fileName)
+                    if (spot.requiresFilter || spot.filter != null) put("requiresFilter", true)
                     if (spot.folders.isNotEmpty()) {
                         put("parts", JSONArray(spot.folders.map { part ->
                             JSONObject().apply {
@@ -5305,7 +5323,14 @@ private fun decodeLibraryReturn(json: JSONObject, player: Player): LibraryReturn
             val search = spot.optJSONObject("search")?.let {
                 SaveFolderSearch(it.getString("parent"), it.getString("contains"))
             }
-            SaveSpot(spot.getString("slot"), spot.getString("folder"), spot.getString("file"), folders, search)
+            // Early records omitted the marker. These adapters already filtered their folder spots.
+            val requiresFilter = spot.optBoolean("requiresFilter") || when (player) {
+                is ExPlusPlayer, is DolphinPlayer -> folders.isNotEmpty()
+                is PpssppPlayer -> search != null
+                else -> false
+            }
+            SaveSpot(spot.getString("slot"), spot.getString("folder"), spot.getString("file"), folders, search,
+                requiresFilter = requiresFilter)
         },
         targetUri = json.optString("target", "").takeIf { it.isNotEmpty() },
         baseline = json.optJSONObject("baseline")?.let { runCatching { snapshotFromJson(it) }.getOrNull() },

@@ -63,7 +63,11 @@ internal data class SaveSpot(
     /** Set when the folders are found by name at read time, rather than named up front. */
     val search: SaveFolderSearch? = null,
     val filter: SaveArchiveFilter? = null,
-)
+    /** Pending returns can remember that a filter was used, but cannot store the filter itself. */
+    val requiresFilter: Boolean = filter != null,
+) {
+    val missingFilter: Boolean get() = requiresFilter && filter == null
+}
 
 internal data class StagedSaveCopy(val game: Game, val playerKey: String, val playerId: String, val slot: ObservedSlot, val origin: String?)
 
@@ -1056,6 +1060,7 @@ internal class PlayerSaves(
 
     /** Everything in [spot]'s folders, named as in its zip. A search lists its parent and takes the matches. */
     private fun readFolders(spot: SaveSpot, strict: Boolean = false, limit: Long = Long.MAX_VALUE): Held {
+        if (spot.missingFilter) return Held.Unreadable
         val parts = try {
             folderParts(spot, strict)
         } catch (_: Exception) {
