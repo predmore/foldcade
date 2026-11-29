@@ -1885,15 +1885,18 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         route: GameRoute,
         fresh: Boolean = false,
         saveSyncDeclinedFor: String? = null,
+        retryStorageRestore: Boolean = false,
     ) {
         if (foldcade.launchWork.pending(route.tileId)) return
         if (waitForSavePreparation {
             val preparedRoute = foldcade.shell.launchRoute(route.tileId, pressed = route.play) ?: route
-            launchBackendGame(title, platformId, preparedRoute, fresh, saveSyncDeclinedFor)
+            launchBackendGame(title, platformId, preparedRoute, fresh, saveSyncDeclinedFor, retryStorageRestore)
         }) return
         foldcade.noteSaveLaunch(route)
         // A game still open in its player comes back where it was, with nothing downloaded or placed.
-        if (!fresh && resumeRunning(route.tileId, title, platformId) { launchBackendGame(title, platformId, route, fresh = true) }) return
+        if (!fresh && resumeRunning(route.tileId, title, platformId) {
+            launchBackendGame(title, platformId, route, fresh = true, retryStorageRestore = retryStorageRestore)
+        }) return
         val game = route.play
         val libraryId = game.backendId
         // Play history uses the tile's id from every grid.
@@ -1909,7 +1912,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.suppressSaveConflict = true
         foldcade.launchWork.job = foldcade.scope.launch {
             try {
-                runBackendLaunch(title, platformId, route, fetching, generation, fresh, saveSyncDeclinedFor)
+                runBackendLaunch(title, platformId, route, fetching, generation, fresh, saveSyncDeclinedFor, retryStorageRestore)
             } finally {
                 // Opened or not, a half-told download or sync is stale now. A sync's mark stays.
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
@@ -1937,6 +1940,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         generation: Int,
         fresh: Boolean,
         saveSyncDeclinedFor: String?,
+        retryStorageRestore: Boolean,
     ) {
         val game = route.play
         val libraryId = game.backendId
@@ -2072,7 +2076,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     saves = {
                         try {
                             prepareSaves(route, plan.player, local, saveSyncDeclinedFor,
-                                saveProbePackage(plan.player, game, target, setOf(plan.packageName), foldcade.sharedPaths::target))
+                                saveProbePackage(plan.player, game, target, setOf(plan.packageName), foldcade.sharedPaths::target),
+                                retryStorageRestore = retryStorageRestore)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: SaveNotPlaced) {
@@ -2726,7 +2731,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * [route]'s saves into the player's folder, see [LaunchSaves.prepare]. One save flow
      * runs at a time, so a second launch or a return read-back waits rather than racing this one.
      */
-    private suspend fun prepareSaves(route: GameRoute, player: Player, local: LaunchTarget, declinedFor: String?, resolvedPackage: String?): PreparedLaunch =
+    private suspend fun prepareSaves(
+        route: GameRoute, player: Player, local: LaunchTarget, declinedFor: String?, resolvedPackage: String?,
+        retryStorageRestore: Boolean = false,
+    ): PreparedLaunch =
         foldcade.saveFlow.withLock {
             var launchReading: app.foldcade.language.ProbeSnapshot? = null
             LaunchSaves(
@@ -2761,6 +2769,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 onHeadPlaced = foldcade.saveIncidentCopies::headPlaced,
                 storageRestoreDue = foldcade.store::storageSaveRestore,
                 clearStorageRestore = foldcade.store::clearStorageSaveRestore,
+                storageRestoreProgress = { restoring ->
+                    withContext(Dispatchers.Main.immediate) { foldcade.shell.noteStorageSaveRestoring(route.play, restoring) }
+                },
                 firmwareAvailable = { picked, game, target -> foldcade.playerFirmware.canPlace(picked, game, foldcade.playerSaveFolder(picked), target) },
                 awaitLoad = { foldcade.store.setSaveAwaitsLoad(it, true) },
                 onSpots = { game, picked, spots ->
@@ -2769,7 +2780,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     withContext(Dispatchers.Main.immediate) { foldcade.shell.noteSaveReachable(game, picked.id, reachable, issue) }
                 },
             )
-                .prepare(route, player, local, syncing = saveSyncForLaunch(player, declinedFor)).also { prepared ->
+                .prepare(route, player, local, syncing = saveSyncForLaunch(player, declinedFor), retryStorageRestore = retryStorageRestore).also { prepared ->
                     foldcade.refreshSaveReceipt(prepared.owner ?: route.saves, player, prepared.spots)
                 }
         }
@@ -3161,9 +3172,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
-    private fun retryStorageLaunch(pending: PendingBackendLaunch) {
+    private fun retryStorageLaunch(pending: PendingBackendLaunch, retryStorageRestore: Boolean = false) {
         launchScreen = pending.screen
-        launchBackendGame(pending.title, pending.platformId, pending.route, fresh = pending.fresh)
+        launchBackendGame(pending.title, pending.platformId, pending.route, fresh = pending.fresh, retryStorageRestore = retryStorageRestore)
     }
 
     private fun continueStorageLaunch(pending: PendingBackendLaunch, problem: StorageRestoreProblem, button: DialogButton) {
@@ -3223,7 +3234,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 cancelLaunches()
                 val pending = ask?.pending ?: return
                 when (effect.button) {
-                    DialogButton.TryAgain -> retryStorageLaunch(pending)
+                    DialogButton.TryAgain -> retryStorageLaunch(pending, retryStorageRestore = true)
                     DialogButton.StartWithoutIt, DialogButton.PlayWithoutSaveSync ->
                         ask.storageRestore?.let { continueStorageLaunch(pending, it, effect.button) }
                     else -> Unit

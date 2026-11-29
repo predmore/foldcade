@@ -4749,7 +4749,7 @@ private fun TileStatus(
             } else {
                 R.drawable.ic_badge_sync to theme.muted
             }
-            activity == TileActivity.Syncing -> R.drawable.ic_badge_sync to theme.focus
+            activity == TileActivity.Syncing || activity == TileActivity.RestoringSave -> R.drawable.ic_badge_sync to theme.focus
             saveHealth.needsAttention && !busy -> R.drawable.ic_badge_unsynced to theme.style.colors.attention
             waiting -> R.drawable.ic_badge_paused to theme.focus
             busy -> R.drawable.ic_badge_cloud to theme.focus

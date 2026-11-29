@@ -297,7 +297,7 @@ fun saveHealthLeads(health: SaveStatus, activity: TileActivity?): Boolean =
     health is SaveStatus.Problem || health is SaveStatus.NotSyncing ||
         activity is TileActivity.Synced && activity.mark == SyncMark.Synced &&
         (health == SaveStatus.NothingYet || health is SaveStatus.Unconfirmed) ||
-        health is SaveStatus.Waiting && activity != TileActivity.Syncing && activity !is TileActivity.Synced ||
+        health is SaveStatus.Waiting && activity != TileActivity.Syncing && activity != TileActivity.RestoringSave && activity !is TileActivity.Synced ||
         activity == null || activity == TileActivity.Paused || activity is TileActivity.OnHost
 fun heroActivityLine(health: SaveStatus, activity: TileActivity): String? =
     if (saveHealthLeads(health, activity) && (activity == TileActivity.Syncing || activity is TileActivity.Synced)) null else activityLine(activity)

@@ -2762,6 +2762,12 @@ class ShellController(
         if (current.untilMillis == untilMillis) activity = activity - id
     }
 
+    internal fun noteStorageSaveRestoring(game: Game, restoring: Boolean) {
+        val id = homeGameId(game.backendId, game.remoteKey)
+        if (restoring) activity = activity + (id to TileActivity.RestoringSave)
+        else if (activity[id] == TileActivity.RestoringSave) activity = activity - id
+    }
+
     /** A launch is over, opened or not. Only a finished sync's mark outlives it. */
     fun settleActivity(libraryId: String, remoteKey: String) {
         val id = homeGameId(libraryId, remoteKey)

@@ -15,6 +15,8 @@ import app.foldcade.plugins.dolphin.DolphinPlayer
 import app.foldcade.plugins.ppsspp.PpssppPlayer
 import app.foldcade.plugins.explus.ExPlusPlayer
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -39,6 +41,7 @@ internal class LaunchSaves(
         { _, _, _, _, _, _ -> null },
     private val storageRestoreDue: (GameRoute) -> StorageRestoreDue? = { null },
     private val clearStorageRestore: (StorageRestoreDue) -> Unit = {},
+    private val storageRestoreProgress: suspend (Boolean) -> Unit = {},
     private val fetchStorageHead: suspend (Game, StorageRestoreDue, Player, (PlacedSave) -> Boolean) -> RommStorageRestore =
         { game, due, player, place ->
             val library = plugins.library(game.backendId)
@@ -55,7 +58,9 @@ internal class LaunchSaves(
      * fails: the game must not start from a save the library does not know.
      * The caller runs one save flow at a time.
      */
-    suspend fun prepare(route: GameRoute, player: Player, local: LaunchTarget, syncing: Boolean = true): PreparedLaunch {
+    suspend fun prepare(
+        route: GameRoute, player: Player, local: LaunchTarget, syncing: Boolean = true, retryStorageRestore: Boolean = false,
+    ): PreparedLaunch {
         val due = try {
             storageRestoreDue(route)
         } catch (cancelled: CancellationException) {
@@ -63,7 +68,14 @@ internal class LaunchSaves(
         } catch (failure: Exception) {
             throw StorageRestoreStop(failure, StorageRestoreProblem.CannotPlace())
         }
-        if (due != null && !due.withoutSync) return restoreFromStorage(due, route, player, local)
+        if (due != null && !due.withoutSync) {
+            try {
+                storageRestoreProgress(true)
+                return restoreFromStorage(due, route, player, local, retryStorageRestore)
+            } finally {
+                withContext(NonCancellable) { storageRestoreProgress(false) }
+            }
+        }
         val storageRestoreSkipped = due?.withoutSync == true
         if (!syncing || storageRestoreSkipped) {
             if (player is EdenPlayer) {
@@ -181,7 +193,9 @@ internal class LaunchSaves(
      * never hands a partial working copy over, and needs verified placement even
      * when the same RomM device would otherwise negotiate no download.
      */
-    private suspend fun restoreFromStorage(due: StorageRestoreDue, route: GameRoute, player: Player, local: LaunchTarget): PreparedLaunch {
+    private suspend fun restoreFromStorage(
+        due: StorageRestoreDue, route: GameRoute, player: Player, local: LaunchTarget, retry: Boolean,
+    ): PreparedLaunch {
         val owner = (listOf(route.saves) + route.servers).firstOrNull(due::owns)
             ?: throw StorageRestoreStop(problem = StorageRestoreProblem.MissingOwner(due))
         if (player.id != due.playerId) throw StorageRestoreStop(problem = StorageRestoreProblem.DifferentPlayer(due))
@@ -194,18 +208,19 @@ internal class LaunchSaves(
             onSpots(owner, player, spots)
             var placed = false
             val syncingPlayer = saves.playerForPlacement(playerForSaveSpots(player, owner, spots, allowFirmware = false), listOf(spot))
-            val downloaded = withTimeoutOrNull(STORAGE_RESTORE_TIMEOUT_MS) {
-                fetchStorageHead(owner, due, syncingPlayer) { save ->
-                    if (storageRestoreDue(route) != due || save.slot != spot.slot) return@fetchStorageHead false
-                    // A crash can leave fragments with no torn mark; placement backs up those bytes.
-                    placed = synchronized(SaveFileLock) {
-                        saves.noteStorageTorn(owner, player, spot)
-                        saves.place(owner.backendId, owner, player, listOf(spot), listOf(save))
-                    }
-                    if (placed) awaitLoad(player.saveFolderId())
-                    placed
+            suspend fun fetch() = fetchStorageHead(owner, due, syncingPlayer) { save ->
+                if (storageRestoreDue(route) != due || save.slot != spot.slot) return@fetchStorageHead false
+                // A crash can leave fragments with no torn mark; placement backs up those bytes.
+                placed = synchronized(SaveFileLock) {
+                    saves.noteStorageTorn(owner, player, spot)
+                    saves.place(owner.backendId, owner, player, listOf(spot), listOf(save))
                 }
-            } ?: throw StorageRestoreStop()
+                if (placed) awaitLoad(player.saveFolderId())
+                placed
+            }
+            // A retry can keep a slow transfer running. RomM's client still times out stalled reads.
+            val downloaded = if (retry) fetch()
+                else withTimeoutOrNull(STORAGE_RESTORE_TIMEOUT_MS) { fetch() } ?: throw StorageRestoreStop()
             if (downloaded == RommStorageRestore.NoHead) throw StorageRestoreStop(problem = StorageRestoreProblem.NoHead(due))
             if (downloaded != RommStorageRestore.Restored || !placed) throw StorageRestoreStop(problem = cannotPlace)
             clearStorageRestore(due)

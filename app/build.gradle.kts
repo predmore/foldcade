@@ -211,6 +211,7 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.coil.compose)
     testImplementation(libs.junit)
+    testImplementation(libs.coroutines.test)
     testImplementation(libs.org.json)
 }
 

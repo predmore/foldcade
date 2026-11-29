@@ -39,7 +39,11 @@ import app.foldcade.plugins.retroarch.SHARED_STORAGE
 import app.foldcade.plugins.romm.RommStorageRestore
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
@@ -107,6 +111,46 @@ class LaunchSavesTest {
         assertEquals(due, store.storageSaveRestore(route))
         assertTrue(server.calls.isEmpty())
         assertTrue(docs.files.isEmpty())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun slowStorageRestoreCanFinishAfterThePlayerRetries() = runTest {
+        val route = GameRoute("folded", play, owner)
+        val due = StorageRestoreDue.forRoute(route, "http://romm.test", Melon, "sav")
+        val store = SessionStore(MemoryPrefs()).apply { setRommOrigin(due.origin); markStorageSaveRestore(due) }
+        val progress = mutableListOf<Boolean>()
+        val working = "$SAVES/Tetris DS (USA).sav"
+        server.toPlace = "newest from RomM"
+        val launch = LaunchSaves(saves, plugins, firmwareAvailable = { _, _, _ -> false },
+            storageRestoreDue = store::storageSaveRestore,
+            storageRestoreProgress = { progress += it },
+            clearStorageRestore = {
+                assertEquals("newest from RomM", docs.files.getValue(working).decodeToString())
+                store.clearStorageSaveRestore(it)
+            },
+            fetchStorageHead = { _, _, _, place ->
+                assertTrue(progress.last())
+                delay(90_000)
+                assertEquals(due, store.storageSaveRestore(route))
+                assertTrue(place(PlacedSave("sav", "lib://server", md5Hex(server.toPlace!!.toByteArray()))))
+                RommStorageRestore.Restored
+            },
+            awaitLoad = { })
+
+        val stopped = runCatching { launch.prepare(route, Melon, local) }.exceptionOrNull() as StorageRestoreStop
+        assertEquals(StorageRestoreProblem.Unavailable, stopped.problem)
+        assertEquals(20_000L, testScheduler.currentTime)
+        assertEquals(due, store.storageSaveRestore(route))
+        assertTrue(docs.files.isEmpty())
+
+        val cancelled = withTimeoutOrNull(25_000) { launch.prepare(route, Melon, local, retryStorageRestore = true) }
+        assertNull(cancelled)
+        assertEquals(due, store.storageSaveRestore(route))
+        assertTrue(docs.files.isEmpty())
+
+        assertEquals(owner, launch.prepare(route, Melon, local, retryStorageRestore = true).owner)
+        assertNull(store.storageSaveRestore(route))
+        assertEquals(listOf(true, false, true, false, true, false), progress)
     }
 
     @Test fun serverFailuresPointToSignInOrTheMissingLink() = runBlocking {
