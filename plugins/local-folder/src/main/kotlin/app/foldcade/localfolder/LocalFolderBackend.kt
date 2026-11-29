@@ -28,6 +28,13 @@ import kotlinx.coroutines.sync.withLock
 /** A completed unchanged scan is still an answer from a reconnected library. */
 enum class FolderRescan { NotScanned, Unchanged, Changed }
 
+/** An in-place rename whose new location is known even if its verification fails. */
+class LocalRemovalHold(val ready: () -> Boolean, val restore: () -> Boolean, val delete: () -> Boolean)
+
+data class LocalRemoval(val removed: List<String>, val holdingFilesLeft: Boolean = false)
+
+const val LOCAL_REMOVAL_PREFIX = ".foldcade-remove-"
+
 /**
  * Local-folder [LibraryBackend]. Games come from one cached [scanFolderTree].
  * Later pages read that cache. They do not walk the tree again.
@@ -164,13 +171,14 @@ class LocalFolderBackend(
         }
     }
 
-    /** Re-read descriptors before deleting, then validate every document before removing any. */
+    /** A bundle is removed from the library only after every file has been moved aside. */
     suspend fun removeFiles(
         game: Game,
         expected: List<String>,
         canDelete: (String) -> Boolean,
+        hold: (String) -> LocalRemovalHold?,
         delete: (String) -> Boolean,
-    ): List<String> {
+    ): LocalRemoval {
         requireGame(game)
         val current = binding.get() ?: throw PluginException.Unavailable("Choose a folder.")
         val fresh = scanOf(current)
@@ -181,13 +189,29 @@ class LocalFolderBackend(
             if (binding.get() !== current || files == null || files != expected || !files.all(canDelete)) {
                 throw PluginException.Unavailable("The game files changed or cannot be removed.")
             }
-            // The entry point goes last so a partial failure leaves the game reachable for repair.
-            val removed = mutableListOf<String>()
-            for (file in files.asReversed()) {
-                if (!delete(file)) break
-                removed += file
+            if (files.size == 1) return@withLock LocalRemoval(files.filter { removalAttempt { delete(it) } == true })
+            val held = ArrayList<Pair<String, LocalRemovalHold>>(files.size)
+            var staged = false
+            var restored = true
+            try {
+                // Move the entry point first, before its tracks and discs disappear.
+                val allHeld = files.all { file ->
+                    val moved = removalAttempt { hold(file) } ?: return@all false
+                    held += file to moved
+                    removalAttempt(moved.ready) == true
+                }
+                context.ensureActive()
+                staged = allHeld && binding.get() === current
+            } finally {
+                if (!staged) {
+                    for ((_, moved) in held.asReversed()) {
+                        if (removalAttempt(moved.restore) != true) restored = false
+                    }
+                }
             }
-            removed
+            if (!staged) return@withLock LocalRemoval(emptyList(), holdingFilesLeft = !restored)
+            val removed = held.mapNotNull { (file, moved) -> file.takeIf { removalAttempt(moved.delete) == true } }
+            LocalRemoval(removed, holdingFilesLeft = removed.size != files.size)
         }
     }
 
@@ -298,6 +322,14 @@ class LocalFolderBackend(
 
         const val DISPLAY_NAME: String = "Local folder"
     }
+}
+
+private inline fun <T> removalAttempt(block: () -> T): T? = try {
+    block()
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    null
 }
 
 private class Binding(

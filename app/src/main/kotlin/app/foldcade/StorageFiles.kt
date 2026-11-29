@@ -10,6 +10,8 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import app.foldcade.language.StorageCapacity
 import app.foldcade.language.StorageVolume
+import app.foldcade.localfolder.LOCAL_REMOVAL_PREFIX
+import app.foldcade.localfolder.LocalRemovalHold
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -91,16 +93,22 @@ internal class StorageFiles(private val app: FoldcadeApp) {
             val root = mountedVolumes(app).firstOrNull { it.id == id.substringBefore(':') } ?: return@storageRead null
             val file = SharedStorage(root.dir, root.id).fileOf(id)
             val details = StorageDiskFile.read(file.toPath()) ?: return@storageRead null
-            return@storageRead StorageDocument(key, vol, details.size, details.modified, file.canWrite() && file.parentFile?.canWrite() == true, details)
+            val writable = file.canWrite() && file.parentFile?.canWrite() == true
+            return@storageRead StorageDocument(key, vol, details.size, details.modified, writable, file.name, writable, details)
         }
         val grant = resolver.persistedUriPermissions.any { it.uri.toString() == tree && it.isWritePermission }
         val own = uri.authority in setOf(app.packageName + ".storage", app.hostedAuthority)
-        resolver.query(uri, arrayOf(Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED, Document.COLUMN_FLAGS, Document.COLUMN_MIME_TYPE),
+        resolver.query(uri, arrayOf(Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED, Document.COLUMN_FLAGS,
+            Document.COLUMN_MIME_TYPE, Document.COLUMN_DISPLAY_NAME),
             null, null, null)?.use { rows ->
             if (!rows.moveToFirst() || rows.getString(3) == Document.MIME_TYPE_DIR) return@use null
             val size = if (rows.isNull(0)) null else rows.getLong(0).takeIf { it >= 0 }
-            val delete = (grant || own) && rows.getInt(2) and Document.FLAG_SUPPORTS_DELETE != 0
-            StorageDocument(key, vol, size, rows.getLong(1), delete)
+            val flags = rows.getInt(2)
+            val delete = (grant || own) && flags and Document.FLAG_SUPPORTS_DELETE != 0
+            // Android's external storage provider renames in place without replacing a sibling.
+            val rename = grant && uri.authority == SharedPaths.EXTERNAL_STORAGE_AUTHORITY &&
+                flags and Document.FLAG_SUPPORTS_RENAME != 0
+            StorageDocument(key, vol, size, rows.getLong(1), delete, rows.getString(4).orEmpty(), rename)
         }
     }
 
@@ -108,6 +116,32 @@ internal class StorageFiles(private val app: FoldcadeApp) {
         val fresh = document(expected.uri, library) ?: return false
         if (fresh != expected || !fresh.canDelete) return false
         return fresh.disk?.delete() ?: DocumentsContract.deleteDocument(resolver, Uri.parse(fresh.uri))
+    }
+
+    /** Even an unverified rename keeps its new handle so the caller can put it back. */
+    fun holdLocalDocument(expected: StorageDocument, operation: UUID): LocalRemovalHold? {
+        val original = document(expected.uri) ?: return null
+        if (original != expected || !original.canRename || !original.canDelete || original.name.isBlank()) return null
+        val holdingName = "$LOCAL_REMOVAL_PREFIX$operation-${original.name}"
+        original.disk?.let { disk ->
+            val held = disk.rename(holdingName) ?: return null
+            return LocalRemovalHold(
+                ready = { StorageDiskFile.read(held.path) == held },
+                restore = { held.rename(original.name) != null },
+                delete = held::delete,
+            )
+        }
+        val heldUri = DocumentsContract.renameDocument(resolver, Uri.parse(original.uri), holdingName) ?: return null
+        val held = original.copy(uri = heldUri.toString(), name = holdingName)
+        return LocalRemovalHold(
+            ready = { document(held.uri) == held },
+            restore = {
+                // The provider can choose a unique suffix if a new file has taken the old name.
+                if (held.uri != original.uri && document(original.uri) != null) false
+                else DocumentsContract.renameDocument(resolver, heldUri, original.name)?.toString() == original.uri
+            },
+            delete = { deleteDocument(held) },
+        )
     }
 
     private fun documentId(uri: Uri): String? = storageRead { DocumentsContract.getDocumentId(uri) }
@@ -147,10 +181,18 @@ internal data class StorageDocument(
     val size: Long?,
     val modified: Long,
     val canDelete: Boolean,
+    val name: String,
+    val canRename: Boolean,
     val disk: StorageDiskFile? = null,
 )
 
 internal data class StorageDiskFile(val path: Path, val size: Long, val modified: Long, val key: Any?) {
+    fun rename(name: String): StorageDiskFile? = storageRead {
+        if (read(path) != this) return@storageRead null
+        // The destination is a sibling and Files.move refuses an occupied name.
+        copy(path = Files.move(path, path.resolveSibling(name)))
+    }
+
     fun delete(): Boolean {
         if (read(path) != this) return false
         Files.delete(path)

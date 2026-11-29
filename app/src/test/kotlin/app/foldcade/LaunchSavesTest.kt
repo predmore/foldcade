@@ -394,7 +394,9 @@ class LaunchSavesTest {
         docs.files[first] = byteArrayOf(1)
         docs.files[second] = byteArrayOf(2)
         val (hash, uris) = saves.storageWorking(spot, 16)!!
-        val documents = uris.sorted().map { StorageDocument(it, StorageVolume.Internal, 1, 0, true) }
+        val documents = uris.sorted().map {
+            StorageDocument(it, StorageVolume.Internal, 1, 0, canDelete = true, name = it.substringAfterLast('/'), canRename = false)
+        }
         val store = SessionStore(MemoryPrefs())
         val route = GameRoute("folded", play, owner)
         val due = StorageRestoreDue.forRoute(route, "http://romm.test", Melon, spot.slot)

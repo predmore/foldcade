@@ -384,6 +384,27 @@ class StorageHubTest {
         }
     }
 
+    @Test fun holdingRenameRefusesAnOccupiedNameOnTheWayOutAndBack() {
+        val folder = Files.createTempDirectory("storage-hold").toRealPath()
+        try {
+            val original = Files.writeString(folder.resolve("Game.cue"), "original")
+            val occupied = Files.writeString(folder.resolve("occupied"), "other")
+            val disk = checkNotNull(StorageDiskFile.read(original))
+            assertNull(disk.rename(occupied.fileName.toString()))
+            assertEquals("original", Files.readString(original))
+            assertEquals("other", Files.readString(occupied))
+
+            val held = checkNotNull(disk.rename(".foldcade-remove-test-Game.cue"))
+            assertFalse(Files.exists(original))
+            Files.writeString(original, "replacement")
+            assertNull(held.rename(original.fileName.toString()))
+            assertEquals("replacement", Files.readString(original))
+            assertEquals("original", Files.readString(held.path))
+        } finally {
+            Files.walk(folder).use { it.sorted(Comparator.reverseOrder()).forEach(Files::delete) }
+        }
+    }
+
     @Test fun noSpaceSurvivesTheDownloadExceptionWrapper() {
         assertTrue(noSpace(IllegalStateException("download failed", IOException("write failed: No space left on device"))))
     }

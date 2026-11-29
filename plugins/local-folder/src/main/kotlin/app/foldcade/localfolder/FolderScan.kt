@@ -188,7 +188,8 @@ fun scanFolderTree(
             if (system != null && folderPlatform != null) {
                 mediaSystems[folderPlatform.id to system.documentUri] = FolderMediaSystem(folderPlatform.id, system)
             }
-            val children = childrenOf(frame.entry)
+            // A failed cleanup or interrupted removal can leave hidden holding files behind.
+            val children = childrenOf(frame.entry).filterNot { it.displayName.startsWith(LOCAL_REMOVAL_PREFIX) }
             val listed = ArrayList<ChildRef>(children.size)
             for (child in children) {
                 val childUri = child.documentUri.trim()

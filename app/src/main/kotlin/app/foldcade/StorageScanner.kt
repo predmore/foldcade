@@ -251,6 +251,7 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
             status = game.lock ?: when {
                 allowed == null || documents.size != keys.size -> StorageStatus.UnknownFiles
                 documents.any { !it.canDelete } -> StorageStatus.ReadOnly
+                keys.size > 1 && documents.any { !it.canRename } -> StorageStatus.UnsafeRemoval
                 onRomm -> StorageStatus.OnRomm
                 else -> StorageStatus.OnlyCopy
             },

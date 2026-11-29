@@ -802,11 +802,19 @@ class FoldcadeApp : Application() {
         try {
             val files = StorageFiles(this)
             val documents = expected.associateBy { it.uri }
-            val removed = backend.removeFiles(game, keys,
-                canDelete = { key -> files.document(key)?.takeIf { it.canDelete } == documents[key] && key in documents },
-                delete = { key -> storageRead { files.deleteDocument(documents.getValue(key)) } == true })
-            val bytes = removed.sumOf { documents.getValue(it).size ?: 0L }
-            if (removed.size == keys.size) StorageRemoval.Removed(bytes) else StorageRemoval.Refused(StorageCopy.deleteFailed, bytes)
+            val operation = java.util.UUID.randomUUID()
+            val result = backend.removeFiles(game, keys,
+                canDelete = { key -> files.document(key)?.takeIf {
+                    it.canDelete && (keys.size == 1 || it.canRename)
+                }?.let { it == documents[key] } == true },
+                hold = { key -> files.holdLocalDocument(documents.getValue(key), operation) },
+                delete = { key -> files.deleteDocument(documents.getValue(key)) })
+            val bytes = result.removed.sumOf { documents.getValue(it).size ?: 0L }
+            when {
+                result.removed.size == keys.size -> StorageRemoval.Removed(bytes)
+                result.holdingFilesLeft -> StorageRemoval.Refused(StorageCopy.localRemovalLeftovers, bytes)
+                else -> StorageRemoval.Refused(StorageCopy.deleteFailed, bytes)
+            }
         } finally {
             withContext(NonCancellable + Dispatchers.Main.immediate) { shell.endRemove(game.backendId, game.remoteKey) }
         }

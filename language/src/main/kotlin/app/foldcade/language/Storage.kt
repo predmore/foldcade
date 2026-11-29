@@ -37,6 +37,7 @@ enum class StorageStatus(val label: String, val reason: String? = null) {
     Downloading("Downloading", StorageCopy.downloading),
     InUse("In use", StorageCopy.inUse),
     ReadOnly("Read only", StorageCopy.readOnly),
+    UnsafeRemoval("Can’t remove", StorageCopy.unsafeRemoval),
     UnknownFiles("Files unavailable", StorageCopy.unknownFiles),
     ServerUnavailable("RomM connection needed", StorageCopy.serverUnavailable),
 }
@@ -364,11 +365,13 @@ object StorageCopy {
     const val downloading = "Downloading now."
     const val inUse = "In use."
     const val readOnly = "Foldcade can’t write to this folder."
+    const val unsafeRemoval = "This folder can’t safely remove a game with several files."
     const val unknownFiles = "Foldcade can’t identify every file."
     const val noSpace = "There isn’t enough space on this Thor."
     const val serverUnavailable = "Reconnect this RomM server to remove the download."
     const val gameChanged = "The game files changed."
     const val deleteFailed = "The files could not be removed."
+    const val localRemovalLeftovers = "Some files are still in the game folder under hidden .foldcade-remove- names."
 
     fun saveProblem(health: SaveStatus): StorageLockCopy? = when (health) {
         is SaveStatus.Protected, is SaveStatus.Waiting -> null
