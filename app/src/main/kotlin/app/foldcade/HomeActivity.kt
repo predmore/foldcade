@@ -3168,23 +3168,21 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private fun continueStorageLaunch(pending: PendingBackendLaunch, problem: StorageRestoreProblem, button: DialogButton) {
         val generation = beginLaunch(pending.route.tileId)
         foldcade.launchWork.job = foldcade.scope.launch {
-            val answered = try {
+            val stopped = try {
                 foldcade.saveFlow.withLock { foldcade.store.answerStorageSaveRestore(problem, button) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 Log.w("Foldcade", "Could not record the Storage save restore choice", failure)
-                withContext(Dispatchers.Main.immediate) {
-                    if (launchCurrent(generation)) showSaveNotPlaced(pending.title, pending,
-                        storageRestore = StorageRestoreStop(problem = problem))
-                }
-                false
+                StorageRestoreProblem.CannotPlace()
             }
             withContext(Dispatchers.Main.immediate) {
-                if (answered && launchCurrent(generation)) {
-                    foldcade.launchWork.job = null
+                if (!launchCurrent(generation)) return@withContext
+                foldcade.launchWork.job = null
+                if (stopped == null) {
+                    foldcade.shell.noteStorageSaveSyncChanged()
                     retryStorageLaunch(pending)
-                }
+                } else showSaveNotPlaced(pending.title, pending, storageRestore = StorageRestoreStop(problem = stopped))
             }
         }
     }
@@ -4760,6 +4758,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         foldcade.scope.launch {
             var success = false
+            var resumedStorageSync = false
             var failure = app.foldcade.language.SavePickerCopy.failed
             try {
                 foldcade.saveFlow.withLock {
@@ -4776,7 +4775,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     }
                     ServerSaveFlow(foldcade.playerSaves, foldcade.plugins, foldcade.store::saveAwaitsLoad,
                         storageRestoreDue = foldcade.store::storageSaveRestore,
-                        clearStorageRestore = { foldcade.store.clearStorageSaveRestore(it) },
+                        clearStorageRestore = { due ->
+                            if (foldcade.store.clearStorageSaveRestore(due) && due.withoutSync) {
+                                resumedStorageSync = true
+                                withContext(Dispatchers.Main.immediate) { foldcade.shell.noteStorageSaveSyncChanged() }
+                            }
+                        },
                         preserveOutside = foldcade.saveIncidentCopies::preserveBeforeLaunch,
                         protectionGate = { player, game, local ->
                             if (player is Aps3ePlayer || player is DolphinPlayer) withContext(Dispatchers.IO) {
@@ -4820,7 +4824,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 if (success && saveId != null && destination == null && !isDestroyed && !isFinishing && foldcade.shell.model.savePicker?.target == target) {
                     foldcade.shell.presentSavePicker(null)
                     launchScreen = foldcade.runningOn(target.gameId)?.panel ?: foldcade.shell.model.playScreen().panel()
-                    launchBackendGame(request.owner.label, request.route.play.platformId, request.route, fresh = true)
+                    // The picked save belongs to this copy. Another copy on the tile may have its own head.
+                    val route = if (resumedStorageSync) request.route.copy(saves = request.owner, servers = listOf(request.owner)) else request.route
+                    launchBackendGame(request.owner.label, route.play.platformId, route, fresh = true)
                 } else if (success) loadSavePicker(target)
             }
         }

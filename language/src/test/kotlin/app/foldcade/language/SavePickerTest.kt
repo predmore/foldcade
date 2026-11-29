@@ -47,6 +47,25 @@ class SavePickerTest {
     private val save = SavePickerSave("17", "autosave", "melonds", "Steam Deck", 1_000, 32_768, false, null)
     private val state = SavePickerState(target, "Mario", "melonDS", SaveStatus.Unconfirmed(app.foldcade.language.UnconfirmedWhy.FolderNotChecked), listOf("sav"), listOf(save), index = 1, loading = false)
 
+    @Test fun aPausedStorageRestoreOffersAnExplicitSaveWithABackupWarning() {
+        val health = SaveStatus.NotSyncing(detail = SavePickerCopy.resumeStorageSync, needsRommSaveChoice = true)
+        val paused = state.copy(health = health, index = 0).settled()
+        assertFalse(paused.statusActs)
+        assertEquals(save, paused.focused)
+        assertEquals(listOf(HintKey(PromptKey.FaceA, SavePickerCopy.play)), savePickerHints(paused, FaceMap.standard()))
+        assertNull(applySavePicker(paused, Meaning.Options).first?.copying)
+        val asked = applySavePicker(paused, Meaning.Activate).first!!
+        assertEquals(SavePickerChoice.Play(save), asked.confirmation)
+        assertEquals(1, asked.confirmIndex)
+        assertTrue(SavePickerCopy.confirmationBody(asked.confirmation!!, target.playerId, "melonDS", DateStyle(),
+            restoresSync = paused.needsRommSaveChoice).contains("Progress on this device will be backed up."))
+        assertEquals(Effect.PlayPickedSave(target, save.id), applySavePicker(asked.copy(confirmIndex = 0), Meaning.Activate).second)
+        val empty = paused.copy(saves = emptyList(), index = 0)
+        assertFalse(empty.setupInCard)
+        assertNull(applySavePicker(empty, Meaning.Activate).second)
+        assertTrue(savePickerHints(empty, FaceMap.standard()).isEmpty())
+    }
+
     @Test fun nothingOnRommAndNotSyncingPutsSetUpSavesInTheCardOnce() {
         val empty = state.copy(health = SaveStatus.NotSyncing(SaveIssue.NoFolder), saves = emptyList(), index = 0)
         assertTrue(empty.setupInCard)

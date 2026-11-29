@@ -97,7 +97,7 @@ sealed interface SaveStatus {
     data class Problem(val incident: SaveIncident) : SaveStatus
     /** [badge] is false for a never-played game RomM doesn't have: the line is amber, the tile stays plain (§10.1). */
     data class NotSyncing(val issue: SaveIssue? = null, val spot: SpotIssue? = null, val destination: NoDestinationWhy? = null, val detail: String? = null,
-        val badge: Boolean = true) : SaveStatus
+        val badge: Boolean = true, val needsRommSaveChoice: Boolean = false) : SaveStatus
     data class Waiting(val sinceMillis: Long) : SaveStatus
     data class DeviceOnly(val why: NoDestinationWhy, val playedHere: Boolean = false, val emulator: String? = null) : SaveStatus
     data class Unconfirmed(val why: UnconfirmedWhy, val lastReceiptMillis: Long? = null, val keeper: SaveKeeper? = null) : SaveStatus

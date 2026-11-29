@@ -44,8 +44,11 @@ class ServerSaveFlowTest {
         override fun launchIntent(request: LaunchRequest): PlayerIntent = error("unused")
     }
     private val game = Game("server", "original", "nintendo-ds", Availability.Cached, "Original game")
-    private val target = SavePickerTarget("original-tile", "server", "original", player.id)
+    private val target = SavePickerTarget("original-tile", game.backendId, "original", player.id)
     private val request = SavePickerRequest(target, GameRoute("original-tile", game, game), game, player)
+    private val rommRequest = game.copy(backendId = RommCredentials.PLUGIN_ID).let { owner ->
+        request.copy(target = target.copy(libraryId = owner.backendId), route = request.route.copy(saves = owner, servers = listOf(owner)), owner = owner)
+    }
     private val awaiting = mutableMapOf<String, Boolean>()
     private val flow = ServerSaveFlow(saves, plugins, { awaiting[it] == true }) { key, waiting ->
         awaiting[key] = waiting
@@ -127,6 +130,7 @@ class ServerSaveFlowTest {
     }
 
     @Test fun anExplicitSavePickerChoiceClearsTheRestoreOnlyAfterVerifiedPlacement() = runBlocking {
+        val request = rommRequest
         val due = StorageRestoreDue.forRoute(request.route, "http://romm.test", player, "sav")
         val store = SessionStore(MemoryPrefs()).apply { setRommOrigin(due.origin); markStorageSaveRestore(due) }
         val flow = ServerSaveFlow(saves, plugins, { false },
@@ -148,7 +152,7 @@ class ServerSaveFlowTest {
         assertEquals(due, store.storageSaveRestore(request.route))
         assertEquals("remaining working copy", docs.current?.decodeToString())
 
-        assertTrue(store.answerStorageSaveRestore(StorageRestoreProblem.CannotPlace(due), DialogButton.PlayWithoutSaveSync))
+        assertNull(store.answerStorageSaveRestore(StorageRestoreProblem.CannotPlace(due), DialogButton.PlayWithoutSaveSync))
         docs.readable = true
         onCommit = { assertEquals(due.copy(withoutSync = true), store.storageSaveRestore(request.route)) }
         flow.perform(request, "chosen-id")
@@ -156,6 +160,40 @@ class ServerSaveFlowTest {
         assertTrue(library.observed.isEmpty())
         val backup = Files.walk(root.resolve("backups")).use { stream -> stream.filter(Files::isRegularFile).toList().single() }
         assertEquals("remaining working copy", Files.readString(backup))
+    }
+
+    @Test fun aPausedRestoreCanRelinkToAnotherRommOwnerOnTheRoute() = runBlocking {
+        val request = rommRequest
+        val due = StorageRestoreDue.forRoute(request.route, "http://romm.test", player, "sav")
+        val store = SessionStore(MemoryPrefs()).apply { setRommOrigin(due.origin); markStorageSaveRestore(due) }
+        val replacement = request.owner.copy(remoteKey = "22")
+        val other = request.owner.copy(remoteKey = "23")
+        val route = request.route.copy(saves = other, servers = listOf(other, replacement))
+        val current = request.copy(target = request.target.copy(remoteKey = replacement.remoteKey), route = route, owner = replacement)
+        val flow = ServerSaveFlow(saves, plugins, { false }, storageRestoreDue = store::storageSaveRestore,
+            clearStorageRestore = {
+                assertEquals("chosen", docs.current?.decodeToString())
+                val backup = Files.walk(root.resolve("backups")).use { files -> files.filter(Files::isRegularFile).toList().single() }
+                assertEquals("played while sync was paused", Files.readString(backup))
+                assertTrue(store.clearStorageSaveRestore(it))
+            },
+            pickStorageSave = { owner, origin, player, id, commit ->
+                assertEquals(replacement, owner)
+                assertEquals(due.origin, origin)
+                library.playServerSave(owner, player, id, commit)
+            },
+            awaitLoad = { _, _ -> })
+        docs.current = "played while sync was paused".toByteArray()
+        assertTrue(runCatching { flow.perform(current, "chosen-id") }.exceptionOrNull() is StorageRestoreStop)
+        assertNull(store.answerStorageSaveRestore(StorageRestoreProblem.MissingOwner(due), DialogButton.PlayWithoutSaveSync))
+        assertTrue(runCatching { flow.perform(current.copy(owner = request.owner), "chosen-id") }.exceptionOrNull() is StorageRestoreStop)
+        assertTrue(runCatching { flow.perform(current, null) }.exceptionOrNull() is StorageRestoreStop)
+        assertTrue(events.isEmpty())
+        assertTrue(store.storageSaveSyncPaused(route))
+        flow.perform(current, "chosen-id")
+        assertNull(store.storageSaveRestore(route))
+        assertFalse(store.storageSaveSyncPaused(route))
+        assertTrue(library.observed.isEmpty())
     }
 
     @Test fun aFileThatChangesDuringTheNetworkRequestIsKeptAndTheLaunchRefuses() = runBlocking {

@@ -39,9 +39,9 @@ internal data class StorageRestoreDue(
     }
 }
 
-/** A player can leave the restore prompt without ever sending leftover bytes as progress. */
-internal fun SessionStore.answerStorageSaveRestore(problem: StorageRestoreProblem, button: DialogButton): Boolean {
-    return when (problem) {
+/** A stale choice needs a fresh check before the game can start. */
+internal fun SessionStore.answerStorageSaveRestore(problem: StorageRestoreProblem, button: DialogButton): StorageRestoreProblem? {
+    val recorded = when (problem) {
         is StorageRestoreProblem.NoHead -> button == DialogButton.StartWithoutIt &&
             rommOrigin() == problem.due.origin && clearStorageSaveRestore(problem.due)
         is StorageRestoreProblem.MissingOwner -> button == DialogButton.PlayWithoutSaveSync && skipStorageSaveRestore(problem.due)
@@ -49,6 +49,7 @@ internal fun SessionStore.answerStorageSaveRestore(problem: StorageRestoreProble
             problem.due?.let(::skipStorageSaveRestore) == true
         else -> false
     }
+    return if (recorded) null else StorageRestoreProblem.CannotPlace()
 }
 
 internal fun GameRoute.storageGameIds(): Set<String> =

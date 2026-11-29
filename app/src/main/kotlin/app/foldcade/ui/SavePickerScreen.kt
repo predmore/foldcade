@@ -210,9 +210,10 @@ private fun Overview(state: SavePickerState, theme: Theme, scale: Float, modifie
         }
         val route = state.route
         when {
-            route != null -> BasicText(route.summary, style = saveStyle(theme.muted, design.type.dialogBody, theme))
-            state.health is SaveStatus.NotSyncing -> BasicText(SavePickerCopy.explanation(state.health, state.target.playerId == "azahar"),
+            state.health is SaveStatus.NotSyncing && (state.needsRommSaveChoice || route == null) ->
+                BasicText(SavePickerCopy.explanation(state.health, state.target.playerId == "azahar"),
                 style = saveStyle(theme.muted, design.type.dialogBody, theme))
+            route != null -> BasicText(route.summary, style = saveStyle(theme.muted, design.type.dialogBody, theme))
         }
         // A game RomM doesn't have: the way there, in the Fix page's marks. The bottom card does the step marked now.
         if (route != null && !state.onRomm && route.steps.isNotEmpty()) {
@@ -747,7 +748,8 @@ private fun Confirmation(app: FoldcadeApp, state: SavePickerState, choice: SaveP
     DialogFrame(
         app = app,
         title = SavePickerCopy.confirmationTitle(choice, state.playerName, destination, generic),
-        body = SavePickerCopy.confirmationBody(choice, state.target.playerId, state.playerName, dates, state.restartsOpenGame, state.ownSlots, current, state.deviceName),
+        body = SavePickerCopy.confirmationBody(choice, state.target.playerId, state.playerName, dates, state.restartsOpenGame, state.ownSlots, current,
+            state.deviceName, restoresSync = state.needsRommSaveChoice),
         buttons = listOf(action, SavePickerCopy.cancel),
         focused = state.confirmIndex,
         // B is Cancel, which wears Back's key.

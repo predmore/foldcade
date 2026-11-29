@@ -1042,6 +1042,7 @@ class ShellController(
             HomeKind.DroidDeck -> SaveStatus.Unconfirmed(UnconfirmedWhy.PartnerCloud, keeper = SaveKeeper.Partner("DroidDeck", "Steam Cloud"))
             else -> SaveStatus.Unconfirmed(UnconfirmedWhy.NoPlayer)
         }
+        storageSyncHealth(route)?.let { return it }
         val waiting = route.servers.any { it.remoteKey in unsyncedSaves[it.backendId].orEmpty() }
         // A save still waiting for the server says so even after its emulator is gone.
         val player = savePlayer(route) ?: return if (waiting) SaveStatus.Waiting(0) else SaveStatus.Unconfirmed(UnconfirmedWhy.NoPlayer)
@@ -1068,6 +1069,13 @@ class ShellController(
         val pressed = if (model.libraryGrid) entries.getOrNull(source)?.game else null
         return saveHealthOf(pressed?.let { homeGameId(it.backendId, it.remoteKey) } ?: game.id, pressed)
     }
+
+    private fun storageSyncHealth(route: GameRoute): SaveStatus.NotSyncing? =
+        if (store.storageSaveSyncPaused(route))
+            SaveStatus.NotSyncing(detail = app.foldcade.language.SavePickerCopy.resumeStorageSync, needsRommSaveChoice = true)
+        else null
+
+    internal fun noteStorageSaveSyncChanged() = refreshSaveHealth()
 
     private fun refreshSaveHealth() {
         if (!saveHealthReady) return
@@ -1112,6 +1120,7 @@ class ShellController(
 
     /** Where [route]'s next save goes, from structure and cached metadata: true when it can't leave this device. */
     private fun routeStaysHere(route: GameRoute): Boolean {
+        if (store.storageSaveSyncPaused(route)) return true
         val player = savePlayer(route) ?: return false
         val support = saveSupport.getOrPut(player.id to route.saves) { readGameSaveSupport(route.saves, player) }
         return savesOnlyHere(isSaveEmulator(player, support.supportsSync), support.supportsSync, route.servers.isNotEmpty())
@@ -3741,6 +3750,7 @@ class ShellController(
 
     internal fun savePickerHealth(target: app.foldcade.language.SavePickerTarget): SaveStatus {
         val route = savesMenuRoute(target.gameId) ?: return model.savePicker?.health ?: SaveStatus.Unconfirmed(UnconfirmedWhy.FolderNotChecked)
+        storageSyncHealth(route)?.let { return it }
         val owner = route.servers.firstOrNull { it.backendId == target.libraryId && it.remoteKey == target.remoteKey } ?: route.saves
         val waiting = route.servers.any { it.remoteKey in unsyncedSaves[it.backendId].orEmpty() }
         val player = savePickerPlayer(target)

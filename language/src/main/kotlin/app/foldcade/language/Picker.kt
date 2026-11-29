@@ -267,7 +267,7 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.OpenPlayer -> openPlayerLabel(subject)
     DialogButton.TryAgain -> Copy.tryAgain
     DialogButton.StartWithoutIt -> "Start without it"
-    DialogButton.PlayWithoutSaveSync -> "Play without sync"
+    DialogButton.PlayWithoutSaveSync -> "Play on this device"
     DialogButton.ExportPlay -> PlayCopy.export
     DialogButton.ImportPlay -> PlayCopy.import
     DialogButton.PlayHistory -> PlayCopy.history
@@ -693,7 +693,7 @@ fun retroArchCoresFirstDialog(screen: HostScreen, systems: List<String>): Dialog
 fun storageSaveRestoreDialog(screen: HostScreen): DialogState = DialogState(
     kind = DialogKind.StorageSaveRestore,
     title = "Your save is on RomM",
-    body = "Connect to Wi-Fi to bring it back before you play.",
+    body = "Check your Wi-Fi and RomM sign-in, then try again.",
     buttons = listOf(DialogButton.TryAgain, DialogButton.NotNow),
     index = 0,
     safeIndex = 1,
@@ -716,17 +716,21 @@ fun storageSaveWrongPlayerDialog(screen: HostScreen, player: String): DialogStat
 
 fun storageSaveUnlinkedDialog(screen: HostScreen): DialogState = storageSaveRestoreDialog(screen).copy(
     title = "This game lost its RomM link",
-    body = "Foldcade can’t find the game that kept this save. You can play on this device without syncing.",
+    body = "Your save is still on RomM, but Foldcade can’t find the game it belongs to. You can play on this device. " +
+        "Saves won’t sync until you pick a save from RomM in Saves.",
     buttons = listOf(DialogButton.PlayWithoutSaveSync, DialogButton.NotNow),
+    index = 1,
 )
 
 fun storageSaveCannotPlaceDialog(screen: HostScreen, canPlayWithoutSync: Boolean): DialogState = storageSaveRestoreDialog(screen).copy(
     title = "Couldn’t put your save back",
-    body = if (canPlayWithoutSync) "Foldcade couldn’t put this save back. You can play on this device without syncing."
-        else "Foldcade couldn’t check which save to put back.",
+    body = if (canPlayWithoutSync) "Your save is still on RomM, but it doesn’t fit this emulator’s save folder. " +
+        "You can play on this device. Saves won’t sync until you pick a save from RomM in Saves."
+        else "Foldcade couldn’t check which save to put back. Your save is still on RomM.",
     buttons = if (canPlayWithoutSync) listOf(DialogButton.TryAgain, DialogButton.PlayWithoutSaveSync, DialogButton.NotNow)
         else listOf(DialogButton.TryAgain, DialogButton.NotNow),
     safeIndex = if (canPlayWithoutSync) 2 else 1,
+    index = if (canPlayWithoutSync) 2 else 1,
 )
 
 fun saveNotPlacedDialog(title: String, screen: HostScreen, playAnyway: Boolean = false, needsEdenUser: Boolean = false, incompatible: Boolean = false): DialogState = DialogState(

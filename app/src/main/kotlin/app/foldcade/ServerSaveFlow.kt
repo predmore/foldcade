@@ -28,7 +28,7 @@ internal class ServerSaveFlow(
     private val onHeadPlaced: suspend (Game, Player) -> Unit = { _, _ -> },
     private val protectionGate: suspend (Player, Game, LaunchTarget?) -> Unit = { _, _, _ -> },
     private val storageRestoreDue: (GameRoute) -> StorageRestoreDue? = { null },
-    private val clearStorageRestore: (StorageRestoreDue) -> Unit = {},
+    private val clearStorageRestore: suspend (StorageRestoreDue) -> Unit = {},
     private val pickStorageSave: suspend (Game, String, Player, String, () -> Unit) -> List<PlacedSave> =
         { game, origin, player, id, commit -> plugins.library(game.backendId).pickRommStorageSave(game, origin, player, id, commit) },
     private val awaitLoad: (String, Boolean) -> Unit,
@@ -50,7 +50,11 @@ internal class ServerSaveFlow(
         val player = request.player
         val owner = request.owner
         val due = storageRestoreDue(request.route)
-        if (due != null && (saveId == null || destination != null || player?.id != due.playerId || !due.owns(owner))) throw StorageRestoreStop()
+        if (due != null) {
+            val onRoute = owner.backendId == RommCredentials.PLUGIN_ID && (owner == request.route.saves || owner in request.route.servers)
+            val allowedOwner = if (due.withoutSync) onRoute else due.owns(owner)
+            if (saveId == null || destination != null || player?.id != due.playerId || !allowedOwner) throw StorageRestoreStop()
+        }
         val library = owner.backendId
         val remote = request.route.play.availability == Availability.RemoteOnly
         val declarations = player?.saveDeclarations(owner).orEmpty()

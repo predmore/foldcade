@@ -194,21 +194,17 @@ internal class LaunchSaves(
             onSpots(owner, player, spots)
             var placed = false
             val syncingPlayer = saves.playerForPlacement(playerForSaveSpots(player, owner, spots, allowFirmware = false), listOf(spot))
-            val downloaded = try {
-                withTimeoutOrNull(STORAGE_RESTORE_TIMEOUT_MS) {
-                    fetchStorageHead(owner, due, syncingPlayer) { save ->
-                        if (storageRestoreDue(route) != due || save.slot != spot.slot) return@fetchStorageHead false
-                        // A crash can leave fragments with no torn mark; placement backs up those bytes.
-                        placed = synchronized(SaveFileLock) {
-                            saves.noteStorageTorn(owner, player, spot)
-                            saves.place(owner.backendId, owner, player, listOf(spot), listOf(save))
-                        }
-                        if (placed) awaitLoad(player.saveFolderId())
-                        placed
+            val downloaded = withTimeoutOrNull(STORAGE_RESTORE_TIMEOUT_MS) {
+                fetchStorageHead(owner, due, syncingPlayer) { save ->
+                    if (storageRestoreDue(route) != due || save.slot != spot.slot) return@fetchStorageHead false
+                    // A crash can leave fragments with no torn mark; placement backs up those bytes.
+                    placed = synchronized(SaveFileLock) {
+                        saves.noteStorageTorn(owner, player, spot)
+                        saves.place(owner.backendId, owner, player, listOf(spot), listOf(save))
                     }
+                    if (placed) awaitLoad(player.saveFolderId())
+                    placed
                 }
-            } catch (failure: PluginException.Unavailable) {
-                throw StorageRestoreStop(failure)
             } ?: throw StorageRestoreStop()
             if (downloaded == RommStorageRestore.NoHead) throw StorageRestoreStop(problem = StorageRestoreProblem.NoHead(due))
             if (downloaded != RommStorageRestore.Restored || !placed) throw StorageRestoreStop(problem = cannotPlace)
@@ -221,7 +217,13 @@ internal class LaunchSaves(
         } catch (stop: SaveProtectionStop) {
             throw stop
         } catch (failure: Exception) {
-            throw StorageRestoreStop(failure, cannotPlace)
+            val problem = when (failure) {
+                is PluginException.Unavailable, is PluginException.NotAuthenticated, is PluginException.ProtocolMismatch ->
+                    StorageRestoreProblem.Unavailable
+                is PluginException.NotFound -> StorageRestoreProblem.MissingOwner(due)
+                else -> cannotPlace
+            }
+            throw StorageRestoreStop(failure, problem)
         }
         onHeadPlaced(owner, player)
         // A later firmware failure belongs to launch preparation once the save is verified.

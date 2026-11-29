@@ -61,6 +61,15 @@ class SaveRouteTest {
         assertTrue(savesOnlyHere(emulator = true, syncs = true, onRomm = false))
     }
 
+    @Test fun aPausedRestoreWithNoRommLinkNeedsTheLinkAndAChoice() {
+        val paused = SaveStatus.NotSyncing(detail = SavePickerCopy.resumeStorageSync, needsRommSaveChoice = true)
+        val route = saveRoute(facts(paused))!!
+        assertEquals(listOf(SaveRouteCopy.playWith("GBA.emu"), SaveRouteCopy.stepRomm), route.steps.map { it.title })
+        assertNull(route.action)
+        assertNull(route.note)
+        assertNull(saveRoute(facts(paused, onRomm = true)))
+    }
+
     @Test fun aGameFileThatCantSyncSaysWhyWithNothingToPress() {
         val step = saveRoute(facts(SaveStatus.NotSyncing(SaveIssue.NoSlot, SpotIssue.NoTitleId)).copy(playerId = "azahar", player = "Azahar"))!!.steps[1]
         assertEquals(SaveRouteStep("Use a game file that syncs", "This game file doesn’t say which 3DS game it is. A .cci syncs; a .zcci doesn’t.", SaveRouteMark.Now), step)

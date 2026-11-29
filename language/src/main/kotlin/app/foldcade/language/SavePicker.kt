@@ -58,6 +58,7 @@ data class SavePickerState(
     val onRomm: Boolean = true,
 ) {
     val focused: SavePickerSave? get() = copying ?: saves.getOrNull(index - 1)
+    val needsRommSaveChoice: Boolean get() = (health as? SaveStatus.NotSyncing)?.needsRommSaveChoice == true
 
     /**
      * The status chip takes focus only while A does something there: setting up, or
@@ -66,6 +67,7 @@ data class SavePickerState(
      */
     val statusActs: Boolean get() = when {
         routeInCard -> route?.action != null
+        needsRommSaveChoice -> false
         // Device-only is said, not set up: the chip acts only when there is a way off the device.
         health is SaveStatus.DeviceOnly -> route?.action != null
         else -> health.needsAttention
@@ -79,7 +81,7 @@ data class SavePickerState(
      * on, Set up saves with A on its cap, so the head's chip only says how things are.
      */
     val setupInCard: Boolean get() = (health is SaveStatus.NotSyncing || health is SaveStatus.Problem) && saves.isEmpty() && !loading && !error && !busy && copying == null &&
-        !routeInCard
+        !routeInCard && !needsRommSaveChoice
     val firstIndex: Int get() = if (statusActs || saves.isEmpty()) 0 else 1
 
     /** [index] moved onto a row that can hold it, after the saves or the health change. */
@@ -134,12 +136,12 @@ fun applySavePicker(state: SavePickerState, meaning: Meaning): Pair<SavePickerSt
         Meaning.MoveUp -> state.copy(index = (state.index - 1).coerceAtLeast(state.firstIndex), message = null) to null
         Meaning.MoveDown -> state.copy(index = (state.index + 1).coerceAtMost(state.saves.size), message = null) to null
         Meaning.Activate -> if (state.index == 0) if (state.routeInCard || state.health is SaveStatus.DeviceOnly) routeActivate(state) else when (state.health) {
-            is SaveStatus.Problem, is SaveStatus.NotSyncing -> state to Effect.FixSavePicker(state.target)
+            is SaveStatus.Problem, is SaveStatus.NotSyncing -> state to Effect.FixSavePicker(state.target).takeUnless { state.needsRommSaveChoice }
             is SaveStatus.Waiting -> state.copy(busy = true, message = null) to Effect.SyncSavePicker(state.target)
             else -> state to null
         } else if (!state.canPlay) state.copy(message = SavePickerCopy.installFirst) to null
-        // Two saves at a first link: playing one of them is the explicit choice the stop waits for (§7.1).
-        else if ((state.health as? SaveStatus.Problem)?.incident?.firstLink == true)
+        // A first link or a paused Storage restore waits for the player to choose the save.
+        else if (state.needsRommSaveChoice || (state.health as? SaveStatus.Problem)?.incident?.firstLink == true)
             state.copy(confirmation = state.focused?.let(SavePickerChoice::Play), confirmIndex = 1) to null
         else when (state.health) {
             // Set up loses nothing and is the only way on, so it is the one focused.
@@ -148,7 +150,7 @@ fun applySavePicker(state: SavePickerState, meaning: Meaning): Pair<SavePickerSt
                 SaveRouteCopy.cantLoad(state.playerName, (state.route?.action as? SaveRouteAction.UsePlayer)?.choice?.label) else SavePickerCopy.unsupported) to null
             else -> state.copy(confirmation = state.focused?.let(SavePickerChoice::Play), confirmIndex = 1) to null
         }
-        Meaning.Options -> state.copy(copying = state.focused, destinationIndex = 0) to null
+        Meaning.Options -> (if (state.needsRommSaveChoice) state else state.copy(copying = state.focused, destinationIndex = 0)) to null
         else -> state to null
     }
 }
@@ -167,6 +169,7 @@ private fun routeActivate(state: SavePickerState): Pair<SavePickerState, Effect?
 
 /** All screen, confirmation and failure copy stays with the shared UI language. */
 object SavePickerCopy {
+    const val resumeStorageSync = "Pick a save from RomM to sync again."
     const val title = "Saves"
     const val cancel = "Cancel"
     const val playing = "Playing"
@@ -336,8 +339,10 @@ object SavePickerCopy {
         /** This device's model, "Thor", so a save from here reads "From Azahar on this Thor". */
         device: String? = null,
         now: Long = System.currentTimeMillis(),
+        restoresSync: Boolean = false,
     ): String = when (choice) {
-        is SavePickerChoice.Play -> "${playFrom(choice.save, device)}, ${saveWhen(choice.save.updatedAtMillis, now, style, inSentence = true)}. Your current save stays on RomM." +
+        is SavePickerChoice.Play -> "${playFrom(choice.save, device)}, ${saveWhen(choice.save.updatedAtMillis, now, style, inSentence = true)}." +
+            (if (restoresSync) " The current save on RomM stays there. Progress on this device will be backed up." else " Your current save stays on RomM.") +
             (if (emulatorMismatch(choice.save.emulator, playerId)) " Made by ${named(choice.save.emulator, choice.save)}. It may not load in $player." else "") +
             (if (restartsOpenGame) " $restartOpen" else "")
         is SavePickerChoice.Copy -> copyBody(choice.destination, current) +
@@ -470,7 +475,9 @@ fun savePickerHints(state: SavePickerState, faces: FaceMap): List<HintKey> {
     // The card's own button carries A: Wi-Fi or Try again, or Set up saves.
     if (state.error || state.setupInCard || state.routeInCard) return emptyList()
     if (state.copying != null) return if (state.destinations().isEmpty()) emptyList() else listOf(HintKey(confirm, SavePickerCopy.copy))
-    if (state.focused != null) return listOf(HintKey(confirm, SavePickerCopy.play), HintKey(actionFaces(faces).optionsGlyph, SavePickerCopy.copy))
+    if (state.focused != null) return listOfNotNull(HintKey(confirm, SavePickerCopy.play),
+        HintKey(actionFaces(faces).optionsGlyph, SavePickerCopy.copy).takeUnless { state.needsRommSaveChoice })
+    if (state.needsRommSaveChoice) return emptyList()
     return when (state.health) {
         is SaveStatus.Problem, is SaveStatus.NotSyncing -> listOf(HintKey(confirm, Copy.setUp))
         is SaveStatus.Waiting -> listOf(HintKey(confirm, SavePickerCopy.syncNow))
