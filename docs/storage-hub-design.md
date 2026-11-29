@@ -4,141 +4,162 @@ Storage is one page where a player sees what fills their Thor and gives space ba
 
 ## Principles
 
-1. **Largest first, always.** The question is "what is using my space". Every list is sorted by size, descending, so the answer is the first row.
-2. **Say what deleting costs before it happens.** Every deletable item carries one plain line saying what happens after it is gone: "RomM keeps it. A downloads it again." or "No other copy. This removes it for good."
+1. **Largest first.** The question is "what is using my space", so every list is sorted by size, descending, and the answer is the first row. While sizes are still arriving, the focus stays on its item through any re-sort, never on a position.
+2. **Say what deleting costs before it happens.** The focused item always carries one plain line saying what happens after it is gone. That line says what a return needs: "RomM keeps it. Downloads again over Wi-Fi." or "No other copy. This removes it for good."
 3. **Saves are never lost.** A save can be removed only when Foldcade has proof that RomM has the same save: the held slot's hash matches the ledger's `syncedHash` and the emulator's working copy matches it (`SaveStatus.Protected`). Anything else shows locked, with the reason and the way to fix it. This page never weakens save protection (see [save protection](save-protection-design.md)).
-4. **One way to delete.** Check rows with **A**, then **hold X**. With nothing checked, holding X removes the focused row. The hold is the confirmation; there is no dialog. While X is held, the top screen shows exactly what goes and how much space returns. File deletion has no undo, so the hold uses the existing 0.8 s `DeleteHold` with its fill and shake.
-5. **Use both screens.** The bottom screen is the list. The top screen explains it: the device's capacity, then the focused item, then the basket of checked items while there is one.
+4. **One way to delete.** Check rows with **A**, then **hold X**. With nothing checked, holding X removes the focused row. The hold is the confirmation; there is no dialog. File deletion has no undo, so the hold uses the existing 0.8 s `DeleteHold` with its fill and shake. Checks belong to the tab they were made in, so nothing off-screen is ever deleted.
+5. **Use both screens.** The bottom screen is the list. The top screen explains it: the focused item, what is checked, and the device's capacity.
 
 ## Where it opens
 
-- **Settings › System › Storage.** The row's value is the free space on internal storage, "857 GB free". Under 10% free or 5 GB, the value uses the attention colour. A opens the page, as Set up saves opens from its row (`openSaveSetup` keeps the Settings page; B returns to the Storage row).
-- **Debug:** `--es foldcade.storage <tab>` opens it on a tab (`all`, `games`, `saves`, `apps`, `foldcade`). This is documented in `building.md`.
+- **Settings › System › Storage.** The row's value is the free space on internal storage, "857 GB free". Under 10 GB free, the value uses the attention colour. A opens the page, as Set up saves opens from its row (`openSaveSetup` keeps the Settings page; B returns to the Storage row).
+- **When a download fails for lack of space,** the failure dialog offers **A Storage** beside OK. Storage opens on Games.
+- **Debug:** `--es foldcade.storage <tab>` opens it on a tab (`games`, `saves`, `apps`, `foldcade`). This is documented in `building.md`.
 - Opening and closing follows the other full pages. It uses `ScreenLayout.pageScreen`, has an opaque backdrop, and moves off a screen that a game takes.
 
 ## Layout
 
-Like Saves, the page is split across both screens: the showcase half goes on `Session.heroPanel` and the controls on `Session.controlsPanel`. With one screen, the controls show alone, and the capacity strip moves into the header.
+Like Saves, the page is split across both screens: the showcase half goes on `Session.heroPanel` and the controls on `Session.controlsPanel`. With one screen, the controls show alone. The head then carries the free space, and the capacity strip sits under the tabs.
 
 ### Bottom screen: the list
 
 ```
 ┌───────────────────────────────────────────────┐
-│ (B) Storage                     857 GB free   │  head pill, as Saves
-│ [L2]  All · Games · Saves · Apps · Foldcade [R2]│  tabs, as All games
+│ (B) Storage                                   │  head pill, as Saves
+│ [L2]   Games · Saves · Apps · Foldcade   [R2] │  tabs, as All games
 │ ┌───────────────────────────────────────────┐ │
 │ │ ◯ [cover] Bayonetta 3            14.2 GB  │ │  focused row in the focus ring
-│ │           Switch · Update · On RomM       │ │
+│ │           Switch · Played in March        │ │
 │ │ ● [cover] Skate 3                 7.1 GB  │ │  checked: filled check
-│ │           PS3 · On RomM                   │ │
-│ │ ◯ [art]   Art cache               412 MB  │ │
-│ │           Downloads again as you browse   │ │
-│ │ 🔒[cover] Sonic Boom   (save)      2.1 MB │ │  locked: lock in place of the check
-│ │           3DS · Not on RomM yet           │ │
+│ │           PS3 · Never played              │ │
+│ │ ◯ [cover] Picross Pack            1.2 GB  │ │
+│ │           DS · Only copy                  │ │  exception status, attention colour
+│ │ ⓘ [icon]  Genshin Impact         31.0 GB  │ │  Android game: App info, no check
+│ │           Android · Played today          │ │
 │ └───────────────────────────────────────────┘ │
 │  Ⓐ Check   Ⓧ Hold to delete 2 · 21.3 GB   Ⓑ Back │  hints
 └───────────────────────────────────────────────┘
 ```
 
-**Row:** a check circle (or a lock), the art (game cover, the app's icon, or a theme mark for Foldcade items), the name on line one, and a quiet subline on line two. The subline is system or kind, then any extra (an update or DLC, "SD card" when the item is not on internal storage), then the status. The size is right-aligned, bold, in the row's own colour. The status words are:
+**Row:**
+- On the left, a check circle on deletable rows, a lock on locked rows, or nothing on App info rows.
+- Then the art: the game cover, the app's icon, or a theme mark for Foldcade items.
+- The name is on line one, and a quiet subline is on line two.
+- The size is right-aligned and bold.
 
-- **On RomM** in the healthy colour.
-- **Only copy** in the attention colour.
-- **Not on RomM yet** in the attention colour, locked.
-- **Playing** or **Downloading** in muted, locked.
+The subline gives the deciding facts: the system or kind, then when it was last played ("Played in March", "Never played"), then "SD card" when the item is not on internal storage. A status appears only when it is an exception, and it replaces the last-played fact:
+- **Only copy**, in the attention colour;
+- **Not on RomM yet**, in the attention colour and locked;
+- **Playing** or **Downloading**, muted and locked.
 
-The check circle is always visible on deletable rows, so checking needs no mode. A locked row has a lock glyph where the circle would be.
+The normal case, safely on RomM, is quiet.
 
-**Tabs:** L2 and R2 step them, as on All games. Left and right on the D-pad step them too, since rows have no horizontal action. Each tab shows its total under its name in the hint size ("Games 48.2 GB"); All shows no total. Switching tabs keeps the checks. The X hint always counts every check, across all tabs.
+**Tabs:** **Games · Saves · Apps · Foldcade**. The page opens on Games. L2 and R2 step the tabs, as on All games. Left and right on the D-pad step them too, since rows have no horizontal action. There are no per-tab totals; the top screen's strip carries the sizes.
 
-- **All** is everything Foldcade can remove (games, saves, Foldcade's files), merged by size. Other apps are left out because Foldcade cannot delete them.
-- **Games** holds RomM downloads and local ROMs. A RomM download's size is its whole `roms/<romId>` folder: the files on disk, with updates and DLC. When a local file and a RomM entry are one game, the row is the local file's, marked "On RomM".
+- **Games** holds RomM downloads, local ROMs, and installed Android games, which are the same set All games calls games.
+  - A RomM download's size is its whole `roms/<romId>` folder: the files on disk, with updates and DLC.
+  - When a local file and a RomM entry are one game, the row is the local file's.
+  - Android games are not checkable. A opens Android's App info, where Android uninstalls or clears data.
 - **Saves** has one row per game with saves on the device. Its size is Foldcade's held copies plus the emulator's working file when Foldcade can name that file exactly. Shared containers, such as a PS2 memory card or a GameCube card, are not deletable per game; the row is locked with "Shared memory card".
-- **Apps** lists every launchable app except Foldcade by app + data + cache (`StorageStatsManager`). A opens Android's App info for it, where Android clears data or cache. X opens Android's uninstall confirmation (`ACTION_DELETE`; Android confirms, so it is a press, not a hold). There are no checks. Without usage access, the card shows the existing usage-access ask: "See how much space apps use" with an **Allow** button.
+- **Apps** lists the Apps folder's apps, emulators included, by app + data + cache (`StorageStatsManager`). A opens App info; there is no other action and no checks. Without usage access, the card shows "See how much space apps use" with an **Allow** button that opens Android's usage access page. Android games in Games need the same access, and show "—" for their size without it.
 - **Foldcade** holds what this app keeps:
-  - **Art cache:** downloads again as you browse.
-  - **RetroArch cores:** downloaded again when a game needs one.
-  - **BIOS from RomM:** placed again before a game needs it.
-  - **Unfinished downloads:** `.partial` files of games not downloading now.
-  - **Old save copies:** `save-backups`. They can be removed only when every save on the device is on RomM.
+  - **Art cache:** "Downloads again over Wi-Fi as you browse."
+  - **RetroArch cores:** "Downloads again over Wi-Fi when a game needs one." This covers the zips and the unpacked cores.
+  - **BIOS from RomM:** only the files Foldcade placed whose hash still matches what it placed. "Placed again over Wi-Fi before a game needs it." This row is offered only if Foldcade does place it again before launch.
+  - **Unfinished downloads:** `.partial` files of games not downloading now. "Downloads start over."
   - **Update files:** staged APKs that are not installing.
 
   Each row is deletable unless something is using it right now.
 
-**Empty and loading:**
-- While a tab is being measured, its card shows the pulsing cloud note "Measuring…". Rows arrive as they are measured, sorted.
-- An empty tab gets a `CardNote` ("No games downloaded", "No saves on this Thor").
-- If nothing is checked or deletable, the X hint is hidden.
+**Loading:**
+- Rows start from sizes Foldcade already knows (RomM's catalog size, its own folders), so the list appears at once.
+- Measured sizes replace them in place. A row whose size is still being measured shows a quiet shimmer on its size.
+- The focus follows its item through any re-sort.
+
+**Empty and error states:**
+- An empty tab gets a `CardNote`: "No games on this Thor", "No saves on this Thor", "Nothing to clear".
+- With nothing checked and a focused row that can't be deleted, the X hint is hidden.
 
 **Focus and A:**
 - A toggles the check on a deletable row.
 - On a locked row, A shows the reason as an in-card toast, the same line the top screen shows. A locked save also gets a way on: Saves for that game (`openSavePicker`).
-- **Y** checks every deletable row in the tab, or clears them all when every one is already checked. Its hint reads "Check all" or "Clear checks".
+- On an App info row, A opens App info.
+
+**Y: Check all.** Y checks every row in the tab that can come back: RomM downloads, protected saves, and Foldcade's caches. Rows that are the only copy, such as local ROMs not on RomM, are always checked one at a time. When everything Y would check is already checked, Y reads **Clear checks**.
+
+**B:**
+- With checks in the tab, B clears them, the way B in Find clears the typing first.
+- With none, B leaves the page.
 
 ### Top screen: the explanation
 
-The top screen always ends with a **capacity strip**. Above the strip is the **subject**, whose content depends on what is in focus.
+From top to bottom the top screen has the focused item, the basket line, and the capacity strip.
 
-**Capacity strip.** One full-width bar for internal storage, segmented into Games, Saves, Apps, Foldcade and Other (Android and other files: used minus what was counted), then free space. Each segment has its own palette colour from the theme's categorical colours, and Other and free stay neutral. A legend underneath names each segment with its size. With an SD card mounted there is a second, slimmer bar, "SD card · 120 GB free of 128 GB", segmented the same way. Checked items are drawn as a lifted, striped part of their segment, and the free label previews the result: "857 GB free → 878 GB".
+**Focused item.** The item is shown large, like the Saves top. On the left is the art. On the right is a card with:
+- the name (heroTitle);
+- the size as the large fact;
+- facts led by symbols: system, where it is (Internal, or SD card, and the folder for local ROMs), includes (update vN, DLC), last played;
+- **the cost line**, led by the cloud-check, the attention symbol or the lock: what deleting means, or why it is locked and the way on.
 
-**Subject:**
-- **Nothing focused yet**, or a tab is loading: the overview. A large "857 GB free" and a line, "of 942 GB on this Thor", over the bar, which is drawn larger.
-- **A row in focus:** the item large, like the Saves top. On the left is the art. On the right is a card with:
-  - the name (heroTitle);
-  - the size as the large fact;
-  - facts led by symbols: system, where it is (Internal, or SD card, and the folder for local ROMs), includes (update vN, DLC), last played;
-  - **the cost line**, led by the cloud-check, the attention symbol or the lock: what deleting means, or why it is locked and the way on.
-- **Something checked (the basket)** replaces the focused item's card. The title is "2 to delete · 21.3 GB". Then up to five names with sizes and "and 3 more". Then the cost lines that apply, deduplicated: "RomM keeps 2 games; they download again.", "1 has no other copy and is removed for good." in the attention colour, "Saves stay on RomM." Focusing a different row while things are checked keeps the basket and highlights that row in it, if it is checked.
+While the page has no rows yet, the area shows the overview instead: a large "857 GB free" and "of 942 GB on this Thor".
 
-**While X is held,** the basket's title fill grows with `deleteProgress`, and the checked stripes drain into free space in step. Letting go early drains them back and shakes the hint, as `cancelDelete` does today.
+**Basket line.** It shows only while something in the tab is checked. It is one line above the strip: "2 to delete · 21.3 GB", plus "· 1 is the only copy" in the attention colour when that applies. While X is held, the line grows into the full basket over the focused item:
+- up to five names with sizes, and "and 3 more";
+- the cost lines that apply, deduplicated ("RomM keeps 2 games. They download again over Wi-Fi.", "1 has no other copy and is removed for good.", "Saves come back the next time you play online.");
+- the fill growing with `deleteProgress`.
+
+Letting go early folds it back and shakes the hint, as `cancelDelete` does today.
+
+**Capacity strip.** One full-width bar for internal storage, segmented into Games, Saves, Apps, Foldcade, **Android and other** (used minus what was counted), then free space. Each segment has its own palette colour from the theme's categorical colours, and Android and other and free stay neutral. A legend underneath names each segment with its size. With an SD card mounted there is a second, slimmer bar, "SD card · 120 GB free of 128 GB". Checked items are drawn as a lifted, striped part of their segment, and the free label previews the result: "857 GB free → 878 GB". While X is held, the stripes drain into free space in step with the hold.
 
 ### After deleting
 
 - Deleted rows fold out of the list, and the focus moves to the next row below, or above at the end.
 - The bar animates to its new segments.
-- The card shows the toast "Freed 21.3 GB", and the free value in the head counts up.
+- The card shows the toast "Freed 21.3 GB".
 - A row that failed stays checked with its reason in the toast: "Couldn't delete 1: Fantasy Life is playing". The successful ones go.
 - A deleted RomM game's tile shows its cloud again on Home, through the existing `noteOffDevice`. A deleted local ROM is rescanned out of the library.
+- Returning from App info measures that app again.
 
 ## Safety rules
 
 Each rule applies to every item and is checked again at delete time, not only when the list was measured:
 
-| Item | Deletable when | Refused when |
+| Item | Deletable when | Status |
 | --- | --- | --- |
-| RomM download | its game is not running, paused, launching, downloading, or being removed (`busyOnDevice`) | any of those |
-| Local ROM | Foldcade has write access to every file of the game (picked tree with write grant, or a found folder with all-files access), and the plugin can name the game's whole file set (single file, cue + bins, m3u + discs) | read-only access, the file set is unknown, or the game is running |
-| Saves of one game | `SaveStatus.Protected` for every slot, no open incident, no pending handover, game not running, and Foldcade can name the per-game files exactly | otherwise: locked, with "Not on RomM yet", "Shared memory card", or "Playing" |
-| Foldcade cache rows | nothing uses them right now (a core download, an art fetch, a BIOS placement, an install) | in use |
-| Old save copies | no save on the device is Waiting, DeviceOnly or Problem | any is |
+| RomM download | its game is not running, paused, launching, downloading, or being removed (`busyOnDevice`) | "On RomM" only when the game was in the server's last catalog sync; otherwise **Only copy** (never checked by Y) |
+| Local ROM | Foldcade has write access to every file of the game (picked tree with write grant, or a found folder with all-files access), the plugin can name the game's whole file set (single file, cue + bins, m3u + discs), and the game is not running | **Only copy** unless the same game is on RomM. Its cost line: "No other copy. This removes it for good. Its saves stay." |
+| Saves of one game | `SaveStatus.Protected` for every slot, no open incident, no pending handover, the game not running, and Foldcade can name the per-game files exactly | otherwise locked: "Not on RomM yet", "Shared memory card", or "Playing" |
+| Foldcade rows | nothing uses them right now (a core download, an art fetch, a BIOS placement, an install) | locked "In use" |
 
-Saves that are deleted are fetched again from RomM before the next start, as they are today for a new device. Deleting saves removes the emulator's working file and Foldcade's held copies for that game. It never removes RomM's copies; this page never talks to RomM to delete anything.
+Saves that are deleted are fetched again from RomM before the next online start, as they are today for a new device. Deleting saves removes the emulator's working file and Foldcade's held copies for that game. It never removes RomM's copies; this page never talks to RomM to delete anything. Foldcade's own safety copies of replaced saves (`save-backups`) and staged handovers are not offered at all.
 
 ## Copy
 
 Foldcade's voice is plain and short, and nothing explains itself twice.
 
-- Title: **Storage**. Tabs: **All, Games, Saves, Apps, Foldcade**.
-- Free space: "857 GB free". Overview line: "of 942 GB on this Thor". SD card: "SD card · 120 GB free of 128 GB".
+- Title: **Storage**. Tabs: **Games, Saves, Apps, Foldcade**.
+- Free space: "857 GB free". Overview line: "of 942 GB on this Thor". SD card: "SD card · 120 GB free of 128 GB". Strip: "Android and other".
 - Hints:
   - "Check", "Uncheck", "Hold to delete 2 · 21.3 GB" ("Hold to delete" alone with one focused and nothing checked);
   - "Check all", "Clear checks";
-  - "App info", "Uninstall";
-  - "Back".
+  - "App info";
+  - "Back", or "Clear checks" on B while checks exist.
 - Cost lines:
-  - "RomM keeps it. A downloads it again." / "RomM keeps 2 games; they download again."
-  - "No other copy. This removes it for good."
-  - "Saves stay on RomM. They come back when you play."
-  - "Downloads again as you browse." / "Downloads again when a game needs it."
+  - "RomM keeps it. Downloads again over Wi-Fi."
+  - "No other copy. This removes it for good. Its saves stay."
+  - "Saves stay on RomM. They come back the next time you play online."
+  - "Downloads again over Wi-Fi as you browse."
+  - "Android removes it from App info."
 - Locks:
-  - "Not on RomM yet. Play and return Home to sync, or open Saves."
+  - "Not on RomM yet. Play and return Home online to sync, or open Saves."
   - "On a shared memory card. Remove it in the emulator."
-  - "Playing now." / "Downloading now."
+  - "Playing now." / "Downloading now." / "In use."
 - Toasts: "Freed 21.3 GB", "Couldn't delete 1: …".
 - Settings row: **Storage**, with the value "857 GB free".
 
 ## Out of scope
 
 - Deleting another app's files directly. Android owns that; App info is the way.
-- Files outside Foldcade's knowledge in shared storage, such as Downloads or another emulator's game copies. They are counted in Other and in that app's size.
+- Files outside Foldcade's knowledge in shared storage, such as Downloads or another emulator's game copies. They are counted in Android and other, and in that app's size.
 - Deleting anything on RomM.
