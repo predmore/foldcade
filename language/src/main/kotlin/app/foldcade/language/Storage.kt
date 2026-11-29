@@ -400,9 +400,10 @@ object StorageCopy {
     fun failed(count: Int, reason: String) = "Couldn’t delete $count: $reason"
 }
 
+/** Reopening Storage selects a tab on the page that owns the active measurements. */
 fun PickerModel.openStorage(tab: StorageTab = StorageTab.Games, settings: SettingsPage? = this.settings): PickerModel =
     copy(settings = null, panel = null, playActivity = null, gameAbout = null, saveSetup = null, savePicker = null, saveFix = null, connectOpen = false,
-        storage = StoragePage(tab = tab, screen = settings?.screen ?: layout.pageScreen, settings = settings,
+        storage = storage?.selectTab(tab) ?: StoragePage(tab = tab, screen = settings?.screen ?: layout.pageScreen, settings = settings,
             capacity = storageInternal?.let { mapOf(StorageVolume.Internal to it) }.orEmpty(),
             grid = settings?.grid ?: focus))
 

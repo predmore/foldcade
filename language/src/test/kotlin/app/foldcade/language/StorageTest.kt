@@ -65,6 +65,21 @@ class StorageTest {
         assertNull(uninstalled.focus)
     }
 
+    @Test fun reopeningStorageKeepsCompletedTabsAndTheUsageAccessPrompt() {
+        val settings = PickerModel(count = 0, rowsPerPage = 1).openSettings(HostScreen.Top, SettingsCategory.Screens)
+        val opened = settings.openStorage()
+        val measuring = opened.storage!!.copy(usageAccessMissing = true)
+        val settled = measuring.measure(StorageTab.Apps, listOf(app.copy(sizeKnown = false)))
+        val reopened = opened.copy(storage = settled).openStorage(StorageTab.Apps)
+        val page = reopened.storage!!
+        assertEquals(StorageTab.Apps, page.tab)
+        assertEquals(app.id, page.focus)
+        assertFalse(page.measuring)
+        assertTrue(StorageTab.Saves in page.loading)
+        assertEquals(Effect.StorageUsageAccess, press(reopened, Meaning.Activate).second)
+        assertEquals(settings.settings, press(reopened, Meaning.Back).first.settings)
+    }
+
     @Test fun deletingTheFocusAndAnEarlierRowMovesToTheNextSurvivor() {
         val items = listOf("A", "B", "C", "D").mapIndexed { index, id -> game.copy(id = id, sizeBytes = 4L - index) }
         val page = StoragePage().measure(StorageTab.Games, items).copy(focus = "B")
