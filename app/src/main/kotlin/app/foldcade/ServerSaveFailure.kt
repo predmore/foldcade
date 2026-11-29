@@ -13,6 +13,7 @@ internal fun serverSaveFailure(error: Throwable): String {
     while (cause != null && seen.add(cause)) {
         when (cause) {
             is PluginException.SaveFormatMismatch -> return SavePickerCopy.incompatible
+            is StorageSavePickNotPlaced -> return if (cause.incompatible) SavePickerCopy.incompatible else SavePickerCopy.unreadable
             is SaveNeedsDownload -> return SavePickerCopy.downloadFirst
             is SaveNotPlaced -> return SavePickerCopy.unreadable
             is RommUnavailable, is RommUnauthenticated, is RommUnauthorized, is PluginException.NotAuthenticated -> return SavePickerCopy.unavailable

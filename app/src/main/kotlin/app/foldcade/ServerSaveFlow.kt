@@ -19,6 +19,9 @@ internal data class SavePickerRequest(val target: SavePickerTarget, val route: G
 
 internal class SaveNeedsDownload : Exception()
 
+/** The picked bytes or their destination failed a placement check. A failed request says nothing about fit. */
+internal class StorageSavePickNotPlaced(val incompatible: Boolean = false) : SaveNotPlaced()
+
 /** The caller owns saveFlow, so a return, launch or another choice cannot race capture/placement. */
 internal class ServerSaveFlow(
     private val saves: PlayerSaves,
@@ -62,9 +65,12 @@ internal class ServerSaveFlow(
         val ownsDestination = destination == null || declarations.any { it.slot == destination.slot }
         val wantsPlacement = saveId != null && ownsDestination
         val spots = resolveSpots(request, wantsPlacement, eden)
-        if (wantsPlacement && (player == null || !player.supportsSaveSync(owner) || declarations.isEmpty() || spots.size != declarations.size)) throw SaveNotPlaced()
+        if (wantsPlacement && (player == null || !player.supportsSaveSync(owner) || declarations.isEmpty() || spots.size != declarations.size)) {
+            if (due != null) throw StorageSavePickNotPlaced()
+            throw SaveNotPlaced()
+        }
         val restoreSpot = due?.let { mark ->
-            spots.singleOrNull()?.takeIf { mark.withoutSync || it.slot == mark.slot } ?: throw SaveNotPlaced()
+            spots.singleOrNull()?.takeIf { mark.withoutSync || it.slot == mark.slot } ?: throw StorageSavePickNotPlaced()
         }
         // A server-only ROM has no new emulator progress to capture. Reading its file is unnecessary.
         if (due == null && !remote && player != null && spots.isNotEmpty()) {
@@ -94,6 +100,9 @@ internal class ServerSaveFlow(
                 destination == null -> plugins.playServerSave(library, owner, placingPlayer ?: throw SaveNotPlaced(), saveId, beforeCommit)
                 else -> plugins.copyServerSave(library, owner, saveId, destination.slot, destination.emulator, placingPlayer, beforeCommit)
             }
+        } catch (mismatch: PluginException.SaveFormatMismatch) {
+            if (due != null) throw StorageSavePickNotPlaced(incompatible = true).apply { initCause(mismatch) }
+            throw mismatch
         } catch (refused: PluginException.SaveChoiceRefused) {
             if (armed && key != null) awaitLoad(key, wasAwaiting)
             throw refused
@@ -101,11 +110,11 @@ internal class ServerSaveFlow(
         // A failure after promotion keeps the marker: the new bytes must load on the next launch.
         if (due != null && restoreSpot != null) {
             if (storageRestoreDue(request.route) != due) throw StorageRestoreStop()
-            val selected = placed.singleOrNull { it.slot == restoreSpot.slot } ?: throw SaveNotPlaced()
+            val selected = placed.singleOrNull { it.slot == restoreSpot.slot } ?: throw StorageSavePickNotPlaced()
             val emulator = checkNotNull(player)
             synchronized(SaveFileLock) {
                 saves.noteStorageTorn(owner, emulator, restoreSpot)
-                if (!saves.place(library, owner, emulator, spots, listOf(selected))) throw SaveNotPlaced()
+                if (!saves.place(library, owner, emulator, spots, listOf(selected))) throw StorageSavePickNotPlaced()
             }
             clearStorageRestore(due)
             onHeadPlaced(owner, emulator)
@@ -130,10 +139,9 @@ internal class ServerSaveFlow(
             spots.map { it.slot }.toSet() != slots) throw SaveNotPlaced()
         synchronized(SaveFileLock) {
             if (storageRestoreDue(request.route) != due) throw SaveNotPlaced()
-            spots.forEach { saves.backUpStorageSave(player, it) }
-            // An interrupted deletion may have marked these bytes torn. The explicit choice
-            // makes the now-backed-up working save available to ordinary read-back.
-            spots.forEach { saves.clearStorageSaveMarks(owner, player, it) }
+            spots.forEach { saves.backUpStorageSave(owner, player, it, due) }
+            // A backup does not turn an untouched fragment into new progress.
+            spots.forEach { saves.clearStorageSaveMarks(owner, player, it, keepTorn = true) }
         }
         if (storageRestoreDue(request.route) != due) throw SaveNotPlaced()
         clearStorageRestore(due)

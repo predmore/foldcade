@@ -4827,7 +4827,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 withContext(Dispatchers.Main.immediate) { openSaveFix(stop.incident.id) }
             } catch (error: Exception) {
                 failure = serverSaveFailure(error)
-                storagePickFailed = page.needsRommSaveChoice && saveId != null && destination == null
+                storagePickFailed = page.needsRommSaveChoice && error is StorageSavePickNotPlaced
             } finally {
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
                     foldcade.shell.updateSavePicker(target) { current ->

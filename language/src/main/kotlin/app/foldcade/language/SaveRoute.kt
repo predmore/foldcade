@@ -169,8 +169,8 @@ object SaveRouteCopy {
         return if (connected) upload else "Settings › Library › Add › RomM server. Then ${upload.replaceFirstChar(Char::lowercase)}"
     }
     /** What finishing the steps does, as `romm.md` "Save sync" promises for a folded game. */
-    const val nextTime = "When these steps are done, Foldcade puts this game’s save on RomM the next time you play. " +
-        "If RomM already has a different save, Foldcade keeps both and asks which one to play."
+    const val nextTime = "This device’s save can sync the next time you play. " +
+        "Your progress may become the save other devices load. Older saves stay in Saves."
     const val signedOut = "Foldcade isn’t signed in to RomM, so this game’s saves stay on this device."
     /** An Azahar `.zcci` has no title id to place its save by. */
     const val zcci = "Use a .cci copy of this game instead. Foldcade can’t sync .zcci files yet."

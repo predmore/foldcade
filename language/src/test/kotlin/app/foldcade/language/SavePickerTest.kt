@@ -37,7 +37,7 @@ class SavePickerTest {
         val here = SavePickerSave("130", "title", "azahar", null, made, 569, true, null,
             origin = SavePickerOrigin("foldcade", "Foldcade", true), emulatorLabel = "Azahar")
         val style = DateStyle(is24Hour = true)
-        assertEquals("From Azahar on this Thor, today, 00:05. Your current save stays on RomM.",
+        assertEquals("From Azahar on this Thor, today, 00:05. Older saves stay in Saves.",
             SavePickerCopy.confirmationBody(SavePickerChoice.Play(here), "azahar", "Azahar", style, device = "Thor", now = now))
         assertTrue(SavePickerCopy.confirmationBody(SavePickerChoice.Play(here), "azahar", "Azahar", style, now = now).startsWith("From Azahar on this device, "))
         assertEquals("Thor", SavePickerCopy.thisDeviceName("AYN", "AYN Thor"))
@@ -87,6 +87,11 @@ class SavePickerTest {
             assertTrue(busy!!.busy)
             assertEquals(Effect.ResumeStorageSaveSync(target), resume)
         }
+    }
+
+    @Test fun syncingThisDevicesSaveWarnsItCanBecomeTheHead() {
+        assertEquals("Foldcade backs up your save here. Your progress may become the save other devices load. Older saves stay in Saves.",
+            SavePickerCopy.confirmationBody(SavePickerChoice.ResumeStorageSync, target.playerId, "melonDS", DateStyle()))
     }
 
     @Test fun nothingOnRommAndNotSyncingPutsSetUpSavesInTheCardOnce() {
@@ -297,7 +302,7 @@ class SavePickerTest {
         assertEquals("2h ago", relativeSaveWhen(now - 7_200_000, now, DateStyle(), ZoneId.of("UTC")))
         assertEquals("Oct 3", relativeSaveWhen(Instant.parse("2026-10-03T10:00:00Z").toEpochMilli(), now, DateStyle(), ZoneId.of("UTC")))
         val warning = SavePickerCopy.confirmationBody(SavePickerChoice.Play(save.copy(emulator = "azahar")), "melonds", "melonDS", DateStyle())
-        assertTrue(warning.contains("Your current save stays on RomM."))
+        assertTrue(warning.contains("Older saves stay in Saves."))
         assertTrue(warning.contains("Made by azahar. It may not load in melonDS."))
     }
 

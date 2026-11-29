@@ -360,13 +360,13 @@ object SavePickerCopy {
         restoresSync: Boolean = false,
     ): String = when (choice) {
         is SavePickerChoice.Play -> "${playFrom(choice.save, device)}, ${saveWhen(choice.save.updatedAtMillis, now, style, inSentence = true)}." +
-            (if (restoresSync) " The current save on RomM stays there. Progress on this device will be backed up." else " Your current save stays on RomM.") +
+            " Older saves stay in Saves." + (if (restoresSync) " Progress on this device will be backed up." else "") +
             (if (emulatorMismatch(choice.save.emulator, playerId)) " Made by ${named(choice.save.emulator, choice.save)}. It may not load in $player." else "") +
             (if (restartsOpenGame) " $restartOpen" else "")
         is SavePickerChoice.Copy -> copyBody(choice.destination, current) +
             (if (restartsOpenGame && choice.destination.slot in ownSlots) " $restartOpen" else "")
         SavePickerChoice.Setup -> "Set up save syncing before playing a save from RomM."
-        SavePickerChoice.ResumeStorageSync -> "Foldcade backs up your progress. When this game syncs, Foldcade keeps both saves if they differ."
+        SavePickerChoice.ResumeStorageSync -> "Foldcade backs up your save here. Your progress may become the save other devices load. Older saves stay in Saves."
         is SavePickerChoice.UsePlayer -> SaveRouteCopy.switchBody(choice.choice.label, choice.from, choice.playedHere)
     }
 }

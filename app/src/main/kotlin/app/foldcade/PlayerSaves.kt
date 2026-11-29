@@ -20,6 +20,8 @@ import app.foldcade.api.plugin.SaveFolderSearch
 import app.foldcade.api.plugin.SaveArchiveFilter
 import app.foldcade.language.SpotFact
 import app.foldcade.language.SpotIssue
+import app.foldcade.language.homeGameId
+import app.foldcade.language.homeGameKey
 import app.foldcade.plugins.dolphin.DolphinPlayer
 import app.foldcade.plugins.dolphin.DolphinCard
 import app.foldcade.plugins.dolphin.gameCubeDisc
@@ -497,7 +499,7 @@ internal class PlayerSaves(
                     settle(key, hash)
                     null
                 }
-                marks.mark(tornKey(key)) -> null
+                marks.mark(tornKey(key)), marks.mark(storageTornKey(spot)) -> null
                 else -> if ((spot.folders.isNotEmpty() || spot.search != null) && marks.mark(pendingKey(key)) != null) {
                     // A folder placement is many writes, and one still pending stopped part way, so
                     // these files are half the old save and half the new. Later changes are progress.
@@ -1042,15 +1044,32 @@ internal class PlayerSaves(
         if (hash == null) marks.clearMark(tornKey(key)) else marks.setMark(tornKey(key), hash)
     }
 
-    internal fun backUpStorageSave(player: Player, spot: SaveSpot) {
-        readSpot(spot, strict = true)?.let { (bytes, _) -> backup(player, "${spot.slot}-${spot.fileName}", bytes) }
+    internal fun backUpStorageSave(game: Game, player: Player, spot: SaveSpot, due: StorageRestoreDue) {
+        val bytes = readSpot(spot, strict = true)?.first ?: return
+        backup(player, "${spot.slot}-${spot.fileName}", bytes)
+        val hash = md5Hex(bytes)
+        val current = key(game.backendId, game, player, spot)
+        val library = RommCredentials.PLUGIN_ID
+        val original = homeGameKey(due.ownerId)?.takeIf { homeGameId(library, it) == due.ownerId }
+            ?.let { key(library, it, due.playerId, due.slot, spot.fileName) }
+        // Keep an identified fragment fenced if this working file later gets a new RomM owner.
+        if (marks.mark(tornKey(current)) == hash || original?.let { marks.mark(tornKey(it)) } == hash)
+            marks.setMark(storageTornKey(spot), hash)
     }
 
-    internal fun clearStorageSaveMarks(game: Game, player: Player, spot: SaveSpot) {
+    internal fun clearStorageSaveMarks(game: Game, player: Player, spot: SaveSpot, keepTorn: Boolean = false) {
         val key = key(game.backendId, game, player, spot)
         marks.clearMark(key)
         marks.clearMark(pendingKey(key))
-        marks.clearMark(tornKey(key))
+        if (!keepTorn) {
+            marks.clearMark(tornKey(key))
+            marks.clearMark(storageTornKey(spot))
+        }
+    }
+
+    private fun storageTornKey(spot: SaveSpot): String {
+        val folder = storageIdentity(spot.folderUri, sharedStorageAuthority?.removeSuffix(SharedStorageProvider.AUTHORITY_SUFFIX))
+        return "storage-torn:${sha256("$folder\u0000${spot.fileName}")}"
     }
 
     private fun readSave(uri: String, limit: Long): ByteArray? =
@@ -1216,7 +1235,10 @@ internal class PlayerSaves(
 
         /** One mark per library, game, player, slot, and file. Hashed so any key fits a preference name. */
         fun key(libraryId: String, game: Game, player: Player, spot: SaveSpot): String =
-            sha256("$libraryId\u0000${game.remoteKey}\u0000${player.id}\u0000${spot.slot}\u0000${spot.fileName}")
+            key(libraryId, game.remoteKey, player.id, spot.slot, spot.fileName)
+
+        private fun key(libraryId: String, remoteKey: String, playerId: String, slot: String, fileName: String): String =
+            sha256("$libraryId\u0000$remoteKey\u0000$playerId\u0000$slot\u0000$fileName")
 
         /**
          * A firmware mark that makes whatever is there the shell's: set while it writes,

@@ -36,7 +36,7 @@ class SaveRouteTest {
             SaveRouteStep("Add this game to RomM", "Upload Puzzle.gba to Game Boy Advance in RomM. Keep this exact file name.", SaveRouteMark.Now),
         ), route.steps)
         assertEquals(SaveRouteCopy.nextTime, route.note)
-        assertEquals("When these steps are done, Foldcade puts this game’s save on RomM the next time you play. If RomM already has a different save, Foldcade keeps both and asks which one to play.", SaveRouteCopy.nextTime)
+        assertEquals("This device’s save can sync the next time you play. Your progress may become the save other devices load. Older saves stay in Saves.", SaveRouteCopy.nextTime)
         // Foldcade can't upload a game, so A has nothing to press.
         assertNull(route.action)
     }
