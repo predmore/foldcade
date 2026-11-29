@@ -28,6 +28,7 @@ enum class StorageStatus(val label: String, val reason: String? = null) {
     OnRomm("On RomM"),
     OnlyCopy("Only copy"),
     NotOnRommYet("Not on RomM yet", StorageCopy.notOnRomm),
+    StillSyncing("Still syncing", StorageCopy.stillSyncing),
     SaveNeedsAttention("Check Saves", StorageCopy.openSavesToFix),
     SharedCard("Shared memory card", StorageCopy.sharedCard),
     Playing("Playing", StorageCopy.playing),
@@ -276,6 +277,7 @@ object StorageCopy {
     const val unknownSize = "—"
     const val updates = "Downloads again when you update."
     const val notOnRomm = "Not on RomM yet. Play and return Home online to sync, or open Saves."
+    const val stillSyncing = "Foldcade is still syncing this save. Try again in a moment."
     /** Its spaces don't break, so the phrase never wraps to leave "it." alone on a line. */
     const val openSavesToFix = "Open\u00A0Saves\u00A0to\u00A0fix\u00A0it."
     const val sharedCard = "On a shared memory card. Remove it in the emulator."

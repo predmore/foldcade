@@ -154,6 +154,7 @@ Foldcade's voice is plain and short, and nothing explains itself twice.
   - "Android removes it from App info."
 - Locks:
   - While waiting to sync: "Not on RomM yet. Play and return Home online to sync, or open Saves."
+  - While a protected save’s files are still settling: "Still syncing" on the row and "Foldcade is still syncing this save. Try again in a moment." on the card.
   - Save problems use the headline from Saves: "GBA.emu is saving somewhere else. Open Saves to fix it."
   - When the game's emulator is still open: "Eden open" on the row and "Eden is still open. Close it, then come back." on the card.
   - "On a shared memory card. Remove it in the emulator."

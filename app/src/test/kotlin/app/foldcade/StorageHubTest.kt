@@ -133,10 +133,21 @@ class StorageHubTest {
         assertEquals(StorageStatus.NotOnRommYet, storageSaveRefusal(SaveStatus.Waiting(1), null, false, slots, working))
         assertNull(storageSaveRefusal(protected, null, false, slots, working))
         assertEquals(StorageStatus.Playing, storageSaveRefusal(protected, StorageStatus.Playing, false, slots, working))
-        assertEquals(StorageStatus.SaveNeedsAttention, storageSaveRefusal(protected, null, true, slots, working))
-        assertEquals(StorageStatus.SaveNeedsAttention, storageSaveRefusal(protected, null, false, slots, mapOf("sav" to "changed")))
-        assertEquals(StorageStatus.SaveNeedsAttention, storageSaveRefusal(protected, null, false,
+        assertEquals(StorageStatus.StillSyncing, storageSaveRefusal(protected, null, false, slots, mapOf("sav" to "changed")))
+        assertEquals(StorageStatus.StillSyncing, storageSaveRefusal(protected, null, false,
             slots + RommStorageSlot("other", "missing", 8, "player", true), working))
+    }
+
+    @Test fun aProtectedSaveWithAPendingReturnAsksThePlayerToWait() {
+        val game = Game("romm", "4", "nintendo-ds", Availability.Cached, "Mario")
+        val pending = storageSavePending(listOf(game), "melonDS", emptyList(), emptyList(), listOf(game))
+        val slots = listOf(RommStorageSlot("sav", "identical", 8, "player", true))
+        val status = storageSaveRefusal(SaveStatus.Protected(1, 2), null, pending, slots, mapOf("sav" to "identical"))
+        val item = item("save").copy(kind = StorageKind.Saves, status = status, cost = StorageCost.Saves)
+        assertEquals(StorageStatus.StillSyncing, status)
+        assertEquals(StorageCopy.stillSyncing, item.lockedReason)
+        assertFalse(item.opensSaves)
+        assertFalse(item.deletable)
     }
 
     @Test fun theOpenEmulatorIsTheOneSelectedForTheGame() {
@@ -157,18 +168,20 @@ class StorageHubTest {
             bound = null, live = null, evidence = Evidence(EvidenceKind.Config, "changed"), openedAtMillis = 1)
         val queued = StagedSaveCopy(game, "folder", "player", ObservedSlot("sav", "same", "player", "file:///staged"), null)
 
-        fun refuse(pending: Boolean = false, epoch: Int = 1, live: StorageWorking = result, held: List<RommStorageSlot> = slots) {
+        fun refuse(pending: Boolean = false, epoch: Int = 1, live: StorageWorking = result, held: List<RommStorageSlot> = slots,
+            reason: String = StorageCopy.stillSyncing,
+        ) {
             val refusal = recheckStorageSaveAndRemove(SaveStatus.Protected(1, 2), 1, epoch, "player",
                 held, listOf(result), listOf(live), null, pending) { error("Must refuse before touching files") }
-            assertTrue(refusal is StorageRemoval.Refused)
+            assertEquals(StorageRemoval.Refused(reason), refusal)
         }
         assertFalse(storageSavePending(listOf(game), "folder", emptyList(), emptyList(), emptyList()))
         refuse(pending = storageSavePending(listOf(game), "folder", listOf(incident), emptyList(), emptyList()))
         refuse(pending = storageSavePending(listOf(game), "folder", emptyList(), listOf(queued), emptyList()))
         refuse(pending = storageSavePending(listOf(game), "folder", emptyList(), emptyList(), listOf(game)))
-        refuse(epoch = 2)
-        refuse(live = result.copy(hash = "changed"))
-        refuse(held = slots.map { it.copy(emulator = "other") })
+        refuse(epoch = 2, reason = StorageCopy.gameChanged)
+        refuse(live = result.copy(hash = "changed"), reason = StorageCopy.unknownFiles)
+        refuse(held = slots.map { it.copy(emulator = "other") }, reason = StorageCopy.gameChanged)
     }
 
     @Test fun aFreshFilterObjectForTheSameFilesStillDeletes() {

@@ -699,7 +699,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is Effect.OpenNotice -> openNotice(effect.id)
             is Effect.DismissNotice -> foldcade.dismissNotice(effect.id, byUser = true)
             Effect.ClearNotices -> foldcade.clearNotices()
-            is Effect.OpenSaves -> openSaves(effect.gameId)
+            is Effect.OpenSaves -> {
+                if (!openSaves(effect.gameId) && foldcade.launchWork.active) {
+                    foldcade.shell.updateStorage { it.copy(message = StorageCopy.inUse) }
+                }
+            }
             is Effect.LoadSavePicker -> loadSavePicker(effect.target)
             is Effect.OpenSaveFix -> openSaveFix(effect.incidentId)
             is Effect.ChooseRepairSave -> chooseRepairSave(effect.incidentId)
@@ -3735,10 +3739,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     }
                     if (closed) {
                         delay(CLOSE_SETTLE_MS)
-                        for (stored in foldcade.store.pendingSaveReturns()) {
-                            val pending = decodeLibraryReturn(stored, foldcade.plugins::player) ?: continue
-                            if (name in pending.player.packageNames) reconcileLocked(pending)
-                        }
+                        reconcileClosedPlayerReturns(name, foldcade.store, foldcade.plugins::player, ::reconcileLocked)
                     }
                 }
             } finally {
@@ -4914,19 +4915,21 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     /** The caller holds saveFlow, including any shutdown settling time before this read. */
     private suspend fun reconcileLocked(pending: LibraryReturn): Boolean {
-        return try {
-            // Keep upload, lock and retry time out of the launch's minimum session duration.
-            val endedAtMillis = pending.sessionEndedAtMillis ?: System.currentTimeMillis()
-            foldcade.store.setPendingSaveReturn(pending.storeKey, pending.copy(sessionEndedAtMillis = endedAtMillis).encode())
+        var quarantined = false
+        val done = reconcilePendingSaveReturn(foldcade.store, pending, unreachable = { issue ->
+            withContext(Dispatchers.Main.immediate) {
+                foldcade.shell.noteSaveReachable(pending.game, pending.player.id, false, issue)
+            }
+        }) { pending ->
+            val endedAtMillis = checkNotNull(pending.sessionEndedAtMillis)
             val saves = foldcade.playerSaves
             val eden = (pending.player as? EdenPlayer)?.let { player -> planEdenReturn(saves, pending, player) }
             if (eden?.backupOnly == true) {
-                foldcade.store.setPendingSaveReturn(pending.storeKey, pending.copy(sessionEndedAtMillis = endedAtMillis, preserveAsBackup = true).encode())
+                foldcade.store.setPendingSaveReturn(pending.storeKey, pending.copy(preserveAsBackup = true).encode())
                 foldcade.saveIncidentCopies.preserveEdenReturn(pending, eden)
                 foldcade.refreshSaveProtection(pending.player, flowHeld = true)
                 foldcade.refreshSaveReceipt(pending.game, pending.player, emptyList())
-                foldcade.store.setPendingSaveReturn(pending.storeKey, null)
-                return true
+                return@reconcilePendingSaveReturn true
             }
             val legacyBackup = foldcade.saveIncidentCopies.preserveUnsupportedRetroArchReturn(pending)
             // Read the card again, and do not set one up: the player has just been holding it.
@@ -4962,7 +4965,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { Unit }
             if (pending.player is RetroArchPlayer || pending.player is DolphinPlayer || pending.player.probesContentSaves) try {
                 foldcade.saveProbes.captureReturn(pending.player, pending.game, probeTarget, pending.baseline, after, backupOnly)
-            } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { return false }
+            } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { return@reconcilePendingSaveReturn false }
             foldcade.saveProbes.stageDuckStationReturn(pending.player, pending.game, spots, pending.sessionStartedAtMillis, endedAtMillis,
                 startedByFoldcade = pending.startedByFoldcade)
             val preserved = try {
@@ -4981,7 +4984,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (_: Exception) {
                 // Keep both the return record and the durable per-game latch. A later launch must stage it before placement.
-                return false
+                return@reconcilePendingSaveReturn false
             }
             val regressionContext = returnRegressionContext(pending.baseline, after, pending.player is HostedSaveFolder,
                 null, null, // Eden profile changes are handled by the frozen Backup-only return above.
@@ -4993,7 +4996,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     foldcade.saveRegression.capture(pending.libraryId, pending.game, pending.player, spots)
                 else -> saves.changedSince(pending.libraryId, pending.game, pending.player, spots) to null
             }
-            val quarantined = returned?.let {
+            quarantined = returned?.let {
                 foldcade.saveRegression.quarantine(subject.copy(edenContext = eden?.context?.repairKey()), pending.player, it, root, regressionContext)
             } == true
             if (!preserved && !quarantined) {
@@ -5029,17 +5032,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { Unit }
             foldcade.refreshSaveProtection(pending.player, flowHeld = true)
             foldcade.refreshSaveReceipt(pending.game, pending.player, spots)
-            foldcade.store.setPendingSaveReturn(pending.storeKey, null)
-            if (quarantined) foldcade.resumeSaveRepairs()
             true
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (fatal: VirtualMachineError) {
-            throw fatal
-        } catch (_: Exception) {
-            // Keep the pending record so the next return or process retries it.
-            false
         }
+        if (done && quarantined) foldcade.resumeSaveRepairs()
+        return done
     }
 
 }
@@ -5187,6 +5183,36 @@ internal data class LibraryReturn(
     val firstLink: FirstLinkSession? = null,
 )
 
+/** Close can recover a task's saved return even after the original Home process is gone. */
+internal suspend fun reconcileClosedPlayerReturns(
+    packageName: String, store: SessionStore, player: (String) -> Player?, reconcile: suspend (LibraryReturn) -> Boolean,
+) {
+    for (stored in store.pendingSaveReturns()) {
+        val pending = decodeLibraryReturn(stored, player) ?: continue
+        if (packageName in pending.player.packageNames) reconcile(pending)
+    }
+}
+
+/** Keep the pending record until the return completes. An unresolvable spot must also clear the all-clear on Home. */
+internal suspend fun reconcilePendingSaveReturn(
+    store: SessionStore, pending: LibraryReturn, unreachable: suspend (SpotFact.Unresolved) -> Unit,
+    reconcile: suspend (LibraryReturn) -> Boolean,
+): Boolean = try {
+    // Keep upload, lock and retry time out of the launch's minimum session duration.
+    val returned = pending.copy(sessionEndedAtMillis = pending.sessionEndedAtMillis ?: System.currentTimeMillis())
+    store.setPendingSaveReturn(pending.storeKey, returned.encode())
+    reconcile(returned).also { done -> if (done) store.setPendingSaveReturn(pending.storeKey, null) }
+} catch (_: ReturnSpotUnavailable) {
+    unreachable(SpotFact.Unresolved(SpotIssue.Unreadable, "Make the original game file available to finish syncing this save."))
+    false
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    false
+}
+
+private class ReturnSpotUnavailable : SaveNotPlaced()
+
 /**
  * Reads the launch spots unless the player needs a fresh lookup. A persisted
  * filtered spot can only be read after restoring its filter.
@@ -5201,7 +5227,7 @@ internal fun returnSpots(saves: PlayerSaves, pending: LibraryReturn): List<SaveS
     val uri = pending.targetUri
     if (uri == null) {
         if (refreshProvider) return emptyList()
-        if (restoreFilters) throw SaveNotPlaced()
+        if (restoreFilters) throw ReturnSpotUnavailable()
         return stored
     }
     val fresh = try {
@@ -5209,7 +5235,8 @@ internal fun returnSpots(saves: PlayerSaves, pending: LibraryReturn): List<SaveS
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (failure: Exception) {
-        if (refreshProvider || restoreFilters) throw failure
+        if (restoreFilters && !refreshProvider) throw ReturnSpotUnavailable().apply { initCause(failure) }
+        if (refreshProvider) throw failure
         return stored
     }
     val safe = fresh.filter { spot -> spot.filter != null || stored.none { it.slot == spot.slot && it.requiresFilter } }
@@ -5220,7 +5247,7 @@ internal fun returnSpots(saves: PlayerSaves, pending: LibraryReturn): List<SaveS
         if (!spot.missingFilter) return@map spot
         val filter = safe.singleOrNull {
             it.slot == spot.slot && it.fileName == spot.fileName && it.folders == spot.folders && it.search == spot.search
-        }?.filter ?: throw SaveNotPlaced()
+        }?.filter ?: throw ReturnSpotUnavailable()
         // Restore the selection for the same game, keeping the folder used for this session.
         spot.copy(filter = filter)
     }

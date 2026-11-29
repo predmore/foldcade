@@ -47,8 +47,11 @@ internal fun storageSaveRefusal(
         readSaveReceipt(slots.associate { it.slot to null }, slots.associate { it.slot to it.hash }, working) is OffDeviceFact.OnRomm
 }
 
-private fun storageSaveStatus(health: SaveStatus): StorageStatus =
-    if (health is SaveStatus.Waiting) StorageStatus.NotOnRommYet else StorageStatus.SaveNeedsAttention
+private fun storageSaveStatus(health: SaveStatus): StorageStatus = when (health) {
+    is SaveStatus.Waiting -> StorageStatus.NotOnRommYet
+    is SaveStatus.Protected -> StorageStatus.StillSyncing
+    else -> StorageStatus.SaveNeedsAttention
+}
 
 private fun storageSaveReason(health: SaveStatus): String =
     StorageCopy.saveProblem(health)?.reason ?: checkNotNull(storageSaveStatus(health).reason)
@@ -132,7 +135,7 @@ internal class StorageSaves(private val app: FoldcadeApp, private val files: Sto
             shared -> StorageStatus.SharedCard
             subject.health is SaveStatus.Waiting -> StorageStatus.NotOnRommYet
             origin == null || player == null || pending(route, player, queued) ||
-                slots.isEmpty() || slots.any { !it.onRomm || it.emulator != player.id } -> StorageStatus.SaveNeedsAttention
+                slots.isEmpty() || slots.any { !it.onRomm || it.emulator != player.id } -> storageSaveStatus(subject.health)
             else -> {
                 working = spots.mapNotNull { readable { workingFile(it) } }
                 if (!canRestore(route, player, spots, working, held.values.count { it.isNotEmpty() })) StorageStatus.UnknownFiles
@@ -216,13 +219,13 @@ internal class StorageSaves(private val app: FoldcadeApp, private val files: Sto
         }
         if (proof == null) return@withLock StorageRemoval.Refused(refusal ?: StorageCopy.openSavesToFix)
         val owner = route.saves
-        val backend = app.plugins.library(owner.backendId) ?: return@withLock StorageRemoval.Refused(StorageCopy.openSavesToFix)
+        val backend = app.plugins.library(owner.backendId) ?: return@withLock StorageRemoval.Refused(StorageCopy.stillSyncing)
         val fresh = resolveSpots(route, player, held = true, played = true)
         val working = fresh.mapNotNull(::workingFile)
         if (!sameStorageWorking(working, expected) || !canRestore(route, player, fresh, working, heldOwners = 1)) {
             return@withLock StorageRemoval.Refused(StorageCopy.unknownFiles)
         }
-        var result: StorageRemoval = StorageRemoval.Refused(StorageCopy.openSavesToFix)
+        var result: StorageRemoval = StorageRemoval.Refused(StorageCopy.stillSyncing)
         val total = readable {
             backend.removeRommStorageSaves(owner, origin, SaveFileLock) { slots ->
                 val live = fresh.mapNotNull(::workingFile)
@@ -288,9 +291,9 @@ internal fun recheckStorageSaveAndRemove(
     remove: () -> StorageRemoval,
 ): StorageRemoval {
     if (busy != null) return StorageRemoval.Refused(busy.reason ?: StorageCopy.inUse)
+    if (measuredEpoch != currentEpoch || slots.any { it.emulator != player }) return StorageRemoval.Refused(StorageCopy.gameChanged)
     if (!sameStorageWorking(live, expected)) return StorageRemoval.Refused(StorageCopy.unknownFiles)
-    val changed = measuredEpoch != currentEpoch || slots.any { it.emulator != player }
-    val refusal = storageSaveRefusal(health, null, pending || changed, slots, live.associate { it.spot.slot to it.hash })
+    val refusal = storageSaveRefusal(health, null, pending, slots, live.associate { it.spot.slot to it.hash })
     return if (refusal == null) remove() else StorageRemoval.Refused(storageSaveReason(health))
 }
 
