@@ -102,15 +102,25 @@ class StorageTest {
     }
 
     @Test fun lockedSavesAndAppInfoHaveTheirOwnActions() {
-        val saves = model.copy(storage = model.storage!!.selectTab(StorageTab.Saves).copy(focus = "locked"))
+        val saves = model.copy(storage = model.storage!!.selectTab(StorageTab.Saves).copy(focus = "locked", message = "Earlier notice"))
         val (same, effect) = press(saves, Meaning.Activate)
-        assertEquals(StorageCopy.sharedCard, same.storage!!.message)
+        assertNull(same.storage!!.message)
+        assertEquals(StorageCopy.sharedCard, same.storage!!.focused?.costLine)
         assertEquals(Effect.OpenSaves("locked"), effect)
         assertNull(press(saves, Meaning.ActivateBottom).second)
         val apps = model.copy(storage = model.storage!!.selectTab(StorageTab.Apps))
         assertEquals(Effect.StorageAppInfo("app.example"), press(apps, Meaning.Activate).second)
         assertNull(press(apps, Meaning.ActivateBottom).second)
         assertEquals(Effect.StorageUsageAccess, press(apps.copy(storage = apps.storage!!.copy(usageAccessMissing = true)), Meaning.Activate).second)
+    }
+
+    @Test fun aPausedGameWithoutAnActionExplainsHowToCloseIt() {
+        val locked = game.copy(status = StorageStatus.Paused)
+        val page = model.storage!!.measure(StorageTab.Games, listOf(locked))
+        val (after, effect) = press(model.copy(storage = page), Meaning.Activate)
+        assertNull(effect)
+        assertEquals("Paused. Close it from Home first.", after.storage!!.message)
+        assertFalse(locked.deletable)
     }
 
     @Test fun capacityAccountsForVolumeAndPreviewsOnlyThisTabsChecks() {

@@ -185,11 +185,7 @@ data class StorageStrip(val volume: StorageVolume, val capacity: StorageCapacity
         else StorageCopy.sdCard(capacity, freeLabel)
 }
 
-/**
- * Clamp category totals to the measured used space, including while the two measurements catch up.
- * Apps are clamped last: Android's size for an app includes Foldcade's own data, which Games, Saves
- * and Foldcade already count file by file, so Apps must not crowd out what can be checked.
- */
+/** Category totals arrive independently. Clamp to used space and preserve the preview of checked files. */
 fun storageSegments(page: StoragePage, holding: Boolean = false): List<StorageStrip> {
     val preview = storageBasket(page, holding).items.filter { it.deletable }.mapTo(HashSet()) { it.id }
     return StorageVolume.entries.mapNotNull { volume ->
@@ -265,7 +261,7 @@ object StorageCopy {
     const val notOnRomm = "Not on RomM yet. Play and return Home online to sync, or open Saves."
     const val sharedCard = "On a shared memory card. Remove it in the emulator."
     const val playing = "Playing now."
-    const val paused = "Paused behind Home."
+    const val paused = "Paused. Close it from Home first."
     const val downloading = "Downloading now."
     const val inUse = "In use."
     const val readOnly = "Foldcade can’t write to this folder."
@@ -351,8 +347,11 @@ fun applyStorage(model: PickerModel, current: StoragePage, meaning: Meaning, rep
             focused?.art is StorageArt.App -> model to Effect.StorageAppInfo(focused.art.packageName)
             focused != null && focused.id in page.checked -> model.copy(storage = page.check(page.checked - focused.id)) to null
             focused?.deletable == true -> model.copy(storage = page.check(page.checked + focused.id)) to null
-            focused != null -> model.copy(storage = page.copy(message = focused.lockedReason)) to
-                (focused.art as? StorageArt.Game)?.takeIf { focused.kind == StorageKind.Saves }?.let { Effect.OpenSaves(it.id) }
+            focused != null -> {
+                val saves = (focused.art as? StorageArt.Game)?.takeIf { focused.kind == StorageKind.Saves }
+                model.copy(storage = page.copy(message = focused.lockedReason.takeIf { saves == null })) to
+                    saves?.let { Effect.OpenSaves(it.id) }
+            }
             else -> model to null
         }
         Meaning.Options -> {
