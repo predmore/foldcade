@@ -140,9 +140,12 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
         val knownLocal = (app.plugins.library(LocalFolderBackend.ID) as? LocalFolderBackend)?.mediaScan()?.knownFiles.orEmpty()
         val local = games.filter { it.game.backendId == LocalFolderBackend.ID && it.game.remoteKey in knownLocal }
         val linked = listedRommTiles(games.map { it.game to it.tile }, romm?.rommStorageListedKeys().orEmpty())
+        // Local games have no estimates. Publish their sizes together so the folder scan's order
+        // doesn't put a small game on screen just before a larger one takes its place.
         for (game in local) {
             currentCoroutineContext().ensureActive()
-            update(game.id, measureLocal(game, game.tile in linked))
+            val row = measureLocal(game, game.tile in linked) ?: continue
+            rows[game.id] = row
         }
         report(StorageTab.Games, rows.values.toList(), true)
     }
