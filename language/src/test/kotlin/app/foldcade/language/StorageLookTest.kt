@@ -126,6 +126,90 @@ class StorageLookTest {
         assertFalse(apps.copy(tab = StorageTab.Games).appsHidden)
     }
 
+    @Test fun aRescanKeepsTheLastCompleteTotalUntilItIsDone() {
+        val saves = listOf(item("a", StorageKind.Saves, StorageStatus.OnRomm, StorageCost.Saves), item("b", StorageKind.Saves, StorageStatus.OnRomm, StorageCost.Saves))
+        val page = StoragePage(capacity = mapOf(StorageVolume.Internal to StorageCapacity(1_000_000, 900_000)))
+            .measure(StorageTab.Saves, saves)
+        val total = { p: StoragePage -> storageSegments(p).single().segments.single { it.kind == StorageSegmentKind.Saves }.bytes }
+        assertEquals(2_000L, total(page))
+        // A refresh reports one row so far: the strip keeps the last complete total, and the kind isn't unknown.
+        val partial = page.measure(StorageTab.Saves, saves.take(1), complete = false)
+        assertEquals(2_000L, total(partial))
+        assertFalse(StorageSegmentKind.Saves in storageUnknownKinds(partial.copy(loading = setOf(StorageTab.Saves))))
+        assertEquals(1_000L, total(partial.measure(StorageTab.Saves, saves.take(1))))
+    }
+
+    @Test fun aCheckDoesNotSurviveARowBecomingTheOnlyCopy() {
+        val page = StoragePage().measure(StorageTab.Games, listOf(game)).check(setOf("game"))
+        val now = page.measure(StorageTab.Games, listOf(game.copy(status = StorageStatus.OnlyCopy, cost = StorageCost.OnlyCopy)), complete = false)
+        assertTrue(now.checked.isEmpty())
+        // A row that was already the only copy, checked one at a time, keeps its check.
+        val kept = StoragePage().measure(StorageTab.Games, listOf(only)).check(setOf("only")).measure(StorageTab.Games, listOf(only))
+        assertEquals(setOf("only"), kept.checked)
+    }
+
+    @Test fun onlyDeletableChecksAreHeldAndCounted() {
+        val failed = game.copy(status = StorageStatus.UnknownFiles)
+        val page = StoragePage().measure(StorageTab.Games, listOf(failed, only)).check(setOf("game"))
+        // A check a failed delete left locked stays, but nothing is offered for deletion.
+        assertEquals(setOf("game"), page.checked)
+        assertTrue(storageDeleteIds(page).isEmpty())
+        assertTrue(storageBasket(page).items.isEmpty())
+        assertTrue(storageHints(page, PickerModel(count = 0, rowsPerPage = 1).faceMap).none { it.label.startsWith(StorageCopy.hold(0, 0)) })
+        val mixed = page.check(setOf("game", "only"))
+        assertEquals(setOf("only"), storageDeleteIds(mixed))
+        assertEquals(listOf("only"), storageBasket(mixed).items.map { it.id })
+    }
+
+    @Test fun aSaveConflictOverStorageTakesTheKeysAndStopsTheHold() {
+        val conflict = SaveConflictPrompt("1:auto", "romm", "Game", SaveConflictSide("Here", 1, 1), SaveConflictSide("There", 2, 1))
+        val base = PickerModel(count = 0, rowsPerPage = 1).openStorage().let { it.copy(storage = it.storage!!.measure(StorageTab.Games, listOf(game))) }
+        val covered = base.copy(saveConflict = conflict)
+        assertTrue(storageCovered(covered))
+        assertFalse(storageCovered(base))
+        val (after, effect) = reduce(covered, Meaning.Activate)
+        // The conflict answered: Storage's check didn't happen under it.
+        assertTrue(effect is Effect.ResolveSaveConflict)
+        assertTrue(after.storage!!.checked.isEmpty())
+    }
+
+    @Test fun appInfoKeepsThePageThePlayerActedOn() {
+        val apps = PickerModel(count = 0, rowsPerPage = 1).openStorage(StorageTab.Apps).let { it.copy(storage = it.storage!!.measure(StorageTab.Apps, listOf(app))) }
+        val (after, effect) = reduce(apps, Meaning.Activate)
+        assertEquals(Effect.StorageAppInfo("app.example"), effect)
+        assertFalse(after.storage!!.pinned)
+    }
+
+    @Test fun aRescanThatDropsTheFocusedRowForAMomentGivesFocusBack() {
+        val a = item("a", StorageKind.Saves, StorageStatus.InUse, StorageCost.Saves)
+        val b = item("b", StorageKind.Saves, StorageStatus.OnRomm, StorageCost.Saves)
+        val page = StoragePage(tab = StorageTab.Saves, pinned = false).measure(StorageTab.Saves, listOf(a, b)).copy(focus = "a")
+        val gone = page.measure(StorageTab.Saves, listOf(b), complete = false)
+        assertEquals("b", gone.focus)
+        // It comes back unlocked: focus returns to it.
+        assertEquals("a", gone.measure(StorageTab.Saves, listOf(a.copy(status = StorageStatus.OnRomm), b)).focus)
+        // A real delete moves on for good.
+        val deleted = page.copy(deleting = true).measure(StorageTab.Saves, listOf(b))
+        assertNull(deleted.returnTo)
+        assertEquals("b", deleted.copy(deleting = false).measure(StorageTab.Saves, listOf(a, b)).focus)
+    }
+
+    @Test fun aLockReasonGoesWhenTheRowUnlocks() {
+        val open = item("a", StorageKind.Saves, StorageStatus.InUse, StorageCost.Saves).copy(lockCopy = StorageCopy.emulatorOpen("GBC.emu"))
+        val page = StoragePage(tab = StorageTab.Saves, pinned = false).measure(StorageTab.Saves, listOf(open)).copy(focus = "a", message = open.lockedReason)
+        assertEquals(open.lockedReason, page.measure(StorageTab.Saves, listOf(open)).message)
+        val closed = open.copy(status = StorageStatus.OnRomm, lockCopy = null)
+        assertNull(page.measure(StorageTab.Saves, listOf(closed)).message)
+        // Other messages, as what a delete freed, stay.
+        assertEquals("Freed 1 GB", page.copy(message = "Freed 1 GB").measure(StorageTab.Saves, listOf(closed)).message)
+    }
+
+    @Test fun messagesKnowWhatTheySay() {
+        assertEquals(StorageMessageKind.Freed, storageMessageKind(StorageCopy.freed(1_300_000_000)))
+        assertEquals(StorageMessageKind.Failed, storageMessageKind(StorageCopy.failed(1, "Fantasy Life is playing")))
+        assertEquals(StorageMessageKind.Reason, storageMessageKind("Azahar is still open. Close it, then come back."))
+    }
+
     @Test fun theStripColoursEachCountedKindAndKeepsTheRestNeutral() {
         val tints = StorageSegmentKind.entries.mapNotNull(::storageSegmentTint)
         assertEquals(4, tints.toSet().size)

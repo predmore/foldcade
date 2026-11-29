@@ -72,21 +72,38 @@ fun storageUnknownKinds(page: StoragePage): Set<StorageSegmentKind> {
     val unknown = StorageSegmentKind.entries.filterTo(HashSet()) { kind ->
         val tab = kind.tab ?: return@filterTo false
         // A tab still measuring has only part of its total, so it is unknown until it is done.
-        tab in page.loading || kind == StorageSegmentKind.Apps && page.usageAccessMissing
+        tab in page.loading && page.settled[tab] == null || kind == StorageSegmentKind.Apps && page.usageAccessMissing
     }
     // Without usage access, what apps use would be counted as other, so other is unknown too.
-    if (page.loading.isNotEmpty() || page.usageAccessMissing) unknown += StorageSegmentKind.Other
+    if (page.loading.any { page.settled[it] == null } || page.usageAccessMissing) unknown += StorageSegmentKind.Other
     return unknown
 }
 
 /** What is used on a volume: everything but its free space. */
 val StorageStrip.usedBytes: Long get() = segments.filter { it.kind != StorageSegmentKind.Free }.sumOf { it.bytes }
 
+/**
+ * Something has risen over Storage: a save conflict, Saves, its fix or setup, a dialog, or the connect form.
+ * It takes the keys, so a delete hold that was filling must stop rather than finish under it.
+ */
+fun storageCovered(model: PickerModel): Boolean =
+    model.saveConflict != null || model.savePicker != null || model.saveFix != null || model.saveSetup != null ||
+        model.dialog != null || model.connectOpen
+
 /** The Apps tab without usage access: its list is hidden behind the ask, so nothing in it is focused. */
 val StoragePage.appsHidden: Boolean get() = tab == StorageTab.Apps && usageAccessMissing
 
 /** Under half a percent used: splitting it would fill a bar with a few megabytes. */
 val StorageStrip.nearlyEmpty: Boolean get() = usedBytes * 200 < capacity.totalBytes
+
+/** How the head's message reads: freed space, a failed delete, or a reason a row is locked. */
+enum class StorageMessageKind { Freed, Failed, Reason }
+
+fun storageMessageKind(message: String): StorageMessageKind = when {
+    message.startsWith(StorageCopy.freed(0).substringBefore(' ')) -> StorageMessageKind.Freed
+    message.startsWith(StorageCopy.failed(1, "").substringBefore(' ')) -> StorageMessageKind.Failed
+    else -> StorageMessageKind.Reason
+}
 
 object StorageLookCopy {
     const val usageAsk = "Allow usage access to see app sizes."

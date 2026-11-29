@@ -2456,7 +2456,8 @@ fun reduce(
         val (next, effect) = applySavePicker(it, meaning)
         return coerced.copy(savePicker = next) to effect
     }
-    coerced.storage?.let { return applyStorage(coerced, it, meaning, repeatCount) }
+    // A save conflict rises over Storage, so it answers the keys until it is settled.
+    coerced.storage?.takeIf { coerced.saveConflict == null }?.let { return applyStorage(coerced, it, meaning, repeatCount) }
     val conflict = coerced.saveConflict
     if (conflict != null) {
         if (meaning == Meaning.LeftPanel || meaning == Meaning.RightPanel) return coerced to null

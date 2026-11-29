@@ -29,7 +29,8 @@ enum class StorageStatus(val label: String, val reason: String? = null) {
     OnlyCopy("Only copy"),
     NotOnRommYet("Not on RomM yet", StorageCopy.notOnRomm),
     StillSyncing("Still syncing", StorageCopy.stillSyncing),
-    SaveNeedsAttention("Check Saves", StorageCopy.openSavesToFix),
+    // "Check" means ticking a row on this page, so the way to Saves is named for what it does.
+    SaveNeedsAttention(StorageCopy.fixInSaves, StorageCopy.openSavesToFix),
     SharedCard("Shared memory card", StorageCopy.sharedCard),
     Playing("Playing", StorageCopy.playing),
     Paused("Paused", StorageCopy.paused),
@@ -121,6 +122,16 @@ data class StoragePage(
     val grid: GridFocus = settings?.grid ?: GridFocus(),
     /** Until the player moves or acts, the focus stays on the top row, the largest, as sizes arrive and re-sort. */
     val pinned: Boolean = true,
+    /**
+     * Each tab's last complete measurement. A rescan reports rows as it finds them; totals keep to
+     * this until the rescan is done, so the strip never shows a running partial sum.
+     */
+    val settled: Map<StorageTab, List<StorageItem>> = emptyMap(),
+    /**
+     * The row the player had focused when a rescan briefly dropped it, as a save whose emulator just
+     * closed. Focus comes back to it when it returns, unless the player has moved on meanwhile.
+     */
+    val returnTo: String? = null,
 ) {
     val rows: List<StorageItem> get() = measured[tab].orEmpty()
     val checked: Set<String> get() = checks[tab].orEmpty()
@@ -131,22 +142,42 @@ data class StoragePage(
 
     /** Keep the focused item through re-sorts. If it left, take the next surviving item. */
     fun measure(tab: StorageTab, items: List<StorageItem>, complete: Boolean = true): StoragePage {
+        // A row whose deletion became removal for good loses its check: Check all never takes an only copy, and
+        // neither may a check made when the row still came back from RomM.
+        val before = measured[tab].orEmpty().associateBy { it.id }
+        val nowPermanent = items.filter { it.cost == StorageCost.OnlyCopy && before[it.id]?.let { old -> old.cost != StorageCost.OnlyCopy } == true }
+            .mapTo(HashSet()) { it.id }
+        val kept = checks[tab].orEmpty() - nowPermanent
         val next = copy(
             measured = measured + (tab to storageSort(items)),
             loading = if (complete) loading - tab else loading,
-            checks = if (complete) checks + (tab to checks[tab].orEmpty().intersect(items.map { it.id }.toSet())) else checks,
+            checks = checks + (tab to if (complete) kept.intersect(items.map { it.id }.toSet()) else kept),
+            settled = if (complete) settled + (tab to items) else settled,
         )
-        if (tab == this.tab && pinned) return next.copy(focus = next.rows.firstOrNull()?.id)
-        if (tab != this.tab || next.focused != null) return next
-        val previousIndex = rows.indexOfFirst { it.id == focus }
-        if (previousIndex < 0) return next.retainFocus(0)
+        if (tab != this.tab) return next
+        val focusedNow = next.refocus(this, items)
+        // A reason shown for the focused row goes once that row's reason changes, or it unlocks, or focus moves on.
+        val stale = message != null && message == focused?.lockedReason && focusedNow.focused?.lockedReason != message
+        return if (stale) focusedNow.copy(message = null) else focusedNow
+    }
+
+    /** Where focus goes after [before] was re-measured into this page with [items]. */
+    private fun refocus(before: StoragePage, items: List<StorageItem>): StoragePage {
+        if (before.pinned) return copy(focus = rows.firstOrNull()?.id)
         val remaining = items.mapTo(HashSet()) { it.id }
-        val successor = rows.drop(previousIndex + 1).firstOrNull { it.id in remaining }
-        return next.copy(focus = successor?.id ?: next.rows.lastOrNull()?.id)
+        // The row focus was taken from has come back: focus returns to it.
+        if (returnTo != null && returnTo in remaining) return copy(focus = returnTo, returnTo = null)
+        if (focused != null) return this
+        val previousIndex = before.rows.indexOfFirst { it.id == before.focus }
+        if (previousIndex < 0) return retainFocus(0)
+        val successor = before.rows.drop(previousIndex + 1).firstOrNull { it.id in remaining }
+        // A delete moves on for good; a rescan that only dropped the row for a moment remembers it.
+        val remember = if (before.deleting) null else returnTo ?: before.focus
+        return copy(focus = successor?.id ?: rows.lastOrNull()?.id, returnTo = remember)
     }
 
     fun selectTab(tab: StorageTab): StoragePage =
-        if (deleting || this.tab == tab) this else copy(tab = tab, focus = null, message = null, pinned = true).retainFocus(0)
+        if (deleting || this.tab == tab) this else copy(tab = tab, focus = null, message = null, pinned = true, returnTo = null).retainFocus(0)
 
     fun retainFocus(index: Int): StoragePage {
         val rows = rows
@@ -158,9 +189,13 @@ data class StoragePage(
 fun storageSort(items: List<StorageItem>): List<StorageItem> =
     items.sortedWith(compareByDescending<StorageItem> { if (it.sizeKnown) it.sizeBytes else null }.thenBy { it.name.lowercase() })
 
+/**
+ * What a hold would delete: the checked rows that can go now, or the focused row with nothing checked.
+ * A check that can't go right now, as a row a failed delete left locked, stays visible but isn't held.
+ */
 fun storageDeleteIds(page: StoragePage): Set<String> = when {
     page.tab == StorageTab.Apps || page.deleting -> emptySet()
-    page.checked.isNotEmpty() -> page.checked
+    page.checked.isNotEmpty() -> page.rows.filter { it.id in page.checked && it.deletable }.mapTo(LinkedHashSet()) { it.id }
     else -> setOfNotNull(page.focused?.takeIf { it.deletable }?.id)
 }
 
@@ -187,7 +222,7 @@ data class StorageBasket(val items: List<StorageItem>) {
 }
 
 fun storageBasket(page: StoragePage, holding: Boolean = false): StorageBasket =
-    StorageBasket(page.rows.filter { it.id in page.checked || holding && page.checked.isEmpty() && it.id == page.focus })
+    StorageBasket(page.rows.filter { (it.id in page.checked || holding && page.checked.isEmpty() && it.id == page.focus) && it.deletable })
 
 enum class StorageSegmentKind(val label: String, val tab: StorageTab? = null) {
     Games("Games", StorageTab.Games), Saves("Saves", StorageTab.Saves), Apps("Apps", StorageTab.Apps),
@@ -210,7 +245,7 @@ fun storageSegments(page: StoragePage, holding: Boolean = false): List<StorageSt
         val capacity = page.capacity[volume] ?: return@mapNotNull null
         var remaining = (capacity.totalBytes - capacity.freeBytes).coerceAtLeast(0)
         val counted = STORAGE_CLAMP_ORDER.associateWith { kind ->
-            val items = page.measured[kind.tab].orEmpty()
+            val items = kind.tab?.let { page.settled[it] ?: page.measured[it] }.orEmpty()
             val bytes = items.sumOf { it.bytesByVolume[volume] ?: 0 }.coerceIn(0, remaining)
             remaining -= bytes
             val checked = items.filter { it.id in preview }.sumOf { it.bytesByVolume[volume] ?: 0 }.coerceIn(0, bytes)
@@ -240,7 +275,8 @@ fun storageHints(page: StoragePage, faces: FaceMap): List<HintKey> = buildList {
             focused?.art is StorageArt.App -> add(HintKey(confirm, StorageCopy.appInfo))
             focused?.id in page.checked -> add(HintKey(confirm, StorageCopy.uncheck))
             focused?.deletable == true -> add(HintKey(confirm, StorageCopy.check))
-            focused?.opensSaves == true -> add(HintKey(confirm, StorageCopy.openSaves))
+            focused?.opensSaves == true -> add(HintKey(confirm,
+                if (focused.status == StorageStatus.SaveNeedsAttention) StorageCopy.fixInSaves else StorageCopy.openSaves))
         }
         if (storageDeleteIds(page).isNotEmpty()) {
             val basket = storageBasket(page)
@@ -264,6 +300,7 @@ object StorageCopy {
     const val back = "Back"
     const val allow = "Allow"
     const val openSaves = "Open Saves"
+    const val fixInSaves = "Fix in Saves"
     const val usage = "See how much space apps use"
     const val rommGame = "RomM keeps it. Downloads again over Wi-Fi."
     const val onlyCopy = "No other copy. This removes it for good. Its saves stay."
@@ -279,7 +316,7 @@ object StorageCopy {
     const val notOnRomm = "Not on RomM yet. Play and return Home online to sync, or open Saves."
     const val stillSyncing = "Foldcade is still syncing this save. Try again in a moment."
     /** Its spaces don't break, so the phrase never wraps to leave "it." alone on a line. */
-    const val openSavesToFix = "Open\u00A0Saves\u00A0to\u00A0fix\u00A0it."
+    const val openSavesToFix = "Fix\u00A0it\u00A0in\u00A0Saves."
     const val sharedCard = "On a shared memory card. Remove it in the emulator."
     const val playing = "Playing now."
     const val paused = "Paused. Close it from Home first."
@@ -358,7 +395,7 @@ fun applyStorage(model: PickerModel, current: StoragePage, meaning: Meaning, rep
     if (current.deleting) return model to null
     if (repeatCount > 0 && meaning !in setOf(Meaning.MoveUp, Meaning.MoveDown)) return model to null
     // Checking or opening a row is acting on it, so the focus stays with it from now on.
-    val page = if (meaning == Meaning.Activate || meaning == Meaning.Options) current.copy(pinned = false) else current
+    val page = if (meaning == Meaning.Activate || meaning == Meaning.Options) current.copy(pinned = false, returnTo = null) else current
     val focused = page.focused
     return when (meaning) {
         Meaning.Back -> if (page.checked.isNotEmpty()) model.copy(storage = page.check(emptySet())) to null
@@ -367,7 +404,7 @@ fun applyStorage(model: PickerModel, current: StoragePage, meaning: Meaning, rep
             val index = page.rows.indexOfFirst { it.id == page.focus }
             val step = if (meaning == Meaning.MoveUp) -1 else 1
             val row = page.rows.getOrNull((index + step).coerceIn(0, page.rows.lastIndex.coerceAtLeast(0)))
-            model.copy(storage = page.copy(focus = row?.id, message = null, pinned = false)) to null
+            model.copy(storage = page.copy(focus = row?.id, message = null, pinned = false, returnTo = null)) to null
         }
         Meaning.MoveLeft, Meaning.LetterBackward, Meaning.MoveRight, Meaning.LetterForward -> {
             val step = if (meaning == Meaning.MoveLeft || meaning == Meaning.LetterBackward) -1 else 1
@@ -375,8 +412,9 @@ fun applyStorage(model: PickerModel, current: StoragePage, meaning: Meaning, rep
             model.copy(storage = page.selectTab(tabs[(page.tab.ordinal + step + tabs.size) % tabs.size])) to null
         }
         Meaning.Activate -> when {
-            page.tab == StorageTab.Apps && page.usageAccessMissing -> model to Effect.StorageUsageAccess
-            focused?.art is StorageArt.App -> model to Effect.StorageAppInfo(focused.art.packageName)
+            // These leave for Android, but the focus stays with the row the player acted on when sizes come back.
+            page.tab == StorageTab.Apps && page.usageAccessMissing -> model.copy(storage = page) to Effect.StorageUsageAccess
+            focused?.art is StorageArt.App -> model.copy(storage = page) to Effect.StorageAppInfo(focused.art.packageName)
             focused != null && focused.id in page.checked -> model.copy(storage = page.check(page.checked - focused.id)) to null
             focused?.deletable == true -> model.copy(storage = page.check(page.checked + focused.id)) to null
             focused != null -> {

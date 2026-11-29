@@ -445,7 +445,8 @@ fun PanelHost(activity: FoldcadeHomeActivity, displays: Displays) {
             if (blurHere && model.panel != null) Box(Modifier.fillMaxSize().closesIsland(app))
             val storage = presence(model.storage, motion.durationIsland, scale)
             storage.shown?.let { shown ->
-                Box(Modifier.fillMaxSize().rise { storage.progress.value }) {
+                // Storage is opaque: taps on it never reach the Home grid under it, even where it has no control of its own.
+                Box(Modifier.fillMaxSize().blocksTouch().rise { storage.progress.value }) {
                     if (heroHere) StorageTop(app, shown, model.deleteHold?.row is LanguageRow.StorageDelete, model.deleteProgress, scale)
                     if (controlsHere && screen != null) StorageBottom(app, shown, session.heroPanel() == null, screen, scale, activity::dispatch)
                 }

@@ -535,7 +535,7 @@ class ShellController(
                 val before = current.storage
                 val after = next.storage
                 after == null || before == null || after.tab != before.tab || after.focus != before.focus ||
-                    after.checked != before.checked || after.screen != before.screen || next.savePicker != null ||
+                    after.checked != before.checked || after.screen != before.screen || app.foldcade.language.storageCovered(next) ||
                     after.rows.filter { it.id in storageHold.ids } != before.rows.filter { it.id in storageHold.ids }
             } else if (current.deleteHold?.row in pageHolds) next.playActivity != current.playActivity
                 else if (settingsHold) next.settings != current.settings
@@ -596,19 +596,19 @@ class ShellController(
     }
 
     fun touchStorageTab(tab: StorageTab) {
-        if (model.storage != null && model.savePicker == null && model.dialog == null && model.deleteHold == null)
+        if (model.storage != null && !app.foldcade.language.storageCovered(model) && model.deleteHold == null)
             updateStorage { it.selectTab(tab) }
     }
 
     fun touchStorageItem(id: String, screen: HostScreen): Effect? {
         val page = model.storage ?: return null
-        if (page.deleting || model.savePicker != null || model.dialog != null || model.deleteHold != null || page.rows.none { it.id == id }) return null
-        updateStorage { it.copy(focus = id, message = null, pinned = false) }
+        if (page.deleting || app.foldcade.language.storageCovered(model) || model.deleteHold != null || page.rows.none { it.id == id }) return null
+        updateStorage { it.copy(focus = id, message = null, pinned = false, returnTo = null) }
         return touchStorage(Meaning.Activate, screen)
     }
 
     fun touchStorage(meaning: Meaning, screen: HostScreen): Effect? =
-        if (model.storage != null && model.savePicker == null && model.dialog == null) onMeaning(meaning, screen) else null
+        if (model.storage != null && !app.foldcade.language.storageCovered(model)) onMeaning(meaning, screen) else null
 
     /** A pointer can hold X on a panel while Android gives controller focus to the other one. */
     fun touchStorageDelete(down: Boolean, screen: HostScreen, canceled: Boolean = false): Effect? {
@@ -1206,7 +1206,7 @@ class ShellController(
         val storageHold = hold.row as? Row.StorageDelete
         if (storageHold != null) {
             val page = model.storage
-            if (page == null || storageDeleteIds(page) != storageHold.ids || model.savePicker != null) { cancelDelete(); return null }
+            if (page == null || storageDeleteIds(page) != storageHold.ids || app.foldcade.language.storageCovered(model)) { cancelDelete(); return null }
             if (hold.complete(nowMillis())) {
                 model = model.copy(storage = page.copy(deleting = true), deleteHold = null, deleteProgress = 0f)
                 cue(model.themeIndex, "notify")
@@ -3215,7 +3215,8 @@ class ShellController(
     /** One tap focuses a tile. A second tap on it activates, and hands back what that opens. */
     /** Whether the grid itself takes touches: nothing covers it. */
     private fun gridTouchable(): Boolean =
-        find == null && artPicker == null && model.dialog == null && model.panel == null && model.savePicker == null && model.saveSetup == null && !model.connectOpen
+        find == null && artPicker == null && model.dialog == null && model.panel == null && model.savePicker == null && model.saveSetup == null && !model.connectOpen &&
+            model.storage == null
 
     fun touchCell(index: Int, screen: HostScreen): Effect? {
         if (!gridTouchable()) return null

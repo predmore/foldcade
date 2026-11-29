@@ -137,7 +137,11 @@ class StorageTest {
         val problem = SaveStatus.Problem(incident)
         val row = save.copy(status = StorageStatus.SaveNeedsAttention, lockCopy = StorageCopy.saveProblem(problem))
         // The row's word is short and says where to go; the headline itself is the reason.
-        assertEquals("Check Saves", row.statusLabel)
+        assertEquals("Fix in Saves", row.statusLabel)
+        // The row, the hint and the reason name one action; "Check" stays the page's verb for ticking a row.
+        val fixPage = model.copy(storage = StoragePage(tab = StorageTab.Saves).measure(StorageTab.Saves, listOf(row)))
+        assertTrue(storageHints(fixPage.storage!!, fixPage.faceMap).any { it.label == "Fix in Saves" })
+        assertTrue(row.lockedReason!!.endsWith("Fix\u00A0it\u00A0in\u00A0Saves."))
         assertEquals("GBA.emu is saving somewhere else. ${StorageCopy.openSavesToFix}", row.lockedReason)
         assertTrue(row.opensSaves)
         assertEquals(row.lockedReason, row.costLine)
