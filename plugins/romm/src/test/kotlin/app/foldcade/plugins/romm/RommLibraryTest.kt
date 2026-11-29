@@ -79,6 +79,81 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RommLibraryTest {
+    @Test fun storageRemovalUsesTheDownloadFolderAndRefusesAChangedRecoveryCost() = runBlocking {
+        val ops = ScriptedOps()
+        val platform = platform(3, "3ds")
+        val summary = rom("3ds", 3)
+        ops.onPlatforms = { listOf(platform) }
+        ops.onRoms = { page(summary) }
+        val h = harness(ops)
+        val root = h.wiring.romRoot.resolve("roms/${summary.id}")
+        Files.createDirectories(root)
+        Files.writeString(root.resolve(summary.fsName), "rom")
+        Files.writeString(root.resolve("update.bin"), "update")
+        val held = h.wiring.data.slotFile(summary.id, "title")
+        Files.createDirectories(held.parent)
+        Files.writeString(held, "working progress")
+        h.library.listPlatforms()
+        h.library.listGames("3ds", GameQuery())
+        val confirmed = h.library.storageDownloads().single()
+        assertTrue(confirmed.onRomm)
+        ops.onRoms = { RomPage(emptyList(), total = 0, limit = 50, offset = 0) }
+        h.library.listGames("3ds", GameQuery())
+        assertFalse(h.library.storageDownloads().single().onRomm)
+        val refused = try {
+            h.library.removeRommStorageDownload(confirmed)
+            false
+        } catch (_: PluginException.Unavailable) { true }
+        assertTrue(refused)
+        assertTrue(Files.isRegularFile(root.resolve("update.bin")))
+        h.library.removeRommStorageDownload(h.library.storageDownloads().single())
+        assertFalse(Files.exists(root))
+        assertEquals("working progress", Files.readString(held))
+    }
+
+    @Test fun removingProtectedSlotsClearsTheLedgerAndNegotiatesTheNextLaunchAsFresh() = runBlocking {
+        val ops = ScriptedOps()
+        val h = harness(ops)
+        val game = Game("romm", "1234", "nintendo-3ds", Availability.Cached, "Mario")
+        val player = NamedPlayer("player")
+        val slot = h.wiring.data.slotFile(1234, "title")
+        Files.createDirectories(slot.parent)
+        Files.writeString(slot, "last synced")
+        val ledger = h.wiring.data.ledger(1234)
+        ledger.markSynced("title", app.foldcade.romm.md5File(slot), player.id)
+        val lock = Any()
+        val origin = h.wiring.origin
+        assertNull(h.library.removeRommStorageSaves(game, "http://different.example", lock) { error("Wrong server") })
+        assertNull(h.library.removeRommStorageSaves(game, origin, lock) { null })
+        assertTrue(Files.exists(slot))
+        Files.writeString(slot, "local progress")
+        assertNull(h.library.removeRommStorageSaves(game, origin, lock) { error("Unsynced") })
+        ledger.markSynced("title", app.foldcade.romm.md5File(slot), player.id)
+        val freed = h.library.removeRommStorageSaves(game, origin, lock) { known ->
+            assertTrue(Thread.holdsLock(lock))
+            assertTrue(known.single().onRomm)
+            7L
+        }
+        assertEquals(21L, freed)
+        assertFalse(Files.exists(slot))
+        assertTrue(ledger.slots().isEmpty())
+        val newest = "newer save from RomM"
+        var requested = false
+        ops.onSync = { _, held, ids, emulators ->
+            requested = true
+            assertTrue(held.isEmpty())
+            assertEquals(listOf(1234L), ids)
+            assertEquals(listOf(player.id), emulators)
+            assertTrue(ledger.slots().isEmpty())
+            Files.writeString(slot, newest)
+            SaveSyncReport(1, "5.4.1", listOf(slot), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), true)
+        }
+        val incoming = h.library.prepareSaves(game, player, LaunchTarget.ContentUri("content://games/mario"))
+        assertTrue(requested)
+        assertEquals("title", incoming.savesToPlace.single().slot)
+        assertEquals(app.foldcade.romm.md5File(slot), incoming.savesToPlace.single().contentHash)
+    }
+
     @Test fun conversionAndNetworkBlipsStayOnTheSameLaunchAndReportTheirWaits() = runBlocking {
         val ops = ScriptedOps()
         ops.onPlatforms = { listOf(platform(3, "3ds")) }

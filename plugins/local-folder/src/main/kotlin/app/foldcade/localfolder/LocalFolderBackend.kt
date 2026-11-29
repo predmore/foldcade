@@ -40,7 +40,7 @@ enum class FolderRescan { NotScanned, Unchanged, Changed }
  * coroutine. This type does not read a filesystem path.
  *
  * Saves stay in memory for this process. A rescan does not drop them, and
- * nothing is written into the folder. [prepareLaunch] does not place save
+ * save sync never writes into the folder. [prepareLaunch] does not place save
  * files. When a different player changes a slot's hash, the displaced save
  * is kept once, at `slot.kept`. The next conflict replaces that copy.
  */
@@ -161,6 +161,33 @@ class LocalFolderBackend(
             val merged = mergeSaves(prior, observed)
             remembered[game.remoteKey] = merged.saves
             merged.result
+        }
+    }
+
+    /** Re-read descriptors before deleting, then validate every document before removing any. */
+    suspend fun removeFiles(
+        game: Game,
+        expected: List<String>,
+        canDelete: (String) -> Boolean,
+        delete: (String) -> Boolean,
+    ): List<String> {
+        requireGame(game)
+        val current = binding.get() ?: throw PluginException.Unavailable("Choose a folder.")
+        val fresh = scanOf(current)
+        val context = coroutineContext
+        return gate.withLock {
+            context.ensureActive()
+            val files = fresh.removalFiles[game.remoteKey]
+            if (binding.get() !== current || files == null || files != expected || !files.all(canDelete)) {
+                throw PluginException.Unavailable("The game files changed or cannot be removed.")
+            }
+            // The entry point goes last so a partial failure leaves the game reachable for repair.
+            val removed = mutableListOf<String>()
+            for (file in files.asReversed()) {
+                if (!delete(file)) break
+                removed += file
+            }
+            removed
         }
     }
 

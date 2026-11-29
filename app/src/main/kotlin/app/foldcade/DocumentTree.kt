@@ -91,14 +91,14 @@ internal class DocumentTree(
         val name = displayName.trim()
         if (name.isEmpty() || name.startsWith('.')) return null
         val limit = when {
-            name.endsWith(".m3u", ignoreCase = true) -> MAX_PLAYLIST_BYTES
+            name.endsWith(".m3u", ignoreCase = true) || name.endsWith(".cue", ignoreCase = true) -> MAX_PLAYLIST_BYTES
             app.foldcade.localfolder.gameNativeExportSource(name.substringAfterLast('.')) != null -> MAX_STEAM_BYTES
             else -> return null
         }
         return try {
             resolver.openInputStream(document)?.use { stream ->
-                val bytes = stream.readNBytes(limit)
-                if (bytes.isEmpty()) null else String(bytes, StandardCharsets.UTF_8)
+                val bytes = readBoundedBytes(stream, limit)
+                if (bytes == null || bytes.isEmpty()) null else String(bytes, StandardCharsets.UTF_8)
             }
         } catch (_: IOException) {
             null

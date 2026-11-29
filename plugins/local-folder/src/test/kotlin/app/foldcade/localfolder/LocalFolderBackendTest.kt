@@ -74,6 +74,7 @@ class LocalFolderBackendTest {
                 "beginDeviceCode",
                 "pollDeviceCode",
                 "rescan",
+                "removeFiles",
             ),
             suspendNames,
         )
