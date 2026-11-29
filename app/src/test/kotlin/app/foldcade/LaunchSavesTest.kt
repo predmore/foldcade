@@ -146,6 +146,25 @@ class LaunchSavesTest {
         assertTrue(saves.changedSince(owner.backendId, owner, Melon, listOf(spot)).slots.isEmpty())
     }
 
+    @Test fun storageMeasuresNamedFilesEvenWhenTheyCannotBeHashed() {
+        val direct = SaveSpot("sav", SAVES, "Tetris.sav")
+        val file = "$SAVES/Tetris.sav"
+        docs.files[file] = ByteArray(2048)
+        docs.denied += file
+        assertEquals(listOf(StorageSaveFile(file, 2048L)), saves.storageSaveFiles(direct))
+        assertTrue(runCatching { saves.storageWorking(direct, 1024) }.isFailure)
+
+        val first = "$SAVES/save/one.sav"
+        val second = "$SAVES/save/two.sav"
+        docs.folders += "$SAVES/save"
+        docs.files[first] = ByteArray(10)
+        docs.files[second] = ByteArray(20)
+        docs.denied += second
+        val bundle = SaveSpot("sav", SAVES, "Tetris.zip", listOf(app.foldcade.api.plugin.SaveFolderPart("", "save")))
+        assertEquals(setOf(StorageSaveFile(first, 10), StorageSaveFile(second, 20)), saves.storageSaveFiles(bundle).toSet())
+        assertTrue(runCatching { saves.storageWorking(bundle, 100) }.isFailure)
+    }
+
     @Test fun aFreshProcessResolvesMatchedWorkingSavesWithoutLaunchingOrDownloading() = runBlocking {
         val file = "$SAVES/Tetris DS (USA).sav"
         docs.files[file] = "matched progress".toByteArray()
@@ -2169,8 +2188,11 @@ class LaunchSavesTest {
         var firmwarePublications = 0
         var failWrites = false
         var unreadable = false
-        override fun list(folderUri: String, name: String) = files.keys.filter { it.startsWith("$folderUri/") }.map {
-            SaveEntry(it.removePrefix("$folderUri/"), it, false)
+        override fun list(folderUri: String, name: String): List<SaveEntry> {
+            val prefix = if (name.isEmpty()) "$folderUri/" else "$folderUri/$name/"
+            return files.filterKeys { it.startsWith(prefix) }.map { (uri, bytes) ->
+                SaveEntry(uri.removePrefix(prefix), uri, false, bytes.size.toLong())
+            }
         }
 
         override fun displayName(uri: String): String? = names[uri] ?: uri.substringAfterLast('/').takeIf { uri in files }

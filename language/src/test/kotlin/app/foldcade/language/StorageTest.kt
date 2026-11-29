@@ -20,15 +20,33 @@ class StorageTest {
             .measure(StorageTab.Saves, listOf(locked, save)).measure(StorageTab.Apps, listOf(app)))
     }
 
-    @Test fun tiesAreStableAndTheFocusFollowsAnIdThroughMeasurement() {
+    @Test fun theFocusFollowsAnIdThroughMeasurement() {
         val page = model.storage!!
         assertEquals(listOf(game.id, only.id), page.rows.map { it.id })
         val updated = page.measure(StorageTab.Games, listOf(only, game.copy(sizeBytes = 10)))
         assertEquals("game", updated.focus)
         assertEquals("only", updated.rows.first().id)
-        val tied = storageSort(listOf(game.copy(sizeBytes = 1), only.copy(sizeBytes = 1)))
-        assertEquals(listOf("game", "only"), tied.map { it.id })
         assertEquals("only", updated.measure(StorageTab.Games, listOf(only)).focus)
+    }
+
+    @Test fun savesSortByKnownSizeThenName() {
+        val missing = save.copy(id = "missing", name = "Aardvark", sizeBytes = Long.MAX_VALUE, sizeKnown = false)
+        val zebra = save.copy(id = "zebra", name = "Zebra")
+        val ant = save.copy(id = "ant", name = "ant")
+        val zero = save.copy(id = "zero", name = "Zero", sizeBytes = 0)
+        assertEquals(listOf(ant, zebra, zero, missing), storageSort(listOf(missing, zero, zebra, ant)))
+    }
+
+    @Test fun appInfoReturnCanUpdateTheSameRowOrRemoveAnUninstalledApp() {
+        val apps = model.copy(storage = model.storage!!.selectTab(StorageTab.Apps))
+        val (handoff, effect) = press(apps, Meaning.Activate)
+        assertEquals(Effect.StorageAppInfo("app.example"), effect)
+        val smaller = handoff.storage!!.measure(StorageTab.Apps, listOf(app.copy(sizeBytes = 12)))
+        assertEquals(app.id, smaller.focus)
+        assertEquals("12 B", smaller.focused?.sizeLabel)
+        val uninstalled = smaller.measure(StorageTab.Apps, emptyList())
+        assertTrue(uninstalled.rows.isEmpty())
+        assertNull(uninstalled.focus)
     }
 
     @Test fun deletingTheFocusAndAnEarlierRowMovesToTheNextSurvivor() {

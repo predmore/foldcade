@@ -79,6 +79,38 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RommLibraryTest {
+    @Test fun storageIncludesOnlyDownloadedUpdatesAndDlcAcrossCatalogRestarts() = runBlocking {
+        val h = harness(ScriptedOps())
+        val game = rom("psx", 3).copy(files = listOf(
+            RomFileSummary(10, "Game.cue", 1, isTopLevel = true),
+            RomFileSummary(11, "Game (Track 1).bin", 1, isTopLevel = true),
+            RomFileSummary(12, "Game Update v2.2.0.bin", 1, category = "update", isTopLevel = true),
+            RomFileSummary(13, "Expansion.bin", 1, category = "dlc", isTopLevel = true),
+            RomFileSummary(14, "Missing.bin", 1, category = "update", isTopLevel = true),
+        ), hasSimpleSingleFile = false, hasMultipleFiles = true)
+        val spec = game.bytes()
+        val boot = RommClient.romCacheFile(h.wiring.romRoot, game.id, spec.fileName, spec.fileIds)
+        Files.createDirectories(boot.parent)
+        Files.write(boot, byteArrayOf(1))
+        spec.addOns.filter { it.id != 14L }.forEach {
+            Files.write(RommClient.besideRom(boot, it.fileName), byteArrayOf(1))
+        }
+        val gate = RommGate { h.wiring }
+        gate.restoreCatalog().rememberRoms(listOf(game))
+        writeRomSpec(h.wiring.romRoot, game.id, spec.copy(addOns = spec.addOns.map { it.copy(category = null) }))
+        assertEquals(listOf("Update v2.2.0", "DLC"), RommLibrary(gate).storageDownloads().single().includes)
+
+        val unlisted = rom("psx", 3).id + 1
+        val offlineBoot = RommClient.romCacheFile(h.wiring.romRoot, unlisted, spec.fileName, spec.fileIds)
+        Files.createDirectories(offlineBoot.parent)
+        Files.write(offlineBoot, byteArrayOf(1))
+        Files.write(RommClient.besideRom(offlineBoot, "Expansion.bin"), byteArrayOf(1))
+        writeRomSpec(h.wiring.romRoot, unlisted, spec)
+        val copy = RommLibrary(RommGate { h.wiring }).storageDownloads().single { it.game.remoteKey == unlisted.toString() }
+        assertFalse(copy.onRomm)
+        assertEquals(listOf("DLC"), copy.includes)
+    }
+
     @Test fun storageRemovalUsesTheDownloadFolderAndRefusesAChangedRecoveryCost() = runBlocking {
         val ops = ScriptedOps()
         val platform = platform(3, "3ds")
@@ -1493,7 +1525,7 @@ class RommLibraryTest {
 
             // Offline, the kept file list still knows the update.
             val spec = readRomSpec(wiring.romRoot, 35)!!
-            assertEquals(listOf(AddOn(36, "Fantasy Life i [Update v2.2.0].nsp", 3, md5Hex(update))), spec.addOns)
+            assertEquals(listOf(AddOn(36, "Fantasy Life i [Update v2.2.0].nsp", 3, md5Hex(update), "update")), spec.addOns)
             assertEquals(gameFile, verifiedRom(wiring.romRoot, 35, spec))
             val hits = server.recorded.size
             assertEquals(target, library.ensureLocal(listed))

@@ -109,6 +109,10 @@ internal class RunningGames {
      */
     fun holdingPackages(): Set<String> = byPackage.keys + (holdingOnly - closedPlayers)
 
+    /** A stopped package with no identified run may keep its replacement guard after Storage is safe. */
+    fun storageHoldingPackages(stopped: (String) -> Boolean): Set<String> =
+        byPackage.keys + (holdingOnly - closedPlayers).filterNot(stopped)
+
     fun closedPackages(): Set<String> = closedPlayers.toSet()
 
     /** True when [packageName] may still hold a game Foldcade started, in this process or an earlier one. */

@@ -130,6 +130,23 @@ class StorageHubTest {
         assertEquals(listOf(false, false, true), locked.map { it.item.deletable })
     }
 
+    @Test fun storageCountsKnownSavePartsEvenWhenOtherWorkingFilesAreUnreadable() {
+        val internal = StorageVolume.Internal
+        val sd = StorageVolume.SdCard
+        assertEquals(mapOf(sd to 18L), storageSaveBytes(listOf(internal to null), listOf(sd to 18L)))
+        assertEquals(mapOf(internal to 40L, sd to 18L), storageSaveBytes(listOf(internal to 40L, sd to null), listOf(sd to 18L)))
+        assertEquals(emptyMap<StorageVolume, Long>(), storageSaveBytes(listOf(sd to null), emptyList()))
+    }
+
+    @Test fun stoppedRestoredPlayerHoldsDoNotLockSavesWhileLiveAndUnconfirmedHoldsDo() {
+        val running = RunningGames()
+        running.restore(setOf("stopped", "uncertain", "closed"), closed = setOf("closed"))
+        running.note(RunningGame("mario", "Mario", "nes", "live", null, Panel.Top, false, 100, null))
+        assertEquals(setOf("live", "uncertain"), running.storageHoldingPackages { it in setOf("stopped", "live") })
+        assertTrue(running.mayHold("stopped"))
+        assertEquals(setOf("live", "uncertain", "stopped"), running.storageHoldingPackages { false })
+    }
+
     @Test fun diskReadAndWalkRefuseSymlinkedRomFoldersAndParents() = runBlocking {
         val root = Files.createTempDirectory("storage-links").toRealPath()
         try {

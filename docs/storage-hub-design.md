@@ -50,7 +50,7 @@ Like Saves, the page is split across both screens: the showcase half goes on `Se
 The subline gives the deciding facts: the system or kind, then when it was last played ("Played in March", "Never played"), then "SD card" when the item is not on internal storage. A status appears only when it is an exception, and it replaces the last-played fact:
 - **Only copy**, in the attention colour;
 - **Not on RomM yet**, in the attention colour and locked;
-- **Playing** or **Downloading**, muted and locked.
+- **Playing**, **Paused** or **Downloading**, muted and locked.
 
 The normal case, safely on RomM, is quiet.
 
@@ -61,6 +61,7 @@ The normal case, safely on RomM, is quiet.
   - A local game and its RomM download each show the bytes they hold, even when they share a Home tile.
   - Android games are not checkable. A opens Android's App info, where Android uninstalls or clears data.
 - **Saves** has one row per game with saves on the device. Its size is Foldcade's held copies plus the emulator's working file when Foldcade can name that file exactly. Shared containers, such as a PS2 memory card or a GameCube card, are not deletable per game; the row is locked with "Shared memory card".
+  - The largest known sizes come first, with ties ordered by name. Unknown sizes follow.
 - **Apps** lists the Apps folder's apps, emulators included, by app + data + cache (`StorageStatsManager`). A opens App info; there is no other action and no checks. Without usage access, the card shows "See how much space apps use" with an **Allow** button that opens Android's usage access page. Android games in Games need the same access, and show "—" for their size without it.
 - **Foldcade** holds what this app keeps:
   - **Art cache:** "Downloads again over Wi-Fi as you browse."

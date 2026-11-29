@@ -14,8 +14,6 @@ import app.foldcade.language.StorageItem
 import app.foldcade.language.StorageKind
 import app.foldcade.language.StorageStatus
 import app.foldcade.language.StorageVolume
-import app.foldcade.language.androidHomeId
-import app.foldcade.language.homeGameId
 import app.foldcade.localfolder.LocalFolderBackend
 import app.foldcade.plugins.armsx2.ArmsX2Player
 import app.foldcade.plugins.dolphin.DolphinPlayer
@@ -60,10 +58,10 @@ internal class StorageSaves(private val app: FoldcadeApp, private val files: Sto
 
     suspend fun scan(report: suspend (List<StorageTarget>, Boolean) -> Unit) {
         val subjects = withContext(Dispatchers.Main.immediate) {
+            val busyPlayers = app.storageBusyPlayers()
             shell.protectionRoutes().map { route ->
                 val player = shell.savePlayer(route)
-                val busy = StorageStatus.Playing.takeIf { shell.isRunning(route.tileId) }
-                    ?: StorageStatus.InUse.takeIf { player != null && playerInUse(player) }
+                val busy = gameBusy(route) ?: StorageStatus.InUse.takeIf { player?.packageNames.orEmpty().any(busyPlayers::contains) }
                 Subject(route, player, shell.saveHealthOf(route.tileId), shell.storagePlatform(route.play), shell.storageLastPlayed(route.tileId), busy)
             }
         }
@@ -93,34 +91,45 @@ internal class StorageSaves(private val app: FoldcadeApp, private val files: Sto
             readable { app.plugins.library(owner.backendId)?.rommStorageSaveSlots(owner).orEmpty() }.orEmpty()
         }
         val slots = held[route.saves].orEmpty()
-        val spots = player?.let { resolveSpots(route, it, slots.isNotEmpty(), subject.lastPlayed != null) }.orEmpty()
-        val working = spots.mapNotNull { readable { workingFile(it) } }
+        val spots = player?.let { readable { resolveSpots(route, it, slots.isNotEmpty(), subject.lastPlayed != null) } }.orEmpty()
+        val named = spots.flatMap(app.playerSaves::storageSaveFiles)
+            .groupBy { storageIdentity(it.uri, app.packageName) }
+            .mapValues { (_, files) -> files.firstOrNull { it.size != null } ?: files.first() }
         val id = "save:${route.tileId}"
-        for (file in working.flatMap { it.documents }) {
-            val key = storageIdentity(file.uri, app.packageName)
-            names.getOrPut(key) { linkedSetOf() }.add(id)
-        }
-        val shared = player is ArmsX2Player || player is DolphinPlayer || (player is RetroArchPlayer && route.play.platformId in SHARED_CORES)
-        val knownSave = subject.health is SaveStatus.DeviceOnly ||
-            subject.health is SaveStatus.Protected || subject.health is SaveStatus.Waiting || subject.health is SaveStatus.Problem
-        val heldSize = held.values.flatten().sumOf { it.bytes }
-        if (heldSize == 0L && working.isEmpty() && !knownSave && queued.none { copy -> owners.any { it.sameKey(copy.game) } }) return null
-        val volumes = working.flatMap { it.documents }.groupingBy { it.volume }.fold(0L) { bytes, it -> bytes + (it.size ?: 0) }.toMutableMap()
-        for (slot in held.values.flatten()) {
+        for (key in named.keys) names.getOrPut(key) { linkedSetOf() }.add(id)
+
+        val measured = named.values.map { files.volume(it.uri) to it.size }
+        val heldParts = held.values.flatten().map { slot ->
             val volume = slot.file?.toFile()?.let(files::heldSaveVolume) ?: StorageVolume.Internal
-            volumes[volume] = (volumes[volume] ?: 0L) + slot.bytes
+            volume to slot.bytes
         }
-        val status = subject.busy ?: when {
+        // DeviceOnly and folder-wide warnings apply even to games with no save files.
+        val knownSave = when (val health = subject.health) {
+            is SaveStatus.Protected, is SaveStatus.Waiting -> true
+            is SaveStatus.Problem -> health.incident.gameIds.isNotEmpty()
+            else -> false
+        }
+        if (heldParts.isEmpty() && measured.all { (_, bytes) -> bytes == 0L } && !knownSave &&
+            queued.none { copy -> owners.any { it.sameKey(copy.game) } }) return null
+        val volumes = storageSaveBytes(measured, heldParts)
+
+        val shared = player is ArmsX2Player || player is DolphinPlayer || (player is RetroArchPlayer && route.play.platformId in SHARED_CORES)
+        var working = emptyList<StorageWorking>()
+        val status = when {
+            subject.busy != null -> subject.busy
             shared -> StorageStatus.SharedCard
             origin == null || player == null || subject.health !is SaveStatus.Protected ||
                 pending(route, player, queued) || slots.isEmpty() || slots.any { !it.onRomm || it.emulator != player.id } -> StorageStatus.NotOnRommYet
-            !canRestore(route, player, spots, working, held.values.count { it.isNotEmpty() }) -> StorageStatus.UnknownFiles
-            storageSaveRefusal(subject.health, null, false, slots, working.associate { it.spot.slot to it.hash }) != null -> StorageStatus.NotOnRommYet
-            else -> StorageStatus.OnRomm
+            else -> {
+                working = spots.mapNotNull { readable { workingFile(it) } }
+                if (!canRestore(route, player, spots, working, held.values.count { it.isNotEmpty() })) StorageStatus.UnknownFiles
+                else storageSaveRefusal(subject.health, null, false, slots, working.associate { it.spot.slot to it.hash })
+                    ?: StorageStatus.OnRomm
+            }
         }
         val item = StorageItem(id, StorageKind.Saves, route.play.label, 0, StorageVolume.Internal,
             StorageArt.Game(route.tileId), system = subject.platform, lastPlayedMillis = subject.lastPlayed,
-            status = status, cost = StorageCost.Saves).measured(volumes, heldSize > 0 || working.any { it.documents.any { doc -> doc.size != null } })
+            status = status, cost = StorageCost.Saves).measured(volumes, volumes.isNotEmpty())
         return StorageTarget(item) {
             remove(route, checkNotNull(player), checkNotNull(origin), working)
         }
@@ -160,12 +169,8 @@ internal class StorageSaves(private val app: FoldcadeApp, private val files: Sto
             player.saveDeclarations(route.saves).singleOrNull()?.slot == spots.singleOrNull()?.slot && spots.size == 1
     }
 
-    private fun playerInUse(player: Player): Boolean {
-        val holding = app.runningGames.holdingPackages()
-        return player.packageNames.any { pkg ->
-            pkg in holding || pkg == app.externalPlay.packageName || app.store.session.runs(androidHomeId(pkg))
-        }
-    }
+    private fun gameBusy(route: GameRoute): StorageStatus? =
+        if (shell.isPaused(route.tileId)) StorageStatus.Paused else shell.storageGameLock(route.tileId)
 
     private fun pending(route: GameRoute, player: Player, queued: List<StagedSaveCopy>): Boolean {
         val games = listOf(route.play, route.saves) + route.servers
@@ -182,10 +187,10 @@ internal class StorageSaves(private val app: FoldcadeApp, private val files: Sto
         val (proof, refusal) = withContext(Dispatchers.Main.immediate) {
             val current = shell.launchRoute(route.tileId)
             val health = shell.saveHealthOf(route.tileId)
-            val busy = shell.storageGameLock(route.tileId)
+            val busy = gameBusy(route)
             when {
                 busy != null -> null to busy.reason
-                playerInUse(player) || app.launchWork.active || app.launchWork.waitingToLight -> null to StorageCopy.inUse
+                player.packageNames.any(app.storageBusyPlayers()::contains) || app.launchWork.active || app.launchWork.waitingToLight -> null to StorageCopy.inUse
                 current != route || shell.savePlayer(current)?.id != player.id -> null to StorageCopy.gameChanged
                 health !is SaveStatus.Protected -> null to StorageCopy.notOnRomm
                 else -> SaveGuard(health, shell.storageSaveEpoch(), route.storageGameIds() + shell.storageAliases(route.tileId)) to null
@@ -226,6 +231,13 @@ internal class StorageSaves(private val app: FoldcadeApp, private val files: Sto
 }
 
 internal data class StorageWorking(val spot: SaveSpot, val hash: String, val documents: List<StorageDocument>)
+
+/** An unmeasurable working file never hides the bytes of held slots. */
+internal fun storageSaveBytes(
+    working: List<Pair<StorageVolume, Long?>>, held: List<Pair<StorageVolume, Long>>,
+): Map<StorageVolume, Long> =
+    (working.mapNotNull { (volume, bytes) -> bytes?.let { volume to it } } + held)
+        .groupingBy { it.first }.fold(0L) { total, part -> total + part.second }
 
 internal fun lockSharedWorkingSaves(rows: List<StorageTarget>, ownerGroups: Collection<Set<String>>): List<StorageTarget> {
     val shared = ownerGroups.filter { it.size > 1 }.flatten().toSet()

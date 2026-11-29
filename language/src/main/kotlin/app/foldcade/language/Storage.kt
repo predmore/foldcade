@@ -30,6 +30,7 @@ enum class StorageStatus(val label: String, val reason: String? = null) {
     NotOnRommYet("Not on RomM yet", StorageCopy.notOnRomm),
     SharedCard("Shared memory card", StorageCopy.sharedCard),
     Playing("Playing", StorageCopy.playing),
+    Paused("Paused", StorageCopy.paused),
     Downloading("Downloading", StorageCopy.downloading),
     InUse("In use", StorageCopy.inUse),
     ReadOnly("Read only", StorageCopy.readOnly),
@@ -135,7 +136,8 @@ data class StoragePage(
     }
 }
 
-fun storageSort(items: List<StorageItem>): List<StorageItem> = items.sortedByDescending { it.sizeBytes }
+fun storageSort(items: List<StorageItem>): List<StorageItem> =
+    items.sortedWith(compareByDescending<StorageItem> { if (it.sizeKnown) it.sizeBytes else null }.thenBy { it.name.lowercase() })
 
 fun storageDeleteIds(page: StoragePage): Set<String> = when {
     page.tab == StorageTab.Apps || page.deleting -> emptySet()
@@ -258,6 +260,7 @@ object StorageCopy {
     const val notOnRomm = "Not on RomM yet. Play and return Home online to sync, or open Saves."
     const val sharedCard = "On a shared memory card. Remove it in the emulator."
     const val playing = "Playing now."
+    const val paused = "Paused behind Home."
     const val downloading = "Downloading now."
     const val inUse = "In use."
     const val readOnly = "Foldcade can’t write to this folder."

@@ -80,7 +80,10 @@ internal data class SaveEntry(
     val path: String,
     val uri: String,
     val isFolder: Boolean,
+    val size: Long = -1,
 )
+
+internal data class StorageSaveFile(val uri: String, val size: Long?)
 
 /** One document directly inside a folder. [size] is -1 when the provider does not say. */
 internal data class SaveChild(
@@ -993,6 +996,29 @@ internal class PlayerSaves(
         return md5Hex(saveZip(save.entries)) to names.mapTo(LinkedHashSet()) { save.uris.getValue(it) }
     }
 
+    /** Measurement can use file lengths even when a slot cannot be read or proven safe to delete. */
+    internal fun storageSaveFiles(spot: SaveSpot): List<StorageSaveFile> {
+        if (spot.folders.isEmpty() && spot.search == null) {
+            val parent = spot.fileName.substringBeforeLast('/', "")
+            val name = spot.fileName.substringAfterLast('/')
+            val file = storageRead { docs.children(spot.folderUri, parent) }
+                ?.singleOrNull { !it.isFolder && it.name == name } ?: return emptyList()
+            return listOf(storageSaveFile(file.uri, file.size))
+        }
+        val parts = storageRead { folderParts(spot) }.orEmpty()
+        return buildList {
+            for (part in parts) {
+                for (file in storageRead { docs.list(spot.folderUri, part.path) }.orEmpty()) {
+                    if (file.isFolder || storageRead { folderEntryAllowed(spot, part, file) } != true) continue
+                    add(storageSaveFile(file.uri, file.size))
+                }
+            }
+        }
+    }
+
+    private fun storageSaveFile(uri: String, listedSize: Long): StorageSaveFile =
+        StorageSaveFile(uri, listedSize.takeIf { it >= 0 } ?: storageRead { docs.length(uri) }?.takeIf { it >= 0 })
+
     internal fun storagePlacementPending(game: Game, player: Player, spot: SaveSpot): Boolean {
         val key = key(game.backendId, game, player, spot)
         return marks.mark(pendingKey(key)) != null || marks.mark(tornKey(key)) != null
@@ -1044,13 +1070,8 @@ internal class PlayerSaves(
                 if (strict && readableChildren(spot.folderUri, part.path) == null) continue
                 val listed = docs.list(spot.folderUri, part.path) ?: if (strict) return Held.Unreadable else continue
                 for (entry in listed) {
-                    val name = (if (part.name.isEmpty()) entry.path else "${part.name}/${entry.path}") + if (entry.isFolder) "/" else ""
-                    val filter = spot.filter
-                    if (filter != null && !entry.isFolder) {
-                        val head = if (filter.headerSize == 0) ByteArray(0) else docs.head(entry.uri, filter.headerSize) ?: return Held.Unreadable
-                        if (!filter.accepts(name, head)) continue
-                    }
-                    if (spot.filter != null && entry.isFolder) continue
+                    if (!(folderEntryAllowed(spot, part, entry) ?: return Held.Unreadable)) continue
+                    val name = folderEntryName(part, entry)
                     entries[name] = if (entry.isFolder) null else {
                         val bytes = readSave(entry.uri, remaining) ?: return Held.Unreadable
                         if (limit != Long.MAX_VALUE) remaining -= bytes.size
@@ -1063,6 +1084,16 @@ internal class PlayerSaves(
             return Held.Unreadable
         }
         return if (entries.isEmpty()) Held.Missing else Held.Found(FolderSave(entries, uris))
+    }
+
+    private fun folderEntryName(part: SaveFolderPart, entry: SaveEntry): String =
+        (if (part.name.isEmpty()) entry.path else "${part.name}/${entry.path}") + if (entry.isFolder) "/" else ""
+
+    private fun folderEntryAllowed(spot: SaveSpot, part: SaveFolderPart, entry: SaveEntry): Boolean? {
+        val filter = spot.filter ?: return true
+        if (entry.isFolder) return false
+        val head = if (filter.headerSize == 0) ByteArray(0) else docs.head(entry.uri, filter.headerSize) ?: return null
+        return filter.accepts(folderEntryName(part, entry), head)
     }
 
     /** A snapshot kept until the library has accepted its exact bytes. */
@@ -1671,7 +1702,7 @@ internal class AndroidSaveDocuments(private val resolver: ContentResolver) : Sav
             for (child in listChildren(tree, id)) {
                 val childPath = if (path.isEmpty()) child.name else "$path/${child.name}"
                 val uri = DocumentsContract.buildDocumentUriUsingTree(tree, child.id).toString()
-                found += SaveEntry(childPath, uri, child.isFolder)
+                found += SaveEntry(childPath, uri, child.isFolder, child.size)
                 if (child.isFolder) pending += childPath to child.id
             }
         }

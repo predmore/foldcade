@@ -624,7 +624,8 @@ internal class RommLibrary internal constructor(
                 val spec = readRomSpec(wiring.romRoot, id)
                 val game = rom?.toGame(wiring.romRoot, wiring.platforms, verifyBytes = false)
                     ?: Game(ROMM_LIBRARY_ID, dir.name, "", Availability.Cached, spec?.fileName ?: dir.name)
-                RommStorageDownload(wiring.romRoot, game, game.remoteKey in listed, spec?.addOns.orEmpty().map { it.fileName })
+                val includes = (spec ?: rom?.bytes())?.storageIncludes(wiring.romRoot, id, rom).orEmpty()
+                RommStorageDownload(wiring.romRoot, game, game.remoteKey in listed, includes)
             }
         }
     }
@@ -1626,7 +1627,7 @@ internal fun RomSummary.bytes(): RomBytes {
             // Two files of one name in different folders still get a file each.
             val name = if (taken.add(file.fileName.lowercase())) file.fileName else "${file.id}-${file.fileName}"
             taken += name.lowercase()
-            AddOn(file.id, name, file.fileSizeBytes, file.md5Hash?.takeUnless { RommClient.isArchiveName(file.fileName) })
+            AddOn(file.id, name, file.fileSizeBytes, file.md5Hash?.takeUnless { RommClient.isArchiveName(file.fileName) }, file.category)
         }
         return RomBytes(
             fileName = game.fileName,
@@ -1642,7 +1643,7 @@ internal fun RomSummary.bytes(): RomBytes {
             fileIds = listOf(sheet.id),
             expectedSize = sheet.fileSizeBytes,
             md5 = sheet.md5Hash,
-            addOns = files.filter { it !== sheet }.map { AddOn(it.id, it.fileName, it.fileSizeBytes, it.md5Hash) },
+            addOns = files.filter { it !== sheet }.map { AddOn(it.id, it.fileName, it.fileSizeBytes, it.md5Hash, it.category) },
         )
     }
     // One file in a folder of its own, such as a PS3 ISO: RomM sends that file as it is, so its size and hash check it.
@@ -1720,17 +1721,34 @@ internal data class RomBytes(
     val fileIds: List<Long>,
     val expectedSize: Long?,
     val md5: String? = null,
-    /** Updates and DLC, downloaded into the same folder as the game. */
+    /** Files fetched beside the main file, including tracks, updates and DLC. */
     val addOns: List<AddOn> = emptyList(),
 )
 
-/** A file RomM files as `update` or `dlc` for a game. [fileName] is its name beside the game. */
+/** One separately fetched file. [category] records RomM's classification when known. */
 internal data class AddOn(
     val id: Long,
     val fileName: String,
     val size: Long,
     val md5: String? = null,
+    val category: String? = null,
 )
+
+/** Older downloads can recover a file's category from the catalog's file id. */
+private fun RomBytes.storageIncludes(root: Path, romId: Long, summary: RomSummary?): List<String> {
+    val boot = runCatching { RommClient.romCacheFile(root, romId, fileName, fileIds) }.getOrNull() ?: return emptyList()
+    if (!Files.isDirectory(boot.parent, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return emptyList()
+    val categories = summary?.files.orEmpty().associate { it.id to it.category }
+    return addOns.mapNotNull { file ->
+        val child = runCatching { RommClient.besideRom(boot, file.fileName) }.getOrNull() ?: return@mapNotNull null
+        if (!Files.isRegularFile(child, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return@mapNotNull null
+        when (file.category ?: categories[file.id]) {
+            "update" -> UPDATE_VERSION.find(file.fileName)?.value?.let { "Update ${it.lowercase()}" } ?: "Update"
+            "dlc" -> "DLC"
+            else -> null
+        }
+    }.distinct()
+}
 
 /**
  * For a game of several discs whose folder has no playlist: the `.m3u` name and
@@ -1865,6 +1883,7 @@ internal fun writeRomSpec(cacheRoot: Path, romId: Long, spec: RomBytes) {
                             put("file_name", addOn.fileName)
                             put("size", addOn.size)
                             addOn.md5?.let { put("md5", it) }
+                            addOn.category?.let { put("category", it) }
                         }
                     },
                 ),
@@ -1890,6 +1909,7 @@ internal fun readRomSpec(cacheRoot: Path, romId: Long): RomBytes? = try {
                     fileName = addOn["file_name"]?.jsonPrimitive?.contentOrNull ?: return null,
                     size = addOn["size"]?.jsonPrimitive?.longOrNull ?: return null,
                     md5 = addOn["md5"]?.jsonPrimitive?.contentOrNull,
+                    category = addOn["category"]?.jsonPrimitive?.contentOrNull,
                 )
             } ?: emptyList(),
         )
@@ -2182,6 +2202,7 @@ private const val GAME_CATEGORY = "game"
 
 /** RomM's `category` values for files a player loads with the game, from its folder. */
 private val ADD_ON_CATEGORIES = setOf("update", "dlc")
+private val UPDATE_VERSION = Regex("""(?<![A-Za-z0-9])v\d+(?:\.\d+)*(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE)
 
 /** A list of a game's discs. */
 private val PLAYLIST_EXTENSIONS = setOf("m3u")

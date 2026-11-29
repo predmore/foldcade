@@ -1020,13 +1020,26 @@ class FoldcadeApp : Application() {
     // The stopped flag can be set before Android kills the processes. Require the system's
     // completed stop broadcast as well, and recheck the flag in case the player reopened.
     private val stoppedRepairPlayers = mutableSetOf<String>()
+    private val storageStoppedOnStart = mutableSetOf<String>()
+    private var storageHoldsReadAt = 0L
 
-    private fun repairPackageStopped(name: String): Boolean {
-        if (name !in stoppedRepairPlayers) return false
-        return try {
-            packageManager.getApplicationInfo(name, 0).flags and android.content.pm.ApplicationInfo.FLAG_STOPPED != 0
-        } catch (_: PackageManager.NameNotFoundException) { false }
-        catch (_: SecurityException) { false }
+    private fun packageStoppedFlag(name: String): Boolean = try {
+        packageManager.getApplicationInfo(name, 0).flags and android.content.pm.ApplicationInfo.FLAG_STOPPED != 0
+    } catch (_: PackageManager.NameNotFoundException) { false }
+    catch (_: SecurityException) { false }
+
+    private fun repairPackageStopped(name: String): Boolean = name in stoppedRepairPlayers && packageStoppedFlag(name)
+
+    /** Restored holds protect live tasks across Home restarts. A confirmed stop releases only the Storage lock. */
+    internal fun storageBusyPlayers(): Set<String> {
+        // A flag already set when Home started still has to survive the shutdown's write flush.
+        val startSettled = SystemClock.elapsedRealtime() - storageHoldsReadAt >= CLOSE_SETTLE_MS
+        val held = runningGames.storageHoldingPackages { name ->
+            repairPackageStopped(name) || (startSettled && name in storageStoppedOnStart && packageStoppedFlag(name))
+        }
+        val onScreens = Panel.entries.mapNotNull { store.session.externalOn(it)?.id }
+            .filter { it.startsWith("android:") }.map { it.removePrefix("android:") }
+        return held + closingPlayers + onScreens + listOfNotNull(externalPlay.packageName.takeIf { externalPlay.sessionId != null })
     }
 
     internal val repairPlayerHolds by lazy {
@@ -1070,9 +1083,15 @@ class FoldcadeApp : Application() {
                             runningGames.forget(name)
                         }
                         resumeSaveRepairs()
+                        storageHub.refresh()
                     }
                 }
-                Intent.ACTION_PACKAGE_UNSTOPPED -> intent.data?.schemeSpecificPart?.let(stoppedRepairPlayers::remove)
+                Intent.ACTION_PACKAGE_UNSTOPPED -> intent.data?.schemeSpecificPart?.let { name ->
+                    val stopped = stoppedRepairPlayers.remove(name)
+                    val restored = storageStoppedOnStart.remove(name)
+                    if (stopped || restored) storageHub.refresh()
+                }
+                Intent.ACTION_PACKAGE_DATA_CLEARED -> storageHub.refresh()
                 Intent.ACTION_PACKAGE_ADDED,
                 Intent.ACTION_PACKAGE_REMOVED,
                 Intent.ACTION_PACKAGE_CHANGED,
@@ -1091,7 +1110,9 @@ class FoldcadeApp : Application() {
                     // to the game's choice, and Close and Move find the run that replaces it.
                     if (intent.action == Intent.ACTION_PACKAGE_REMOVED && changed != null) {
                         stoppedRepairPlayers.remove(changed)
+                        storageStoppedOnStart.remove(changed)
                         runningGames.forget(changed)
+                        if (!intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) storageHub.refresh()
                     }
                     if (changed in GameNativePlayer.PACKAGES || changed == DroidDeckPlayer.PACKAGE) rerouteSteamFiles()
                     if (changed in RETROARCH_PACKAGES) refreshRetroArchCores()
@@ -1122,6 +1143,8 @@ class FoldcadeApp : Application() {
         store = SessionStore(getSharedPreferences(SessionStore.PREFS_NAME, MODE_PRIVATE))
         val (heldPlayers, closedPlayers) = store.restoreGameHolds(bootAtMillis(), System.currentTimeMillis())
         runningGames.restore(heldPlayers, closedPlayers)
+        heldPlayers.filterTo(storageStoppedOnStart, ::packageStoppedFlag)
+        storageHoldsReadAt = SystemClock.elapsedRealtime()
         runningGames.onPlayersChange = { store.setPlayersHoldingGames(it, runningGames.closedPackages()) }
         buttonPromptFirstSession = !store.buttonPromptSeenLaunch()
         if (buttonPromptFirstSession) store.setButtonPromptSeenLaunch()
@@ -1390,6 +1413,7 @@ class FoldcadeApp : Application() {
             IntentFilter().apply {
                 addAction(Intent.ACTION_PACKAGE_ADDED)
                 addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addAction(Intent.ACTION_PACKAGE_DATA_CLEARED)
                 addAction(Intent.ACTION_PACKAGE_CHANGED)
                 addAction(Intent.ACTION_PACKAGE_REPLACED)
                 addAction(Intent.ACTION_PACKAGE_RESTARTED)
