@@ -1,0 +1,106 @@
+package app.foldcade.language
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StorageTest {
+    private val game = item("game", StorageKind.RommGame, 14_200_000_000, StorageStatus.OnRomm, StorageCost.RommGame)
+    private val only = item("only", StorageKind.LocalGame, 7_100_000_000, StorageStatus.OnlyCopy, StorageCost.OnlyCopy)
+    private val save = item("save", StorageKind.Saves, 80_000, StorageStatus.OnRomm, StorageCost.Saves)
+    private val locked = item("locked", StorageKind.Saves, 5_000, StorageStatus.SharedCard, StorageCost.Saves)
+    private val app = item("app", StorageKind.App, 128_000, null, StorageCost.AppInfo).copy(art = StorageArt.App("app.example"))
+    private val model = PickerModel(count = 0, rowsPerPage = 1).openStorage().let {
+        it.copy(storage = it.storage!!.measure(StorageTab.Games, listOf(only, game))
+            .measure(StorageTab.Saves, listOf(locked, save)).measure(StorageTab.Apps, listOf(app)))
+    }
+
+    @Test fun tiesAreStableAndTheFocusFollowsAnIdThroughMeasurement() {
+        val page = model.storage!!
+        assertEquals(listOf(game.id, only.id), page.rows.map { it.id })
+        val updated = page.measure(StorageTab.Games, listOf(only, game.copy(sizeBytes = 10)))
+        assertEquals("game", updated.focus)
+        assertEquals("only", updated.rows.first().id)
+        val tied = storageSort(listOf(game.copy(sizeBytes = 1), only.copy(sizeBytes = 1)))
+        assertEquals(listOf("game", "only"), tied.map { it.id })
+        assertEquals("only", updated.measure(StorageTab.Games, listOf(only)).focus)
+    }
+
+    @Test fun basketAndBackAreScopedToTheirTab() {
+        val games = press(model, Meaning.Options).first
+        assertEquals(setOf("game"), games.storage!!.checked)
+        assertEquals("Clear checks", storageHints(games.storage!!, games.faceMap).single { it.key == PromptKey.FaceY }.label)
+        val saves = press(games, Meaning.LetterForward).first
+        assertEquals(StorageTab.Saves, saves.storage!!.tab)
+        assertEquals(emptySet<String>(), saves.storage!!.checked)
+        assertEquals(Effect.DeleteStorage(setOf("save")), press(saves, Meaning.ActivateBottom).second)
+        val selection = press(saves, Meaning.Activate).first
+        val cleared = press(selection, Meaning.Back).first
+        assertTrue(cleared.storage!!.checked.isEmpty())
+        assertEquals(setOf("game"), press(cleared, Meaning.MoveLeft).first.storage!!.checked)
+        assertNull(press(cleared, Meaning.Back).first.storage)
+    }
+
+    @Test fun anOnlyCopyRequiresAnIndividualCheckAndTheBasketNamesTheCost() {
+        val checked = press(press(press(model, Meaning.Options).first, Meaning.MoveDown).first, Meaning.Activate).first.storage!!
+        assertEquals("2 to delete · 21.3 GB · 1 is the only copy", storageBasket(checked).summary)
+        assertEquals(listOf(StorageCopy.rommGame, "1 has no other copy and is removed for good."), storageBasket(checked).costs.map { it.second })
+        assertTrue(storageHints(checked, model.faceMap).any { it.label == "Hold to delete 2 · 21.3 GB" })
+        assertEquals(emptySet<String>(), press(model.copy(storage = checked), Meaning.Options).first.storage!!.checked)
+    }
+
+    @Test fun lockedSavesAndAppInfoHaveTheirOwnActions() {
+        val saves = model.copy(storage = model.storage!!.selectTab(StorageTab.Saves).copy(focus = "locked"))
+        val (same, effect) = press(saves, Meaning.Activate)
+        assertEquals(StorageCopy.sharedCard, same.storage!!.message)
+        assertEquals(Effect.OpenSaves("locked"), effect)
+        assertNull(press(saves, Meaning.ActivateBottom).second)
+        val apps = model.copy(storage = model.storage!!.selectTab(StorageTab.Apps))
+        assertEquals(Effect.StorageAppInfo("app.example"), press(apps, Meaning.Activate).second)
+        assertNull(press(apps, Meaning.ActivateBottom).second)
+        assertEquals(Effect.StorageUsageAccess, press(apps.copy(storage = apps.storage!!.copy(usageAccessMissing = true)), Meaning.Activate).second)
+    }
+
+    @Test fun capacityAccountsForVolumeAndPreviewsOnlyThisTabsChecks() {
+        val page = model.storage!!.check(setOf("game", "only")).copy(capacity = mapOf(
+            StorageVolume.Internal to StorageCapacity(942_000_000_000, 857_000_000_000),
+            StorageVolume.SdCard to StorageCapacity(128_000_000_000, 120_000_000_000),
+        ))
+        val (internal, card) = storageSegments(page)
+        assertEquals("857 GB free → 878 GB", internal.label)
+        assertEquals("SD card · 120 GB free of 128 GB", card.label)
+        assertEquals(StorageSegment(StorageSegmentKind.Games, 21_300_000_000, 21_300_000_000), internal.segments.first())
+        assertEquals(942_000_000_000, internal.segments.sumOf { it.bytes })
+        assertEquals(0L, storageSegments(page.selectTab(StorageTab.Saves)).first().previewBytes)
+        assertEquals("857 GB free → 871 GB", storageSegments(page.check(emptySet()), holding = true).first().label)
+    }
+
+    @Test fun copyUsesLastPlayedUnlessThereIsAnException() {
+        val today = LocalDate.of(2026, 11, 28)
+        val played = Instant.parse("2026-03-01T01:00:00Z").toEpochMilli()
+        assertEquals(listOf("Played in March"), game.copy(lastPlayedMillis = played).subline(today, ZoneOffset.UTC))
+        assertEquals(listOf("Only copy"), only.copy(lastPlayedMillis = played).subline(today, ZoneOffset.UTC))
+        assertEquals("—", app.copy(sizeKnown = false).sizeLabel)
+        assertTrue(StorageCapacity(1_000_000_000_000, 9_999_999_999).attention)
+        assertFalse(StorageCapacity(1_000_000_000_000, 10_000_000_000).attention)
+    }
+
+    @Test fun settingsKeepsItsStorageRowAndMovesToTheUnoccupiedScreen() {
+        val root = PickerModel(count = 0, rowsPerPage = 1).openSettings(HostScreen.Top, SettingsCategory.Screens)
+        val row = settingsRows(SettingsCategory.Screens, root).indexOf(Row.Storage)
+        val settings = root.settings!!.copy(onRows = true, row = row)
+        val opened = press(root.copy(settings = settings), Meaning.Activate).first.onShownScreens { it == HostScreen.Bottom }
+        assertEquals(HostScreen.Bottom, opened.storage!!.screen)
+        assertEquals(settings, opened.storage!!.settings)
+        assertEquals(settings, press(opened, Meaning.Back).first.settings)
+    }
+
+    private fun press(model: PickerModel, meaning: Meaning) = reduce(model, meaning)
+    private fun item(id: String, kind: StorageKind, bytes: Long, status: StorageStatus?, cost: StorageCost) =
+        StorageItem(id, kind, id, bytes, StorageVolume.Internal, StorageArt.Game(id), status = status, cost = cost)
+}

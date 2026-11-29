@@ -976,6 +976,32 @@ internal class PlayerSaves(
         return (readSave(uri, limit) ?: return null) to uri
     }
 
+    /** The same payload a receipt hashes, with the exact documents that contributed bytes. */
+    internal fun storageWorking(spot: SaveSpot, limit: Long): Pair<String, Set<String>>? {
+        if (spot.folders.isEmpty() && spot.search == null) {
+            val (bytes, uri) = readSpot(spot, strict = true, limit = limit) ?: return null
+            return md5Hex(bytes) to setOf(uri ?: return null)
+        }
+        val held = readFolders(spot, strict = true, limit = limit)
+        if (held == Held.Unreadable) throw SaveNotPlaced()
+        val save = (held as? Held.Found)?.save ?: return null
+        val names = save.entries.filterValues { it != null }.keys
+        if (names.isEmpty()) return null
+        return md5Hex(saveZip(save.entries)) to names.mapTo(LinkedHashSet()) { save.uris.getValue(it) }
+    }
+
+    internal fun storagePlacementPending(game: Game, player: Player, spot: SaveSpot): Boolean {
+        val key = key(game.backendId, game, player, spot)
+        return marks.mark(pendingKey(key)) != null || marks.mark(tornKey(key)) != null
+    }
+
+    internal fun noteStorageRemoved(game: Game, player: Player, spot: SaveSpot) {
+        val key = key(game.backendId, game, player, spot)
+        marks.clearMark(key)
+        marks.clearMark(pendingKey(key))
+        marks.clearMark(tornKey(key))
+    }
+
     private fun readSave(uri: String, limit: Long): ByteArray? =
         if (limit == Long.MAX_VALUE) docs.read(uri) else docs.readBounded(uri, minOf(limit, Int.MAX_VALUE.toLong()).toInt())
 

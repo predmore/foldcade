@@ -51,6 +51,7 @@ internal class MoonlightStreams(
     private val refreshShelf: suspend (reportedHost: String?) -> Unit,
     /** The computer [hostKey]'s box art may be found now, or is gone: ask again. Main thread. */
     private val refreshArt: (hostKey: String) -> Unit,
+    private val artWork: StorageArtWork = StorageArtWork(),
 ) {
     @Volatile
     private var identity: GameStreamIdentity? = null
@@ -179,7 +180,7 @@ internal class MoonlightStreams(
                 store.setListedStreamApps(rest)
                 library()?.replaceListed(rest)
                 listedOnce.remove(key)
-                File(artDir, key).deleteRecursively()
+                artWork.read { File(artDir, key).deleteRecursively() }
             }
             hosts.forget(key)
             withContext(Dispatchers.Main.immediate) { refreshArt(key) }
@@ -191,7 +192,9 @@ internal class MoonlightStreams(
      * Where [app]'s box art is: Moonlight's poster when it has one, else this
      * device's copy of the host's, fetched once from a paired computer. Off the main thread.
      */
-    suspend fun poster(app: MoonlightApp): Poster {
+    suspend fun poster(app: MoonlightApp): Poster = artWork.read { fetchPoster(app) }
+
+    private suspend fun fetchPoster(app: MoonlightApp): Poster {
         moonlightPosterUri(app.hostUuid, app.appId).takeIf { moonlightPosterExists(context, it) }?.let { return Poster.At(it) }
         val key = app.hostUuid.lowercase(Locale.ROOT)
         val file = File(File(artDir, key), "${app.appId}.png")

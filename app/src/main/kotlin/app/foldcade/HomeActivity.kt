@@ -60,6 +60,8 @@ import app.foldcade.api.plugin.SaveFolderPart
 import app.foldcade.api.plugin.SaveFolderSearch
 import app.foldcade.api.plugin.StartDisplay
 import app.foldcade.artwork.SteamGridDb
+import app.foldcade.language.StorageCopy
+import app.foldcade.language.StorageTab
 import app.foldcade.language.settingsActivityScreen
 import app.foldcade.language.MotionSpeed
 import app.foldcade.language.AboutCopy
@@ -499,7 +501,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     override fun homeKeys(): HomeKeys = foldcade.shell.homeKeys()
 
-    override fun rowsTakeVerticalKeys(): Boolean = foldcade.shell.model.connectOpen || foldcade.shell.model.savePicker != null
+    override fun rowsTakeVerticalKeys(): Boolean = foldcade.shell.model.connectOpen || foldcade.shell.model.savePicker != null || foldcade.shell.model.storage != null
 
     override fun onMeaning(meaning: app.foldcade.language.Meaning) = onMeaningRepeated(meaning, 0)
 
@@ -544,7 +546,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     /** The command center on this screen, or the grid opened from it, takes the key first. Set up saves covers it and keeps its keys. */
     private fun commandCenterKey(meaning: app.foldcade.language.Meaning): Boolean {
-        if (foldcade.shell.model.saveSetup != null) return false
+        if (foldcade.shell.model.saveSetup != null || foldcade.shell.model.storage != null) return false
         val panel = displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop) ?: return false
         // A page or dialog that moved onto this screen covers the command center and keeps its keys
         // (see FoldcadeApp's browse for displaced pages): B must close a dialog that has no Not now.
@@ -604,6 +606,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is Effect.SetBottomBrightness -> foldcade.deviceControl.setBottomBrightness(app.foldcade.language.bottomBrightnessLevel(effect.position))
             is Effect.CheckDevice -> foldcade.deviceControl.check()
             is Effect.RemoveDownload -> removeDownload(effect.gameId)
+            is Effect.DeleteStorage -> foldcade.storageHub.delete(effect.ids)
+            is Effect.StorageAppInfo -> {
+                val panel = displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop)
+                foldcade.store.handoffAndroidSetting(panel) { openAndroidSetting(AndroidSetting.AppInfo, effect.packageName) }
+            }
+            Effect.StorageUsageAccess -> startFirst(listOf(UsageAccess(this).settingsIntent()))
             is Effect.RestartGame -> askRestart(effect.gameId)
             is Effect.CloseGame -> askCloseGame(effect.gameId)
             is Effect.MoveGame -> moveGame(effect.gameId)
@@ -936,6 +944,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         applySaveConflictPreview(intent)
         applyShelfPreview(intent)
         applySettingsPreview(intent)
+        applyStoragePreview(intent)
         applyIslandPreview(intent)
         if (launchesCompanion) {
             val manager = getSystemService(DisplayManager::class.java)
@@ -986,6 +995,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     override fun onResume() {
         perfMark("resume ${javaClass.simpleName}")
         super.onResume()
+        foldcade.storageHub.refreshCapacity()
+        foldcade.storageHub.refresh()
         val reopened = reopenedFromIntent
         reopenedFromIntent = false
         if (initialHomeRecallPending) {
@@ -1175,8 +1186,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         applySaveConflictPreview(intent)
         applyShelfPreview(intent)
         applySettingsPreview(intent)
+        applyStoragePreview(intent)
         // Home relaunches this activity before a debug capture intent arrives.
         applyIslandPreview(intent, replace = true)
+    }
+
+    private fun applyStoragePreview(intent: Intent) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        val tab = intent.getStringExtra("foldcade.storage") ?: return
+        StorageTab.entries.firstOrNull { it.name.equals(tab, ignoreCase = true) }?.let(foldcade.shell::openStoragePage)
     }
 
     private fun applyDialogPreview(intent: Intent) {
@@ -1997,9 +2015,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             throw cancelled
         } catch (fatal: VirtualMachineError) {
             throw fatal
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
             withContext(Dispatchers.Main.immediate) {
-                if (launchCurrent(generation)) showDownloadFailed(title)
+                if (launchCurrent(generation)) showDownloadFailed(title, noSpace(failure))
             }
             return
         } finally {
@@ -2545,33 +2563,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * launch until the copy is gone.
      */
     private fun removeDownload(gameId: String?) {
-        if (foldcade.launchWork.active) return
         val game = foldcade.shell.downloadFor(gameId) ?: return
-        val libraryId = game.backendId
-        val homeId = homeGameId(libraryId, game.remoteKey)
-        if (foldcade.store.session.runs(homeId) || foldcade.store.session.runs(foldcade.shell.tileOf(homeId))) return
-        // A game still open in its player behind Home is reading that copy too.
-        if (foldcade.shell.isRunning(homeId)) return
-        if (!foldcade.shell.beginRemove(libraryId, game.remoteKey)) return
         foldcade.scope.launch {
-            var removed = false
-            try {
-                foldcade.plugins.removeLocal(libraryId, game)
-                removed = true
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (fatal: VirtualMachineError) {
-                throw fatal
-            } catch (_: Exception) {
-                Unit
-            } finally {
-                // In one step, so a press in between never launches a copy that is gone.
-                withContext(NonCancellable + Dispatchers.Main.immediate) {
-                    if (removed) foldcade.shell.noteOffDevice(libraryId, game.remoteKey)
-                    foldcade.shell.endRemove(libraryId, game.remoteKey)
-                }
+            if (foldcade.removeDownloadCopy(game) == DownloadRemoval.Refused()) {
+                withContext(Dispatchers.Main.immediate) { showDeleteFailed(game.label) }
             }
-            if (!removed) withContext(Dispatchers.Main.immediate) { showDeleteFailed(game.label) }
         }
     }
 
@@ -2589,15 +2585,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         )
     }
 
-    private fun showDownloadFailed(title: String) {
+    private fun showDownloadFailed(title: String, noSpace: Boolean = false) {
         foldcade.shell.showDialog(
             DialogState(
                 kind = DialogKind.Ok,
                 title = "${Copy.downloadFailed} $title",
-                body = Copy.downloadFailedBody,
-                buttons = listOf(DialogButton.Ok),
+                body = if (noSpace) StorageCopy.noSpace else Copy.downloadFailedBody,
+                buttons = if (noSpace) listOf(DialogButton.Storage, DialogButton.Ok) else listOf(DialogButton.Ok),
                 index = 0,
-                safeIndex = 0,
+                safeIndex = if (noSpace) 1 else 0,
                 screen = hostScreen(),
             ),
         )
@@ -3207,6 +3203,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             DialogKind.Ok -> {
                 cancelLaunches()
                 if (effect.button == DialogButton.Wifi) dispatch(Effect.OpenAndroidSetting(AndroidSetting.Wifi))
+                if (effect.button == DialogButton.Storage) foldcade.shell.openStoragePage(StorageTab.Games)
             }
             DialogKind.ReLogin -> if (effect.button == DialogButton.SignInRomm) {
                 foldcade.shell.openRommRecovery()

@@ -101,6 +101,8 @@ import app.foldcade.language.brightnessLevel
 import app.foldcade.language.BackgroundMotion
 import app.foldcade.language.Motion
 import app.foldcade.language.Copy
+import app.foldcade.language.StorageCopy
+import app.foldcade.plugins.romm.removeRommStorageDownload
 import app.foldcade.language.EmptyGrid
 import app.foldcade.language.RomFolderOffer
 import app.foldcade.language.GridKind
@@ -350,11 +352,16 @@ class FoldcadeApp : Application() {
         val http = PublicArtHttp(publicArt)
         val sources = listOf(
             SteamStoreArt(http),
-            LibretroThumbnails(http, File(cacheDir, "art/libretro")),
+            lockedStorageArt(LibretroThumbnails(http, File(cacheDir, "art/libretro"))),
             rommCoverArt,
             steamGridDb,
         )
         ArtFinder({ sources }, ArtIndex(File(filesDir, "art/index.tsv"))) { shell.model.artwork }
+    }
+
+    private fun lockedStorageArt(source: app.foldcade.artwork.ArtSource) = object : app.foldcade.artwork.ArtSource by source {
+        override suspend fun find(query: app.foldcade.artwork.ArtQuery) = storageArtWork.read { source.find(query) }
+        override suspend fun scene(query: app.foldcade.artwork.ArtQuery) = storageArtWork.read { source.scene(query) }
     }
 
     private val artBytes: ArtBytes by lazy { ArtBytes(File(cacheDir, "art/images"), PublicArtHttp(publicArt)) }
@@ -381,14 +388,16 @@ class FoldcadeApp : Application() {
             .components {
                 add(
                     CoverFetcher.Factory { uri ->
-                        when {
-                            isMoonlightPosterUri(uri) -> readMoonlightPoster(this@FoldcadeApp, uri)
-                            moonlightStreams.isHostArt(uri) -> readHostArt(uri)
-                            uri.startsWith("content://") -> readLibraryArtwork(contentResolver, uri,
-                                libraryTrees(), localMedia?.index()?.artworkUris.orEmpty())
-                            !publicArt.allows(uri) -> romm.load(uri)
-                            shell.model.artwork -> artBytes.load(uri)
-                            else -> null
+                        storageArtWork.read {
+                            when {
+                                isMoonlightPosterUri(uri) -> readMoonlightPoster(this@FoldcadeApp, uri)
+                                moonlightStreams.isHostArt(uri) -> readHostArt(uri)
+                                uri.startsWith("content://") -> readLibraryArtwork(contentResolver, uri,
+                                    libraryTrees(), localMedia?.index()?.artworkUris.orEmpty())
+                                !publicArt.allows(uri) -> romm.load(uri)
+                                shell.model.artwork -> artBytes.load(uri)
+                                else -> null
+                            }
                         }
                     },
                     CoverImage::class,
@@ -714,6 +723,82 @@ class FoldcadeApp : Application() {
      */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Both displays cancel the same pending launch, including its network transfer. */
+    internal val storageHub by lazy { StorageHub(this) }
+    internal val storageArtWork = StorageArtWork()
+
+    internal fun storageRommRoots(): List<Path> =
+        listOfNotNull(rommPrivateRoot(), rommSharedRoot()).flatMap { directories(it.resolve("servers")) }
+
+    internal fun storageArtRoots(): List<Path> =
+        listOf(File(cacheDir, "art").toPath(), File(cacheDir, "moonlight/art").toPath()) +
+            directories(rommPrivateRoot().resolve("servers")).map { it.resolve("artwork") }
+
+    internal fun storageCoreRoot(): Path? = externalMediaDirs.firstOrNull()?.toPath()?.resolve("retroarch-cores")
+
+    /** Both the tile's Remove download and Storage reserve the copy before changing disk. */
+    internal suspend fun removeDownloadCopy(
+        game: Game,
+        checked: app.foldcade.plugins.romm.RommStorageDownload? = null,
+    ): DownloadRemoval {
+        val libraryId = game.backendId
+        val id = homeGameId(libraryId, game.remoteKey)
+        val busy = withContext(Dispatchers.Main.immediate) {
+            val denied = shell.storageGameLock(id)
+            when {
+                denied != null -> denied
+                launchWork.active || launchWork.waitingToLight -> app.foldcade.language.StorageStatus.InUse
+                !shell.beginRemove(libraryId, game.remoteKey) -> app.foldcade.language.StorageStatus.InUse
+                else -> null
+            }
+        }
+        if (busy != null) return DownloadRemoval.Refused(busy)
+        var removed = false
+        return try {
+            if (checked == null) plugins.removeLocal(libraryId, game)
+            else {
+                val library = plugins.library(libraryId) ?: return DownloadRemoval.Refused()
+                library.removeRommStorageDownload(checked)
+            }
+            removed = true
+            DownloadRemoval.Removed
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            DownloadRemoval.Refused()
+        } finally {
+            withContext(NonCancellable + Dispatchers.Main.immediate) {
+                if (removed) shell.noteOffDevice(libraryId, game.remoteKey)
+                shell.endRemove(libraryId, game.remoteKey)
+            }
+        }
+    }
+
+    internal suspend fun removeStorageLocal(
+        backend: LocalFolderBackend, game: Game, keys: List<String>, expected: List<StorageDocument>,
+    ): StorageRemoval = folderRead.withLock {
+        val id = homeGameId(game.backendId, game.remoteKey)
+        val reserved = withContext(Dispatchers.Main.immediate) {
+            !launchWork.active && !launchWork.waitingToLight && shell.storageGameLock(id) == null &&
+                shell.beginRemove(game.backendId, game.remoteKey)
+        }
+        if (!reserved) return@withLock StorageRemoval.Refused(StorageCopy.inUse)
+        try {
+            val files = StorageFiles(this)
+            val documents = expected.associateBy { it.uri }
+            val removed = backend.removeFiles(game, keys,
+                canDelete = { key -> files.document(key)?.takeIf { it.canDelete } == documents[key] && key in documents },
+                delete = { key -> storageRead { files.deleteDocument(documents.getValue(key)) } == true })
+            val bytes = removed.sumOf { documents.getValue(it).size ?: 0L }
+            if (removed.size == keys.size) StorageRemoval.Removed(bytes) else StorageRemoval.Refused(StorageCopy.deleteFailed, bytes)
+        } finally {
+            withContext(NonCancellable + Dispatchers.Main.immediate) { shell.endRemove(game.backendId, game.remoteKey) }
+        }
+    }
+
+    internal suspend fun refreshStorageFolders() {
+        withContext(Dispatchers.Main.immediate) { refreshFolderQuietly(force = true) }.join()
+    }
+
     internal val launchWork = LaunchWork()
 
     /** Battery, network, Bluetooth, and the clock. Both screens show the same reading. */
@@ -849,6 +934,7 @@ class FoldcadeApp : Application() {
             library = { plugins.library(MoonlightLibrary.ID) as? MoonlightLibrary },
             refreshShelf = ::putMoonlightOnShelf,
             refreshArt = ::refreshMoonlightArt,
+            artWork = storageArtWork,
         )
     }
     private val credentialGate = Mutex()
@@ -1206,6 +1292,8 @@ class FoldcadeApp : Application() {
         plays.onStarted = { tile -> keepPlayArt(tile, again = true) }
         shell.playSources = ::playSources
         shell.startPlayVisit = ::startPlayVisit
+        shell.onStorageShown = storageHub::visible
+        storageHub.refreshCapacity()
         shell.playTimeOf = ::playTimeOf
         shell.playFoundFor = ::playFoundFor
         shell.anyPlay = plays::hasPlay
@@ -2529,7 +2617,7 @@ class FoldcadeApp : Application() {
     }
 
     /** Tiles of the computer [hostKey] ask for their art again. Main thread. */
-    private fun refreshMoonlightArt(hostKey: String) {
+    internal fun refreshMoonlightArt(hostKey: String) {
         (plugins.metadata(MoonlightArt.ID) as? MoonlightArt)?.forgetHost(hostKey)
         covers.forget(MoonlightLibrary.ID) { it.startsWith("$hostKey|") }
         artRevision++

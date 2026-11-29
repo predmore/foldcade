@@ -233,6 +233,7 @@ fun settingsRows(category: SettingsCategory, model: PickerModel): List<Row> = wh
         // Until Android grants it, so R1 can list notifications.
         if (model.askNoticeAccess) add(Row.NoticeAccess)
         // Setup and play history, to a file and back.
+        add(Row.Storage)
         add(Row.Backup)
         add(Row.AndroidSettings)
     }
@@ -757,6 +758,7 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
     Row.AddFolder, Row.AddRomm, Row.SetAsHome, Row.DefaultHomeApp, Row.AndroidSettings, Row.Licenses, is Row.WhatsNew, is Row.SettingsTile,
     Row.Backup, is Row.PickFolderAgain, Row.Systems, is Row.EditRomm, Row.SignInRomm,
     -> RowControl.Opens
+    Row.Storage -> value?.let { RowControl.Value(it, attention = model.storageInternal?.attention == true, opens = true) } ?: RowControl.Opens
     Row.SaveSetup -> value?.let { RowControl.Value(it, attention = true, opens = true) } ?: RowControl.Opens
     // An emulator's own rows each open something: a state, the check once it is as it should be,
     // and the way-in mark, so the one row on the page says what A does.

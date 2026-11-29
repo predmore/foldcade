@@ -185,6 +185,7 @@ enum class DialogButton {
     ContinueGrant,
     Allow,
     Ok,
+    Storage,
     CloseIt,
     ContinueFix,
     ForgetKey,
@@ -251,6 +252,7 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.ContinueGrant -> Copy.continueGrant
     DialogButton.Allow -> Copy.allowUsage
     DialogButton.Ok -> Copy.ok
+    DialogButton.Storage -> StorageCopy.title
     DialogButton.CloseIt -> Copy.closeIt
     DialogButton.ContinueFix -> Copy.continueGrant
     DialogButton.ForgetKey -> Copy.forgetKey
@@ -932,6 +934,8 @@ sealed interface Row {
     data object FindGames : Row
 
     /** Opens Set up saves, which walks every emulator's remaining step. */
+    data object Storage : Row
+    data class StorageDelete(val ids: Set<String>) : Row
     data object SaveSetup : Row
     /** Settings › System › Layout: which screen has the grid, which the hero, or the grid alone on top. */
     data object ScreenLayout : Row
@@ -1736,6 +1740,8 @@ fun rowText(row: Row, model: PickerModel): RowText = when (row) {
     Row.FindSaves -> RowText(SettingsCopy.findSaves, if (model.allFilesGranted) SettingsCopy.accessAllowed else SettingsCopy.accessAsk)
     Row.FindGames -> RowText(FoundFolderCopy.autoFindGames, if (model.allFilesGranted) SettingsCopy.accessAllowed else SettingsCopy.accessAsk)
     // How many emulators still wait, in the attention colour, until every one syncs.
+    is Row.StorageDelete -> RowText(StorageCopy.hold(0, 0))
+    Row.Storage -> RowText(StorageCopy.title, model.storageInternal?.let { StorageCopy.free(it.freeBytes) })
     Row.SaveSetup -> RowText(SaveSetupCopy.title, savesDue(model).size.takeIf { it > 0 }?.let(SaveSetupCopy::toGo)
         ?: model.savesOnlyHere.takeIf { it > 0 }?.let(SaveSetupCopy::onlyOnThisDevice))
     Row.ScreenLayout -> RowText(ScreenCopy.layout, layoutLabel(model.layout))
@@ -1934,6 +1940,9 @@ fun displayOrder(model: PickerModel): List<Int> {
 }
 
 sealed interface Effect {
+    data class DeleteStorage(val ids: Set<String>) : Effect
+    data class StorageAppInfo(val packageName: String) : Effect
+    data object StorageUsageAccess : Effect
     data class OpenSaves(val gameId: String) : Effect
     data class LoadSavePicker(val target: SavePickerTarget) : Effect
     data class FixSavePicker(val target: SavePickerTarget) : Effect
@@ -2331,6 +2340,8 @@ data class PickerModel(
     val savePicker: SavePickerState? = null,
     /** Set up saves. Null while it is closed. */
     val saveSetup: SaveSetupPage? = null,
+    val storage: StoragePage? = null,
+    val storageInternal: StorageCapacity? = null,
     val saveFix: SaveFixPage? = null,
     val saveIncidents: List<SaveIncident> = emptyList(),
     /** Played games whose saves stay on this device with no way to RomM from here ([savesOnlyHere]). */
@@ -2418,6 +2429,7 @@ fun reduce(
         val (next, effect) = applySavePicker(it, meaning)
         return coerced.copy(savePicker = next) to effect
     }
+    coerced.storage?.let { return applyStorage(coerced, it, meaning, repeatCount) }
     val conflict = coerced.saveConflict
     if (conflict != null) {
         if (meaning == Meaning.LeftPanel || meaning == Meaning.RightPanel) return coerced to null
@@ -3159,6 +3171,7 @@ private fun applySettings(
             if (row is Row.SettingsTile) return model.copy(settings = current.copy(inner = row.page, row = 0)) to pluginPageCheck(row.page, model)
             if (row is Row.RommConnection) return model.copy(settings = current.copy(inner = SettingsInner.Romm, row = 0)) to null
             // Back from Set up saves returns to this row.
+            if (row == Row.Storage) return model.openStorage(settings = current) to null
             if (row == Row.SaveSetup) return model.openSaveSetup(current.screen, settings = current) to null
             // Rows act through the menu path. A stand-in panel tells "stays open" from "leaves".
             val standIn = SidePanel(Side.Left, current.screen, PanelLevel.Root, rowIndex, current.grid)
@@ -3235,6 +3248,8 @@ private fun activateRow(
         // Android adds Undo from the current before-copy; leave presentation to that effect.
         Row.Backup -> model to Effect.OpenBackup
         Row.FindSaves, Row.FindGames -> model to Effect.OpenAllFilesAccess
+        Row.Storage -> model.openStorage(settings = null) to null
+        is Row.StorageDelete -> model to null
         Row.SaveSetup -> model.openSaveSetup(panel.screen, grid = panel.grid) to null
         Row.PlayActivity -> model.copy(
             panel = null,

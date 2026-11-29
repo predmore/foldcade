@@ -1,0 +1,253 @@
+package app.foldcade
+
+import app.foldcade.api.plugin.Game
+import app.foldcade.api.plugin.LaunchTarget
+import app.foldcade.api.plugin.Player
+import app.foldcade.language.OffDeviceFact
+import app.foldcade.language.RepairState
+import app.foldcade.language.SaveStatus
+import app.foldcade.language.StorageArt
+import app.foldcade.language.StorageCopy
+import app.foldcade.language.StorageCost
+import app.foldcade.language.StorageItem
+import app.foldcade.language.StorageKind
+import app.foldcade.language.StorageStatus
+import app.foldcade.language.StorageVolume
+import app.foldcade.language.androidHomeId
+import app.foldcade.language.homeGameId
+import app.foldcade.localfolder.LocalFolderBackend
+import app.foldcade.plugins.armsx2.ArmsX2Player
+import app.foldcade.plugins.dolphin.DolphinPlayer
+import app.foldcade.plugins.duckstation.DuckStationPlayer
+import app.foldcade.plugins.explus.ExPlusPlayer
+import app.foldcade.plugins.ppsspp.PpssppPlayer
+import app.foldcade.plugins.melonds.MelonDsPlayer
+import app.foldcade.plugins.retroarch.RetroArchPlayer
+import app.foldcade.plugins.romm.RommPlugins
+import app.foldcade.plugins.romm.RommStorageSlot
+import app.foldcade.plugins.romm.cachedRommSaveTarget
+import app.foldcade.plugins.romm.removeRommStorageSaves
+import app.foldcade.plugins.romm.rommStorageSaveSlots
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** A receipt for one working file is never proof for the other held slots. */
+internal fun storageSaveRefusal(
+    health: SaveStatus,
+    busy: StorageStatus?,
+    pending: Boolean,
+    slots: List<RommStorageSlot>,
+    working: Map<String, String>,
+): StorageStatus? = busy ?: StorageStatus.NotOnRommYet.takeUnless {
+    health is SaveStatus.Protected && !pending && slots.isNotEmpty() && slots.all { it.onRomm } &&
+        slots.associate { it.slot to it.hash } == working &&
+        readSaveReceipt(slots.associate { it.slot to null }, slots.associate { it.slot to it.hash }, working) is OffDeviceFact.OnRomm
+}
+
+internal class StorageSaves(private val app: FoldcadeApp, private val files: StorageFiles) {
+    private val shell get() = app.shell
+
+    private data class Subject(
+        val route: GameRoute, val player: Player?, val health: SaveStatus, val platform: String,
+        val lastPlayed: Long?, val busy: StorageStatus?,
+    )
+
+    private data class Working(val spot: SaveSpot, val hash: String, val documents: List<StorageDocument>)
+
+    suspend fun scan(report: suspend (List<StorageTarget>, Boolean) -> Unit) {
+        val (subjects, measuredCatalog) = withContext(Dispatchers.Main.immediate) {
+            shell.protectionRoutes().map { route ->
+                val player = shell.savePlayer(route)
+                val busy = StorageStatus.Playing.takeIf { shell.isRunning(route.tileId) }
+                    ?: StorageStatus.InUse.takeIf { player != null && playerInUse(player) }
+                Subject(route, player, shell.saveHealthOf(route.tileId), shell.storagePlatform(route.play), shell.storageLastPlayed(route.tileId), busy)
+            } to shell.storageGames()
+        }
+        val origin = RommPlugins.wiring?.origin
+        val queued = app.playerSaves.queuedCopies()
+        val rows = mutableListOf<StorageTarget>()
+        val workingNames = hashMapOf<String, MutableSet<String>>()
+        for (subject in subjects) {
+            currentCoroutineContext().ensureActive()
+            val row = readable { measure(subject, origin, queued, workingNames, measuredCatalog) }
+            if (row != null) rows += row
+            if (row != null && rows.size % 12 == 1) report(rows.map { StorageTarget(it.item.copy(measuring = true)) }, false)
+        }
+        val shared = workingNames.values.filter { it.size > 1 }.flatten().toSet()
+        report(rows.map { row ->
+            if (row.item.id in shared && row.item.deletable) StorageTarget(row.item.copy(status = StorageStatus.UnknownFiles)) else row
+        }, true)
+    }
+
+    private suspend fun measure(
+        subject: Subject,
+        origin: String?,
+        queued: List<StagedSaveCopy>,
+        names: MutableMap<String, MutableSet<String>>,
+        measuredCatalog: List<Game>,
+    ): StorageTarget? {
+        val route = subject.route
+        val player = subject.player
+        val owners = (listOf(route.saves) + route.servers).distinct()
+        val held = owners.associateWith { owner ->
+            readable { app.plugins.library(owner.backendId)?.rommStorageSaveSlots(owner).orEmpty() }.orEmpty()
+        }
+        val slots = held[route.saves].orEmpty()
+        val spots = player?.let { resolveSpots(route, it, slots.isNotEmpty(), subject.lastPlayed != null) }.orEmpty()
+        val working = spots.mapNotNull { readable { workingFile(it) } }
+        val id = "save:${route.tileId}"
+        for (file in working.flatMap { it.documents }) {
+            val key = storageIdentity(file.uri, app.packageName)
+            names.getOrPut(key) { linkedSetOf() }.add(id)
+        }
+        val shared = player is ArmsX2Player || player is DolphinPlayer || (player is RetroArchPlayer && route.play.platformId in SHARED_CORES)
+        val knownSave = subject.health is SaveStatus.DeviceOnly ||
+            subject.health is SaveStatus.Protected || subject.health is SaveStatus.Waiting || subject.health is SaveStatus.Problem
+        val heldSize = held.values.flatten().sumOf { it.bytes }
+        if (heldSize == 0L && working.isEmpty() && !knownSave && queued.none { copy -> owners.any { it.sameKey(copy.game) } }) return null
+        val volumes = working.flatMap { it.documents }.groupingBy { it.volume }.fold(0L) { bytes, it -> bytes + (it.size ?: 0) }.toMutableMap()
+        if (heldSize > 0) volumes[StorageVolume.Internal] = (volumes[StorageVolume.Internal] ?: 0L) + heldSize
+        val status = subject.busy ?: when {
+            shared -> StorageStatus.SharedCard
+            origin == null || player == null || subject.health !is SaveStatus.Protected ||
+                pending(route, player, queued) || slots.isEmpty() || slots.any { !it.onRomm || it.emulator != player.id } -> StorageStatus.NotOnRommYet
+            !canRestore(route, player, spots, working, held.values.count { it.isNotEmpty() }) -> StorageStatus.UnknownFiles
+            storageSaveRefusal(subject.health, null, false, slots, working.associate { it.spot.slot to it.hash }) != null -> StorageStatus.NotOnRommYet
+            else -> StorageStatus.OnRomm
+        }
+        val item = StorageItem(id, StorageKind.Saves, route.play.label, 0, StorageVolume.Internal,
+            StorageArt.Game(route.tileId), system = subject.platform, lastPlayedMillis = subject.lastPlayed,
+            status = status, cost = StorageCost.Saves).measured(volumes, heldSize > 0 || working.any { it.documents.any { doc -> doc.size != null } })
+        return StorageTarget(item) {
+            remove(route, checkNotNull(player), checkNotNull(origin), working, measuredCatalog)
+        }
+    }
+
+    private suspend fun resolveSpots(route: GameRoute, player: Player, held: Boolean, played: Boolean): List<SaveSpot> {
+        val owner = route.saves
+        val backend = app.plugins.library(owner.backendId)
+        if (player.saveDeclarations(owner).none { it.locationUri != null }) return emptyList()
+        val target = if (route.play.backendId == LocalFolderBackend.ID) {
+            LaunchTarget.ContentUri(route.play.remoteKey)
+        } else if (held || played) {
+            cachedRommSaveTarget(backend, owner)
+        } else null
+        if (target != null) return app.playerSaves.spots(player, owner, target)
+        val name = backend?.fileName(owner) ?: return emptyList()
+        return app.playerSaves.spotsForFileName(player, owner, name)
+    }
+
+    private fun workingFile(spot: SaveSpot): Working? {
+        val (hash, uris) = app.playerSaves.storageWorking(spot, MAX_DELETE_SAVE_BYTES) ?: return null
+        val documents = uris.sorted().mapNotNull { files.document(it, library = false) }
+        return Working(spot, hash, documents).takeIf { documents.size == uris.size }
+    }
+
+    /**
+     * These routes restore the same per-game file or filtered bundle on a fresh
+     * launch. Shared cards and unresolved profile/search formats stay locked.
+     */
+    private fun canRestore(route: GameRoute, player: Player, spots: List<SaveSpot>, working: List<Working>, heldOwners: Int): Boolean {
+        if (player !is MelonDsPlayer && player !is RetroArchPlayer && player !is DuckStationPlayer &&
+            player !is ExPlusPlayer && player !is PpssppPlayer) return false
+        if (route.servers.size != 1 || !route.servers.single().sameKey(route.saves) || heldOwners != 1) return false
+        if (spots.isEmpty() || spots.size != working.size || working.flatMap { it.documents }.any { !it.canDelete || it.size == null }) return false
+        if (spots.any { app.playerSaves.storagePlacementPending(route.saves, player, it) }) return false
+        return player.supportsSaveSync(route.saves) &&
+            player.saveDeclarations(route.saves).map { it.slot }.toSet() == spots.map { it.slot }.toSet()
+    }
+
+    private fun playerInUse(player: Player): Boolean {
+        val holding = app.runningGames.holdingPackages()
+        return player.packageNames.any { pkg ->
+            pkg in holding || pkg == app.externalPlay.packageName || app.store.session.runs(androidHomeId(pkg))
+        }
+    }
+
+    private fun pending(route: GameRoute, player: Player, queued: List<StagedSaveCopy>): Boolean {
+        val games = listOf(route.play, route.saves) + route.servers
+        if (app.saveProtection.incidents().any { incident ->
+                games.any(incident::appliesTo) && (incident.gameIds.isNotEmpty() || incident.playerKey == player.saveFolderId()) &&
+                    (incident.repair != RepairState.Done || incident.recoveryRequired)
+            }) return true
+        if (games.any { app.saveProtection.hasPendingStorageHandover(it) || app.saveProtection.needsBackup(player.saveFolderId(), it) }) return true
+        if (queued.any { copy -> games.any { it.sameKey(copy.game) } }) return true
+        return app.store.pendingSaveReturns().any { record ->
+            val pending = decodeLibraryReturn(record, app.plugins::player)
+            pending == null || games.any { it.sameKey(pending.game) }
+        }
+    }
+
+    private suspend fun remove(
+        route: GameRoute, player: Player, origin: String, expected: List<Working>, measuredCatalog: List<Game>,
+    ): StorageRemoval =
+        app.saveFlow.withLock {
+            val guard = withContext(Dispatchers.Main.immediate) {
+                val current = shell.launchRoute(route.tileId)
+                val health = shell.saveHealthOf(route.tileId)
+                val busy = shell.storageGameLock(route.tileId)
+                val related = (listOf(route.play, route.saves) + route.servers).map { homeGameId(it.backendId, it.remoteKey) }.toSet() + route.tileId
+                when {
+                    busy != null -> return@withContext null to busy
+                    playerInUse(player) -> return@withContext null to StorageStatus.InUse
+                    app.launchWork.active || app.launchWork.waitingToLight -> return@withContext null to StorageStatus.InUse
+                    current != route || shell.storageGames() != measuredCatalog ||
+                        shell.savePlayer(current)?.id != player.id || health !is SaveStatus.Protected -> return@withContext null to StorageStatus.NotOnRommYet
+                }
+                SaveGuard(health, shell.storageSaveEpoch(), related) to null
+            }
+            val (proof, refusal) = guard
+            if (proof == null) return@withLock StorageRemoval.Refused(refusal?.reason ?: StorageCopy.notOnRomm)
+            val owner = route.saves
+            val backend = app.plugins.library(owner.backendId) ?: return@withLock StorageRemoval.Refused(StorageCopy.notOnRomm)
+            val fresh = resolveSpots(route, player, held = true, played = true)
+            val working = fresh.mapNotNull(::workingFile)
+            if (working != expected || !canRestore(route, player, fresh, working, heldOwners = 1)) {
+                return@withLock StorageRemoval.Refused(StorageCopy.unknownFiles)
+            }
+            var reason = StorageCopy.notOnRomm
+            var freed = 0L
+            val total = backend.removeRommStorageSaves(owner, origin, SaveFileLock) { slots ->
+                val busy = StorageStatus.Playing.takeIf { shell.running.any { it in proof.ids } }
+                val live = fresh.mapNotNull(::workingFile)
+                val pending = shell.storageSaveEpoch() != proof.epoch || pending(route, player, app.playerSaves.queuedCopies()) ||
+                    !canRestore(route, player, fresh, live, heldOwners = 1) || live != expected ||
+                    slots.any { it.emulator != player.id }
+                val lock = storageSaveRefusal(proof.health, busy, pending, slots, live.associate { it.spot.slot to it.hash })
+                if (lock != null) {
+                    reason = lock.reason ?: StorageCopy.notOnRomm
+                    return@removeRommStorageSaves null
+                }
+                reason = StorageCopy.deleteFailed
+                for (slot in live) for (file in slot.documents) {
+                    if (storageRead { files.deleteDocument(file, library = false) } != true) return@removeRommStorageSaves null
+                    freed += file.size ?: 0L
+                }
+                live.forEach { app.playerSaves.noteStorageRemoved(owner, player, it.spot) }
+                freed
+            }
+            withContext(Dispatchers.Main.immediate) {
+                if (total != null || freed > 0) shell.setSaveDestination(owner, OffDeviceFact.Unknown)
+            }
+            if (total == null) StorageRemoval.Refused(reason, freed) else StorageRemoval.Removed(total)
+        }
+
+    private data class SaveGuard(val health: SaveStatus.Protected, val epoch: Int, val ids: Set<String>)
+}
+
+private fun Game.sameKey(other: Game): Boolean = backendId == other.backendId && remoteKey == other.remoteKey
+
+private inline fun <T> readable(block: () -> T): T? = try {
+    block()
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    null
+}
+
+private const val MAX_DELETE_SAVE_BYTES = 32L * 1024 * 1024
+private val SHARED_CORES = setOf("playstation", "playstation-2", "gamecube", "wii")

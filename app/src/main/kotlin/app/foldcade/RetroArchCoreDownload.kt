@@ -57,6 +57,12 @@ internal data class PreparedRetroArchCore(val packageName: String, val core: Cor
 /** Missing cores only. Installed cores and the player's core choices are never replaced. */
 internal class RetroArchCoreDownload(private val directory: () -> File) {
     private val mutex = Mutex()
+    val storageBusy: Boolean get() = mutex.isLocked
+
+    fun clearStorage(remove: () -> StorageRemoval): StorageRemoval {
+        if (!mutex.tryLock()) return StorageRemoval.Refused(app.foldcade.language.StorageCopy.inUse)
+        try { return remove() } finally { mutex.unlock() }
+    }
 
     suspend fun prepare(
         packageName: String,

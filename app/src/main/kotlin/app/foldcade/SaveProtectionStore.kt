@@ -124,6 +124,9 @@ internal class SaveProtectionStore(private val directory: Path) {
     @Synchronized fun pendingBackup(key: String, game: Game): Boolean =
         handovers.optJSONObject(key)?.optJSONObject("pending")?.optBoolean(gameKey(game)) == true
 
+    @Synchronized fun hasPendingStorageHandover(game: Game): Boolean =
+        handovers.keys().asSequence().any { pendingBackup(it, game) }
+
     @Synchronized fun needsBackup(key: String, game: Game): Boolean {
         if (pendingBackup(key, game)) return true
         val row = handovers.optJSONObject(key) ?: return false

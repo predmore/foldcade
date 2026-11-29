@@ -337,6 +337,7 @@ fun PanelHost(activity: FoldcadeHomeActivity, displays: Displays) {
         // Settings holds its Remove too.
         model.settings?.screen?.panel(),
         model.playActivity?.screen?.panel(),
+        model.storage?.screen?.panel(),
         session.menuPanel(),
         session.gridPanel(),
     ).firstOrNull { session.draws(it) } ?: Panel.Top
@@ -388,7 +389,7 @@ fun PanelHost(activity: FoldcadeHomeActivity, displays: Displays) {
         snap = heldBlur != null,
     )
     // Set up saves beside an emulator shows that emulator's steps, so it stays at the panel's own brightness.
-    val dimmed = panel != null && app.commandCenter.dimmed(panel) && model.saveSetup == null && model.saveFix == null && model.folderGuide == null
+    val dimmed = panel != null && app.commandCenter.dimmed(panel) && model.saveSetup == null && model.saveFix == null && model.storage == null && model.folderGuide == null
     val dark = panel != null && session.surfaceOn(panel) == Surface.Dark
     // Either panel's level can move while dimmed, and a darker one still wins.
     LaunchedEffect(dimmed, dark, app.brightness.revision) { activity.applyCommandCenterDim(dimmed, dark) }
@@ -442,6 +443,13 @@ fun PanelHost(activity: FoldcadeHomeActivity, displays: Displays) {
             if (blurHere && panel != null && session.surfaceOn(panel) == Surface.Picker) MenuHints(app)
             // The blurred grid takes no taps of its own. A tap on it closes the island over it.
             if (blurHere && model.panel != null) Box(Modifier.fillMaxSize().closesIsland(app))
+            val storage = presence(model.storage, motion.durationIsland, scale)
+            storage.shown?.let { shown ->
+                Box(Modifier.fillMaxSize().rise { storage.progress.value }) {
+                    if (heroHere) StorageTop(shown, model.deleteHold?.row is LanguageRow.StorageDelete, model.deleteProgress)
+                    if (controlsHere && screen != null) StorageBottom(app, shown, session.heroPanel() == null, screen, activity::dispatch)
+                }
+            }
             // Saves rises over both screens as Settings does, and leaves as it was.
             val saves = presence(model.savePicker, motion.durationIsland, scale)
             saves.shown?.let { shown ->

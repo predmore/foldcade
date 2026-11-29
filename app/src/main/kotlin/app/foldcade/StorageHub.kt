@@ -1,0 +1,153 @@
+package app.foldcade
+
+import android.util.Log
+import app.foldcade.language.StorageCopy
+import app.foldcade.language.StorageItem
+import app.foldcade.language.StorageKind
+import app.foldcade.language.StorageStatus
+import app.foldcade.language.StorageTab
+import app.foldcade.language.StorageVolume
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal data class StorageTarget(val item: StorageItem, val remove: suspend () -> StorageRemoval = {
+    StorageRemoval.Refused(item.lockedReason ?: StorageCopy.deleteFailed)
+})
+
+internal sealed interface StorageRemoval {
+    data class Removed(val bytes: Long) : StorageRemoval
+    data class Refused(val reason: String, val bytes: Long = 0) : StorageRemoval
+}
+
+internal data class StorageDeletion(val removed: Set<String>, val failures: Map<String, String>, val bytes: Long) {
+    val message: String get() = listOfNotNull(
+        StorageCopy.freed(bytes).takeIf { bytes > 0 || failures.isEmpty() },
+        failures.values.firstOrNull()?.let { StorageCopy.failed(failures.size, it) },
+    ).joinToString(" · ")
+}
+
+/** A refused row stays in the basket. A failing provider does not stop other rows. */
+internal suspend fun deleteStorageRows(ids: Set<String>, rows: Map<String, StorageTarget>): StorageDeletion {
+    val removed = linkedSetOf<String>()
+    val failures = linkedMapOf<String, String>()
+    var bytes = 0L
+    for (id in ids) {
+        val target = rows[id]
+        val result = if (target?.item?.deletable != true) StorageRemoval.Refused(target?.item?.lockedReason ?: StorageCopy.deleteFailed)
+        else try {
+            target.remove()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            StorageRemoval.Refused(StorageCopy.deleteFailed)
+        }
+        when (result) {
+            is StorageRemoval.Removed -> { removed += id; bytes += result.bytes }
+            is StorageRemoval.Refused -> {
+                val name = target?.item?.name
+                failures[id] = if (name == null) result.reason else StorageCopy.itemFailed(name, result.reason)
+                bytes += result.bytes
+            }
+        }
+    }
+    return StorageDeletion(removed, failures, bytes)
+}
+
+/** Owns one page's measurements. Closing the page cancels reads, never a confirmed delete. */
+internal class StorageHub(private val app: FoldcadeApp) {
+    private var scan: Job? = null
+    private var space: Job? = null
+    private var deletion: Job? = null
+    private val targets = mutableMapOf<StorageTab, List<StorageTarget>>()
+    private var failed = emptySet<String>()
+
+    fun visible(shown: Boolean) {
+        if (shown) refresh() else {
+            scan?.cancel()
+            targets.clear()
+            failed = emptySet()
+        }
+    }
+
+    fun refreshCapacity() {
+        if (space?.isActive == true || app.shell.model.storage != null) return
+        space = app.scope.launch {
+            val capacity = StorageFiles(app).capacity()[StorageVolume.Internal] ?: return@launch
+            withContext(Dispatchers.Main.immediate) { app.shell.noteStorageCapacity(capacity) }
+        }
+    }
+
+    fun refresh() {
+        val page = app.shell.model.storage ?: return
+        if (deletion?.isActive == true || page.deleting) return
+        val previous = scan
+        scan = app.scope.launch {
+            previous?.cancelAndJoin()
+            try {
+                val files = StorageFiles(app)
+                val capacity = files.capacity()
+                val granted = UsageAccess(app).granted()
+                withContext(Dispatchers.Main.immediate) {
+                    app.shell.updateStorage { it.copy(capacity = capacity, usageAccessMissing = !granted) }
+                }
+                app.awaitPlugins()
+                StorageScanner(app, files).scan(page.tab, granted, ::report)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w("Foldcade", "Storage measurement failed", failure)
+                withContext(Dispatchers.Main.immediate) {
+                    app.shell.updateStorage { it.copy(loading = emptySet()) }
+                }
+            }
+        }
+    }
+
+    private suspend fun report(tab: StorageTab, rows: List<StorageTarget>, complete: Boolean) = withContext(Dispatchers.Main.immediate) {
+        val page = app.shell.model.storage ?: return@withContext
+        val present = rows.mapTo(HashSet()) { it.item.id }
+        // A provider can fail after removing part of a game. Preserve that check until the player clears it.
+        val retry = targets[tab].orEmpty().filter { it.item.id in failed && it.item.id in page.checks[tab].orEmpty() && it.item.id !in present }
+            .map { StorageTarget(it.item.copy(status = StorageStatus.UnknownFiles, measuring = false, sizeKnown = false, bytesByVolume = emptyMap())) }
+        val shown = rows + retry
+        targets[tab] = shown
+        app.shell.updateStorage { it.measure(tab, shown.map(StorageTarget::item), complete) }
+    }
+
+    fun delete(ids: Set<String>) {
+        val page = app.shell.model.storage ?: return
+        if (!page.deleting || deletion?.isActive == true || ids.isEmpty()) return
+        val previous = scan
+        val rows = targets[page.tab].orEmpty().associateBy { it.item.id }
+        deletion = app.scope.launch {
+            previous?.cancelAndJoin()
+            withContext(NonCancellable) {
+                val result = deleteStorageRows(ids, rows)
+                if (page.tab == StorageTab.Games && ids.any { rows[it]?.item?.kind == StorageKind.LocalGame }) {
+                    app.refreshStorageFolders()
+                }
+                withContext(Dispatchers.Main.immediate) {
+                    failed = failed - result.removed + result.failures.keys
+                    val remaining = targets[page.tab].orEmpty().filterNot { it.item.id in result.removed }
+                    targets[page.tab] = remaining
+                    app.shell.updateStorage {
+                        val measured = it.measure(page.tab, remaining.map(StorageTarget::item))
+                        measured.check(measured.checked + result.failures.keys).copy(deleting = false, message = result.message)
+                    }
+                    deletion = null
+                    refresh()
+                }
+            }
+        }
+    }
+}
+
+internal sealed interface DownloadRemoval {
+    data object Removed : DownloadRemoval
+    data class Refused(val status: StorageStatus? = null) : DownloadRemoval
+}
