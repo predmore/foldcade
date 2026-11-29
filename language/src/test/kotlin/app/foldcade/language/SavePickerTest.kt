@@ -52,7 +52,7 @@ class SavePickerTest {
         val paused = state.copy(health = health, index = 0).settled()
         assertFalse(paused.statusActs)
         assertEquals(save, paused.focused)
-        assertEquals(listOf(HintKey(PromptKey.FaceA, SavePickerCopy.play)), savePickerHints(paused, FaceMap.standard()))
+        assertEquals(listOf(HintKey(PromptKey.FaceA, SavePickerCopy.playAndSync)), savePickerHints(paused, FaceMap.standard()))
         assertNull(applySavePicker(paused, Meaning.Options).first?.copying)
         val asked = applySavePicker(paused, Meaning.Activate).first!!
         assertEquals(SavePickerChoice.Play(save), asked.confirmation)
@@ -64,6 +64,30 @@ class SavePickerTest {
         assertFalse(empty.setupInCard)
         assertTrue(empty.resumeStorageSyncInCard)
         assertTrue(savePickerHints(empty, FaceMap.standard()).isEmpty())
+    }
+
+    @Test fun aPausedRestoreSaysTheWayBackOnTheFocusedSave() {
+        val health = SaveStatus.NotSyncing(detail = SavePickerCopy.resumeStorageSync, needsRommSaveChoice = true)
+        // Focus starts on the newest RomM save and the chip only reads, so the card and A carry the way back.
+        val paused = state.copy(health = health, index = 0).settled()
+        assertEquals(1, paused.index)
+        assertTrue(paused.showsResumeOnCard)
+        assertEquals(SavePickerCopy.playAndSync, savePickerHints(paused, FaceMap.standard()).first().label)
+        // Not while the page is still loading or can't reach RomM, nor with no RomM saves (the card's own button says it then).
+        assertFalse(paused.copy(loading = true).showsResumeOnCard)
+        assertFalse(paused.copy(error = true).showsResumeOnCard)
+        assertFalse(paused.copy(saves = emptyList(), index = 0).showsResumeOnCard)
+        // An ordinary page keeps Play.
+        assertFalse(state.showsResumeOnCard)
+        assertEquals(SavePickerCopy.play, savePickerHints(state, FaceMap.standard()).first().label)
+        // After a failed placement the chip acts again and is where focus starts: Sync this device's save stays reachable,
+        // and the RomM saves under it still say Play and sync.
+        val failed = paused.copy(storagePickFailed = true, index = 0).settled()
+        assertEquals(0, failed.index)
+        assertEquals(listOf(HintKey(PromptKey.FaceA, "Sync this device’s save")), savePickerHints(failed, FaceMap.standard()))
+        val below = applySavePicker(failed, Meaning.MoveDown).first!!
+        assertTrue(below.showsResumeOnCard)
+        assertEquals(SavePickerCopy.playAndSync, savePickerHints(below, FaceMap.standard()).first().label)
     }
 
     @Test fun noPlaceableSaveOffersOneConfirmedWayToSyncThisDevicesSave() {

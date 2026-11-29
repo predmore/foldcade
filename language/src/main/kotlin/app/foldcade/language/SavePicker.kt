@@ -67,6 +67,12 @@ data class SavePickerState(
     val resumeStorageSyncInCard: Boolean get() = canResumeStorageSync && (saves.isEmpty() || !onRomm)
 
     /**
+     * Sync paused after a Storage restore, with RomM saves to choose from: focus starts on the newest of them and
+     * the chip only reads, so the way back is said on the focused save's card, whichever row has focus.
+     */
+    val showsResumeOnCard: Boolean get() = needsRommSaveChoice && onRomm && saves.isNotEmpty() && !loading && !error
+
+    /**
      * The status chip takes focus only while A does something there: setting up, or
      * syncing held progress. Otherwise the newest save is where the page starts, and
      * the chip is only read.
@@ -200,6 +206,8 @@ object SavePickerCopy {
     const val working = "Keeping your saves…"
     /** A's word on a save and on the confirmation's button. */
     const val play = "Play"
+    /** A on a RomM save while sync is paused after a Storage restore: playing it is what resumes sync. */
+    const val playAndSync = "Play and sync"
     /** Y's word on a save, and the page's title while a slot is chosen. */
     const val copy = "Copy"
     const val copyTo = "Copy to"
@@ -494,7 +502,8 @@ fun savePickerHints(state: SavePickerState, faces: FaceMap): List<HintKey> {
     // The card's own button carries A: Wi-Fi or Try again, or Set up saves.
     if (state.error || state.setupInCard || state.routeInCard || state.resumeStorageSyncInCard) return emptyList()
     if (state.copying != null) return if (state.destinations().isEmpty()) emptyList() else listOf(HintKey(confirm, SavePickerCopy.copy))
-    if (state.focused != null) return listOfNotNull(HintKey(confirm, SavePickerCopy.play),
+    // Picking a RomM save is what syncs the game again, so A says so rather than only Play.
+    if (state.focused != null) return listOfNotNull(HintKey(confirm, if (state.showsResumeOnCard && state.copying == null) SavePickerCopy.playAndSync else SavePickerCopy.play),
         HintKey(actionFaces(faces).optionsGlyph, SavePickerCopy.copy).takeUnless { state.needsRommSaveChoice })
     if (state.needsRommSaveChoice) return if (state.canResumeStorageSync) listOf(HintKey(confirm, SavePickerCopy.resumeDeviceSave)) else emptyList()
     return when (state.health) {

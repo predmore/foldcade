@@ -119,7 +119,8 @@ internal fun SavePickerTop(app: FoldcadeApp, state: SavePickerState, dates: Date
                         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TOP_GAP)) {
                             TopArt(app, art, subject.save?.screenshotUri, Modifier.fillMaxHeight().widthIn(max = artMax))
                             val shown = subject.save
-                            if (shown != null) SaveFacts(shown, saveNames(state.saves, state.ownSlots, dates, System.currentTimeMillis())[shown.id] ?: SavePickerCopy.slot(shown), dates, theme, Modifier.weight(1f))
+                            if (shown != null) SaveFacts(shown, saveNames(state.saves, state.ownSlots, dates, System.currentTimeMillis())[shown.id] ?: SavePickerCopy.slot(shown), dates, theme, Modifier.weight(1f),
+                                resume = state.showsResumeOnCard)
                             else Overview(state, theme, scale, Modifier.weight(1f))
                         }
                     }
@@ -159,7 +160,7 @@ private fun TopArt(app: FoldcadeApp, art: RunningApp?, screenshot: String?, modi
  * chip, then when, where it came from (a Backup's folder), and how big, each led by its symbol.
  */
 @Composable
-private fun SaveFacts(save: SavePickerSave, name: String, dates: DateStyle, theme: Theme, modifier: Modifier) {
+private fun SaveFacts(save: SavePickerSave, name: String, dates: DateStyle, theme: Theme, modifier: Modifier, resume: Boolean = false) {
     val design = theme.style
     Column(
         modifier
@@ -182,6 +183,14 @@ private fun SaveFacts(save: SavePickerSave, name: String, dates: DateStyle, them
         if (folder != null) Fact("folder", SavePickerCopy.fromFolder(folder), theme, lines = 2)
         else Fact("handheld", SavePickerCopy.sourceDetail(save), theme, lines = 2)
         Fact("cartridge", formatSaveSize(save.sizeBytes), theme)
+        // Sync paused after a Storage restore: the card says the way back, led by the sync mark, whichever save is focused.
+        if (resume) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(FACT_ICON), contentAlignment = Alignment.Center) {
+                val sync = themeIcon("badge.sync", R.drawable.ic_badge_sync)
+                Image(sync.painter, contentDescription = null, colorFilter = sync.tint(design.colors.attention), modifier = Modifier.size(FACT_ICON))
+            }
+            BasicText(SavePickerCopy.resumeStorageSync, style = saveStyle(design.colors.attention, design.type.heroMeta, theme), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
