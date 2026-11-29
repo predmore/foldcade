@@ -149,7 +149,8 @@ object StorageLookCopy {
         StorageKind.Art -> "art"
         StorageKind.Cores -> "emulators"
         StorageKind.Bios -> "cartridge"
-        StorageKind.Unfinished -> "hourglass"
+        // Not the hourglass: that is the busy lock on Saves. These are downloads to clear.
+        StorageKind.Unfinished -> "remove-download"
         StorageKind.Updates -> "restart"
         StorageKind.Saves -> "saves"
         StorageKind.App -> "android-apps"

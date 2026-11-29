@@ -626,12 +626,14 @@ internal fun CardNote(
     scale: Float,
     modifier: Modifier = Modifier,
     badge: Int? = null,
+    /** A long wait: the mark breathes deep, in the focus colour, as a busy tile's does. */
+    busy: Boolean = false,
     action: (@Composable () -> Unit)? = null,
 ) {
     val theme = LocalFoldTheme.current.theme
-    val breath = if (pulse) {
+    val breath = if (pulse && !(busy && theme.motion.reduced(scale))) {
         val transition = rememberInfiniteTransition()
-        transition.animateFloat(theme.style.menu.labelRestAlpha, 1f, theme.motion.pulse(scale))
+        transition.animateFloat(if (busy) BUSY_BREATH_LOW else theme.style.menu.labelRestAlpha, 1f, theme.motion.pulse(scale))
     } else null
     Column(
         modifier.fillMaxSize().padding(CARD_PAD),
@@ -642,7 +644,7 @@ internal fun CardNote(
             if (badge != null) {
                 val art = themeIcon(badge)
                 Image(art.painter, contentDescription = null, colorFilter = art.tint(theme.style.colors.attention), modifier = Modifier.fillMaxSize())
-            } else if (symbol != null) SymbolIcon(symbol, 1f, theme.onBackground)
+            } else if (symbol != null) SymbolIcon(symbol, 1f, if (busy) theme.focus else theme.onBackground)
         }
         BasicText(text, style = saveStyle(theme.onBackground, theme.style.type.menuRow, theme).copy(textAlign = TextAlign.Center))
         action?.invoke()
@@ -828,3 +830,6 @@ private val TOP_GAP = 32.dp
 private val FACT_ICON = 24.dp
 private const val COVER_PX = 1024
 private const val OBJECT_FILL = 0.8f
+
+/** How far a busy mark breathes down, as a downloading tile's cloud does. */
+private const val BUSY_BREATH_LOW = 0.35f

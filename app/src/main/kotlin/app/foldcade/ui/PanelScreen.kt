@@ -606,7 +606,9 @@ private fun PanelBody(
     val motion = LocalFoldTheme.current.theme.motion
     // Settings and Play activity rise over the panel and sink away again. Each keeps its
     // last state while it leaves, so it fades out as it was rather than vanishing.
-    val settingsPage = model.settings?.takeIf { it.screen == screen }
+    // Storage opened from Settings keeps the page it returns to standing under it, so Storage rises over Settings and
+    // sinks back onto it, never over Home caught between the two fades.
+    val settingsPage = (model.settings ?: model.storage?.settings)?.takeIf { it.screen == screen }
     val activityPage = model.playActivity?.takeIf { it.screen == screen }
     val aboutPage = model.gameAbout?.takeIf { it.screen == screen }
     val settings = presence(settingsPage, motion.durationIsland, scale)

@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -841,7 +842,8 @@ internal fun StorageBottom(app: FoldcadeApp, page: StoragePage, single: Boolean,
                                 modifier = Modifier.hostPress { press(Meaning.Activate) }) {
                                 CardButton(app, StorageCopy.allow, scale) { press(Meaning.Activate) }
                             }
-                        shown.rows.isEmpty() && shown.measuring -> CardNote(StorageLookCopy.tabSymbol(shown.tab), StorageLookCopy.measuring(shown.tab), pulse = true, scale = scale)
+                        // Waiting breathes as a busy tile's mark does, in the focus colour, so a long wait never looks stuck.
+                        shown.rows.isEmpty() && shown.measuring -> CardNote(StorageLookCopy.tabSymbol(shown.tab), StorageLookCopy.measuring(shown.tab), pulse = true, scale = scale, busy = true)
                         shown.rows.isEmpty() -> CardNote(StorageLookCopy.tabSymbol(shown.tab), StorageCopy.empty(shown.tab), pulse = false, scale = scale)
                         else -> StorageList(app, shown, live = shown.tab == page.tab, single, screen, scale, dispatch)
                     }
@@ -968,12 +970,25 @@ private fun StorageList(app: FoldcadeApp, page: StoragePage, live: Boolean, sing
             }
             if (delta != 0f) state.animateScrollBy(delta, theme.motion.arrive(theme.motion.durationSelect, scale))
         }
+        // Where the whole rows start and end. Past them the card shows nothing, so a row the edge would cut, as the one
+        // under a focused row grown by its cost line on one screen, never shows as sliced letters; the edges glide
+        // with the scroll rather than popping.
+        val wholeTop by remember(state, padPx) { derivedStateOf { wholeRows(state, padPx)?.first ?: padPx } }
+        val wholeBottom by remember(state, padPx) { derivedStateOf { wholeRows(state, padPx)?.second ?: -padPx } }
+        var edgesPlaced by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { androidx.compose.runtime.withFrameNanos { }; androidx.compose.runtime.withFrameNanos { }; edgesPlaced = true }
+        val glideTop by motionState(wholeTop, theme.motion.arrive(theme.motion.durationSelect, scale), snap = !edgesPlaced)
+        val glideBottom by motionState(wholeBottom, theme.motion.arrive(theme.motion.durationSelect, scale), snap = !edgesPlaced)
+        val edges = remember { ListEdges() }
+        edges.top = glideTop
+        edges.bottom = glideBottom
         LazyColumn(
             Modifier
                 .fillMaxWidth()
                 .height(height)
-                .lazyFade(state, pad + ROW_GAP)
-                .rowHighlight(rects, page.focus.takeIf { live && focusIndex >= 0 }, ring = live, scale = scale),
+                // The ring sits outside the fade, so it shows whole even where it reaches into the card's padding.
+                .rowHighlight(rects, page.focus.takeIf { live && focusIndex >= 0 }, ring = live, scale = scale)
+                .lazyFade(state, { edges.top }, { edges.bottom }),
             state = state,
             contentPadding = PaddingValues(pad),
             verticalArrangement = Arrangement.spacedBy(ROW_GAP),
@@ -1153,26 +1168,58 @@ private fun Modifier.rowHighlight(rects: RowRects, focus: String?, ring: Boolean
     }
 }
 
-/** Fades only the edges with rows beyond them, as [menuFade] does for a scrolling column. */
-private fun Modifier.lazyFade(state: LazyListState, fade: Dp): Modifier =
-    graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }.drawWithContentFade(state, fade)
+/** Where the list's whole rows begin and end, in its own pixels; read in the draw so it never recomposes the list. */
+private class ListEdges { var top = 0f; var bottom = 0f }
 
-private fun Modifier.drawWithContentFade(state: LazyListState, fade: Dp): Modifier = this.then(
+/**
+ * The top of the first row and the bottom of the last that show whole, in the list's pixels (a negative bottom
+ * counts from the list's end), or null when no row shows whole.
+ */
+private fun wholeRows(state: LazyListState, padPx: Float): Pair<Float, Float>? {
+    val info = state.layoutInfo
+    val span = (info.viewportEndOffset - info.viewportStartOffset).toFloat()
+    val before = -info.viewportStartOffset.toFloat()
+    val whole = info.visibleItemsInfo.filter { it.offset >= -1 && it.offset + it.size <= span - before - padPx + 1 }
+    if (whole.isEmpty()) return null
+    val top = whole.minOf { it.offset } + before
+    val bottom = whole.maxOf { it.offset + it.size } + before
+    return top to (bottom - span)
+}
+
+/**
+ * On an edge with rows beyond it, nothing shows past the whole rows: a row the edge would cut would be a slice of
+ * letters. The soft step at [top] and [bottom] falls in the rows' own margins.
+ */
+private fun Modifier.lazyFade(state: LazyListState, top: () -> Float, bottom: () -> Float): Modifier =
+    graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }.drawWithContentFade(state, top, bottom)
+
+private fun Modifier.drawWithContentFade(state: LazyListState, top: () -> Float, bottom: () -> Float): Modifier = this.then(
     Modifier.drawWithContent {
         drawContent()
-        if (size.height <= 0f) return@drawWithContent
-        val edge = minOf(fade.toPx(), size.height / 2f)
+        val h = size.height
+        if (h <= 0f) return@drawWithContent
+        val above = state.canScrollBackward
+        val below = state.canScrollForward
+        if (!above && !below) return@drawWithContent
+        val soft = EDGE_SOFT.toPx()
+        val start = (top() - soft / 2f).coerceIn(0f, h / 2f - soft)
+        val end = (h + bottom() + soft / 2f).coerceIn(h / 2f + soft, h)
         drawRect(
             Brush.verticalGradient(
-                0f to if (state.canScrollBackward) Color.Transparent else Color.Black,
-                edge / size.height to Color.Black,
-                1f - edge / size.height to Color.Black,
-                1f to if (state.canScrollForward) Color.Transparent else Color.Black,
+                0f to if (above) Color.Transparent else Color.Black,
+                start / h to if (above) Color.Transparent else Color.Black,
+                (start + soft) / h to Color.Black,
+                (end - soft) / h to Color.Black,
+                end / h to if (below) Color.Transparent else Color.Black,
+                1f to if (below) Color.Transparent else Color.Black,
             ),
             blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
         )
     },
 )
+
+/** How soft the list's edge is at the whole rows: within a row's own margin and the gap between rows. */
+private val EDGE_SOFT = 8.dp
 
 /** The page's name with the Back glyph, as Saves and Settings wear it. A tap goes back, or clears the checks first. */
 @Composable
