@@ -107,10 +107,14 @@ class StorageTest {
 
     @Test fun lockedSavesAndAppInfoHaveTheirOwnActions() {
         val saves = model.copy(storage = model.storage!!.selectTab(StorageTab.Saves).copy(focus = "locked", message = "Earlier notice"))
+        // A shared card is removed in the emulator, not in Saves: A says so rather than open Saves.
         val (same, effect) = press(saves, Meaning.Activate)
-        assertNull(same.storage!!.message)
-        assertEquals(StorageCopy.sharedCard, same.storage!!.focused?.costLine)
-        assertEquals(Effect.OpenSaves("locked"), effect)
+        assertEquals(StorageCopy.sharedCard, same.storage!!.message)
+        assertNull(effect)
+        // A save that isn't on RomM yet is fixed in Saves, so A opens it.
+        val unsynced = save.copy(id = "unsynced", status = StorageStatus.NotOnRommYet)
+        val toSaves = model.copy(storage = StoragePage(tab = StorageTab.Saves).measure(StorageTab.Saves, listOf(unsynced)))
+        assertEquals(Effect.OpenSaves("save"), press(toSaves, Meaning.Activate).second)
         assertNull(press(saves, Meaning.ActivateBottom).second)
         val apps = model.copy(storage = model.storage!!.selectTab(StorageTab.Apps))
         assertEquals(Effect.StorageAppInfo("app.example"), press(apps, Meaning.Activate).second)
@@ -132,8 +136,10 @@ class StorageTest {
             listOf("fixture"), null, null, Evidence(EvidenceKind.Config, "Changed folder"), 1)
         val problem = SaveStatus.Problem(incident)
         val row = save.copy(status = StorageStatus.SaveNeedsAttention, lockCopy = StorageCopy.saveProblem(problem))
-        assertEquals(SavePickerCopy.header(problem), row.statusLabel)
-        assertEquals("GBA.emu is saving somewhere else. Open Saves to fix it.", row.lockedReason)
+        // The row's word is short and says where to go; the headline itself is the reason.
+        assertEquals("Check Saves", row.statusLabel)
+        assertEquals("GBA.emu is saving somewhere else. ${StorageCopy.openSavesToFix}", row.lockedReason)
+        assertTrue(row.opensSaves)
         assertEquals(row.lockedReason, row.costLine)
         assertFalse(row.deletable)
         assertEquals(StorageMark.Locked, row.mark)
@@ -145,13 +151,21 @@ class StorageTest {
         val waiting = save.copy(status = StorageStatus.NotOnRommYet, lockCopy = StorageCopy.saveProblem(SaveStatus.Waiting(1)))
         assertEquals(StorageCopy.notOnRomm, waiting.costLine)
         val unchecked = SaveStatus.Unconfirmed(UnconfirmedWhy.GameNotChecked)
-        assertEquals("${SavePickerCopy.header(unchecked)}. Open Saves to fix it.", StorageCopy.saveProblem(unchecked)?.reason)
+        assertEquals("${SavePickerCopy.header(unchecked)}. ${StorageCopy.openSavesToFix}", StorageCopy.saveProblem(unchecked)?.reason)
+        assertFalse(StorageCopy.openSavesToFix.contains(' '))
         assertNull(StorageCopy.saveProblem(SaveStatus.Protected(1, 2)))
         val open = save.copy(status = StorageStatus.InUse, lockCopy = StorageCopy.emulatorOpen("Eden"))
         assertTrue("Eden open" in open.subline())
         assertEquals("Eden is still open. Close it, then come back.", open.lockedReason)
         assertFalse(open.deletable)
         assertFalse(open.checkAll)
+        // Closing the emulator is the fix, so A says why rather than open Saves, and its hint doesn't offer Saves.
+        assertFalse(open.opensSaves)
+        val page = model.copy(storage = StoragePage(tab = StorageTab.Saves).measure(StorageTab.Saves, listOf(open)))
+        val (after, effect) = press(page, Meaning.Activate)
+        assertNull(effect)
+        assertEquals("Eden is still open. Close it, then come back.", after.storage!!.message)
+        assertTrue(storageHints(page.storage!!, page.faceMap).none { it.label == StorageCopy.openSaves })
     }
 
     @Test fun capacityAccountsForVolumeAndPreviewsOnlyThisTabsChecks() {

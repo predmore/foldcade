@@ -71,7 +71,8 @@ fun storageLegend(strip: StorageStrip, unknown: Set<StorageSegmentKind> = emptyS
 fun storageUnknownKinds(page: StoragePage): Set<StorageSegmentKind> {
     val unknown = StorageSegmentKind.entries.filterTo(HashSet()) { kind ->
         val tab = kind.tab ?: return@filterTo false
-        page.measured[tab].isNullOrEmpty() && tab in page.loading || kind == StorageSegmentKind.Apps && page.usageAccessMissing
+        // A tab still measuring has only part of its total, so it is unknown until it is done.
+        tab in page.loading || kind == StorageSegmentKind.Apps && page.usageAccessMissing
     }
     if (page.loading.isNotEmpty()) unknown += StorageSegmentKind.Other
     return unknown
@@ -80,10 +81,15 @@ fun storageUnknownKinds(page: StoragePage): Set<StorageSegmentKind> {
 /** What is used on a volume: everything but its free space. */
 val StorageStrip.usedBytes: Long get() = segments.filter { it.kind != StorageSegmentKind.Free }.sumOf { it.bytes }
 
+/** The Apps tab without usage access: its list is hidden behind the ask, so nothing in it is focused. */
+val StoragePage.appsHidden: Boolean get() = tab == StorageTab.Apps && usageAccessMissing
+
 /** Under half a percent used: splitting it would fill a bar with a few megabytes. */
 val StorageStrip.nearlyEmpty: Boolean get() = usedBytes * 200 < capacity.totalBytes
 
 object StorageLookCopy {
+    const val usageAsk = "Allow usage access to see app sizes."
+
     fun used(strip: StorageStrip) = "${StorageCopy.size(strip.usedBytes)} used"
 
     /**

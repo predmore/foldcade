@@ -115,6 +115,7 @@ import app.foldcade.language.storageSegments
 import app.foldcade.language.storageUnknownKinds
 import app.foldcade.language.usedBytes
 import app.foldcade.language.nearlyEmpty
+import app.foldcade.language.appsHidden
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.launch
@@ -132,7 +133,8 @@ internal fun StorageTop(app: FoldcadeApp, page: StoragePage, holding: Boolean, p
     Box(Modifier.fillMaxSize().background(theme.background.copy(alpha = 1f))) {
         Column(Modifier.fillMaxSize().padding(horizontal = TOP_EDGE_H, vertical = TOP_EDGE_V)) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                val item = page.focused
+                // Without usage access the bottom shows only the ask, so the top doesn't describe an app the list hides.
+                val item = page.focused.takeUnless { page.appsHidden }
                 val basket = storageBasket(page, holding)
                 // Over the item, the basket rises while X is held; the item settles back under it.
                 val full = presence(basket.takeIf { holding && it.items.isNotEmpty() }, theme.motion.durationFocus, scale)
@@ -163,7 +165,7 @@ internal fun StorageTop(app: FoldcadeApp, page: StoragePage, holding: Boolean, p
             }
             Spacer(Modifier.height(18.dp))
             // While the overview says the free space large, the strip's own line would only say it again.
-            CapacityStrips(page, holding, progress, compact = false, scale = scale, headed = page.focused != null)
+            CapacityStrips(page, holding, progress, compact = false, scale = scale, headed = page.focused != null && !page.appsHidden)
         }
     }
 }
@@ -266,7 +268,8 @@ private fun Overview(page: StoragePage, scale: Float) {
                     design.type.heroTitle * OVERVIEW_SIZE, theme, bold = true, display = true), maxLines = 1)
                 BasicText(StorageCopy.overview(internal.totalBytes), style = storageStyle(theme.muted, design.type.heroMeta, theme), maxLines = 1)
             }
-            if (page.measuring) Pulse(scale) { BasicText(StorageCopy.measuring, style = storageStyle(theme.muted, design.type.heroMeta, theme)) }
+            if (page.appsHidden) BasicText(StorageLookCopy.usageAsk, style = storageStyle(theme.muted, design.type.heroMeta, theme))
+            else if (page.measuring) Pulse(scale) { BasicText(StorageCopy.measuring, style = storageStyle(theme.muted, design.type.heroMeta, theme)) }
         }
     }
 }
@@ -311,12 +314,14 @@ private fun CheckDot(theme: Theme) {
  * with the hold, so the card reads as "exactly this goes" while it does.
  */
 @Composable
-private fun BasketCard(app: FoldcadeApp, basket: StorageBasket, progress: Float, modifier: Modifier) {
+private fun BasketCard(app: FoldcadeApp, basket: StorageBasket, progress: Float, modifier: Modifier, compact: Boolean = false) {
     val theme = LocalFoldTheme.current.theme
     val design = theme.style
     val motion = theme.motion
     val corner = design.metrics.cardCornerDp.dp
     val ring = remember(theme) { FocusRing(theme) }
+    // In the card on one screen there is less room: a little less padding and a smaller title.
+    val pad = if (compact) COMPACT_PAD else CARD_PAD
     Column(
         modifier
             .clip(RoundedCornerShape(corner))
@@ -331,12 +336,12 @@ private fun BasketCard(app: FoldcadeApp, basket: StorageBasket, progress: Float,
                 val filled = size.width * motion.holdFill(progress)
                 if (filled > 0f) drawRect(Brush.horizontalGradient(listOf(ring.start, ring.end), endX = size.width), topLeft = Offset(0f, top), size = Size(filled, bar))
             }
-            .padding(start = CARD_PAD, end = CARD_PAD, top = CARD_PAD - 4.dp, bottom = CARD_PAD + BASKET_BAR),
+            .padding(start = pad, end = pad, top = pad - 4.dp, bottom = pad + BASKET_BAR),
         verticalArrangement = Arrangement.spacedBy(BASKET_GAP),
     ) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             // The only copies are named in the list and said in the first cost line; the header needn't say it a third time.
-            BasicText(basket.title, Modifier.weight(1f, fill = false), style = storageStyle(theme.onBackground, design.type.heroTitle, theme, bold = true, display = true),
+            BasicText(basket.title, Modifier.weight(1f, fill = false), style = storageStyle(theme.onBackground, if (compact) design.type.heroTitle * COMPACT_TITLE else design.type.heroTitle, theme, bold = true, display = true),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         BasketBody(app, basket)
@@ -431,7 +436,7 @@ private fun SizeText(item: StorageItem, size: TextUnit, display: Boolean, scale:
 
 /** The line about deleting, led by its symbol: the sync check for what comes back, the attention cloud for what does not, a shield for a lock. */
 @Composable
-private fun CostLine(mark: StorageMark?, line: String, attention: Boolean, theme: Theme, size: TextUnit, lines: Int) {
+private fun CostLine(mark: StorageMark?, line: String, attention: Boolean, theme: Theme, size: TextUnit, lines: Int, icon: Dp = FACT_ICON) {
     val design = theme.style
     val (slot, fallback, tint) = when (mark) {
         StorageMark.Returns -> Triple("badge.check", R.drawable.ic_badge_check, theme.focus)
@@ -441,10 +446,11 @@ private fun CostLine(mark: StorageMark?, line: String, attention: Boolean, theme
     }
     val ink = if (mark == StorageMark.Gone || (mark == StorageMark.Locked && attention)) design.colors.attention else theme.onBackground
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        val icon = themeIcon(slot, fallback)
+        val glyph = themeIcon(slot, fallback)
+        val iconSize = icon
         val lineHeight = with(LocalDensity.current) { size.toDp() } * 1.3f
-        Box(Modifier.size(FACT_ICON, lineHeight), contentAlignment = Alignment.Center) {
-            Image(icon.painter, contentDescription = null, colorFilter = icon.tint(tint), modifier = Modifier.size(FACT_ICON))
+        Box(Modifier.size(iconSize, lineHeight), contentAlignment = Alignment.Center) {
+            Image(glyph.painter, contentDescription = null, colorFilter = glyph.tint(tint), modifier = Modifier.size(iconSize))
         }
         BasicText(line, style = storageStyle(ink, size, theme), maxLines = lines, overflow = TextOverflow.Ellipsis)
     }
@@ -582,7 +588,8 @@ private fun CardStrip(strip: StorageStrip, drain: Float, scale: Float) {
     val theme = LocalFoldTheme.current.theme
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         BasicText(freeLabel(strip, theme, total = true), style = storageStyle(theme.onBackground, theme.style.type.hint, theme, bold = true), maxLines = 1)
-        UsedBar(strip, drain, SD_BAR, scale, Modifier.weight(1f))
+        // Both bars show what is used, at its own scale. A card with next to nothing on it has nothing to show, so it has words only.
+        if (strip.nearlyEmpty) Spacer(Modifier.weight(1f)) else UsedBar(strip, drain, SD_BAR, scale, Modifier.weight(1f))
         LowSpace(strip)
         BasicText(StorageLookCopy.used(strip), style = storageStyle(theme.muted, theme.style.type.hint, theme), maxLines = 1)
     }
@@ -677,9 +684,7 @@ private fun DrawScope.drawBar(solids: List<State<Float>>, lifts: List<State<Floa
             // A hairline in the page's colour between neighbours.
             if (solid + raisedWidth > 0f) drawRect(theme.background, topLeft = Offset(x - SEAM / 2f, top), size = Size(SEAM, bar))
         }
-        // What the hold has drained so far: the bar's end, lit as space given back.
-        val given = liftWidths.sum() * fit * drain
-        if (given > 0f) drawRect(theme.focus.copy(alpha = theme.style.menu.holdAlpha * 1.6f), topLeft = Offset(x, top), size = Size(given, bar))
+        // What the hold has drained so far simply leaves the bar: its end is bare track, used no more.
     }
     raised.forEach { (left, w, color) -> drawLifted(left, w, top - lift, bar, round, color, theme) }
 }
@@ -755,8 +760,6 @@ internal fun StorageBottom(app: FoldcadeApp, page: StoragePage, single: Boolean,
                 modifier = Modifier.fillMaxWidth(),
                 onTap = { shell.touchStorageTab(StorageTab.entries[it]) },
             )
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(BOTTOM_GAP)) {
             if (single) CapacityStrips(page, model.deleteHold?.row is app.foldcade.language.Row.StorageDelete, model.deleteProgress, compact = true, scale = scale)
             val card = RoundedCornerShape(design.metrics.cardCornerDp.dp)
             Box(
@@ -787,15 +790,14 @@ internal fun StorageBottom(app: FoldcadeApp, page: StoragePage, single: Boolean,
                         else -> StorageList(app, shown, live = shown.tab == page.tab, single, screen, scale, dispatch)
                     }
                 }
-            }
-            }
-                // With one screen there is no top to explain the hold, so the basket rises over the list while X is held.
+                // With one screen there is no top to explain the hold, so the basket rises over the list while X is
+                // held. It stays inside the card, under the strip, so the strip stays in sight and drains with the hold.
                 val holdingHere = single && model.deleteHold?.row is app.foldcade.language.Row.StorageDelete
                 val full = presence(storageBasket(page, holdingHere).takeIf { holdingHere && it.items.isNotEmpty() }, theme.motion.durationFocus, scale)
                 full.shown?.let { shown ->
-                    Box(Modifier.fillMaxSize().background(theme.background.copy(alpha = design.saves.backdropDim * full.progress.value)),
+                    Box(Modifier.fillMaxSize().background(theme.background.copy(alpha = design.saves.backdropDim * full.progress.value)).padding(BASKET_INSET),
                         contentAlignment = Alignment.Center) {
-                        BasketCard(app, shown, if (holdingHere) model.deleteProgress else 0f, Modifier.fillMaxWidth().rise { full.progress.value })
+                        BasketCard(app, shown, if (holdingHere) model.deleteProgress else 0f, Modifier.fillMaxWidth().rise { full.progress.value }, compact = true)
                     }
                 }
             }
@@ -880,8 +882,10 @@ private fun StorageList(app: FoldcadeApp, page: StoragePage, live: Boolean, sing
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val pitch = ROW_HEIGHT + ROW_GAP
-        val fits = ((maxHeight - pad * 2 + ROW_GAP) / pitch).toInt().coerceAtLeast(1)
-        val height = if (rows.size <= fits) maxHeight else (pitch * fits - ROW_GAP + pad * 2).coerceAtMost(maxHeight)
+        // With one screen the focused row is a line taller; the card keeps room for it so rows stay whole.
+        val extra = if (single) COST_ROW else 0.dp
+        val fits = ((maxHeight - pad * 2 + ROW_GAP - extra) / pitch).toInt().coerceAtLeast(1)
+        val height = if (rows.size <= fits) maxHeight else (pitch * fits - ROW_GAP + pad * 2 + extra).coerceAtMost(maxHeight)
         val padPx = with(density) { pad.toPx() }
         LaunchedEffect(page.focus, focusIndex, height) {
             if (focusIndex < 0) return@LaunchedEffect
@@ -909,7 +913,7 @@ private fun StorageList(app: FoldcadeApp, page: StoragePage, live: Boolean, sing
         ) {
             items(rows, key = { it.id }) { item ->
                 StorageRow(
-                    app, item, item.id in page.checked, focused = live && item.id == page.focus, marks = marks, costWord = single && live && item.id == page.focus, scale = scale,
+                    app, item, item.id in page.checked, focused = live && item.id == page.focus, marks = marks, costLine = single && live && item.id == page.focus, scale = scale,
                     modifier = Modifier
                         .animateItem(
                             fadeInSpec = null,
@@ -929,14 +933,18 @@ private fun StorageList(app: FoldcadeApp, page: StoragePage, live: Boolean, sing
  * facts, with an exception in its colour; and its size, bold at the end, breathing while measured.
  */
 @Composable
-private fun StorageRow(app: FoldcadeApp, item: StorageItem, checked: Boolean, focused: Boolean, marks: Boolean, costWord: Boolean, scale: Float, modifier: Modifier) {
+private fun StorageRow(app: FoldcadeApp, item: StorageItem, checked: Boolean, focused: Boolean, marks: Boolean, costLine: Boolean, scale: Float, modifier: Modifier) {
     val theme = LocalFoldTheme.current.theme
     val design = theme.style
     val lit = eased(if (focused) 1f else 0f, theme.motion.durationFocus, scale)
     val lift = bouncy(if (focused) 1f else 0f, scale)
     val rest = design.menu.labelRestAlpha
+    // With one screen there is no top card, so the focused row says what deleting it costs, or why it is locked, on a line of its own.
+    val line = item.costLine.takeIf { costLine }
+    // The rows under it move with the list's own placement motion as the line comes and goes.
+    Column(modifier.fillMaxWidth()) {
     Row(
-        modifier.fillMaxWidth().height(ROW_HEIGHT).padding(horizontal = ROW_PAD),
+        Modifier.fillMaxWidth().height(ROW_HEIGHT).padding(horizontal = ROW_PAD),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -970,24 +978,24 @@ private fun StorageRow(app: FoldcadeApp, item: StorageItem, checked: Boolean, fo
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val facts = subline(item, theme, costWord)
+            val facts = subline(item, theme)
             if (facts.isNotEmpty()) BasicText(facts, style = storageStyle(theme.muted, design.type.hint, theme), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         SizeText(item, design.type.menuRow, display = false, scale = scale)
     }
+    if (line != null) {
+        val indent = ROW_PAD + (if (marks) design.controls.checkSizeDp.dp + 14.dp else 0.dp) + THUMB + 14.dp
+        Box(Modifier.fillMaxWidth().padding(start = indent, end = ROW_PAD, bottom = COST_ROW_PAD)) {
+            CostLine(item.mark, line, item.status?.attention == true, theme, design.type.hint, lines = 1, icon = COST_ROW_ICON)
+        }
+    }
+    }
 }
 
-/**
- * The subline's facts, with an exception (only copy, not on RomM yet) in the attention colour. With
- * one screen there is no top to say what deleting costs, so the focused row says it in a word:
- * "On RomM" where it would have said when it was played.
- */
-private fun subline(item: StorageItem, theme: Theme, costWord: Boolean): AnnotatedString = buildAnnotatedString {
+/** The subline's facts, with an exception (only copy, a save lock) in the attention colour. */
+private fun subline(item: StorageItem, theme: Theme): AnnotatedString = buildAnnotatedString {
     val exception = item.exception
-    val parts = item.subline()
-    val played = StorageCopy.lastPlayed(item.lastPlayedMillis, LocalDate.now(), ZoneId.systemDefault())
-    val shown = if (costWord && item.status == StorageStatus.OnRomm) parts.map { if (it == played) StorageStatus.OnRomm.label else it } else parts
-    shown.forEachIndexed { index, part ->
+    item.subline().forEachIndexed { index, part ->
         if (index > 0) append(" · ")
         // The status may carry its own words, as a save lock naming its emulator; it is the part that matches statusLabel.
         if (exception != null && part == item.statusLabel && exception.attention) withStyle(SpanStyle(color = theme.style.colors.attention)) { append(part) }
@@ -1173,6 +1181,12 @@ private val LIFT = 6.dp
 private const val SEAM = 2f
 private const val LEGEND_MIN_SHARE = 0.01f
 private val MESSAGE_MAX = 360.dp
+private val COST_ROW = 28.dp
+private val COST_ROW_PAD = 10.dp
+private val COST_ROW_ICON = 18.dp
+private val BASKET_INSET = 6.dp
+private val COMPACT_PAD = 18.dp
+private const val COMPACT_TITLE = 0.85f
 private val METER_W = 64.dp
 private val METER_H = 6.dp
 private const val MIN_SEGMENT = 4f

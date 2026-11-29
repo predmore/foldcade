@@ -97,6 +97,8 @@ class StorageLookTest {
     @Test fun aKindNotMeasuredYetIsUnknownRatherThanEmpty() {
         val opened = StoragePage()
         assertEquals(StorageSegmentKind.entries.toSet() - StorageSegmentKind.Free, storageUnknownKinds(opened))
+        // A tab that has reported only part of its rows is still unknown.
+        assertTrue(StorageSegmentKind.Games in storageUnknownKinds(opened.measure(StorageTab.Games, listOf(game), complete = false)))
         val measured = opened.measure(StorageTab.Games, emptyList()).measure(StorageTab.Apps, listOf(app))
         assertEquals(setOf(StorageSegmentKind.Saves, StorageSegmentKind.Foldcade, StorageSegmentKind.Other), storageUnknownKinds(measured))
         val all = StorageTab.entries.fold(measured) { page, tab -> page.measure(tab, page.measured[tab].orEmpty()) }
@@ -114,6 +116,13 @@ class StorageLookTest {
         assertEquals("Played in October", on(java.time.LocalDate.of(2026, 10, 30)))
         assertEquals("Played in March 2025", on(java.time.LocalDate.of(2025, 3, 2)))
         assertEquals("Never played", StorageCopy.lastPlayed(null, today, zone))
+    }
+
+    @Test fun appsWithoutUsageAccessHideTheirList() {
+        val apps = StoragePage(tab = StorageTab.Apps, usageAccessMissing = true)
+        assertTrue(apps.appsHidden)
+        assertFalse(apps.copy(usageAccessMissing = false).appsHidden)
+        assertFalse(apps.copy(tab = StorageTab.Games).appsHidden)
     }
 
     @Test fun theStripColoursEachCountedKindAndKeepsTheRestNeutral() {

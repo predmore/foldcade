@@ -57,7 +57,11 @@ data class StorageCapacity(val totalBytes: Long, val freeBytes: Long) {
     val attention: Boolean get() = freeBytes < 10_000_000_000L
 }
 
-data class StorageLockCopy(val label: String, val reason: String)
+/**
+ * A lock's words: a short [label] for the row, which must fit beside the system's name, and the
+ * whole [reason] for the top card and A's message. [opensSaves] says whether Saves is the way on.
+ */
+data class StorageLockCopy(val label: String, val reason: String, val opensSaves: Boolean = true)
 
 data class StorageItem(
     val id: String,
@@ -87,6 +91,9 @@ data class StorageItem(
     }
     val sizeLabel: String get() = if (sizeKnown) StorageCopy.size(sizeBytes) else StorageCopy.unknownSize
     val costLine: String? get() = lockedReason ?: cost?.line
+    /** A locked save whose fix is in Saves: A opens Saves for the game. Other locks are fixed elsewhere, so A says why. */
+    val opensSaves: Boolean get() = kind == StorageKind.Saves && art is StorageArt.Game && lockedReason != null &&
+        (lockCopy?.opensSaves ?: (status == StorageStatus.NotOnRommYet || status == StorageStatus.SaveNeedsAttention))
     fun subline(today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): List<String> = listOfNotNull(
         // Every row of the Apps tab is an app, so "App" would only repeat itself.
         system ?: kind.label.takeIf { it.isNotEmpty() && it != name && kind != StorageKind.App },
@@ -232,7 +239,7 @@ fun storageHints(page: StoragePage, faces: FaceMap): List<HintKey> = buildList {
             focused?.art is StorageArt.App -> add(HintKey(confirm, StorageCopy.appInfo))
             focused?.id in page.checked -> add(HintKey(confirm, StorageCopy.uncheck))
             focused?.deletable == true -> add(HintKey(confirm, StorageCopy.check))
-            focused?.kind == StorageKind.Saves -> add(HintKey(confirm, StorageCopy.openSaves))
+            focused?.opensSaves == true -> add(HintKey(confirm, StorageCopy.openSaves))
         }
         if (storageDeleteIds(page).isNotEmpty()) {
             val basket = storageBasket(page)
@@ -269,7 +276,8 @@ object StorageCopy {
     const val unknownSize = "—"
     const val updates = "Downloads again when you update."
     const val notOnRomm = "Not on RomM yet. Play and return Home online to sync, or open Saves."
-    const val openSavesToFix = "Open Saves to fix it."
+    /** Its spaces don't break, so the phrase never wraps to leave "it." alone on a line. */
+    const val openSavesToFix = "Open\u00A0Saves\u00A0to\u00A0fix\u00A0it."
     const val sharedCard = "On a shared memory card. Remove it in the emulator."
     const val playing = "Playing now."
     const val paused = "Paused. Close it from Home first."
@@ -284,10 +292,11 @@ object StorageCopy {
 
     fun saveProblem(health: SaveStatus): StorageLockCopy? = when (health) {
         is SaveStatus.Protected, is SaveStatus.Waiting -> null
-        else -> SavePickerCopy.header(health).let { StorageLockCopy(it, "${it.trimEnd('.')}. $openSavesToFix") }
+        // The row says only where to go, "Check Saves"; the whole headline is the reason, on the top card.
+        else -> SavePickerCopy.header(health).let { StorageLockCopy(StorageStatus.SaveNeedsAttention.label, "${it.trimEnd('.')}. $openSavesToFix") }
     }
 
-    fun emulatorOpen(name: String) = StorageLockCopy("$name open", "$name is still open. Close it, then come back.")
+    fun emulatorOpen(name: String) = StorageLockCopy("$name open", "$name is still open. Close it, then come back.", opensSaves = false)
 
     fun empty(tab: StorageTab): String = when (tab) {
         StorageTab.Games -> "No games on this Thor"
@@ -369,7 +378,7 @@ fun applyStorage(model: PickerModel, current: StoragePage, meaning: Meaning, rep
             focused != null && focused.id in page.checked -> model.copy(storage = page.check(page.checked - focused.id)) to null
             focused?.deletable == true -> model.copy(storage = page.check(page.checked + focused.id)) to null
             focused != null -> {
-                val saves = (focused.art as? StorageArt.Game)?.takeIf { focused.kind == StorageKind.Saves }
+                val saves = (focused.art as? StorageArt.Game)?.takeIf { focused.opensSaves }
                 model.copy(storage = page.copy(message = focused.lockedReason.takeIf { saves == null })) to
                     saves?.let { Effect.OpenSaves(it.id) }
             }
