@@ -167,7 +167,8 @@ internal class StorageHub(private val app: FoldcadeApp) {
             withContext(NonCancellable) {
                 val result = deleteStorageRows(ids, rows)
                 if (page.tab == StorageTab.Games && ids.any { rows[it]?.item?.kind == StorageKind.LocalGame }) {
-                    app.refreshStorageFolders()
+                    // A rescan that fails must not leave the page deleting, deaf to every key.
+                    runCatching { app.refreshStorageFolders() }
                 }
                 withContext(Dispatchers.Main.immediate) {
                     failed = failed - result.removed + result.failures.keys

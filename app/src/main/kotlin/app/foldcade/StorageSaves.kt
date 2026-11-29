@@ -282,7 +282,9 @@ internal fun storageSavePending(
     games.any(incident::appliesTo) && (incident.gameIds.isNotEmpty() || incident.playerKey == playerKey) &&
         (incident.repair != RepairState.Done || incident.recoveryRequired)
 } || queued.any { copy -> games.any { it.sameKey(copy.game) } } ||
-    returns.any { game -> game == null || games.any { it.sameKey(game) } }
+    // A return Foldcade can no longer read names no game, so it cannot hold every save hostage. A save it
+    // did cover still has to match RomM's receipt byte for byte before it can go.
+    returns.any { game -> game != null && games.any { it.sameKey(game) } }
 
 /** Run against live evidence while both the working-file and the held-save locks are held. */
 internal fun recheckStorageSaveAndRemove(

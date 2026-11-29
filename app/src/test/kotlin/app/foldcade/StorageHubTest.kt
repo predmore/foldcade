@@ -293,6 +293,8 @@ class StorageHubTest {
         refuse(pending = storageSavePending(listOf(game), "folder", listOf(incident), emptyList(), emptyList()))
         refuse(pending = storageSavePending(listOf(game), "folder", emptyList(), listOf(queued), emptyList()))
         refuse(pending = storageSavePending(listOf(game), "folder", emptyList(), emptyList(), listOf(game)))
+        // An unreadable return names no game, so it does not block this one.
+        assertFalse(storageSavePending(listOf(game), "folder", emptyList(), emptyList(), listOf(null)))
         refuse(epoch = 2, reason = StorageCopy.gameChanged)
         refuse(live = result.copy(hash = "changed"), reason = StorageCopy.unknownFiles)
         refuse(held = slots.map { it.copy(emulator = "other") }, reason = StorageCopy.gameChanged)
