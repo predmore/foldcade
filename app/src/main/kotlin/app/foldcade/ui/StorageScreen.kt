@@ -791,7 +791,7 @@ internal fun StorageBottom(app: FoldcadeApp, page: StoragePage, single: Boolean,
                                 Modifier.widthIn(max = MESSAGE_MAX).clip(RoundedCornerShape(design.shape.toastCornerDp.dp)).background(fill)
                                     .border(design.settings.borderDp.dp, theme.onBackground.copy(alpha = design.dialog.borderAlpha), RoundedCornerShape(design.shape.toastCornerDp.dp))
                                     .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                            ) { CostLine(mark, shown, attention, theme, design.type.hint, lines = 2, icon = COST_ROW_ICON) }
+                            ) { CostLine(mark, shown, attention, theme, design.type.hint, lines = if (kind == StorageMessageKind.Failed) 3 else 2, icon = COST_ROW_ICON) }
                         }
                         single && internal != null && head != null -> BasicText(
                             // With one screen, the head carries the free space, and what a delete would make it.

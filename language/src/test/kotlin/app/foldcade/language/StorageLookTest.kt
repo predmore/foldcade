@@ -263,6 +263,7 @@ class StorageLookTest {
     @Test fun messagesKnowWhatTheySay() {
         assertEquals(StorageMessageKind.Freed, storageMessageKind(StorageCopy.freed(1_300_000_000)))
         assertEquals(StorageMessageKind.Failed, storageMessageKind(StorageCopy.failed(1, "Fantasy Life is playing")))
+        assertEquals(StorageMessageKind.Failed, storageMessageKind(StorageCopy.freed(2_600_000) + " · " + StorageCopy.failed(1, StorageCopy.localRemovalLeftovers)))
         assertEquals(StorageMessageKind.Reason, storageMessageKind("Azahar is still open. Close it, then come back."))
     }
 

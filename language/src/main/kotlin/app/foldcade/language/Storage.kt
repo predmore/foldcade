@@ -371,8 +371,8 @@ object StorageCopy {
     const val serverUnavailable = "Reconnect this RomM server to remove the download."
     const val gameChanged = "The game files changed."
     const val deleteFailed = "The files could not be removed."
-    const val localRemovalLeftovers = "Some files are still in the game folder under hidden .foldcade-remove- names."
-    const val localRemovalRollbackFailed = "No files were deleted. Show hidden files in a file manager and remove the .foldcade-remove-… prefix to bring the game back."
+    const val localRemovalLeftovers = "Hidden .foldcade-remove- files are left in its folder."
+    const val localRemovalRollbackFailed = "Nothing was deleted. Rename its .foldcade-remove- files back in a file manager."
 
     fun saveProblem(health: SaveStatus): StorageLockCopy? = when (health) {
         is SaveStatus.Protected, is SaveStatus.Waiting -> null
