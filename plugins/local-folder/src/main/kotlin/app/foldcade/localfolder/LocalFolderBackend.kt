@@ -31,7 +31,9 @@ enum class FolderRescan { NotScanned, Unchanged, Changed }
 /** An in-place rename whose new location is known even if its verification fails. */
 class LocalRemovalHold(val ready: () -> Boolean, val restore: () -> Boolean, val delete: () -> Boolean)
 
-data class LocalRemoval(val removed: List<String>, val holdingFilesLeft: Boolean = false)
+data class LocalRemoval(val removed: List<String>, val leftovers: Leftovers? = null) {
+    enum class Leftovers { Rollback, Cleanup }
+}
 
 const val LOCAL_REMOVAL_PREFIX = ".foldcade-remove-"
 
@@ -209,9 +211,9 @@ class LocalFolderBackend(
                     }
                 }
             }
-            if (!staged) return@withLock LocalRemoval(emptyList(), holdingFilesLeft = !restored)
+            if (!staged) return@withLock LocalRemoval(emptyList(), LocalRemoval.Leftovers.Rollback.takeUnless { restored })
             val removed = held.mapNotNull { (file, moved) -> file.takeIf { removalAttempt(moved.delete) == true } }
-            LocalRemoval(removed, holdingFilesLeft = removed.size != files.size)
+            LocalRemoval(removed, LocalRemoval.Leftovers.Cleanup.takeUnless { removed.size == files.size })
         }
     }
 

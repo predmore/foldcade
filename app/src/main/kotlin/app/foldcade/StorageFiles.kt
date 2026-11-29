@@ -104,11 +104,12 @@ internal class StorageFiles(private val app: FoldcadeApp) {
             if (!rows.moveToFirst() || rows.getString(3) == Document.MIME_TYPE_DIR) return@use null
             val size = if (rows.isNull(0)) null else rows.getLong(0).takeIf { it >= 0 }
             val flags = rows.getInt(2)
+            val name = rows.getString(4).orEmpty()
             val delete = (grant || own) && flags and Document.FLAG_SUPPORTS_DELETE != 0
-            // Android's external storage provider renames in place without replacing a sibling.
+            // ExternalStorageProvider keeps siblings but may rewrite the name on either rename.
             val rename = grant && uri.authority == SharedPaths.EXTERNAL_STORAGE_AUTHORITY &&
-                flags and Document.FLAG_SUPPORTS_RENAME != 0
-            StorageDocument(key, vol, size, rows.getLong(1), delete, rows.getString(4).orEmpty(), rename)
+                flags and Document.FLAG_SUPPORTS_RENAME != 0 && storageSafRenameKeepsCharacters(name)
+            StorageDocument(key, vol, size, rows.getLong(1), delete, name, rename)
         }
     }
 
@@ -127,7 +128,7 @@ internal class StorageFiles(private val app: FoldcadeApp) {
             val held = disk.rename(holdingName) ?: return null
             return LocalRemovalHold(
                 ready = { StorageDiskFile.read(held.path) == held },
-                restore = { held.rename(original.name) != null },
+                restore = { held.restoreTo(disk.path) },
                 delete = held::delete,
             )
         }
@@ -146,6 +147,11 @@ internal class StorageFiles(private val app: FoldcadeApp) {
 
     private fun documentId(uri: Uri): String? = storageRead { DocumentsContract.getDocumentId(uri) }
 }
+
+/** ExternalStorageProvider uses FileUtils.buildValidFatFilename, including on rollback. */
+internal fun storageSafRenameKeepsCharacters(name: String): Boolean =
+    name.isNotBlank() && name != "." && name != ".." &&
+        name.none { it <= '\u001f' || it == '\u007f' || it in "\"*/:<>?\\|" }
 
 /**
  * The capacity strip accounts for bytes on the mounted filesystem. Android's advertised device
@@ -192,6 +198,9 @@ internal data class StorageDiskFile(val path: Path, val size: Long, val modified
         // The destination is a sibling and Files.move refuses an occupied name.
         copy(path = Files.move(path, path.resolveSibling(name)))
     }
+
+    /** A failed staging check must still put the holding file back if the name is free. */
+    fun restoreTo(original: Path): Boolean = storageRead { Files.move(path, original) } != null
 
     fun delete(): Boolean {
         if (read(path) != this) return false

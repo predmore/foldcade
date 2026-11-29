@@ -371,6 +371,7 @@ object Copy {
     const val gettingFirmware = "Getting firmware"
     const val checkingDownload = "Checking"
     const val syncingSaves = "Syncing saves"
+    const val restoringSave = "Bringing your save back…"
     const val savesSynced = "Saves synced"
     const val savesKeptBoth = "Kept both saves"
     const val savesSyncLater = "Saves will sync later"

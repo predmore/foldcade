@@ -58,7 +58,7 @@ fun activityLine(activity: TileActivity): String = when (activity) {
     }
     TileActivity.Checking -> Copy.checkingDownload
     TileActivity.Syncing -> Copy.syncingSaves
-    TileActivity.RestoringSave -> "Bringing your save back…"
+    TileActivity.RestoringSave -> Copy.restoringSave
     TileActivity.Paused -> Copy.paused
     is TileActivity.OnHost -> "Running on ${activity.host}"
     is TileActivity.Synced -> when (activity.mark) {

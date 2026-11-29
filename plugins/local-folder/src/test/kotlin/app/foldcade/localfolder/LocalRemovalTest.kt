@@ -73,6 +73,22 @@ class LocalRemovalTest {
         assertEquals(LocalRemoval(files), result)
     }
 
+    @Test fun aFailedRollbackReportsHoldingFilesWithoutUnlinkingAny() = runBlocking {
+        val working = mutableListOf(cue, bin)
+        val backend = backend { working.toList() }
+        val game = backend.listGames("playstation", GameQuery()).games.single()
+        val files = backend.mediaScan()!!.removalFiles.getValue(game.remoteKey)
+        val result = backend.removeFiles(game, files, { true }, hold = { uri ->
+            if (uri == bin.documentUri) null else {
+                val moved = stage(working, uri) { throw AssertionError("Unlink after a failed rename") }
+                LocalRemovalHold(moved.ready, { false }, moved.delete)
+            }
+        }, delete = { throw AssertionError("Unlink of original file") })
+
+        assertEquals(LocalRemoval(emptyList(), LocalRemoval.Leftovers.Rollback), result)
+        assertEquals(setOf(LOCAL_REMOVAL_PREFIX + cue.displayName, bin.displayName), working.map { it.displayName }.toSet())
+    }
+
     @Test fun aFailedUnlinkLeavesOnlyHiddenHoldingFilesAndReportsWhatWasFreed() = runBlocking {
         val unrelated = file("Unrelated.chd")
         val working = mutableListOf(list, cue, bin, other, unrelated)
@@ -86,7 +102,7 @@ class LocalRemovalTest {
             }
         }, delete = { error("Unlink of original file") })
 
-        assertEquals(LocalRemoval(listOf(list.documentUri, other.documentUri), holdingFilesLeft = true), result)
+        assertEquals(LocalRemoval(listOf(list.documentUri, other.documentUri), LocalRemoval.Leftovers.Cleanup), result)
         assertEquals(setOf(unrelated.displayName, LOCAL_REMOVAL_PREFIX + cue.displayName, LOCAL_REMOVAL_PREFIX + bin.displayName),
             working.map { it.displayName }.toSet())
         assertEquals(FolderRescan.Changed, backend.rescan())

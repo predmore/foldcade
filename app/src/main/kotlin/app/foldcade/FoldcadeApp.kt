@@ -111,6 +111,7 @@ import app.foldcade.language.LibraryFolder
 import app.foldcade.language.SignedInBackend
 import app.foldcade.language.builtInTheme
 import app.foldcade.localfolder.LocalFolderBackend
+import app.foldcade.localfolder.LocalRemoval
 import app.foldcade.localfolder.LocalMediaProvider
 import app.foldcade.localfolder.LocalMediaIndex
 import app.foldcade.localfolder.buildLocalMediaIndex
@@ -810,11 +811,12 @@ class FoldcadeApp : Application() {
                 hold = { key -> files.holdLocalDocument(documents.getValue(key), operation) },
                 delete = { key -> files.deleteDocument(documents.getValue(key)) })
             val bytes = result.removed.sumOf { documents.getValue(it).size ?: 0L }
-            when {
-                result.removed.size == keys.size -> StorageRemoval.Removed(bytes)
-                result.holdingFilesLeft -> StorageRemoval.Refused(StorageCopy.localRemovalLeftovers, bytes)
-                else -> StorageRemoval.Refused(StorageCopy.deleteFailed, bytes)
-            }
+            if (result.removed.size == keys.size) StorageRemoval.Removed(bytes)
+            else StorageRemoval.Refused(when (result.leftovers) {
+                LocalRemoval.Leftovers.Rollback -> StorageCopy.localRemovalRollbackFailed
+                LocalRemoval.Leftovers.Cleanup -> StorageCopy.localRemovalLeftovers
+                null -> StorageCopy.deleteFailed
+            }, bytes)
         } finally {
             withContext(NonCancellable + Dispatchers.Main.immediate) { shell.endRemove(game.backendId, game.remoteKey) }
         }

@@ -384,7 +384,17 @@ class StorageHubTest {
         }
     }
 
-    @Test fun holdingRenameRefusesAnOccupiedNameOnTheWayOutAndBack() {
+    @Test fun safStagingRejectsNamesAndroidWouldRewrite() {
+        assertTrue(storageSafRenameKeepsCharacters("Game – 日本語 (Disc 2).cue"))
+        for (character in "\"*/:<>?\\|" + (0..31).map(Int::toChar).joinToString("") + '\u007f') {
+            assertFalse("FAT-invalid character " + character.code, storageSafRenameKeepsCharacters("Game$character X.cue"))
+        }
+        assertFalse(storageSafRenameKeepsCharacters("."))
+        assertFalse(storageSafRenameKeepsCharacters(".."))
+        assertFalse(storageSafRenameKeepsCharacters(""))
+    }
+
+    @Test fun holdingRenameRefusesOccupiedNamesAndRestoresChangedFiles() {
         val folder = Files.createTempDirectory("storage-hold").toRealPath()
         try {
             val original = Files.writeString(folder.resolve("Game.cue"), "original")
@@ -397,9 +407,16 @@ class StorageHubTest {
             val held = checkNotNull(disk.rename(".foldcade-remove-test-Game.cue"))
             assertFalse(Files.exists(original))
             Files.writeString(original, "replacement")
-            assertNull(held.rename(original.fileName.toString()))
+            assertFalse(held.restoreTo(original))
             assertEquals("replacement", Files.readString(original))
             assertEquals("original", Files.readString(held.path))
+
+            Files.delete(original)
+            Files.writeString(held.path, "changed while staged")
+            assertFalse(StorageDiskFile.read(held.path) == held)
+            assertTrue(held.restoreTo(original))
+            assertEquals("changed while staged", Files.readString(original))
+            assertFalse(Files.exists(held.path))
         } finally {
             Files.walk(folder).use { it.sorted(Comparator.reverseOrder()).forEach(Files::delete) }
         }
