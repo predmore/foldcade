@@ -62,10 +62,10 @@ class LaunchGateDialogsTest {
         assertEquals("Play on this device", dialogButtonLabel(DialogButton.PlayWithoutSaveSync))
         assertEquals("This game lost its RomM link", lostLink.title)
         assertEquals("Your save is still on RomM, but Foldcade can’t find the game it belongs to. You can play on this device. " +
-            "Saves won’t sync until you pick a save from RomM in Saves.", lostLink.body)
+            "Open Saves to turn syncing back on.", lostLink.body)
         assertEquals("Couldn’t put your save back", cannotPlace.title)
-        assertEquals("Your save is still on RomM, but it doesn’t fit this emulator’s save folder. You can play on this device. " +
-            "Saves won’t sync until you pick a save from RomM in Saves.", cannotPlace.body)
+        assertEquals("Your save is still on RomM, but Foldcade couldn’t put it in this emulator’s save folder. " +
+            "You can play on this device. Open Saves to turn syncing back on.", cannotPlace.body)
         assertEquals("Foldcade couldn’t check which save to put back. Your save is still on RomM.", stale.body)
         assertEquals(listOf(DialogButton.TryAgain, DialogButton.NotNow), stale.buttons)
         assertTrue(storageSaveRestoreDialog(screen).body.contains("RomM sign-in"))

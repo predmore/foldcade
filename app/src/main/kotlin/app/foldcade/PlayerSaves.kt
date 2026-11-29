@@ -1042,7 +1042,11 @@ internal class PlayerSaves(
         if (hash == null) marks.clearMark(tornKey(key)) else marks.setMark(tornKey(key), hash)
     }
 
-    internal fun noteStorageRemoved(game: Game, player: Player, spot: SaveSpot) {
+    internal fun backUpStorageSave(player: Player, spot: SaveSpot) {
+        readSpot(spot, strict = true)?.let { (bytes, _) -> backup(player, "${spot.slot}-${spot.fileName}", bytes) }
+    }
+
+    internal fun clearStorageSaveMarks(game: Game, player: Player, spot: SaveSpot) {
         val key = key(game.backendId, game, player, spot)
         marks.clearMark(key)
         marks.clearMark(pendingKey(key))

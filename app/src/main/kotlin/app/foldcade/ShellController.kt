@@ -1042,13 +1042,13 @@ class ShellController(
             HomeKind.DroidDeck -> SaveStatus.Unconfirmed(UnconfirmedWhy.PartnerCloud, keeper = SaveKeeper.Partner("DroidDeck", "Steam Cloud"))
             else -> SaveStatus.Unconfirmed(UnconfirmedWhy.NoPlayer)
         }
-        storageSyncHealth(route)?.let { return it }
         val waiting = route.servers.any { it.remoteKey in unsyncedSaves[it.backendId].orEmpty() }
         // A save still waiting for the server says so even after its emulator is gone.
-        val player = savePlayer(route) ?: return if (waiting) SaveStatus.Waiting(0) else SaveStatus.Unconfirmed(UnconfirmedWhy.NoPlayer)
+        val player = savePlayer(route) ?: return storageSyncHealth(route,
+            if (waiting) SaveStatus.Waiting(0) else SaveStatus.Unconfirmed(UnconfirmedWhy.NoPlayer))
         val saves = saveSupport.getOrPut(player.id to route.saves) { readGameSaveSupport(route.saves, player) }
         val reachability = reachableSaves[homeGameId(route.saves.backendId, route.saves.remoteKey) to player.id]
-        return gameSaveHealth(
+        val health = gameSaveHealth(
             route.saves, player, route.servers.isNotEmpty(),
             waiting = waiting,
             sync = saveSync[player.id],
@@ -1062,6 +1062,7 @@ class ShellController(
             incidents = saveIncidents.filter { it.affectsSaveUse(player, route.saves) && it.repair != app.foldcade.language.RepairState.Done },
             playedHere = lastPlayedMillis(route.tileId) != null,
         )
+        return storageSyncHealth(route, health)
     }
 
     fun saveHealthAt(source: Int, game: ShelfGame?): SaveStatus {
@@ -1070,10 +1071,15 @@ class ShellController(
         return saveHealthOf(pressed?.let { homeGameId(it.backendId, it.remoteKey) } ?: game.id, pressed)
     }
 
-    private fun storageSyncHealth(route: GameRoute): SaveStatus.NotSyncing? =
-        if (store.storageSaveSyncPaused(route))
-            SaveStatus.NotSyncing(detail = app.foldcade.language.SavePickerCopy.resumeStorageSync, needsRommSaveChoice = true)
-        else null
+    private fun storageSyncHealth(route: GameRoute, health: SaveStatus): SaveStatus {
+        if (health is SaveStatus.Problem || !store.storageSaveSyncPaused(route)) return health
+        val signedOut = store.rommOrigin() == null
+        return SaveStatus.NotSyncing(
+            destination = NoDestinationWhy.SignedOut.takeIf { signedOut },
+            detail = if (signedOut) app.foldcade.language.SaveRouteCopy.signedOut else app.foldcade.language.SavePickerCopy.resumeStorageSync,
+            needsRommSaveChoice = true,
+        )
+    }
 
     internal fun noteStorageSaveSyncChanged() = refreshSaveHealth()
 
@@ -3750,20 +3756,20 @@ class ShellController(
 
     internal fun savePickerHealth(target: app.foldcade.language.SavePickerTarget): SaveStatus {
         val route = savesMenuRoute(target.gameId) ?: return model.savePicker?.health ?: SaveStatus.Unconfirmed(UnconfirmedWhy.FolderNotChecked)
-        storageSyncHealth(route)?.let { return it }
         val owner = route.servers.firstOrNull { it.backendId == target.libraryId && it.remoteKey == target.remoteKey } ?: route.saves
         val waiting = route.servers.any { it.remoteKey in unsyncedSaves[it.backendId].orEmpty() }
         val player = savePickerPlayer(target)
-            ?: return if (waiting) SaveStatus.Waiting(0) else SaveStatus.Unconfirmed(UnconfirmedWhy.NoPlayer)
+            ?: return storageSyncHealth(route, if (waiting) SaveStatus.Waiting(0) else SaveStatus.Unconfirmed(UnconfirmedWhy.NoPlayer))
         val saves = saveSupport.getOrPut(player.id to owner) { readGameSaveSupport(owner, player) }
         val reachability = reachableSaves[homeGameId(owner.backendId, owner.remoteKey) to player.id]
-        return gameSaveHealth(owner, player, route.servers.isNotEmpty(), waiting,
+        val health = gameSaveHealth(owner, player, route.servers.isNotEmpty(), waiting,
             saveSync[player.id], setupSteps[player.id],
             reachable = checkedSaveReachability(owner, player, reachability?.takeIf { it.locations == saves.declarations }?.reachable), saves = saves,
             spotIssue = reachability?.spot?.reason, spotDetail = reachability?.spot?.detail,
             fileName = catalogFileNames[homeGameId(route.play.backendId, route.play.remoteKey)],
             location = saveLocations[player.saveFolderId()], offDevice = saveDestination(owner),
             incidents = saveIncidents.filter { it.affectsSaveUse(player, owner) && it.repair != app.foldcade.language.RepairState.Done }, playedHere = lastPlayedMillis(tileOf(target.gameId)) != null) // The target names the tile; playId would qualify it again.
+        return storageSyncHealth(route, health)
     }
 
     /**

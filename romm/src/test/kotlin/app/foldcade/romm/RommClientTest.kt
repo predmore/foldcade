@@ -956,7 +956,11 @@ class RommClientTest {
             assertTrue(report.failed.isEmpty())
         }
         assertEquals(SERVER_SAVE, Files.readString(save.file))
-        assertFalse(server.recorded.any { it.query.orEmpty().contains("overwrite=true") })
+        val uploads = server.recorded.filter { it.method == "POST" && it.path == "/api/saves" }
+        assertEquals(2, uploads.size)
+        assertTrue(uploads.first().query.orEmpty().contains("slot=autosave"))
+        assertFalse(uploads.last().query.orEmpty().contains("slot="))
+        assertTrue(uploads.all { it.query.orEmpty().contains("overwrite=false") })
     }
 
     @Test

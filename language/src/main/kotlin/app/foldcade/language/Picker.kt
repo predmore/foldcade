@@ -717,15 +717,15 @@ fun storageSaveWrongPlayerDialog(screen: HostScreen, player: String): DialogStat
 fun storageSaveUnlinkedDialog(screen: HostScreen): DialogState = storageSaveRestoreDialog(screen).copy(
     title = "This game lost its RomM link",
     body = "Your save is still on RomM, but Foldcade can’t find the game it belongs to. You can play on this device. " +
-        "Saves won’t sync until you pick a save from RomM in Saves.",
+        "Open Saves to turn syncing back on.",
     buttons = listOf(DialogButton.PlayWithoutSaveSync, DialogButton.NotNow),
     index = 1,
 )
 
 fun storageSaveCannotPlaceDialog(screen: HostScreen, canPlayWithoutSync: Boolean): DialogState = storageSaveRestoreDialog(screen).copy(
     title = "Couldn’t put your save back",
-    body = if (canPlayWithoutSync) "Your save is still on RomM, but it doesn’t fit this emulator’s save folder. " +
-        "You can play on this device. Saves won’t sync until you pick a save from RomM in Saves."
+    body = if (canPlayWithoutSync) "Your save is still on RomM, but Foldcade couldn’t put it in this emulator’s save folder. " +
+        "You can play on this device. Open Saves to turn syncing back on."
         else "Foldcade couldn’t check which save to put back. Your save is still on RomM.",
     buttons = if (canPlayWithoutSync) listOf(DialogButton.TryAgain, DialogButton.PlayWithoutSaveSync, DialogButton.NotNow)
         else listOf(DialogButton.TryAgain, DialogButton.NotNow),
@@ -1995,6 +1995,7 @@ sealed interface Effect {
     data class LoadSavePicker(val target: SavePickerTarget) : Effect
     data class FixSavePicker(val target: SavePickerTarget) : Effect
     data class SyncSavePicker(val target: SavePickerTarget) : Effect
+    data class ResumeStorageSaveSync(val target: SavePickerTarget) : Effect
     /** Y › Saves' route: play [target]'s game with [choice] from now on, then show its saves again. */
     data class UseSavePlayer(val target: SavePickerTarget, val choice: PlayerChoice) : Effect
     data class PlayPickedSave(val target: SavePickerTarget, val saveId: String) : Effect

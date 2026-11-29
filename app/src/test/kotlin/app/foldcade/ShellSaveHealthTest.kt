@@ -50,10 +50,20 @@ class ShellSaveHealthTest {
         assertEquals("Pick a save from RomM to sync again.", SavePickerCopy.explanation(health))
         assertTrue(SessionStore(prefs).storageSaveSyncPaused(route))
 
+        val incident = SaveIncident("WrongFolder:melonds", IncidentKind.WrongFolder, player.saveFolderId(), player.displayName,
+            listOf(id), FolderRef("primary:saves", "saves"), null, Evidence(EvidenceKind.SessionWrite, "another folder"), 100)
+        shell.setSaveProtection(emptyMap(), listOf(incident))
+        assertEquals(SaveStatus.Problem(incident), shell.saveHealthOf(id))
+        val problemPage = shell.model.savePicker!!
+        assertEquals(SaveStatus.Problem(incident), problemPage.health)
+        assertEquals(Effect.FixSavePicker(target), applySavePicker(problemPage, Meaning.Activate).second)
+        shell.setSaveProtection(emptyMap(), emptyList())
+        assertEquals(health, shell.model.savePicker?.health)
+
         store.setRommOrigin("https://different.example")
         assertEquals(before, shell.saveHealthOf(id))
         store.clearRommOrigin()
-        assertEquals(health, shell.saveHealthOf(id))
+        assertEquals(health.copy(destination = NoDestinationWhy.SignedOut, detail = SaveRouteCopy.signedOut), shell.saveHealthOf(id))
         store.setRommOrigin(due.origin)
         assertTrue(store.clearStorageSaveRestore(due.copy(withoutSync = true)))
         shell.noteStorageSaveSyncChanged()

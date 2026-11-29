@@ -17,11 +17,12 @@ class ServerSaveFlowTest {
     private val events = mutableListOf<String>()
     private val marks = mutableMapOf<String, String>()
     private val docs = Documents()
+    private var restorePending: (Game) -> Boolean = { false }
     private val saves = PlayerSaves(docs, object : SaveMarks {
         override fun mark(key: String) = marks[key]
         override fun setMark(key: String, hash: String) { marks[key] = hash }
         override fun clearMark(key: String) { marks.remove(key) }
-    }, root.resolve("backups"), root.resolve("handover"))
+    }, root.resolve("backups"), root.resolve("handover"), storageRestorePending = { restorePending(it) })
     private val library = Library()
     private val plugins = PluginHost(Dispatchers.Unconfined, MemoryCredentialStore()).apply {
         register(object : PluginEntry {
@@ -57,6 +58,7 @@ class ServerSaveFlowTest {
     private var onChoose: () -> Unit = {}
     private var onSync: () -> Unit = {}
     private var onCommit: () -> Unit = {}
+    private var onPrepareLaunch: (() -> Placement)? = null
 
     @After fun cleanup() { root.toFile().deleteRecursively() }
 
@@ -194,6 +196,93 @@ class ServerSaveFlowTest {
         assertNull(store.storageSaveRestore(route))
         assertFalse(store.storageSaveSyncPaused(route))
         assertTrue(library.observed.isEmpty())
+    }
+
+    @Test fun aPausedRestoreUsesTheCurrentPlayersSlotEvenIfTheOldSlotIsStillHeld() = runBlocking {
+        val due = StorageRestoreDue.forRoute(rommRequest.route, "http://romm.test", player, "sav")
+        val store = SessionStore(MemoryPrefs()).apply { setRommOrigin(due.origin); markStorageSaveRestore(due) }
+        val switched = object : Player by player {
+            override val id = "new-player"
+            override fun saveDeclarations(game: Game) = listOf(SaveDeclaration("battery", "content://folder"))
+        }
+        val current = rommRequest.copy(player = switched)
+        val hash = md5Hex("chosen".toByteArray())
+        val flow = ServerSaveFlow(saves, plugins, { false }, storageRestoreDue = store::storageSaveRestore,
+            clearStorageRestore = { assertTrue(store.clearStorageSaveRestore(it)) },
+            pickStorageSave = { _, _, placing, _, commit ->
+                assertEquals(switched.id, placing.id)
+                assertTrue(placing.canPlaceSave("battery", "chosen".toByteArray()))
+                assertFalse(placing.canPlaceSave("sav", "chosen".toByteArray()))
+                commit()
+                listOf(PlacedSave("sav", "content://chosen", hash), PlacedSave("battery", "content://chosen", hash))
+            },
+            awaitLoad = { _, _ -> })
+
+        assertTrue(runCatching { flow.perform(current, "chosen-id") }.exceptionOrNull() is StorageRestoreStop)
+        assertNull(store.answerStorageSaveRestore(StorageRestoreProblem.CannotPlace(due), DialogButton.PlayWithoutSaveSync))
+        docs.current = "progress in the new emulator".toByteArray()
+        flow.perform(current, "chosen-id")
+        assertEquals("chosen", docs.current?.decodeToString())
+        assertNull(store.storageSaveRestore(rommRequest.route))
+        assertTrue(library.observed.isEmpty())
+        val backup = Files.walk(root.resolve("backups")).use { it.filter(Files::isRegularFile).toList().single() }
+        assertEquals("progress in the new emulator", Files.readString(backup))
+    }
+
+    @Test fun keepingThisDevicesSaveBacksItUpThenLeavesDivergenceToTheNextOrdinaryLaunch() = runBlocking {
+        val due = StorageRestoreDue.forRoute(request.route, "http://romm.test", player, "sav").copy(withoutSync = true)
+        val store = SessionStore(MemoryPrefs()).apply { setRommOrigin(due.origin); markStorageSaveRestore(due) }
+        restorePending = store::storageSaveRestorePending
+        val progress = "this device's progress"
+        docs.current = progress.toByteArray()
+        val spot = SaveSpot("sav", "content://folder", "Game.sav")
+        saves.noteStorageTorn(game, player, spot)
+        val flow = ServerSaveFlow(saves, plugins, { false }, storageRestoreDue = store::storageSaveRestore,
+            clearStorageRestore = {
+                val backup = Files.walk(root.resolve("backups")).use { files -> files.filter(Files::isRegularFile).toList().single() }
+                assertEquals(progress, Files.readString(backup))
+                assertTrue(store.clearStorageSaveRestore(it))
+            },
+            pickStorageSave = { _, _, _, _, _ -> error("Resuming must not pick or promote a RomM head") },
+            awaitLoad = { _, _ -> error("Resuming must not place a save") })
+
+        assertTrue(saves.changedSince(game.backendId, game, player, listOf(spot)).slots.isEmpty())
+        docs.readable = false
+        assertTrue(runCatching { flow.resumeStorageSync(request) }.exceptionOrNull() is SaveNotPlaced)
+        assertEquals(due, store.storageSaveRestore(request.route))
+        docs.readable = true
+        events.clear()
+        flow.resumeStorageSync(request)
+        assertEquals(listOf("local:original"), events)
+        assertEquals(progress, docs.current?.decodeToString())
+        assertNull(store.storageSaveRestore(request.route))
+        assertFalse(saves.storagePlacementPending(game, player, spot))
+
+        val local = LaunchTarget.ContentUri("content://rom")
+        onPrepareLaunch = {
+            assertEquals(listOf("capture:original"), events)
+            assertEquals(md5Hex(progress.toByteArray()), library.observed.single().contentHash)
+            Placement(local, sync = SyncResult(SyncOutcome.KeptBoth))
+        }
+        events.clear()
+        LaunchSaves(saves, plugins, storageRestoreDue = store::storageSaveRestore,
+            awaitLoad = { error("The ordinary conflict has not placed a save") }).prepare(request.route, player, local)
+        assertEquals(progress, docs.current?.decodeToString())
+    }
+
+    @Test fun aPausedFolderGameCanBackUpAndResumeBeforeItHasARommOwner() = runBlocking {
+        val local = game.copy(availability = Availability.LocalOnly)
+        val current = request.copy(route = GameRoute(target.gameId, local, local), owner = local)
+        val due = StorageRestoreDue.forRoute(rommRequest.route, "http://romm.test", player, "sav").copy(withoutSync = true)
+        val store = SessionStore(MemoryPrefs()).apply { setRommOrigin(due.origin); markStorageSaveRestore(due) }
+        docs.current = "folder save".toByteArray()
+        val flow = ServerSaveFlow(saves, plugins, { false }, storageRestoreDue = store::storageSaveRestore,
+            clearStorageRestore = { assertTrue(store.clearStorageSaveRestore(it)) }, awaitLoad = { _, _ -> })
+        flow.resumeStorageSync(current)
+        assertNull(store.storageSaveRestore(current.route))
+        assertEquals(listOf("local:original"), events)
+        val backup = Files.walk(root.resolve("backups")).use { it.filter(Files::isRegularFile).toList().single() }
+        assertEquals("folder save", Files.readString(backup))
     }
 
     @Test fun aFileThatChangesDuringTheNetworkRequestIsKeptAndTheLaunchRefuses() = runBlocking {
@@ -342,7 +431,8 @@ class ServerSaveFlowTest {
         override suspend fun fileName(game: Game): String { events += "name:${game.remoteKey}"; return "Game.nds" }
         override suspend fun ensureLocal(game: Game): LaunchTarget { events += "local:${game.remoteKey}"; return LaunchTarget.ContentUri("content://rom") }
         override suspend fun saves(game: Game) = SaveSet(id, emptyList())
-        override suspend fun prepareLaunch(game: Game, player: Player) = error("Must not use launch sync to capture")
+        override suspend fun prepareLaunch(game: Game, player: Player) =
+            onPrepareLaunch?.invoke() ?: error("Must not use launch sync to capture")
         override suspend fun reconcile(game: Game, player: Player, observed: ObservedSaves): SyncResult {
             events += "capture:${game.remoteKey}"; this.observed += observed.slots; return SyncResult(SyncOutcome.Queued)
         }

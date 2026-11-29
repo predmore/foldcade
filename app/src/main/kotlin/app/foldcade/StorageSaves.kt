@@ -326,7 +326,7 @@ internal fun removeStorageWorking(
             }
             freed += file.size ?: 0L
         }
-        saves.noteStorageRemoved(game, player, slot.spot)
+        saves.clearStorageSaveMarks(game, player, slot.spot)
     }
     return StorageRemoval.Removed(freed)
 }

@@ -62,8 +62,31 @@ class SavePickerTest {
         assertEquals(Effect.PlayPickedSave(target, save.id), applySavePicker(asked.copy(confirmIndex = 0), Meaning.Activate).second)
         val empty = paused.copy(saves = emptyList(), index = 0)
         assertFalse(empty.setupInCard)
-        assertNull(applySavePicker(empty, Meaning.Activate).second)
+        assertTrue(empty.resumeStorageSyncInCard)
         assertTrue(savePickerHints(empty, FaceMap.standard()).isEmpty())
+    }
+
+    @Test fun noPlaceableSaveOffersOneConfirmedWayToSyncThisDevicesSave() {
+        val health = SaveStatus.NotSyncing(detail = SavePickerCopy.resumeStorageSync, needsRommSaveChoice = true)
+        val paused = state.copy(health = health, index = 0)
+        val noSaves = paused.copy(saves = emptyList())
+        val missingLink = noSaves.copy(onRomm = false)
+        val failed = paused.copy(storagePickFailed = true)
+        assertFalse(paused.canResumeStorageSync)
+        assertFalse(noSaves.copy(loading = true).canResumeStorageSync)
+        assertFalse(noSaves.copy(error = true).canResumeStorageSync)
+        assertFalse(missingLink.copy(health = health.copy(destination = NoDestinationWhy.SignedOut)).canResumeStorageSync)
+        assertEquals(listOf(HintKey(PromptKey.FaceA, "Sync this device’s save")), savePickerHints(failed, FaceMap.standard()))
+        for (page in listOf(noSaves, missingLink, failed)) {
+            val (asked, effect) = applySavePicker(page, Meaning.Activate)
+            assertNull(effect)
+            assertEquals(SavePickerChoice.ResumeStorageSync, asked!!.confirmation)
+            assertEquals(1, asked.confirmIndex)
+            assertNull(applySavePicker(asked, Meaning.Activate).second)
+            val (busy, resume) = applySavePicker(asked.copy(confirmIndex = 0), Meaning.Activate)
+            assertTrue(busy!!.busy)
+            assertEquals(Effect.ResumeStorageSaveSync(target), resume)
+        }
     }
 
     @Test fun nothingOnRommAndNotSyncingPutsSetUpSavesInTheCardOnce() {

@@ -717,6 +717,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
             is Effect.FixSavePicker -> dispatch(foldcade.shell.savePickerFix(effect.target))
             is Effect.SyncSavePicker -> changeServerSave(effect.target, null)
+            is Effect.ResumeStorageSaveSync -> changeServerSave(effect.target, null, resumeStorageSync = true)
             is Effect.UseSavePlayer -> useSavePlayer(effect.target, effect.choice)
             is Effect.PlayPickedSave -> changeServerSave(effect.target, effect.saveId)
             is Effect.CopyPickedSave -> changeServerSave(effect.target, effect.saveId, effect.destination)
@@ -4665,7 +4666,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             target, owner.label, player?.displayName ?: app.foldcade.language.SavePickerCopy.unknown,
             health, ownSlots = player?.saveDeclarations(owner).orEmpty().map { it.slot },
             deviceName = app.foldcade.language.SavePickerCopy.thisDeviceName(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty()),
-            loading = onRomm, message = message, onRomm = onRomm,
+            loading = onRomm, message = message, onRomm = onRomm, canPlay = player != null,
         ).let { it.copy(route = foldcade.shell.savePickerRoute(target, foldcade.shell.savePickerHealth(target))).settled() })
         if (onRomm) loadSavePicker(target)
         return true
@@ -4736,11 +4737,16 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         loadSavePicker(target)
     }
 
-    private fun changeServerSave(target: app.foldcade.language.SavePickerTarget, saveId: String?, destination: app.foldcade.language.SaveDestination? = null) {
+    private fun changeServerSave(target: app.foldcade.language.SavePickerTarget, saveId: String?,
+        destination: app.foldcade.language.SaveDestination? = null, resumeStorageSync: Boolean = false) {
         val request = foldcade.savePickerRequest?.takeIf { it.target == target } ?: return
-        if (foldcade.shell.model.savePicker?.target != target) return
+        val page = foldcade.shell.model.savePicker?.takeIf { it.target == target } ?: return
+        if (resumeStorageSync && !page.canResumeStorageSync) {
+            foldcade.shell.updateSavePicker(target) { it.copy(busy = false) }
+            return
+        }
         val incident = request.player?.let { player -> foldcade.saveProtection.incidents().firstOrNull { it.gatesLaunch(player, request.owner) } }
-        if (saveId != null && incident != null) {
+        if ((saveId != null || resumeStorageSync) && incident != null) {
             foldcade.shell.updateSavePicker(target) { it.copy(busy = false, confirmation = null) }
             openSaveFix(incident.id)
             return
@@ -4751,7 +4757,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             return
         }
         val installedPlayer = request.player?.takeIf { it.packageNames.any(::packageInstalled) }
-        val needsPlayer = saveId != null && (destination == null || request.player?.saveDeclarations(request.owner).orEmpty().any { it.slot == destination.slot })
+        val needsPlayer = resumeStorageSync ||
+            saveId != null && (destination == null || request.player?.saveDeclarations(request.owner).orEmpty().any { it.slot == destination.slot })
         if (needsPlayer && installedPlayer == null) {
             foldcade.shell.updateSavePicker(target) { it.copy(busy = false, message = app.foldcade.language.SavePickerCopy.installFirst) }
             return
@@ -4759,6 +4766,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.scope.launch {
             var success = false
             var resumedStorageSync = false
+            var storagePickFailed = false
             var failure = app.foldcade.language.SavePickerCopy.failed
             try {
                 foldcade.saveFlow.withLock {
@@ -4773,12 +4781,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             access
                         }
                     }
-                    ServerSaveFlow(foldcade.playerSaves, foldcade.plugins, foldcade.store::saveAwaitsLoad,
+                    val flow = ServerSaveFlow(foldcade.playerSaves, foldcade.plugins, foldcade.store::saveAwaitsLoad,
                         storageRestoreDue = foldcade.store::storageSaveRestore,
                         clearStorageRestore = { due ->
                             if (foldcade.store.clearStorageSaveRestore(due) && due.withoutSync) {
                                 resumedStorageSync = true
-                                withContext(Dispatchers.Main.immediate) { foldcade.shell.noteStorageSaveSyncChanged() }
+                                withContext(Dispatchers.Main.immediate) {
+                                    if (resumeStorageSync) foldcade.shell.setSaveDestination(request.owner, app.foldcade.language.OffDeviceFact.Unknown)
+                                    foldcade.shell.noteStorageSaveSyncChanged()
+                                }
                             }
                         },
                         preserveOutside = foldcade.saveIncidentCopies::preserveBeforeLaunch,
@@ -4805,7 +4816,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             }
                         },
                         awaitLoad = foldcade.store::setSaveAwaitsLoad)
-                        .perform(request.copy(player = installedPlayer), saveId, destination, eden)
+                    val current = request.copy(player = installedPlayer)
+                    if (resumeStorageSync) flow.resumeStorageSync(current, eden)
+                    else flow.perform(current, saveId, destination, eden)
                 }
                 success = true
             } catch (cancelled: CancellationException) {
@@ -4814,10 +4827,20 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 withContext(Dispatchers.Main.immediate) { openSaveFix(stop.incident.id) }
             } catch (error: Exception) {
                 failure = serverSaveFailure(error)
+                storagePickFailed = page.needsRommSaveChoice && saveId != null && destination == null
             } finally {
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
-                    foldcade.shell.updateSavePicker(target) { it.copy(busy = false, copying = null,
-                        message = if (success) { if (saveId == null) app.foldcade.language.SavePickerCopy.synced else app.foldcade.language.SavePickerCopy.copied } else failure) }
+                    foldcade.shell.updateSavePicker(target) { current ->
+                        val message = when {
+                            !success -> failure
+                            resumeStorageSync -> if (current.onRomm) app.foldcade.language.SavePickerCopy.resumeNextPlay else app.foldcade.language.SavePickerCopy.resumeAfterLink
+                            saveId == null -> app.foldcade.language.SavePickerCopy.synced
+                            else -> app.foldcade.language.SavePickerCopy.copied
+                        }
+                        current.copy(busy = false, copying = null, message = message,
+                            storagePickFailed = current.storagePickFailed || storagePickFailed,
+                            index = if (storagePickFailed) 0 else current.index).settled()
+                    }
                 }
             }
             withContext(Dispatchers.Main.immediate) {
@@ -4827,7 +4850,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     // The picked save belongs to this copy. Another copy on the tile may have its own head.
                     val route = if (resumedStorageSync) request.route.copy(saves = request.owner, servers = listOf(request.owner)) else request.route
                     launchBackendGame(request.owner.label, route.play.platformId, route, fresh = true)
-                } else if (success) loadSavePicker(target)
+                } else if (success && !resumeStorageSync) loadSavePicker(target)
             }
         }
     }

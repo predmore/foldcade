@@ -211,7 +211,8 @@ private fun Overview(state: SavePickerState, theme: Theme, scale: Float, modifie
         val route = state.route
         when {
             state.health is SaveStatus.NotSyncing && (state.needsRommSaveChoice || route == null) ->
-                BasicText(SavePickerCopy.explanation(state.health, state.target.playerId == "azahar"),
+                BasicText(if (state.canResumeStorageSync) SavePickerCopy.resumeDeviceDetail
+                    else SavePickerCopy.explanation(state.health, state.target.playerId == "azahar"),
                 style = saveStyle(theme.muted, design.type.dialogBody, theme))
             route != null -> BasicText(route.summary, style = saveStyle(theme.muted, design.type.dialogBody, theme))
         }
@@ -280,7 +281,8 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
                 StatusChip(
                     state.health,
                     // With nothing on RomM yet, the card's Set up saves, or its route's button, holds the focus instead.
-                    focused = state.index == 0 && state.statusActs && !state.setupInCard && !state.routeInCard && state.copying == null && !state.loading && !state.error && !state.busy,
+                    focused = state.index == 0 && state.statusActs && !state.setupInCard && !state.routeInCard && !state.resumeStorageSyncInCard &&
+                        state.copying == null && !state.loading && !state.error && !state.busy,
                     lit = state.confirmation == null,
                     scale = scale,
                 ) { dispatch(app.shell.touchSavePickerHeader(state.target)) }
@@ -314,6 +316,7 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
                     state.error -> CardMode.Error
                     state.copying != null -> CardMode.Destinations
                     state.setupInCard -> CardMode.SetUp
+                    state.resumeStorageSyncInCard -> CardMode.ResumeSync
                     state.routeInCard -> CardMode.Route
                     state.saves.isEmpty() -> CardMode.Empty
                     else -> CardMode.Saves
@@ -338,6 +341,10 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
                             CardButton(app, if (state.offline) SavePickerCopy.wifi else SavePickerCopy.retry, scale) { press(Meaning.Activate) }
                         }
                         CardMode.Empty -> CardNote("saves", SavePickerCopy.empty, pulse = false, scale = scale)
+                        CardMode.ResumeSync -> CardNote("saves", if (state.onRomm) SavePickerCopy.empty else SaveRouteCopy.notOnRomm,
+                            pulse = false, scale = scale) {
+                            CardButton(app, SavePickerCopy.resumeDeviceSave, scale) { dispatch(app.shell.touchSavePickerHeader(state.target)) }
+                        }
                         CardMode.SetUp -> SetUpInCard(app, scale) { dispatch(app.shell.touchSavePickerHeader(state.target)) }
                         CardMode.Route -> state.route?.let { route -> RouteInCard(app, route, scale) { dispatch(app.shell.touchSavePickerHeader(state.target)) } }
                         CardMode.Saves -> SaveList(app, state, art, dates, scale, dispatch)
@@ -384,7 +391,7 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
 }
 
 /** What the card holds. Choosing a slot is a level in, so it slides in from the right and back out. */
-private enum class CardMode(val depth: Int) { Loading(0), Busy(0), Error(0), Empty(0), SetUp(0), Route(0), Saves(0), Destinations(1) }
+private enum class CardMode(val depth: Int) { Loading(0), Busy(0), Error(0), Empty(0), SetUp(0), ResumeSync(0), Route(0), Saves(0), Destinations(1) }
 
 /**
  * A game RomM doesn't have: the step to do now, with its button when Foldcade can do it, and what
@@ -743,6 +750,7 @@ private fun Confirmation(app: FoldcadeApp, state: SavePickerState, choice: SaveP
         is SavePickerChoice.Play -> SavePickerCopy.play
         is SavePickerChoice.Copy -> SavePickerCopy.copy
         SavePickerChoice.Setup -> Copy.setUp
+        SavePickerChoice.ResumeStorageSync -> SavePickerCopy.resumeDeviceSave
         is SavePickerChoice.UsePlayer -> SaveRouteCopy.use(choice.choice.label)
     }
     DialogFrame(

@@ -53,30 +53,19 @@ internal class ServerSaveFlow(
         if (due != null) {
             val onRoute = owner.backendId == RommCredentials.PLUGIN_ID && (owner == request.route.saves || owner in request.route.servers)
             val allowedOwner = if (due.withoutSync) onRoute else due.owns(owner)
-            if (saveId == null || destination != null || player?.id != due.playerId || !allowedOwner) throw StorageRestoreStop()
+            if (saveId == null || destination != null || player == null || !allowedOwner ||
+                !due.withoutSync && player.id != due.playerId) throw StorageRestoreStop()
         }
         val library = owner.backendId
         val remote = request.route.play.availability == Availability.RemoteOnly
         val declarations = player?.saveDeclarations(owner).orEmpty()
         val ownsDestination = destination == null || declarations.any { it.slot == destination.slot }
         val wantsPlacement = saveId != null && ownsDestination
-        val spots = if (remote) {
-            if (wantsPlacement && player != null) {
-                protectionGate(player, owner, null)
-                val name = plugins.fileName(request.route.play.backendId, request.route.play) ?: throw SaveNeedsDownload()
-                saves.spotsForFileName(player, owner, name, eden).also {
-                    if (it.size != declarations.size || it.isEmpty()) throw SaveNeedsDownload()
-                }
-            } else emptyList()
-        } else {
-            val local = player?.takeIf { it.supportsSaveSync(owner) }?.let { plugins.ensureLocal(request.route.play.backendId, request.route.play) }
-            if (local != null) {
-                protectionGate(player, owner, local)
-                saves.spots(player, owner, local, eden = eden)
-            } else emptyList()
-        }
+        val spots = resolveSpots(request, wantsPlacement, eden)
         if (wantsPlacement && (player == null || !player.supportsSaveSync(owner) || declarations.isEmpty() || spots.size != declarations.size)) throw SaveNotPlaced()
-        if (due != null && spots.singleOrNull()?.slot != due.slot) throw StorageRestoreStop()
+        val restoreSpot = due?.let { mark ->
+            spots.singleOrNull()?.takeIf { mark.withoutSync || it.slot == mark.slot } ?: throw SaveNotPlaced()
+        }
         // A server-only ROM has no new emulator progress to capture. Reading its file is unnecessary.
         if (due == null && !remote && player != null && spots.isNotEmpty()) {
             val observed = saves.changedSince(library, owner, player, spots, strict = true)
@@ -110,12 +99,12 @@ internal class ServerSaveFlow(
             throw refused
         }
         // A failure after promotion keeps the marker: the new bytes must load on the next launch.
-        if (due != null) {
+        if (due != null && restoreSpot != null) {
             if (storageRestoreDue(request.route) != due) throw StorageRestoreStop()
-            val selected = placed.singleOrNull()?.takeIf { it.slot == due.slot } ?: throw StorageRestoreStop()
+            val selected = placed.singleOrNull { it.slot == restoreSpot.slot } ?: throw SaveNotPlaced()
             val emulator = checkNotNull(player)
             synchronized(SaveFileLock) {
-                saves.noteStorageTorn(owner, emulator, spots.single())
+                saves.noteStorageTorn(owner, emulator, restoreSpot)
                 if (!saves.place(library, owner, emulator, spots, listOf(selected))) throw SaveNotPlaced()
             }
             clearStorageRestore(due)
@@ -125,6 +114,47 @@ internal class ServerSaveFlow(
         if (placed.isNotEmpty()) {
             if (player == null || !saves.place(library, owner, player, spots, placed)) throw SaveNotPlaced()
             if (placed.all { save -> spots.any { it.slot == save.slot } }) onHeadPlaced(owner, player)
+        }
+    }
+
+    /** Keep the working bytes and let the next launch negotiate normally, without choosing a RomM head here. */
+    suspend fun resumeStorageSync(request: SavePickerRequest, eden: EdenSaveAccess? = null) {
+        val due = storageRestoreDue(request.route)?.takeIf { it.withoutSync } ?: throw SaveNotPlaced()
+        val player = request.player ?: throw SaveNotPlaced()
+        val owner = request.owner
+        if (owner != request.route.saves && owner !in request.route.servers) throw SaveNotPlaced()
+        if (!player.supportsSaveSync(owner)) throw SaveNotPlaced()
+        val slots = player.saveDeclarations(owner).map { it.slot }.toSet()
+        val spots = resolveSpots(request, wantsPlacement = true, eden)
+        if (spots.isEmpty() || spots.size != slots.size || spots.any { it.missingFilter } ||
+            spots.map { it.slot }.toSet() != slots) throw SaveNotPlaced()
+        synchronized(SaveFileLock) {
+            if (storageRestoreDue(request.route) != due) throw SaveNotPlaced()
+            spots.forEach { saves.backUpStorageSave(player, it) }
+            // An interrupted deletion may have marked these bytes torn. The explicit choice
+            // makes the now-backed-up working save available to ordinary read-back.
+            spots.forEach { saves.clearStorageSaveMarks(owner, player, it) }
+        }
+        if (storageRestoreDue(request.route) != due) throw SaveNotPlaced()
+        clearStorageRestore(due)
+    }
+
+    private suspend fun resolveSpots(request: SavePickerRequest, wantsPlacement: Boolean, eden: EdenSaveAccess?): List<SaveSpot> {
+        val player = request.player ?: return emptyList()
+        val owner = request.owner
+        val play = request.route.play
+        return if (play.availability == Availability.RemoteOnly) {
+            if (!wantsPlacement) return emptyList()
+            protectionGate(player, owner, null)
+            val name = plugins.fileName(play.backendId, play) ?: throw SaveNeedsDownload()
+            saves.spotsForFileName(player, owner, name, eden).also {
+                if (it.size != player.saveDeclarations(owner).size || it.isEmpty()) throw SaveNeedsDownload()
+            }
+        } else {
+            if (!player.supportsSaveSync(owner)) return emptyList()
+            val local = plugins.ensureLocal(play.backendId, play)
+            protectionGate(player, owner, local)
+            saves.spots(player, owner, local, eden = eden)
         }
     }
 }
