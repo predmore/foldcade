@@ -67,12 +67,15 @@ internal class FolderRefreshes(
     }
 
     /** Wait for the current folder catalog, even if a reload superseded the one we joined. */
-    suspend fun awaitReport() {
-        while (true) {
-            val report = synchronized(this) { reporting } ?: return
-            report.join()
-            if (synchronized(this) { reporting === report }) return
-        }
+    suspend fun awaitReport() = awaitCurrentReport { synchronized(this) { reporting } }
+}
+
+/** A superseded read can finish without publishing. Wait for its replacement as well. */
+internal suspend fun awaitCurrentReport(current: () -> Job?) {
+    while (true) {
+        val report = current() ?: return
+        report.join()
+        if (current() === report) return
     }
 }
 

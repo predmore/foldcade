@@ -158,6 +158,12 @@ class FoldcadeApp : Application() {
     /** Storage can verify download ownership before the save preparation finishes. */
     internal suspend fun awaitStorageRomm() = rommReady.await()
 
+    /** Match local copies once RomM's saved catalog has joined Home's games. */
+    internal suspend fun awaitStorageRommCatalog() {
+        awaitStorageRomm()
+        awaitCurrentReport { synchronized(rommTicket) { rommCatalogReport } }
+    }
+
     /** Local rows need the published folder catalog and its file sets. */
     internal suspend fun awaitStorageFolders() {
         startupFoldersScheduled.await()
@@ -962,6 +968,7 @@ class FoldcadeApp : Application() {
     private val libraryTicket = AtomicInteger()
     private val rommTicket = AtomicInteger()
     private var rommRefreshJob: Job? = null
+    private var rommCatalogReport: Job? = null
     private var libraryRetry: () -> Job = { reloadFolder() }
     private lateinit var rommPublish: RommPublish
 
@@ -1512,8 +1519,8 @@ class FoldcadeApp : Application() {
                 readRetroArchCores()
                 moveRommDownloadsToSharedStorage()
                 publishRomm()
-                rommReady.complete(Unit)
                 syncRomm()
+                rommReady.complete(Unit)
                 refreshUnsyncedSaves()
                 initialSaveRefresh.await()
                 perfMark("save-prepare-end")
@@ -3620,6 +3627,8 @@ class FoldcadeApp : Application() {
             val ticket = rommTicket.incrementAndGet()
             val readAt = shell.deviceMark()
             rommRefreshJob?.cancel()
+            val report = CompletableDeferred<Unit>()
+            rommCatalogReport = report
             return pluginLoad.launch {
                 rommReady.await()
                 if (ticket != rommTicket.get()) return@launch
@@ -3654,6 +3663,8 @@ class FoldcadeApp : Application() {
                             }
                         },
                     ) {
+                        // The cached callback has answered. Storage need not wait for the live server.
+                        report.complete(Unit)
                         val listed = when (val loaded = loadPlatforms(
                             plugins,
                             libraryId,
@@ -3711,7 +3722,10 @@ class FoldcadeApp : Application() {
                     Log.w("Foldcade", "RomM library failed", failure)
                     withContext(Dispatchers.Main.immediate) { if (ticket == rommTicket.get() && store.rommOrigin() != null) shell.setRommReached(false) }
                 }
-            }.also { rommRefreshJob = it }
+            }.also {
+                rommRefreshJob = it
+                it.invokeOnCompletion { report.complete(Unit) }
+            }
         }
     }
 

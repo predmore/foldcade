@@ -150,7 +150,8 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
         // The linked-copy cost needs RomM's listed catalog, and the actual folder walk provides
         // the local file sets. Neither depends on save preparation or measuring downloaded games.
         val listed = if (app.store.rommOrigin() == null) emptySet() else {
-            app.awaitStorageRomm()
+            app.awaitStorageRommCatalog()
+            perfMark("storage-romm-catalog-ready")
             romm?.rommStorageListedKeys().orEmpty()
         }
         val (local, linked) = withContext(Dispatchers.Main.immediate) {
