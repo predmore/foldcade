@@ -21,7 +21,7 @@ jobs:
     name: versionCode
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -40,9 +40,9 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
@@ -52,7 +52,7 @@ jobs:
         run: echo "root=$HOME/android-sdk" >> "$GITHUB_OUTPUT"
 
       - name: Cache Android SDK packages
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ steps.sdk.outputs.root }}/cmdline-tools
@@ -60,7 +60,7 @@ jobs:
             ${{ steps.sdk.outputs.root }}/build-tools
             ${{ steps.sdk.outputs.root }}/platform-tools
             ${{ steps.sdk.outputs.root }}/licenses
-          key: android-sdk-33-37.0-build-tools-37.0.0-platform-tools-v1
+          key: android-sdk-33-37.2-build-tools-37.0.0-platform-tools-cmdline-tools-16111833
 
       - name: Install Android SDK packages
         env:
@@ -71,27 +71,25 @@ jobs:
           if [ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
             tmp="$(mktemp -d)"
             curl -fsSL -o "$tmp/cmdlinetools.zip" \
-              https://dl.google.com/android/repository/commandlinetools-linux-12266719_latest.zip
+              https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip
             unzip -q "$tmp/cmdlinetools.zip" -d "$tmp"
             mkdir -p "$SDK_ROOT/cmdline-tools"
             rm -rf "$SDK_ROOT/cmdline-tools/latest"
             mv "$tmp/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
           fi
           sdkmanager="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          # sdkmanager closes stdin, so `yes` exits 141. Licenses are still accepted.
-          yes | "$sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
           # Do not install the legacy `tools` package. Current cmdline-tools do not ship it.
-          # compileSdk is release(37), so compilation needs platforms;android-37.0.
+          # The Compose libraries require a minor SDK newer than 37.0.
           # platforms;android-33 is the minimum API; target 35 uses the compile SDK above.
           "$sdkmanager" --sdk_root="$SDK_ROOT" --install \
             "platforms;android-33" \
-            "platforms;android-37.0" \
+            "platforms;android-37.2" \
             "build-tools;37.0.0" \
             "platform-tools"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
-      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
@@ -105,9 +103,9 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
@@ -117,7 +115,7 @@ jobs:
         run: echo "root=$HOME/android-sdk" >> "$GITHUB_OUTPUT"
 
       - name: Cache Android SDK packages
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ steps.sdk.outputs.root }}/cmdline-tools
@@ -125,7 +123,7 @@ jobs:
             ${{ steps.sdk.outputs.root }}/build-tools
             ${{ steps.sdk.outputs.root }}/platform-tools
             ${{ steps.sdk.outputs.root }}/licenses
-          key: android-sdk-33-37.0-build-tools-37.0.0-platform-tools-v1
+          key: android-sdk-33-37.2-build-tools-37.0.0-platform-tools-cmdline-tools-16111833
 
       - name: Install Android SDK packages
         env:
@@ -136,27 +134,25 @@ jobs:
           if [ ! -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
             tmp="$(mktemp -d)"
             curl -fsSL -o "$tmp/cmdlinetools.zip" \
-              https://dl.google.com/android/repository/commandlinetools-linux-12266719_latest.zip
+              https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip
             unzip -q "$tmp/cmdlinetools.zip" -d "$tmp"
             mkdir -p "$SDK_ROOT/cmdline-tools"
             rm -rf "$SDK_ROOT/cmdline-tools/latest"
             mv "$tmp/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
           fi
           sdkmanager="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-          # sdkmanager closes stdin, so `yes` exits 141. Licenses are still accepted.
-          yes | "$sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
           # Do not install the legacy `tools` package. Current cmdline-tools do not ship it.
-          # compileSdk is release(37), so compilation needs platforms;android-37.0.
+          # The Compose libraries require a minor SDK newer than 37.0.
           # platforms;android-33 is the minimum API; target 35 uses the compile SDK above.
           "$sdkmanager" --sdk_root="$SDK_ROOT" --install \
             "platforms;android-33" \
-            "platforms;android-37.0" \
+            "platforms;android-37.2" \
             "build-tools;37.0.0" \
             "platform-tools"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
-      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
@@ -167,7 +163,7 @@ jobs:
     name: generated icons
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Regenerate icons
         run: |

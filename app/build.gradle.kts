@@ -39,7 +39,7 @@ android {
     namespace = "app.foldcade"
     buildToolsVersion = "37.0.0"
     compileSdk {
-        version = release(37)
+        version = release(37) { minorApiLevel = 2 }
     }
     defaultConfig {
         applicationId = "app.foldcade"
@@ -209,6 +209,10 @@ dependencies {
     implementation(libs.compose.animation)
     implementation(libs.activity.compose)
     implementation(libs.media3.exoplayer)
+    constraints {
+        // Media3 still requests a Guava release affected by GHSA-xxph-c9ww-hj94.
+        implementation(libs.guava.android)
+    }
     implementation(libs.coil.compose)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

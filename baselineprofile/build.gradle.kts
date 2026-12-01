@@ -4,7 +4,9 @@ plugins {
 
 android {
     namespace = "app.foldcade.baselineprofile"
-    compileSdk { version = release(37) }
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     buildToolsVersion = "37.0.0"
     defaultConfig {
         minSdk = 33
@@ -32,6 +34,10 @@ androidComponents {
 
 dependencies {
     implementation(libs.benchmark.macro)
+    constraints {
+        // Benchmark's trace processor still requests Wire 6.4.0 (GHSA-9rm7-3qhh-h2mc).
+        implementation(libs.wire.runtime)
+    }
     implementation(libs.uiautomator)
     implementation(libs.test.runner)
     implementation(libs.test.junit)
