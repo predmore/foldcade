@@ -87,7 +87,7 @@ runs:
 
     # Gradle clears its generated output before copying prebuilt assets.
     - name: Stage packaged home music for assembly
-      if: inputs.cache-assets == 'true' && steps.assets.outputs.cache-hit != 'true'
+      if: success() && inputs.cache-assets == 'true' && steps.assets.outputs.cache-hit != 'true'
       shell: bash
       run: |
         rm -rf app/build/ci-home-music
