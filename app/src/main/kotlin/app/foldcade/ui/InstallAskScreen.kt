@@ -75,7 +75,8 @@ internal fun InstallAskScreen(ask: InstallAsk, model: PickerModel) {
                 Step()
                 PromptImage(promptGlyph(PromptKey.FaceA), FACE)
                 BasicText(InstallAskCopy.confirm(ask), Modifier.padding(start = KEY_WORD_GAP),
-                    style = style(theme, theme.onBackground, type.dialogTitle).copy(fontWeight = type.strongWeight, textAlign = TextAlign.Start),
+                    // Regular weight, as a hint's word is: nothing beside it to outrank.
+                    style = style(theme, theme.onBackground, type.dialogTitle).copy(textAlign = TextAlign.Start),
                     maxLines = 1)
             }
             // The row is as tall as the D-pad, so this leaves about 28dp under the keys themselves.
@@ -144,11 +145,11 @@ private val ART = 104.dp
 private val TEXT_MAX = 520.dp
 private val OPTICAL_LIFT = 12.dp
 
-/** The D-pad drawn this large lights an arm about 14dp wide. */
-private val DPAD: Dp = 60.dp
+/** The D-pad drawn this large reads as a cross, lighting an arm about 15dp wide. */
+private val DPAD: Dp = 64.dp
 
 /** A and B a little smaller, so their round caps match the cross's reach. */
-private val FACE: Dp = 52.dp
+private val FACE: Dp = 56.dp
 /** With A's own margin, about 24dp from a key to its word. */
 private val KEY_WORD_GAP = 20.dp
 private val STEP_GAP = 8.dp
