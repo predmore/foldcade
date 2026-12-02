@@ -22,6 +22,8 @@ A pedalled, low-velocity piano and a warm pad render through fluidsynth. `tracks
 
 ## Rendering
 
+Use Python 3.12 or later for the render environment.
+
 Do not commit the SoundFont, WAVs, or encoded audio. `tracks/<id>/checks.json` is the approved measurement. A fresh render writes `tracks/<id>/out/a/checks.json`, which is not committed.
 
 `process.py` ships copy 2 or copy 3 of the four-copy render, whichever matches the copy after it. Fluidsynth's first copy can sound slightly different, and its reverb carries into copy 2. A tempo that is not whole microseconds per beat (Lanternlight's 72 bpm) drifts, so its later copies stop matching.

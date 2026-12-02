@@ -47,8 +47,12 @@ if [[ ! -f "$SF_CACHE" ]] || ! verify "$SF_CACHE"; then
 fi
 ln -sfn "$SF_CACHE" MuseScore_General.sf3
 
-if [[ ! -x .venv/bin/python ]]; then
-  if ! python3 -m venv .venv; then
+if [[ ! -x .venv/bin/python ]] || ! .venv/bin/python -c 'import sys; sys.exit(sys.version_info < (3, 12))'; then
+  if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))'; then
+    echo "Python 3.12 or later is required to render Foldcade home music. Put it first on PATH and rebuild." >&2
+    exit 1
+  fi
+  if ! python3 -m venv --clear .venv; then
     echo "python3-venv is required to render Foldcade home music." >&2
     echo "On Debian/Ubuntu: sudo apt-get install python3-venv" >&2
     exit 1

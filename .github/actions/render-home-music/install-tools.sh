@@ -10,7 +10,7 @@
 # two-minute render the step stays inside its ten-minute backstop. A mirror
 # as slow as the failed Azure fetch (tens of KB/s) loses the race.
 #
-# The package bytes are the set from the green release run 39882256680.
+# The lock contains the Ubuntu 24.04 packages required by the render.
 # qsynth and fluid-soundfont-gm stay out. Playback is unchanged.
 set -euo pipefail
 

@@ -32,7 +32,7 @@ Review the generated diff and run:
 python3 tools/profile/check-apk.py app/build/outputs/apk/release/app-release-unsigned.apk
 ```
 
-The plain `com.android.test` module uses built-in Kotlin on AGP 9.4.1 and Benchmark
+The plain `com.android.test` module uses built-in Kotlin on AGP 9.5.3 and Benchmark
 1.5.0, without the Baseline Profile Gradle plugin. It configures without a device
 and has no tasks in CI's unit-test or release task graphs. The `benchmark` app
 variant alone is shell-profileable; release signing and application id are unchanged.

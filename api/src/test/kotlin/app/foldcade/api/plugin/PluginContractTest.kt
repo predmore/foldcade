@@ -270,7 +270,7 @@ class PluginContractTest {
         assertEquals("sign in", PluginException.NotAuthenticated("sign in").message)
         assertEquals("offline", PluginException.Unavailable("offline").message)
         assertEquals("missing", PluginException.NotFound("missing").message)
-        assertFalse(CancellationException("stopped") is PluginException)
+        assertFalse(PluginException::class.java.isAssignableFrom(CancellationException::class.java))
     }
 
     @Test

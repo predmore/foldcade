@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.EventListener
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
@@ -22,6 +23,7 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlin.reflect.KClass
 
 class PublicHttpsCancellationTest {
     @Test fun cancellationAfterHeadersClosesTheBodyWithoutWaitingForReadTimeout() = runBlocking {
@@ -43,7 +45,7 @@ class PublicHttpsCancellationTest {
             override fun source(): BufferedSource = source
         }
         val call = BodyCall(body) { released.countDown() }
-        val result = async(Dispatchers.IO) { call.readResponse { it.body!!.byteStream().readNBytes(1024) } }
+        val result = async(Dispatchers.IO) { call.readResponse { it.body.byteStream().readNBytes(1024) } }
         assertTrue("Body was not being read", reading.await(5, TimeUnit.SECONDS))
         result.cancel()
         withTimeout(1000) { result.join() }
@@ -82,5 +84,10 @@ class PublicHttpsCancellationTest {
         override fun isCanceled() = canceled
         override fun timeout() = Timeout.NONE
         override fun clone(): Call = error("No retry")
+        override fun addEventListener(eventListener: EventListener): Unit = error("No event listeners")
+        override fun <T : Any> tag(type: KClass<T>): T? = error("No call tags")
+        override fun <T> tag(type: Class<out T>): T? = error("No call tags")
+        override fun <T : Any> tag(type: KClass<T>, computeIfAbsent: () -> T): T = error("No call tags")
+        override fun <T : Any> tag(type: Class<T>, computeIfAbsent: () -> T): T = error("No call tags")
     }
 }
