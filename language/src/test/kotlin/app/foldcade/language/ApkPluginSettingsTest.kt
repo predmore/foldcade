@@ -36,6 +36,7 @@ class ApkPluginSettingsTest {
         assertEquals("Install", InstallAskCopy.confirm(ask))
         assertEquals("Android asks on the top screen.", InstallAskCopy.where(HostScreen.Top))
         assertEquals("Android asks on the bottom screen.", InstallAskCopy.where(HostScreen.Bottom))
+        assertEquals("Android’s buttons don’t light up. Press these in order.", InstallAskCopy.note)
         val update = none.copy(pluginCatalogs = catalogs(PluginCatalogSetting(PluginCatalogStatus.Installing, installed = true, asking = HostScreen.Bottom)))
         assertEquals("Update Foldcade Moonlight?", InstallAskCopy.title(update.installAsk()!!))
         assertEquals("Update", InstallAskCopy.confirm(update.installAsk()!!))
