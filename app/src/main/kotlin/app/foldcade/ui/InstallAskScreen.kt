@@ -62,7 +62,8 @@ internal fun InstallAskScreen(ask: InstallAsk) {
             BasicText(InstallAskCopy.where(ask.screen), Modifier.widthIn(max = TEXT_MAX), style = style(theme, theme.muted, type.heroMeta), maxLines = 1)
             Spacer(Modifier.height(40.dp))
             // A small legend: the keys in one column, right-aligned, and the words on Android's buttons in the next.
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            // A's cap has a little margin inside its glyph, so this leaves about 18dp between A and its word.
+            Row(horizontalArrangement = Arrangement.spacedBy(KEY_WORD_GAP)) {
                 Column(horizontalAlignment = Alignment.End) {
                     LegendCell(Alignment.CenterEnd) {
                         // Pressed one after another, so a quiet › stands between them. No plate: nothing here is
@@ -162,11 +163,12 @@ private val ART = 104.dp
 private val TEXT_MAX = 520.dp
 private val OPTICAL_LIFT = 12.dp
 
-/** The D-pad drawn this large lights an arm about 12dp wide. */
-private val DPAD: Dp = 52.dp
+/** The D-pad drawn this large lights an arm about 14dp wide. */
+private val DPAD: Dp = 60.dp
 
 /** A and B a little smaller, so their round caps match the cross's reach. */
-private val FACE: Dp = 46.dp
+private val FACE: Dp = 52.dp
+private val KEY_WORD_GAP = 14.dp
 private val STEP_GAP = 8.dp
 private val STEP_W = 10.dp
 private val STEP_H = 20.dp
