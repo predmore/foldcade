@@ -246,9 +246,9 @@ object InstallAskCopy {
 
     /**
      * Under the keys: nothing on Android's dialog shows where they are, and that is expected.
-     * "light up" never breaks, so on two lines the break falls after the comma.
+     * "don’t light up" never breaks, so on two lines the break falls after the comma.
      */
-    const val note = "Android’s buttons don’t light\u00A0up, but these keys still work."
+    const val note = "Android’s buttons don’t\u00A0light\u00A0up, but these keys work."
 }
 
 /** One of a page's facts under its rows, as a plugin's version or the device About describes: read, never changed. */

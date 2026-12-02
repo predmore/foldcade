@@ -1,5 +1,6 @@
 package app.foldcade.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -15,9 +16,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
@@ -54,7 +60,7 @@ internal fun InstallAskScreen(ask: InstallAsk) {
             )
             Spacer(Modifier.height(8.dp))
             BasicText(InstallAskCopy.where(ask.screen), Modifier.widthIn(max = TEXT_MAX), style = style(theme, theme.muted, type.heroMeta), maxLines = 1)
-            Spacer(Modifier.height(48.dp))
+            Spacer(Modifier.height(40.dp))
             // A small legend: the keys in one column, right-aligned, and the words on Android's buttons in the next.
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 Column(horizontalAlignment = Alignment.End) {
@@ -103,12 +109,24 @@ private fun LegendCell(alignment: Alignment, content: @Composable () -> Unit) {
     Box(Modifier.height(DPAD * scale), contentAlignment = alignment) { content() }
 }
 
-/** Between two keys pressed in turn. */
+/**
+ * › between two keys pressed in turn, drawn rather than typed: the font's › is a speck beside
+ * the keys at any text size that fits the row. About half as tall as A, in the muted ink.
+ */
 @Composable
 private fun Step() {
     val theme = LocalFoldTheme.current.theme
-    BasicText("›", Modifier.padding(horizontal = STEP_GAP),
-        style = style(theme, theme.muted, theme.style.type.dialogTitle).copy(fontWeight = theme.style.type.strongWeight), maxLines = 1)
+    val scale = theme.style.metrics.glyphScale
+    val path = remember { Path() }
+    Canvas(Modifier.padding(horizontal = STEP_GAP).size(STEP_W * scale, STEP_H * scale)) {
+        val stroke = STEP_STROKE.toPx() * scale
+        val inset = stroke / 2f
+        path.reset()
+        path.moveTo(inset, inset)
+        path.lineTo(size.width - inset, size.height / 2f)
+        path.lineTo(inset, size.height - inset)
+        drawPath(path, theme.muted, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
 }
 
 /** The plugin's mark, as its tile wears it. Foldcade has none, so it wears its own launcher icon. */
@@ -149,10 +167,13 @@ private val DPAD: Dp = 52.dp
 
 /** A and B a little smaller, so their round caps match the cross's reach. */
 private val FACE: Dp = 46.dp
-private val STEP_GAP = 12.dp
+private val STEP_GAP = 8.dp
+private val STEP_W = 10.dp
+private val STEP_H = 20.dp
+private val STEP_STROKE = 3.dp
 /** Narrower than the title, so the note never reads as the widest line; it wraps into two even ones. */
 private val NOTE_MAX = 340.dp
 
-/** With the glyphs' own margins, about 22dp between the rows' keys. */
-private val ROW_GAP = 12.dp
+/** With the glyphs' own margins, about 18dp between the rows' keys. */
+private val ROW_GAP = 8.dp
 private const val CANCEL_ALPHA = 0.7f
