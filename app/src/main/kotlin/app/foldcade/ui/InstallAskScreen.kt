@@ -3,7 +3,6 @@ package app.foldcade.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -61,37 +60,31 @@ internal fun InstallAskScreen(ask: InstallAsk) {
             Spacer(Modifier.height(8.dp))
             BasicText(InstallAskCopy.where(ask.screen), Modifier.widthIn(max = TEXT_MAX), style = style(theme, theme.muted, type.heroMeta), maxLines = 1)
             Spacer(Modifier.height(40.dp))
-            // A small legend: the keys in one column, right-aligned, and the words on Android's buttons in the next.
-            // A's cap has a little margin inside its glyph, so this leaves about 18dp between A and its word.
-            Row(horizontalArrangement = Arrangement.spacedBy(KEY_WORD_GAP)) {
-                Column(horizontalAlignment = Alignment.End) {
-                    LegendCell(Alignment.CenterEnd) {
-                        // Pressed one after another, so a quiet › stands between them. No plate: nothing here is
-                        // a button or selected, and the keys keep their full contrast on black.
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            // The D-pad's arms are never held here, so they come by slot, without a held variant.
-                            KeyGlyph(themeIconOrNull("button.dpad.down", 128), DPAD)
-                            Step()
-                            KeyGlyph(themeIconOrNull("button.dpad.right", 128), DPAD)
-                            Step()
-                            PromptImage(promptGlyph(PromptKey.FaceA), FACE)
-                        }
-                    }
-                    Spacer(Modifier.height(ROW_GAP))
-                    // B ends where A does, the other face button.
-                    LegendCell(Alignment.CenterEnd) { PromptImage(promptGlyph(PromptKey.FaceB), FACE) }
+            // Two instructions, each complete on its own line: the keys, then the word on Android's button.
+            // Both start at one left edge, since B cancels at any time rather than after the D-pad, and the
+            // block is centred on its wider line. The gap keeps each word a label, not one more step.
+            Column {
+                LegendLine {
+                    // Pressed one after another, so a quiet › stands between them. No plate: nothing here is
+                    // a button or selected, and the keys keep their full contrast on black.
+                    // The D-pad's arms are never held here, so they come by slot, without a held variant.
+                    KeyGlyph(themeIconOrNull("button.dpad.down", 128), DPAD)
+                    Step()
+                    KeyGlyph(themeIconOrNull("button.dpad.right", 128), DPAD)
+                    Step()
+                    PromptImage(promptGlyph(PromptKey.FaceA), FACE)
+                    BasicText(InstallAskCopy.confirm(ask), Modifier.padding(start = KEY_WORD_GAP),
+                        style = style(theme, theme.onBackground, type.dialogTitle).copy(fontWeight = type.strongWeight, textAlign = TextAlign.Start),
+                        maxLines = 1)
                 }
-                Column {
-                    LegendCell(Alignment.CenterStart) {
-                        BasicText(InstallAskCopy.confirm(ask), style = style(theme, theme.onBackground, type.dialogTitle)
-                            .copy(fontWeight = type.strongWeight, textAlign = TextAlign.Start), maxLines = 1)
-                    }
-                    Spacer(Modifier.height(ROW_GAP))
-                    LegendCell(Alignment.CenterStart) {
-                        // Quieter than the confirm, never so dim it reads as disabled.
-                        BasicText(InstallAskCopy.cancel, style = style(theme, theme.onBackground.copy(alpha = CANCEL_ALPHA), type.dialogTitle)
-                            .copy(textAlign = TextAlign.Start), maxLines = 1)
-                    }
+                Spacer(Modifier.height(ROW_GAP))
+                LegendLine {
+                    // The cross sits further inside its glyph than B's cap does, so B steps in to start where the cross does.
+                    PromptImage(promptGlyph(PromptKey.FaceB), FACE, Modifier.padding(start = B_INSET))
+                    // Quieter than the confirm, never so dim it reads as disabled.
+                    BasicText(InstallAskCopy.cancel, Modifier.padding(start = KEY_WORD_GAP),
+                        style = style(theme, theme.onBackground.copy(alpha = CANCEL_ALPHA), type.dialogTitle).copy(textAlign = TextAlign.Start),
+                        maxLines = 1)
                 }
             }
             // The legend's cells are as tall as the D-pad, so this leaves about 24dp under B itself.
@@ -103,11 +96,11 @@ internal fun InstallAskScreen(ask: InstallAsk) {
     }
 }
 
-/** One cell of the legend, as tall as the D-pad, so each key and its word share a line. */
+/** One line of the legend, as tall as the D-pad, so both lines are the same height. */
 @Composable
-private fun LegendCell(alignment: Alignment, content: @Composable () -> Unit) {
+private fun LegendLine(content: @Composable () -> Unit) {
     val scale = LocalFoldTheme.current.theme.style.metrics.glyphScale
-    Box(Modifier.height(DPAD * scale), contentAlignment = alignment) { content() }
+    Row(Modifier.height(DPAD * scale), verticalAlignment = Alignment.CenterVertically) { content() }
 }
 
 /**
@@ -168,7 +161,8 @@ private val DPAD: Dp = 60.dp
 
 /** A and B a little smaller, so their round caps match the cross's reach. */
 private val FACE: Dp = 52.dp
-private val KEY_WORD_GAP = 14.dp
+/** With A's own margin, about 24dp from a key to its word. */
+private val KEY_WORD_GAP = 20.dp
 private val STEP_GAP = 8.dp
 private val STEP_W = 10.dp
 private val STEP_H = 20.dp
@@ -176,6 +170,7 @@ private val STEP_STROKE = 3.dp
 /** Narrower than the title, so the note never reads as the widest line; it wraps into two even ones. */
 private val NOTE_MAX = 340.dp
 
-/** With the glyphs' own margins, about 18dp between the rows' keys. */
-private val ROW_GAP = 8.dp
+/** Enough that the two lines read as two instructions. */
+private val ROW_GAP = 14.dp
 private const val CANCEL_ALPHA = 0.7f
+private val B_INSET = 2.5.dp
