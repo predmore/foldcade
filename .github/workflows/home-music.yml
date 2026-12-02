@@ -10,9 +10,6 @@ jobs:
   render:
     name: home music render
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      actions: write
     outputs:
       render: ${{ steps.scope.outputs.render }}
     steps:
@@ -43,9 +40,9 @@ jobs:
         id: sdk
         run: echo "root=$HOME/android-sdk" >> "$GITHUB_OUTPUT"
 
-      - name: Cache Android SDK packages
+      - name: Restore Android SDK packages
         if: steps.scope.outputs.render == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ steps.sdk.outputs.root }}/cmdline-tools
@@ -82,6 +79,8 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         if: steps.scope.outputs.render == 'true'
+        with:
+          cache-read-only: true
 
       # Packages come from the cached deb set. A healthy render takes about
       # two minutes (2m00s on release run 39882256680). Fail here instead of

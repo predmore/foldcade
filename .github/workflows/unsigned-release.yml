@@ -22,9 +22,6 @@ jobs:
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,8 +36,8 @@ jobs:
         id: sdk
         run: echo "root=$HOME/android-sdk" >> "$GITHUB_OUTPUT"
 
-      - name: Cache Android SDK packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore Android SDK packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ steps.sdk.outputs.root }}/cmdline-tools
@@ -81,21 +78,23 @@ jobs:
         with:
           cache-read-only: true
 
-      # Same render step as the signed release job. No cross-workflow wait.
-      # Packages come from the cached deb set. A healthy render takes about
-      # two minutes (2m00s on release run 39882256680). Fail here instead of
-      # the job limit.
-      - name: Render home music
+      - name: Restore or render home music
+        id: home-music
         uses: ./.github/actions/render-home-music
+        with:
+          cache-assets: 'true'
         timeout-minutes: 10
 
       - name: Assemble unsigned release
+        env:
+          HOME_MUSIC_ASSETS: ${{ steps.home-music.outputs.assets-path }}
         run: |
           set -euo pipefail
           code="$(git rev-list --count HEAD)"
           ./gradlew --configuration-cache \
             -PfoldcadeVersionCode="$code" \
             -PfoldcadeAllowUnsigned=true \
+            -PfoldcadeHomeMusicAssets="$GITHUB_WORKSPACE/$HOME_MUSIC_ASSETS" \
             :app:printFoldcadeIdentity :app:assembleRelease
           grep -qx "versionCode=${code}" app/build/foldcade-identity.txt
           # GITHUB_ACTIONS=true keeps the published icon and label. Anything else would be a local build.

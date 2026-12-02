@@ -1,13 +1,41 @@
 name: Render home music
-description: Install the render tools from a cached deb set, cache the pinned SoundFont, and render every track.
+description: Restore prebuilt home music when requested, or install the render tools and render every track.
+
+inputs:
+  cache-assets:
+    description: Restore or stage the packaged assets for a CI build.
+    default: 'false'
+  save-tool-caches:
+    description: Save render dependencies on a push to main.
+    default: 'false'
+outputs:
+  cache-hit:
+    description: Whether the packaged assets were restored.
+    value: ${{ steps.assets.outputs.cache-hit }}
+  cache-key:
+    description: The packaged assets cache key.
+    value: ${{ steps.assets.outputs.cache-primary-key }}
+  assets-path:
+    description: Directory to pass to the Gradle prebuilt assets input.
+    value: app/build/ci-home-music
 
 runs:
   using: composite
   steps:
-    # The debs are ~70 MB. Restoring them avoids apt on every release.
+    # The downloaded SoundFont is identified by the SHA in music/gradle-render.sh.
+    - name: Restore packaged home music
+      id: assets
+      if: inputs.cache-assets == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: app/build/ci-home-music
+        key: home-music-v1-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('music/**', '.github/actions/render-home-music/**', 'app/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties', 'gradle/**', 'build-logic/**') }}
+
+    # The debs are ~70 MB. Restoring them avoids downloading on a render miss.
     # A miss still installs from the lockfile; the install script does not
     # leave that download to the Azure apt mirror.
     - name: Hash render package lock
+      if: steps.assets.outputs.cache-hit != 'true'
       id: render-deb-key
       shell: bash
       run: |
@@ -17,6 +45,7 @@ runs:
         echo "key=ubuntu-24.04-home-music-debs-${sum}" >> "$GITHUB_OUTPUT"
 
     - name: Restore cached render packages
+      if: steps.assets.outputs.cache-hit != 'true'
       id: render-debs
       continue-on-error: true
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -25,23 +54,43 @@ runs:
         key: ${{ steps.render-deb-key.outputs.key }}
 
     - name: Install fluidsynth and ffmpeg
+      if: steps.assets.outputs.cache-hit != 'true'
       shell: bash
       run: .github/actions/render-home-music/install-tools.sh
 
+    - name: Restore MuseScore General SoundFont
+      id: soundfont
+      if: steps.assets.outputs.cache-hit != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/foldcade/MuseScore_General.sf3
+        key: musescore-general-sf3-5b85b6c2c61d10b2b91cddd41efcce7b25cd31c8271d511c73afafbef20b6fa3
+
+    - name: Render every track
+      if: steps.assets.outputs.cache-hit != 'true'
+      shell: bash
+      run: ./gradlew :app:renderHomeMusic --configuration-cache
+
     - name: Save cached render packages
-      if: steps.render-debs.outputs.cache-hit != 'true'
+      if: inputs.save-tool-caches == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.assets.outputs.cache-hit != 'true' && steps.render-debs.outputs.cache-hit != 'true'
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/foldcade/render-debs
         key: ${{ steps.render-deb-key.outputs.key }}
 
-    - name: Cache MuseScore General SoundFont
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - name: Save MuseScore General SoundFont
+      if: inputs.save-tool-caches == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.assets.outputs.cache-hit != 'true' && steps.soundfont.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/foldcade/MuseScore_General.sf3
-        key: musescore-general-sf3-5b85b6c2c61d10b2b91cddd41efcce7b25cd31c8271d511c73afafbef20b6fa3
+        key: ${{ steps.soundfont.outputs.cache-primary-key }}
 
-    - name: Render every track
+    # Gradle clears its generated output before copying prebuilt assets.
+    - name: Stage packaged home music for assembly
+      if: inputs.cache-assets == 'true' && steps.assets.outputs.cache-hit != 'true'
       shell: bash
-      run: ./gradlew :app:renderHomeMusic --configuration-cache
+      run: |
+        rm -rf app/build/ci-home-music
+        cp -R app/build/generated/homeMusicAssets app/build/ci-home-music
