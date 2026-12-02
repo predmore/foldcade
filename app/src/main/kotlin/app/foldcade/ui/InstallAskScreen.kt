@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
@@ -67,7 +69,10 @@ internal fun InstallAskScreen(ask: InstallAsk, model: PickerModel) {
             // The sequence, then the word on Android's button. The gap keeps the word a label, not one more step.
             // No plate: nothing here is a button or selected, and the keys keep their full contrast on black.
             val scale = theme.style.metrics.glyphScale
-            Row(Modifier.height(DPAD * scale), verticalAlignment = Alignment.CenterVertically) {
+            // One announcement for the row: its glyphs have no words, so a screen reader would say only the last one.
+            val keysSpoken = InstallAskCopy.keysSpoken(ask)
+            Row(Modifier.height(DPAD * scale).clearAndSetSemantics { contentDescription = keysSpoken },
+                verticalAlignment = Alignment.CenterVertically) {
                 // The D-pad's arms are never held here, so they come by slot, without a held variant.
                 KeyGlyph(themeIconOrNull("button.dpad.down", 128), DPAD)
                 Step()
@@ -87,7 +92,9 @@ internal fun InstallAskScreen(ask: InstallAsk, model: PickerModel) {
         }
         // B in the footer, as the command center under it names its keys: same inset, same hint.
         Box(Modifier.fillMaxSize().padding(maxWidth * theme.style.metrics.insetFraction), contentAlignment = Alignment.BottomCenter) {
-            HintWord(model, HintKey(PromptKey.FaceB, InstallAskCopy.cancel))
+            Box(Modifier.clearAndSetSemantics { contentDescription = InstallAskCopy.cancelSpoken }) {
+                HintWord(model, HintKey(PromptKey.FaceB, InstallAskCopy.cancel))
+            }
         }
     }
 }

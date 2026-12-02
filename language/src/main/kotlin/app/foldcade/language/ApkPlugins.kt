@@ -244,6 +244,10 @@ object InstallAskCopy {
     fun confirm(ask: InstallAsk): String = if (ask.update) ApkPluginCopy.update else ApkPluginCopy.install
     const val cancel = "Cancel"
 
+    /** What a screen reader says for the key row, whose glyphs carry no words of their own. */
+    fun keysSpoken(ask: InstallAsk): String = "Press D-pad down, then D-pad right, then A to ${confirm(ask).lowercase()}."
+    const val cancelSpoken = "Press B to cancel."
+
     /**
      * Under the keys: nothing on Android's dialog shows where they are, and that is expected.
      * "don’t light up" never breaks, so on two lines the break falls after the comma.

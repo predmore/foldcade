@@ -40,12 +40,14 @@ class ApkPluginSettingsTest {
         assertEquals(InstallAsk(PluginRegistry.moonlight, update = false, screen = HostScreen.Top), ask)
         assertEquals("Install Foldcade Moonlight?", InstallAskCopy.title(ask))
         assertEquals("Install", InstallAskCopy.confirm(ask))
+        assertEquals("Press D-pad down, then D-pad right, then A to install.", InstallAskCopy.keysSpoken(ask))
         assertEquals("Android is asking on the top screen.", InstallAskCopy.where(HostScreen.Top))
         assertEquals("Android is asking on the bottom screen.", InstallAskCopy.where(HostScreen.Bottom))
         assertEquals("Android’s buttons don’t\u00A0light\u00A0up, but these keys work.", InstallAskCopy.note)
         val update = none.copy(pluginCatalogs = catalogs(PluginCatalogSetting(PluginCatalogStatus.Installing, installed = true, asking = HostScreen.Bottom)))
         assertEquals("Update Foldcade Moonlight?", InstallAskCopy.title(update.installAsk()!!))
         assertEquals("Update", InstallAskCopy.confirm(update.installAsk()!!))
+        assertEquals("Press D-pad down, then D-pad right, then A to update.", InstallAskCopy.keysSpoken(update.installAsk()!!))
         // Foldcade updating itself, from About.
         val self = none.copy(pluginCatalogs = mapOf(PluginRegistry.foldcade.packageName to
             PluginCatalogSetting(PluginCatalogStatus.Installing, installed = true, asking = HostScreen.Top)))
