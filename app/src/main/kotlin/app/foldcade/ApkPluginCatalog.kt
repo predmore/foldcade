@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.MainThread
 import app.foldcade.language.ApkPluginCopy
+import app.foldcade.language.HostScreen
 import app.foldcade.language.PluginCatalogSetting
 import app.foldcade.language.PluginCatalogStatus
 import app.foldcade.language.PluginSource
@@ -514,6 +515,28 @@ internal class ApkPluginCatalog(
         onStaged()
     }
 
+    /**
+     * Main thread. Android's confirmation for [sessionId] is now open on [screen], so the other screen
+     * shows how to answer it. Any later status ends that, as does [closeAsk].
+     */
+    @MainThread
+    fun asking(sessionId: Int, screen: HostScreen) {
+        if (session != sessionId || state.status != PluginCatalogStatus.Installing) return
+        state = state.copy(asking = screen)
+        publish(state)
+    }
+
+    /**
+     * Main thread. Foldcade is in front on [screen] again, so Android's confirmation there has gone,
+     * answered or not. Android does not always report a decline; [reassess] settles the session.
+     */
+    @MainThread
+    fun closeAsk(screen: HostScreen) {
+        if (state.asking != screen) return
+        state = state.copy(asking = null)
+        publish(state)
+    }
+
     private suspend fun fetchRelease(): PluginRelease? = publicClient().use { http ->
         suspend fun fetch(url: String, channel: ReleaseChannel): PluginRelease? {
             val response = http.get(url, headers = mapOf("Accept" to "application/vnd.github+json"), maxBytes = 1024 * 1024)
@@ -621,7 +644,17 @@ class ApkPluginInstallActivity : Activity() {
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             val confirmation = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
             if (confirmation != null) {
-                try { startActivity(confirmation) } catch (_: RuntimeException) {
+                // Android would open it on whichever screen last had input. It opens over Settings, where the
+                // player chose Install, else on this activity's screen, so the other screen can say where it is.
+                val foldcade = application as FoldcadeApp
+                val assignment = Displays(this).assignment(foldcade.store.session.defaultDisplayIsTop)
+                val here = display?.displayId ?: android.view.Display.DEFAULT_DISPLAY
+                val screen = foldcade.shell.model.settings?.screen ?: assignment.panelFor(here)?.screen() ?: HostScreen.Top
+                val displayId = (if (screen == HostScreen.Top) assignment.topDisplayId else assignment.bottomDisplayId) ?: here
+                try {
+                    startActivity(confirmation, ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle())
+                    catalog?.asking(sessionId, screen)
+                } catch (_: RuntimeException) {
                     catalog?.completed(PackageInstaller.STATUS_FAILURE, sessionId)
                 }
             } else catalog?.completed(PackageInstaller.STATUS_FAILURE, sessionId)

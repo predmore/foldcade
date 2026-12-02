@@ -108,6 +108,8 @@ data class PluginCatalogSetting(
     val detail: String? = null,
     /** The latest release's name, such as 12.2-foldcade.2, once a check has read it. */
     val latest: String? = null,
+    /** Android's own install confirmation is open on this screen, waiting for the player. Only while [status] is Installing. */
+    val asking: HostScreen? = null,
 ) {
     // Current only holds while the package is there; after an uninstall, Install works again. Installed never
     // installs again: before Android reports the package it is still arriving, and a removal re-offers the release.
@@ -156,6 +158,7 @@ object ApkPluginCopy {
     const val downloadFailed = "Download failed. Check your connection and try again."
     const val verificationFailed = "This APK could not be verified. It was not installed."
     const val installFailed = "Installation did not finish. Try again."
+    const val androidAsks = "Android asks first"
 
     /** Under the sharing switch: everything the switch allows, in one breath. */
     const val consent = "It can stream and quit games on your paired computers. Your pairing key stays in Foldcade."
@@ -176,7 +179,8 @@ object ApkPluginCopy {
             PluginCatalogStatus.NotPublished -> PluginAction(check, "Not available yet")
             PluginCatalogStatus.Unavailable -> PluginAction(check, "Unavailable", attention = true)
             PluginCatalogStatus.Downloading -> PluginAction(if (catalog.installed) updating else installing, catalog.progress?.let { "$it%" } ?: "Downloading…")
-            PluginCatalogStatus.Installing -> PluginAction(if (catalog.installed) updating else installing, "Waiting for Android…")
+            // Most installs need no answer, so Android is just finishing. When it asks, the other screen says how to answer.
+            PluginCatalogStatus.Installing -> PluginAction(if (catalog.installed) updating else installing, if (catalog.asking != null) androidAsks else "Finishing…")
             // Just installed: its installed version is the one this check took, even before Android reports the package.
             PluginCatalogStatus.Installed -> PluginAction(ApkPluginCopy.check, "Up to date", healthy = true)
             PluginCatalogStatus.Current -> if (catalog.installed) PluginAction(check, "Up to date", healthy = true) else PluginAction(install, catalog.latest)
@@ -201,6 +205,36 @@ data class PluginAction(
     val healthy: Boolean = false,
     val fresh: Boolean = false,
 )
+
+/**
+ * Android's install confirmation, open on [screen] for [source]. Android names it "Install this app?",
+ * or "Update this app?" once the package is there ([update]), and shows no controller focus on its
+ * buttons, so the other screen shows how to answer it.
+ */
+data class InstallAsk(val source: PluginSource, val update: Boolean, val screen: HostScreen)
+
+/** The confirmation Android has open, if any. Foldcade's own catalog is keyed by its package, as a plugin's is. */
+fun PickerModel.installAsk(): InstallAsk? = pluginCatalogs.firstNotNullOfOrNull { (packageName, catalog) ->
+    val screen = catalog.asking?.takeIf { catalog.status == PluginCatalogStatus.Installing }
+    val source = PluginRegistry.source(packageName) ?: PluginRegistry.foldcade.takeIf { it.packageName == packageName }
+    if (screen == null || source == null) null else InstallAsk(source, catalog.installed, screen)
+}
+
+/**
+ * The other screen while Android asks. Keys reach Android's dialog, not Foldcade: from where it
+ * opens, down lands on Cancel and right then moves to the confirm button, which A presses.
+ * B is Back there, which cancels.
+ */
+object InstallAskCopy {
+    /** Android's question, naming the app as its dialog does under it. */
+    fun title(ask: InstallAsk): String = "${confirm(ask)} ${ask.source.label}?"
+
+    fun where(screen: HostScreen): String = if (screen == HostScreen.Top) "Android asks on the top screen." else "Android asks on the bottom screen."
+
+    /** The word on Android's own button. */
+    fun confirm(ask: InstallAsk): String = if (ask.update) ApkPluginCopy.update else ApkPluginCopy.install
+    const val cancel = "Cancel"
+}
 
 /** One of a page's facts under its rows, as a plugin's version or the device About describes: read, never changed. */
 data class PageFact(val label: String, val value: String, val verified: Boolean = false)
