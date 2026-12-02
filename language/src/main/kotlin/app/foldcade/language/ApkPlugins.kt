@@ -238,14 +238,17 @@ object InstallAskCopy {
     /** Android's question, naming the app as its dialog does under it. */
     fun title(ask: InstallAsk): String = "${confirm(ask)} ${ask.source.label}?"
 
-    fun where(screen: HostScreen): String = if (screen == HostScreen.Top) "Android asks on the top screen." else "Android asks on the bottom screen."
+    fun where(screen: HostScreen): String = if (screen == HostScreen.Top) "Android is asking on the top screen." else "Android is asking on the bottom screen."
 
     /** The word on Android's own button. */
     fun confirm(ask: InstallAsk): String = if (ask.update) ApkPluginCopy.update else ApkPluginCopy.install
     const val cancel = "Cancel"
 
-    /** Under the keys: why they are needed, since nothing on Android's dialog shows where they are. */
-    const val note = "Android’s buttons don’t light up. Press these in order."
+    /**
+     * Under the keys: nothing on Android's dialog shows where they are, and that is expected.
+     * "light up" never breaks, so on two lines the break falls after the comma.
+     */
+    const val note = "Android’s buttons don’t light\u00A0up, but these keys still work."
 }
 
 /** One of a page's facts under its rows, as a plugin's version or the device About describes: read, never changed. */

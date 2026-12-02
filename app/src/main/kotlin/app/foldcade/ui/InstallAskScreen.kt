@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -58,13 +59,9 @@ internal fun InstallAskScreen(ask: InstallAsk) {
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 Column(horizontalAlignment = Alignment.End) {
                     LegendCell(Alignment.CenterEnd) {
-                        // Pressed one after another, so a quiet › stands between them.
-                        Row(
-                            Modifier
-                                .background(theme.onBackground.copy(alpha = theme.style.menu.quickTileLitAlpha), theme.style.shape.control())
-                                .padding(horizontal = PLATE_PAD, vertical = PLATE_V),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                        // Pressed one after another, so a quiet › stands between them. No plate: nothing here is
+                        // a button or selected, and the keys keep their full contrast on black.
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             // The D-pad's arms are never held here, so they come by slot, without a held variant.
                             KeyGlyph(themeIconOrNull("button.dpad.down", 128), DPAD)
                             Step()
@@ -74,8 +71,8 @@ internal fun InstallAskScreen(ask: InstallAsk) {
                         }
                     }
                     Spacer(Modifier.height(ROW_GAP))
-                    // One key needs no plate. It stands under A, the other face button.
-                    LegendCell(Alignment.CenterEnd) { PromptImage(promptGlyph(PromptKey.FaceB), FACE, Modifier.padding(end = PLATE_PAD)) }
+                    // B ends where A does, the other face button.
+                    LegendCell(Alignment.CenterEnd) { PromptImage(promptGlyph(PromptKey.FaceB), FACE) }
                 }
                 Column {
                     LegendCell(Alignment.CenterStart) {
@@ -90,25 +87,28 @@ internal fun InstallAskScreen(ask: InstallAsk) {
                     }
                 }
             }
-            // The legend's cells are as tall as the plate, so this leaves about 24dp under B itself.
-            Spacer(Modifier.height(16.dp))
-            BasicText(InstallAskCopy.note, Modifier.widthIn(max = TEXT_MAX), style = style(theme, theme.muted, type.heroMeta), maxLines = 2)
+            // The legend's cells are as tall as the D-pad, so this leaves about 24dp under B itself.
+            Spacer(Modifier.height(18.dp))
+            // Narrower than the title, and wrapped into lines of even length when it needs two.
+            BasicText(InstallAskCopy.note, Modifier.widthIn(max = NOTE_MAX),
+                style = style(theme, theme.muted, type.dialogBody).copy(lineBreak = LineBreak.Heading), maxLines = 2)
         }
     }
 }
 
-/** One cell of the legend, as tall as the plate, so each key and its word share a line. */
+/** One cell of the legend, as tall as the D-pad, so each key and its word share a line. */
 @Composable
 private fun LegendCell(alignment: Alignment, content: @Composable () -> Unit) {
     val scale = LocalFoldTheme.current.theme.style.metrics.glyphScale
-    Box(Modifier.height(DPAD * scale + PLATE_V * 2), contentAlignment = alignment) { content() }
+    Box(Modifier.height(DPAD * scale), contentAlignment = alignment) { content() }
 }
 
 /** Between two keys pressed in turn. */
 @Composable
 private fun Step() {
     val theme = LocalFoldTheme.current.theme
-    BasicText("›", Modifier.padding(horizontal = STEP_GAP), style = style(theme, theme.muted, theme.style.type.dialogTitle), maxLines = 1)
+    BasicText("›", Modifier.padding(horizontal = STEP_GAP),
+        style = style(theme, theme.muted, theme.style.type.dialogTitle).copy(fontWeight = theme.style.type.strongWeight), maxLines = 1)
 }
 
 /** The plugin's mark, as its tile wears it. Foldcade has none, so it wears its own launcher icon. */
@@ -145,12 +145,14 @@ private val TEXT_MAX = 520.dp
 private val OPTICAL_LIFT = 12.dp
 
 /** The D-pad drawn this large lights an arm about 12dp wide. */
-private val DPAD: Dp = 44.dp
+private val DPAD: Dp = 52.dp
 
 /** A and B a little smaller, so their round caps match the cross's reach. */
-private val FACE: Dp = 40.dp
-private val STEP_GAP = 6.dp
-private val PLATE_PAD = 10.dp
-private val PLATE_V = 8.dp
+private val FACE: Dp = 46.dp
+private val STEP_GAP = 12.dp
+/** Narrower than the title, so the note never reads as the widest line; it wraps into two even ones. */
+private val NOTE_MAX = 340.dp
+
+/** With the glyphs' own margins, about 22dp between the rows' keys. */
 private val ROW_GAP = 12.dp
 private const val CANCEL_ALPHA = 0.7f
