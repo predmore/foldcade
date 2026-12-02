@@ -535,7 +535,10 @@ internal class ApkPluginCatalog(
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(source.packageName)
             setSize(file.length())
-            setRequireUserAction(if (automatic) PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED else PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+            // A manual install is the player's own choice, made in Foldcade with the controller. Android's
+            // confirmation shows no controller focus, so it opens only when Android insists: a first install,
+            // or an update Foldcade is neither installer of record for nor making to itself.
+            setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = installer.createSession(params)
         try {
