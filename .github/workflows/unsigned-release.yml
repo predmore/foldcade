@@ -81,21 +81,23 @@ jobs:
         with:
           cache-read-only: true
 
-      # Same render step as the signed release job. No cross-workflow wait.
-      # Packages come from the cached deb set. A healthy render takes about
-      # two minutes (2m00s on release run 39882256680). Fail here instead of
-      # the job limit.
-      - name: Render home music
+      - name: Restore or render home music
+        id: home-music
         uses: ./.github/actions/render-home-music
+        with:
+          cache-assets: 'true'
         timeout-minutes: 10
 
       - name: Assemble unsigned release
+        env:
+          HOME_MUSIC_ASSETS: ${{ steps.home-music.outputs.assets-path }}
         run: |
           set -euo pipefail
           code="$(git rev-list --count HEAD)"
           ./gradlew --configuration-cache \
             -PfoldcadeVersionCode="$code" \
             -PfoldcadeAllowUnsigned=true \
+            -PfoldcadeHomeMusicAssets="$GITHUB_WORKSPACE/$HOME_MUSIC_ASSETS" \
             :app:printFoldcadeIdentity :app:assembleRelease
           grep -qx "versionCode=${code}" app/build/foldcade-identity.txt
           # GITHUB_ACTIONS=true keeps the published icon and label. Anything else would be a local build.
