@@ -3013,7 +3013,8 @@ class ShellController(
     }
 
     internal fun setApkPlugins(plugins: List<app.foldcade.language.ApkPluginSetting>) {
-        val catalogs = app.foldcade.language.PluginRegistry.sources.associate { source ->
+        // Foldcade's own catalog is not a plugin, so it keeps its entry, and any confirmation it has open, as it is.
+        val catalogs = model.pluginCatalogs + app.foldcade.language.PluginRegistry.sources.associate { source ->
             source.packageName to model.pluginCatalog(source.packageName).copy(installed = plugins.any { it.packageName == source.packageName })
         }
         val next = model.copy(apkPlugins = plugins, pluginCatalogs = catalogs)

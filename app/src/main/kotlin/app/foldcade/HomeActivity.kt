@@ -1021,6 +1021,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.refreshHostedFolders()
         foldcade.shell.setAllFilesGranted(AllFilesAccess(this).granted())
         foldcade.shell.setAllFilesPage(false)
+        // In front again here, so Android's install confirmation on this screen has gone, answered or not.
+        displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop)?.screen()?.let { screen ->
+            foldcade.apkPluginCatalogs.values.forEach { it.closeAsk(screen) }
+        }
         // Android's install-unknown-apps page may have been answered, or a plugin installed meanwhile.
         foldcade.apkPluginCatalogs.values.forEach { it.reassess() }
         // Back from Android's install switch, asked for by an update ready notice: allowed, that install goes on.

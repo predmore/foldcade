@@ -108,6 +108,10 @@ data class PluginCatalogSetting(
     val detail: String? = null,
     /** The latest release's name, such as 12.2-foldcade.2, once a check has read it. */
     val latest: String? = null,
+    /** Android's own install confirmation is open on this screen, waiting for the player. Only while [status] is Installing. */
+    val asking: HostScreen? = null,
+    /** Which confirmation opened last: Android shows the newest in front of any older one. */
+    val askOrder: Long = 0,
 ) {
     // Current only holds while the package is there; after an uninstall, Install works again. Installed never
     // installs again: before Android reports the package it is still arriving, and a removal re-offers the release.
@@ -156,6 +160,10 @@ object ApkPluginCopy {
     const val downloadFailed = "Download failed. Check your connection and try again."
     const val verificationFailed = "This APK could not be verified. It was not installed."
     const val installFailed = "Installation did not finish. Try again."
+    const val androidAsks = "Android asks first"
+
+    /** Under Update when Foldcade could not update itself yet: updating restarts it, ending the work. */
+    const val selfUpdateBusy = "Foldcade can’t restart yet. Finish what’s running, then try again."
 
     /** Under the sharing switch: everything the switch allows, in one breath. */
     const val consent = "It can stream and quit games on your paired computers. Your pairing key stays in Foldcade."
@@ -176,7 +184,8 @@ object ApkPluginCopy {
             PluginCatalogStatus.NotPublished -> PluginAction(check, "Not available yet")
             PluginCatalogStatus.Unavailable -> PluginAction(check, "Unavailable", attention = true)
             PluginCatalogStatus.Downloading -> PluginAction(if (catalog.installed) updating else installing, catalog.progress?.let { "$it%" } ?: "Downloading…")
-            PluginCatalogStatus.Installing -> PluginAction(if (catalog.installed) updating else installing, "Waiting for Android…")
+            // Most installs need no answer, so Android is just finishing. When it asks, the other screen says how to answer.
+            PluginCatalogStatus.Installing -> PluginAction(if (catalog.installed) updating else installing, if (catalog.asking != null) androidAsks else "Finishing…")
             // Just installed: its installed version is the one this check took, even before Android reports the package.
             PluginCatalogStatus.Installed -> PluginAction(ApkPluginCopy.check, "Up to date", healthy = true)
             PluginCatalogStatus.Current -> if (catalog.installed) PluginAction(check, "Up to date", healthy = true) else PluginAction(install, catalog.latest)
@@ -189,6 +198,8 @@ object ApkPluginCopy {
     fun actionCaption(catalog: PluginCatalogSetting): String? = when (catalog.status) {
         PluginCatalogStatus.NeedsPermission -> unknownSources
         PluginCatalogStatus.Failed -> catalog.detail ?: installFailed
+        // A release still on offer says why the last press did not take it.
+        PluginCatalogStatus.UpdateAvailable, PluginCatalogStatus.Ready -> catalog.detail
         else -> null
     }
 }
@@ -201,6 +212,48 @@ data class PluginAction(
     val healthy: Boolean = false,
     val fresh: Boolean = false,
 )
+
+/**
+ * Android's install confirmation, open on [screen] for [source]. Android names it "Install this app?",
+ * or "Update this app?" once the package is there ([update]), and shows no controller focus on its
+ * buttons, so the other screen shows how to answer it.
+ */
+data class InstallAsk(val source: PluginSource, val update: Boolean, val screen: HostScreen)
+
+/** The confirmation Android has open, if any. Foldcade's own catalog is keyed by its package, as a plugin's is. */
+fun PickerModel.installAsk(): InstallAsk? = pluginCatalogs.entries
+    .filter { (_, catalog) -> catalog.asking != null && catalog.status == PluginCatalogStatus.Installing }
+    .sortedByDescending { (_, catalog) -> catalog.askOrder }
+    .firstNotNullOfOrNull { (packageName, catalog) ->
+        val source = PluginRegistry.source(packageName) ?: PluginRegistry.foldcade.takeIf { it.packageName == packageName }
+        source?.let { InstallAsk(it, catalog.installed, catalog.asking!!) }
+    }
+
+/**
+ * The other screen while Android asks. Keys reach Android's dialog, not Foldcade: from where it
+ * opens, down lands on Cancel and right then moves to the confirm button, which A presses.
+ * B is Back there, which cancels.
+ */
+object InstallAskCopy {
+    /** Android's question, naming the app as its dialog does under it. */
+    fun title(ask: InstallAsk): String = "${confirm(ask)} ${ask.source.label}?"
+
+    fun where(screen: HostScreen): String = if (screen == HostScreen.Top) "Android is asking on the top screen." else "Android is asking on the bottom screen."
+
+    /** The word on Android's own button. */
+    fun confirm(ask: InstallAsk): String = if (ask.update) ApkPluginCopy.update else ApkPluginCopy.install
+    const val cancel = "Cancel"
+
+    /** What a screen reader says for the key row, whose glyphs carry no words of their own. */
+    fun keysSpoken(ask: InstallAsk): String = "Press D-pad down, then D-pad right, then A to ${confirm(ask).lowercase()}."
+    const val cancelSpoken = "Press B to cancel."
+
+    /**
+     * Under the keys: nothing on Android's dialog shows where they are, and that is expected.
+     * "don’t light up" never breaks, so on two lines the break falls after the comma.
+     */
+    const val note = "Android’s buttons don’t\u00A0light\u00A0up, but these keys work."
+}
 
 /** One of a page's facts under its rows, as a plugin's version or the device About describes: read, never changed. */
 data class PageFact(val label: String, val value: String, val verified: Boolean = false)

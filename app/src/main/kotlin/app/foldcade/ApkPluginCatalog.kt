@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.MainThread
 import app.foldcade.language.ApkPluginCopy
+import app.foldcade.language.HostScreen
 import app.foldcade.language.PluginCatalogSetting
 import app.foldcade.language.PluginCatalogStatus
 import app.foldcade.language.PluginSource
@@ -514,6 +515,28 @@ internal class ApkPluginCatalog(
         onStaged()
     }
 
+    /**
+     * Main thread. Android's confirmation for [sessionId] is now open on [screen], so the other screen
+     * shows how to answer it. Any later status ends that, as does [closeAsk].
+     */
+    @MainThread
+    fun asking(sessionId: Int, screen: HostScreen) {
+        if (session != sessionId || state.status != PluginCatalogStatus.Installing) return
+        state = state.copy(asking = screen, askOrder = ++asks)
+        publish(state)
+    }
+
+    /**
+     * Main thread. Foldcade is in front on [screen] again, so Android's confirmation there has gone,
+     * answered or not. Android does not always report a decline; [reassess] settles the session.
+     */
+    @MainThread
+    fun closeAsk(screen: HostScreen) {
+        if (state.asking != screen) return
+        state = state.copy(asking = null)
+        publish(state)
+    }
+
     private suspend fun fetchRelease(): PluginRelease? = publicClient().use { http ->
         suspend fun fetch(url: String, channel: ReleaseChannel): PluginRelease? {
             val response = http.get(url, headers = mapOf("Accept" to "application/vnd.github+json"), maxBytes = 1024 * 1024)
@@ -535,7 +558,10 @@ internal class ApkPluginCatalog(
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(source.packageName)
             setSize(file.length())
-            setRequireUserAction(if (automatic) PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED else PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+            // A manual install is the player's own choice, made in Foldcade with the controller. Android's
+            // confirmation shows no controller focus, so it opens only when Android insists: a first install,
+            // or an update Foldcade is neither installer of record for nor making to itself.
+            setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = installer.createSession(params)
         try {
@@ -579,13 +605,15 @@ internal class ApkPluginCatalog(
                 }
                 withContext(Dispatchers.Main.immediate) {
                     // Staging can take time. Read the gate again on the same main-thread turn as commit.
-                    // Manual self updates also leave plugin work intact and remain available to retry.
-                    if ((automatic && !automaticAllowed()) || self?.componentUpdates?.pluginWorkInFlight == true) {
+                    // Android replaces Foldcade without asking, so a self update the player chose also waits
+                    // for any save, download, backup, launch, plugin work or game started meanwhile, and stays on offer.
+                    if ((automatic && !automaticAllowed()) || self?.componentUpdates?.mayUpdateSelfNow() == false) {
                         this@ApkPluginCatalog.session = null
                         attemptedAutomatically = false
                         installer.abandonSession(id)
                         saveStaged()
-                        showFor(PluginCatalogStatus.UpdateAvailable, installedCode())
+                        showFor(PluginCatalogStatus.UpdateAvailable, installedCode(),
+                            detail = ApkPluginCopy.selfUpdateBusy.takeIf { self != null && !automatic })
                     } else {
                         session.commit(result.intentSender)
                     }
@@ -608,6 +636,9 @@ internal class ApkPluginCatalog(
 
 internal const val EXTRA_PLUGIN_PACKAGE = "plugin_package"
 
+/** Counts confirmations opened, across every catalog, so the newest is the one the other screen explains. Main thread. */
+private var asks = 0L
+
 /** PackageInstaller alone can fill this explicit PendingIntent; the activity is not exported. */
 class ApkPluginInstallActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -618,7 +649,17 @@ class ApkPluginInstallActivity : Activity() {
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             val confirmation = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
             if (confirmation != null) {
-                try { startActivity(confirmation) } catch (_: RuntimeException) {
+                // Android would open it on whichever screen last had input. It opens over Settings, where the
+                // player chose Install, else on this activity's screen, so the other screen can say where it is.
+                val foldcade = application as FoldcadeApp
+                val assignment = Displays(this).assignment(foldcade.store.session.defaultDisplayIsTop)
+                val here = display?.displayId ?: android.view.Display.DEFAULT_DISPLAY
+                val screen = foldcade.shell.model.settings?.screen ?: assignment.panelFor(here)?.screen() ?: HostScreen.Top
+                val displayId = (if (screen == HostScreen.Top) assignment.topDisplayId else assignment.bottomDisplayId) ?: here
+                try {
+                    startActivity(confirmation, ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle())
+                    catalog?.asking(sessionId, screen)
+                } catch (_: RuntimeException) {
                     catalog?.completed(PackageInstaller.STATUS_FAILURE, sessionId)
                 }
             } else catalog?.completed(PackageInstaller.STATUS_FAILURE, sessionId)

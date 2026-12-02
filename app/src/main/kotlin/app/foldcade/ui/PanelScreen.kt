@@ -1,6 +1,7 @@
 package app.foldcade.ui
 
 import app.foldcade.language.playScreen
+import app.foldcade.language.installAsk
 import androidx.compose.animation.Crossfade
 
 import android.graphics.RenderEffect
@@ -715,6 +716,12 @@ private fun PanelBody(
     }
     about.shown?.let { shown ->
         Box(Modifier.fillMaxSize().rise { about.progress.value }.background(foldTheme().background.copy(alpha = 1f))) { GameAboutScreen(app, shown, scale) }
+    }
+    // Android's install confirmation on the other screen: this one says how to answer it, over whatever it showed.
+    val ask = presence(model.installAsk()?.takeIf { it.screen != screen }, motion.durationIsland, scale)
+    ask.shown?.let { shown ->
+        // Its keys are Android's; a touch here must not reach the companion drawn under it.
+        Box(Modifier.fillMaxSize().blocksTouch().graphicsLayer { alpha = ask.progress.value }) { InstallAskScreen(shown, model) }
     }
 }
 

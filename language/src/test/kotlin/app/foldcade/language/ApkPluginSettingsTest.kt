@@ -19,6 +19,52 @@ class ApkPluginSettingsTest {
         assertEquals(PluginAction("Check again", "Not available yet"), ApkPluginCopy.action(PluginCatalogSetting(PluginCatalogStatus.NotPublished)))
     }
 
+    @Test fun anInstallSaysWhetherAndroidIsAskingOrJustFinishing() {
+        // Most manual installs need no answer from the player, so the row does not say it waits for one.
+        assertEquals(PluginAction("Updating", "Finishing…"), ApkPluginCopy.action(PluginCatalogSetting(PluginCatalogStatus.Installing, installed = true)))
+        assertEquals(PluginAction("Installing", "Android asks first"),
+            ApkPluginCopy.action(PluginCatalogSetting(PluginCatalogStatus.Installing, asking = HostScreen.Top)))
+    }
+
+    @Test fun aSelfUpdateThatHadToWaitSaysSoUnderTheRow() {
+        val waited = PluginCatalogSetting(PluginCatalogStatus.UpdateAvailable, installed = true, detail = ApkPluginCopy.selfUpdateBusy)
+        assertEquals("Foldcade can’t restart yet. Finish what’s running, then try again.", ApkPluginCopy.actionCaption(waited))
+        assertNull(ApkPluginCopy.actionCaption(waited.copy(detail = null)))
+    }
+
+    @Test fun androidsConfirmationIsNamedWithItsOwnVerbAndScreen() {
+        val none = PickerModel(count = 4, rowsPerPage = 1, pluginCatalogs = catalogs(PluginCatalogSetting(PluginCatalogStatus.Installing)))
+        assertNull(none.installAsk())
+        val first = none.copy(pluginCatalogs = catalogs(PluginCatalogSetting(PluginCatalogStatus.Installing, asking = HostScreen.Top)))
+        val ask = first.installAsk()!!
+        assertEquals(InstallAsk(PluginRegistry.moonlight, update = false, screen = HostScreen.Top), ask)
+        assertEquals("Install Foldcade Moonlight?", InstallAskCopy.title(ask))
+        assertEquals("Install", InstallAskCopy.confirm(ask))
+        assertEquals("Press D-pad down, then D-pad right, then A to install.", InstallAskCopy.keysSpoken(ask))
+        assertEquals("Android is asking on the top screen.", InstallAskCopy.where(HostScreen.Top))
+        assertEquals("Android is asking on the bottom screen.", InstallAskCopy.where(HostScreen.Bottom))
+        assertEquals("Android’s buttons don’t\u00A0light\u00A0up, but these keys work.", InstallAskCopy.note)
+        val update = none.copy(pluginCatalogs = catalogs(PluginCatalogSetting(PluginCatalogStatus.Installing, installed = true, asking = HostScreen.Bottom)))
+        assertEquals("Update Foldcade Moonlight?", InstallAskCopy.title(update.installAsk()!!))
+        assertEquals("Update", InstallAskCopy.confirm(update.installAsk()!!))
+        assertEquals("Press D-pad down, then D-pad right, then A to update.", InstallAskCopy.keysSpoken(update.installAsk()!!))
+        // Foldcade updating itself, from About.
+        val self = none.copy(pluginCatalogs = mapOf(PluginRegistry.foldcade.packageName to
+            PluginCatalogSetting(PluginCatalogStatus.Installing, installed = true, asking = HostScreen.Top)))
+        assertEquals("Update Foldcade?", InstallAskCopy.title(self.installAsk()!!))
+        // Two at once: Android shows the newer in front, so that is the one explained, whatever the map's order.
+        val thor = PluginRegistry.thor.packageName
+        val both = none.copy(pluginCatalogs = linkedMapOf(
+            moonlight to PluginCatalogSetting(PluginCatalogStatus.Installing, asking = HostScreen.Top, askOrder = 2),
+            thor to PluginCatalogSetting(PluginCatalogStatus.Installing, asking = HostScreen.Top, askOrder = 1),
+        ))
+        assertEquals(PluginRegistry.moonlight, both.installAsk()!!.source)
+        assertEquals(PluginRegistry.thor, both.copy(pluginCatalogs = both.pluginCatalogs +
+            (thor to PluginCatalogSetting(PluginCatalogStatus.Installing, asking = HostScreen.Top, askOrder = 3))).installAsk()!!.source)
+        // Only while the install is still waiting: an answer clears it.
+        assertNull(none.copy(pluginCatalogs = catalogs(PluginCatalogSetting(PluginCatalogStatus.Installed, asking = HostScreen.Top))).installAsk())
+    }
+
     @Test fun theRegistryNamesTrustedRepositoriesAndSignersButNoVersions() {
         requireValidRegistry(PluginRegistry.sources)
         val source = PluginRegistry.moonlight
