@@ -720,7 +720,8 @@ private fun PanelBody(
     // Android's install confirmation on the other screen: this one says how to answer it, over whatever it showed.
     val ask = presence(model.installAsk()?.takeIf { it.screen != screen }, motion.durationIsland, scale)
     ask.shown?.let { shown ->
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = ask.progress.value }) { InstallAskScreen(shown) }
+        // Its keys are Android's; a touch here must not reach the companion drawn under it.
+        Box(Modifier.fillMaxSize().blocksTouch().graphicsLayer { alpha = ask.progress.value }) { InstallAskScreen(shown) }
     }
 }
 

@@ -26,6 +26,12 @@ class ApkPluginSettingsTest {
             ApkPluginCopy.action(PluginCatalogSetting(PluginCatalogStatus.Installing, asking = HostScreen.Top)))
     }
 
+    @Test fun aSelfUpdateThatHadToWaitSaysSoUnderTheRow() {
+        val waited = PluginCatalogSetting(PluginCatalogStatus.UpdateAvailable, installed = true, detail = ApkPluginCopy.selfUpdateBusy)
+        assertEquals("Foldcade can’t restart yet. Finish what’s running, then try again.", ApkPluginCopy.actionCaption(waited))
+        assertNull(ApkPluginCopy.actionCaption(waited.copy(detail = null)))
+    }
+
     @Test fun androidsConfirmationIsNamedWithItsOwnVerbAndScreen() {
         val none = PickerModel(count = 4, rowsPerPage = 1, pluginCatalogs = catalogs(PluginCatalogSetting(PluginCatalogStatus.Installing)))
         assertNull(none.installAsk())
@@ -44,6 +50,15 @@ class ApkPluginSettingsTest {
         val self = none.copy(pluginCatalogs = mapOf(PluginRegistry.foldcade.packageName to
             PluginCatalogSetting(PluginCatalogStatus.Installing, installed = true, asking = HostScreen.Top)))
         assertEquals("Update Foldcade?", InstallAskCopy.title(self.installAsk()!!))
+        // Two at once: Android shows the newer in front, so that is the one explained, whatever the map's order.
+        val thor = PluginRegistry.thor.packageName
+        val both = none.copy(pluginCatalogs = linkedMapOf(
+            moonlight to PluginCatalogSetting(PluginCatalogStatus.Installing, asking = HostScreen.Top, askOrder = 2),
+            thor to PluginCatalogSetting(PluginCatalogStatus.Installing, asking = HostScreen.Top, askOrder = 1),
+        ))
+        assertEquals(PluginRegistry.moonlight, both.installAsk()!!.source)
+        assertEquals(PluginRegistry.thor, both.copy(pluginCatalogs = both.pluginCatalogs +
+            (thor to PluginCatalogSetting(PluginCatalogStatus.Installing, asking = HostScreen.Top, askOrder = 3))).installAsk()!!.source)
         // Only while the install is still waiting: an answer clears it.
         assertNull(none.copy(pluginCatalogs = catalogs(PluginCatalogSetting(PluginCatalogStatus.Installed, asking = HostScreen.Top))).installAsk())
     }

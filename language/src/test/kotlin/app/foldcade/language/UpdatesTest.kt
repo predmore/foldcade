@@ -71,6 +71,17 @@ class UpdatesTest {
         }
     }
 
+    @Test fun aSelfUpdateThePlayerChoseWaitsForWorkButNotForTheSwitchOrIdle() {
+        // Just pressed in About: the switch off, Home in use, nothing idle. None of that holds it back.
+        val pressed = UpdateGate(automatic = false, screensFree = true, homeShown = true, idleMillis = 0)
+        assertTrue(maySelfUpdateNow(pressed))
+        assertTrue(maySelfUpdateNow(pressed.copy(homeShown = false, screenOff = true)))
+        // Anything started while it downloaded, or a game on a screen, is never ended by the restart.
+        listOf(pressed.copy(screensFree = false), pressed.copy(saveSync = true), pressed.copy(romDownload = true),
+            pressed.copy(themeInstall = true), pressed.copy(backup = true), pressed.copy(launching = true),
+            pressed.copy(pluginWork = true)).forEach { assertFalse(maySelfUpdateNow(it)) }
+    }
+
     @Test fun aPluginCannotReplaceItsSuspendedGameAndSelfWaitsForPluginWork() {
         val moonlight = PluginRegistry.moonlight.packageName
         val open = UpdateGate(automatic = true, screensFree = true, idleMillis = SELF_UPDATE_IDLE_MS,

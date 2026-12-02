@@ -191,6 +191,9 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
         pluginWork = pluginWorkInFlight,
     )
 
+    /** A self update the player chose may commit now; see [maySelfUpdateNow]. */
+    fun mayUpdateSelfNow(): Boolean = maySelfUpdateNow(gate())
+
     fun mayInstall(packageName: String): Boolean = mayInstallUpdate(packageName, packageName == app.packageName, gate())
 
     /** Event driven: a gate change, Home return, screen-off or the idle deadline. */

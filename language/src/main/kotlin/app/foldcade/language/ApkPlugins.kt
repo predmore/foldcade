@@ -110,6 +110,8 @@ data class PluginCatalogSetting(
     val latest: String? = null,
     /** Android's own install confirmation is open on this screen, waiting for the player. Only while [status] is Installing. */
     val asking: HostScreen? = null,
+    /** Which confirmation opened last: Android shows the newest in front of any older one. */
+    val askOrder: Long = 0,
 ) {
     // Current only holds while the package is there; after an uninstall, Install works again. Installed never
     // installs again: before Android reports the package it is still arriving, and a removal re-offers the release.
@@ -160,6 +162,9 @@ object ApkPluginCopy {
     const val installFailed = "Installation did not finish. Try again."
     const val androidAsks = "Android asks first"
 
+    /** Under Update when Foldcade could not update itself yet: updating restarts it, ending the work. */
+    const val selfUpdateBusy = "Foldcade can’t restart yet. Finish what’s running, then try again."
+
     /** Under the sharing switch: everything the switch allows, in one breath. */
     const val consent = "It can stream and quit games on your paired computers. Your pairing key stays in Foldcade."
 
@@ -193,6 +198,8 @@ object ApkPluginCopy {
     fun actionCaption(catalog: PluginCatalogSetting): String? = when (catalog.status) {
         PluginCatalogStatus.NeedsPermission -> unknownSources
         PluginCatalogStatus.Failed -> catalog.detail ?: installFailed
+        // A release still on offer says why the last press did not take it.
+        PluginCatalogStatus.UpdateAvailable, PluginCatalogStatus.Ready -> catalog.detail
         else -> null
     }
 }
@@ -214,11 +221,13 @@ data class PluginAction(
 data class InstallAsk(val source: PluginSource, val update: Boolean, val screen: HostScreen)
 
 /** The confirmation Android has open, if any. Foldcade's own catalog is keyed by its package, as a plugin's is. */
-fun PickerModel.installAsk(): InstallAsk? = pluginCatalogs.firstNotNullOfOrNull { (packageName, catalog) ->
-    val screen = catalog.asking?.takeIf { catalog.status == PluginCatalogStatus.Installing }
-    val source = PluginRegistry.source(packageName) ?: PluginRegistry.foldcade.takeIf { it.packageName == packageName }
-    if (screen == null || source == null) null else InstallAsk(source, catalog.installed, screen)
-}
+fun PickerModel.installAsk(): InstallAsk? = pluginCatalogs.entries
+    .filter { (_, catalog) -> catalog.asking != null && catalog.status == PluginCatalogStatus.Installing }
+    .sortedByDescending { (_, catalog) -> catalog.askOrder }
+    .firstNotNullOfOrNull { (packageName, catalog) ->
+        val source = PluginRegistry.source(packageName) ?: PluginRegistry.foldcade.takeIf { it.packageName == packageName }
+        source?.let { InstallAsk(it, catalog.installed, catalog.asking!!) }
+    }
 
 /**
  * The other screen while Android asks. Keys reach Android's dialog, not Foldcade: from where it

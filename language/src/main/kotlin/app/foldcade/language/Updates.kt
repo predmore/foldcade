@@ -66,6 +66,14 @@ fun mayInstallUpdate(packageName: String, self: Boolean, gate: UpdateGate): Bool
         ((gate.screenOff && gate.screenOffMillis >= SELF_UPDATE_SCREEN_OFF_MS) || (gate.homeShown && gate.idleMillis >= SELF_UPDATE_IDLE_MS))
     else packageName !in gate.holdingPlayers && (gate.screenOff || gate.homeShown))
 
+/**
+ * A self update the player asked for, at the moment it would commit. Android replaces Foldcade at once,
+ * killing anything it is doing, so it waits for the same work the automatic gate does. The player's
+ * press stands in for the switch, the idle and screen-off waits, and Home being shown.
+ */
+fun maySelfUpdateNow(gate: UpdateGate): Boolean = gate.screensFree && !gate.saveSync && !gate.romDownload &&
+    !gate.themeInstall && !gate.backup && !gate.launching && !gate.pluginWork
+
 /** Eligibility is deliberately narrower than having the release application id. */
 fun mayUpdateFoldcade(packageName: String, origin: String, signers: Set<String>): Boolean =
     packageName == PluginRegistry.foldcade.packageName && origin == "ci" && signers == PluginRegistry.foldcade.signers

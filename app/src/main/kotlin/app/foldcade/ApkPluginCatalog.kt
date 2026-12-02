@@ -522,7 +522,7 @@ internal class ApkPluginCatalog(
     @MainThread
     fun asking(sessionId: Int, screen: HostScreen) {
         if (session != sessionId || state.status != PluginCatalogStatus.Installing) return
-        state = state.copy(asking = screen)
+        state = state.copy(asking = screen, askOrder = ++asks)
         publish(state)
     }
 
@@ -605,13 +605,15 @@ internal class ApkPluginCatalog(
                 }
                 withContext(Dispatchers.Main.immediate) {
                     // Staging can take time. Read the gate again on the same main-thread turn as commit.
-                    // Manual self updates also leave plugin work intact and remain available to retry.
-                    if ((automatic && !automaticAllowed()) || self?.componentUpdates?.pluginWorkInFlight == true) {
+                    // Android replaces Foldcade without asking, so a self update the player chose also waits
+                    // for any save, download, backup, launch, plugin work or game started meanwhile, and stays on offer.
+                    if ((automatic && !automaticAllowed()) || self?.componentUpdates?.mayUpdateSelfNow() == false) {
                         this@ApkPluginCatalog.session = null
                         attemptedAutomatically = false
                         installer.abandonSession(id)
                         saveStaged()
-                        showFor(PluginCatalogStatus.UpdateAvailable, installedCode())
+                        showFor(PluginCatalogStatus.UpdateAvailable, installedCode(),
+                            detail = ApkPluginCopy.selfUpdateBusy.takeIf { self != null && !automatic })
                     } else {
                         session.commit(result.intentSender)
                     }
@@ -633,6 +635,9 @@ internal class ApkPluginCatalog(
 }
 
 internal const val EXTRA_PLUGIN_PACKAGE = "plugin_package"
+
+/** Counts confirmations opened, across every catalog, so the newest is the one the other screen explains. Main thread. */
+private var asks = 0L
 
 /** PackageInstaller alone can fill this explicit PendingIntent; the activity is not exported. */
 class ApkPluginInstallActivity : Activity() {
