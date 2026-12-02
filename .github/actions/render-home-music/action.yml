@@ -6,8 +6,8 @@ inputs:
     description: Restore or stage the packaged assets for a CI build.
     default: 'false'
   save-tool-caches:
-    description: Save render dependencies on a push to main.
-    default: 'false'
+    description: Allow writes to the existing render tool caches.
+    default: 'true'
 outputs:
   cache-hit:
     description: Whether the packaged assets were restored.
@@ -58,9 +58,23 @@ runs:
       shell: bash
       run: .github/actions/render-home-music/install-tools.sh
 
+    - name: Save cached render packages
+      if: inputs.save-tool-caches == 'true' && steps.assets.outputs.cache-hit != 'true' && steps.render-debs.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/foldcade/render-debs
+        key: ${{ steps.render-deb-key.outputs.key }}
+
+    - name: Cache MuseScore General SoundFont
+      if: inputs.save-tool-caches == 'true' && steps.assets.outputs.cache-hit != 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/foldcade/MuseScore_General.sf3
+        key: musescore-general-sf3-5b85b6c2c61d10b2b91cddd41efcce7b25cd31c8271d511c73afafbef20b6fa3
+
     - name: Restore MuseScore General SoundFont
-      id: soundfont
-      if: steps.assets.outputs.cache-hit != 'true'
+      if: inputs.save-tool-caches == 'false' && steps.assets.outputs.cache-hit != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/foldcade/MuseScore_General.sf3
@@ -70,22 +84,6 @@ runs:
       if: steps.assets.outputs.cache-hit != 'true'
       shell: bash
       run: ./gradlew :app:renderHomeMusic --configuration-cache
-
-    - name: Save cached render packages
-      if: inputs.save-tool-caches == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.assets.outputs.cache-hit != 'true' && steps.render-debs.outputs.cache-hit != 'true'
-      continue-on-error: true
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.cache/foldcade/render-debs
-        key: ${{ steps.render-deb-key.outputs.key }}
-
-    - name: Save MuseScore General SoundFont
-      if: inputs.save-tool-caches == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.assets.outputs.cache-hit != 'true' && steps.soundfont.outputs.cache-hit != 'true'
-      continue-on-error: true
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.cache/foldcade/MuseScore_General.sf3
-        key: ${{ steps.soundfont.outputs.cache-primary-key }}
 
     # Gradle clears its generated output before copying prebuilt assets.
     - name: Stage packaged home music for assembly

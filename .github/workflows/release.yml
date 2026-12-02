@@ -36,6 +36,8 @@ jobs:
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -48,9 +50,8 @@ jobs:
         id: sdk
         run: echo "root=$HOME/android-sdk" >> "$GITHUB_OUTPUT"
 
-      - name: Restore Android SDK packages
-        id: sdk-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Cache Android SDK packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ steps.sdk.outputs.root }}/cmdline-tools
@@ -87,18 +88,6 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
-      - name: Save Android SDK packages
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.sdk-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ steps.sdk.outputs.root }}/cmdline-tools
-            ${{ steps.sdk.outputs.root }}/platforms
-            ${{ steps.sdk.outputs.root }}/build-tools
-            ${{ steps.sdk.outputs.root }}/platform-tools
-            ${{ steps.sdk.outputs.root }}/licenses
-          key: android-sdk-33-37.2-build-tools-37.0.0-platform-tools-cmdline-tools-16111833
-
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-read-only: true
@@ -110,7 +99,6 @@ jobs:
         uses: ./.github/actions/render-home-music
         with:
           cache-assets: 'true'
-          save-tool-caches: 'true'
         timeout-minutes: 10
 
       - name: Save packaged home music
@@ -176,8 +164,8 @@ jobs:
         id: sdk
         run: echo "root=$HOME/android-sdk" >> "$GITHUB_OUTPUT"
 
-      - name: Restore Android SDK packages
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Cache Android SDK packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ steps.sdk.outputs.root }}/cmdline-tools
@@ -224,6 +212,7 @@ jobs:
         uses: ./.github/actions/render-home-music
         with:
           cache-assets: 'true'
+          save-tool-caches: 'false'
         timeout-minutes: 10
 
       - name: Decode the release keystore
