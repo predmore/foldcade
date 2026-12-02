@@ -721,7 +721,7 @@ private fun PanelBody(
     val ask = presence(model.installAsk()?.takeIf { it.screen != screen }, motion.durationIsland, scale)
     ask.shown?.let { shown ->
         // Its keys are Android's; a touch here must not reach the companion drawn under it.
-        Box(Modifier.fillMaxSize().blocksTouch().graphicsLayer { alpha = ask.progress.value }) { InstallAskScreen(shown) }
+        Box(Modifier.fillMaxSize().blocksTouch().graphicsLayer { alpha = ask.progress.value }) { InstallAskScreen(shown, model) }
     }
 }
 
