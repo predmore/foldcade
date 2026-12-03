@@ -10,6 +10,7 @@ import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.GameAchievements
 import app.foldcade.artwork.ArtQuery
 import app.foldcade.language.Meaning
+import app.foldcade.plugins.recomp.RecompGuidance
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -21,6 +22,7 @@ data class RunningApp(
     val mark: String? = null,
     val record: Game? = null,
     val query: ArtQuery? = null,
+    val recompGuidance: RecompGuidance? = null,
 )
 
 /** The command center's two buttons. Achievements is there only when the game has some. */
@@ -162,6 +164,10 @@ class CommandCenter(
                 listOn = null
                 store.update { it.browse(panel) }
                 return false
+            }
+            if (beside(panel)?.recompGuidance != null) {
+                if (meaning == Meaning.Activate) browse(panel)
+                return true
             }
             if (listOn == panel) {
                 val last = (achievements(panel)?.achievements?.lastIndex ?: 0).coerceAtLeast(0)

@@ -97,6 +97,7 @@ enum class DialogKind {
     StorageSaveRestore,
     SaveFolderFine,
     FirmwareFolder,
+    RecompSetup,
 
     /** Restart a game still open in its player. Not now leaves it paused. */
     RestartGame,
@@ -174,6 +175,9 @@ enum class DialogKind {
 enum class DialogButton {
     ApplyThorSetup, RestoreThorSetup, ThorAppInfo, ThorFileAccess,
     ChooseSaveFolder,
+    ChooseRomFolder,
+    OpenRecomp,
+    PlayRecomp,
     PlayWithoutSyncing,
     FixSaves,
     /** The first-link stop's way on: the two-saves choice (§7.1). */
@@ -244,6 +248,9 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.ThorAppInfo -> ThorSetupCopy.appInfo
     DialogButton.ThorFileAccess -> ThorSetupCopy.fileAccess
     DialogButton.ChooseSaveFolder -> Copy.playerSavesUnset
+    DialogButton.ChooseRomFolder -> "Choose folder"
+    DialogButton.OpenRecomp -> "Set up in app"
+    DialogButton.PlayRecomp -> Copy.hintPlay
     DialogButton.PlayWithoutSyncing -> SaveProtectionCopy.playAnyway
     DialogButton.KeepWatchingSaveFolder -> SaveProtectionCopy.itsFine
     DialogButton.FixSaves -> SaveProtectionCopy.fix
@@ -844,6 +851,24 @@ fun playerNotice(title: String, body: String, screen: HostScreen): DialogState =
     index = 0,
     safeIndex = 0,
     screen = screen,
+)
+
+fun recompSetupDialog(
+    title: String,
+    body: String,
+    actions: List<DialogButton>,
+    screen: HostScreen,
+    requestId: String,
+): DialogState = DialogState(
+    kind = DialogKind.RecompSetup,
+    title = title,
+    body = body,
+    buttons = actions + DialogButton.NotNow,
+    index = 0,
+    safeIndex = actions.size,
+    screen = screen,
+    subject = requestId,
+    holdsLaunch = true,
 )
 
 /**
@@ -2447,7 +2472,7 @@ fun reduce(
     if (dialog != null) {
         // Asks that open by themselves, or under a held press, take only a fresh one.
         if (dialog.kind in setOf(DialogKind.Backup, DialogKind.RestoreBackup, DialogKind.BackupDone, DialogKind.PlayHistory, DialogKind.RommSignOut,
-                DialogKind.SaveFolderFine, DialogKind.SaveProtection, DialogKind.StorageSaveRestore, DialogKind.AddGames, DialogKind.FindGames, DialogKind.RetroArchCores, DialogKind.ThorSetup, DialogKind.RestoreThorSetup) && repeatCount > 0 &&
+                DialogKind.SaveFolderFine, DialogKind.SaveProtection, DialogKind.StorageSaveRestore, DialogKind.AddGames, DialogKind.FindGames, DialogKind.RetroArchCores, DialogKind.ThorSetup, DialogKind.RestoreThorSetup, DialogKind.RecompSetup) && repeatCount > 0 &&
             meaning in setOf(Meaning.Activate, Meaning.ActivateBottom, Meaning.Back, Meaning.Dismiss)) return coerced to null
         if (dialog.kind == DialogKind.CloseGame && repeatCount > 0 &&
             (meaning == Meaning.Activate || meaning == Meaning.ActivateBottom)) return coerced to null

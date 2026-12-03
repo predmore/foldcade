@@ -92,6 +92,15 @@
         <package android:name="com.retroarch.aarch64" />
         <package android:name="com.retroarch" />
         <package android:name="com.retroarch.ra32" />
+        <!-- :plugins:recomp -->
+        <package android:name="io.github.zelda64recomp" />
+        <package android:name="com.linkzenic.soh" />
+        <package android:name="com.twoshipfork.mm" />
+        <package android:name="com.starship.android" />
+        <package android:name="com.goemon64.recomp" />
+        <package android:name="com.aure.banjorecomp" />
+        <package android:name="com.maniscat2.sm64coopdx" />
+        <package android:name="com.perfectdark.port" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

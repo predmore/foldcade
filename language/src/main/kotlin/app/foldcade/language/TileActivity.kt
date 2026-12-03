@@ -14,7 +14,12 @@ sealed interface TileActivity {
      * [fraction] is 0..1, or null while the size is not known.
      * [firmware] uses its own words on the top screen. The pulse and the fraction stay the same.
      */
-    data class Downloading(val fraction: Float?, val firmware: Boolean = false, val core: String? = null) : TileActivity
+    data class Downloading(
+        val fraction: Float?,
+        val firmware: Boolean = false,
+        val core: String? = null,
+        val copyingRom: Boolean = false,
+    ) : TileActivity
 
     /** Every byte is here and is being checked. */
     data object Checking : TileActivity
@@ -51,7 +56,8 @@ fun activityLine(activity: TileActivity): String = when (activity) {
     TileActivity.PreparingOnServer -> Copy.preparingOnServer
     TileActivity.Retrying -> Copy.retryingConnection
     is TileActivity.Downloading -> {
-        val word = activity.core?.let(Copy::gettingCore) ?: if (activity.firmware) Copy.gettingFirmware else Copy.downloading
+        val word = if (activity.copyingRom) "Preparing the ROM"
+            else activity.core?.let(Copy::gettingCore) ?: if (activity.firmware) Copy.gettingFirmware else Copy.downloading
         activity.fraction
             ?.let { "$word ${(it.coerceIn(0f, 1f) * 100).toInt()}%" }
             ?: word

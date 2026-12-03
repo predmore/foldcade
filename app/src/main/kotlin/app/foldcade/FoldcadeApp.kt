@@ -620,6 +620,11 @@ class FoldcadeApp : Application() {
     /** The player the hosted-saves ask is about, and the library launch waiting on it, if any. Kept here as the ask is, for either Home to answer. */
     internal var hostedAsk: HostedAsk? = null
 
+    internal val recompPlacement by lazy { RecompRomPlacement(this) }
+
+    /** Either Home can answer a recomp setup prompt. */
+    internal var recompAsk: Pair<String, kotlinx.coroutines.CompletableDeferred<app.foldcade.language.DialogButton>>? = null
+
     /** The tile Restart asked about, until its dialog closes. The app keeps it, as it keeps the dialog, for either Home to answer. */
     internal var restartAsk: String? = null
 
@@ -934,7 +939,9 @@ class FoldcadeApp : Application() {
     /** The panels the layout and the screens' apps want lit: Foldcade's own, any a game holds, and any a start waits to take. */
     private fun wantedDeviceScreens(taking: Set<app.foldcade.language.HostScreen>): app.foldcade.language.DeviceScreens {
         val session = store.session
-        val held = Panel.entries.filter { session.externalOn(it) != null }.map { it.screen() }.toSet()
+        val held = Panel.entries.filter { session.externalOn(it) != null ||
+            (it == Panel.Bottom && session.topApp?.keepsBottomLit == true)
+        }.map { it.screen() }.toSet()
         return app.foldcade.language.wantedScreens(session.layout, held + taking)
     }
 
@@ -1160,6 +1167,9 @@ class FoldcadeApp : Application() {
                         if (!intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) storageHub.refresh()
                     }
                     if (changed in GameNativePlayer.PACKAGES || changed == DroidDeckPlayer.PACKAGE) rerouteSteamFiles()
+                    if (app.foldcade.plugins.recomp.RecompCatalog.entries.any { it.packageId == changed } &&
+                        !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false) && libraryTrees().isNotEmpty()
+                    ) reloadFolder(startup = true)
                     if (changed in RETROARCH_PACKAGES) refreshRetroArchCores()
                     if (changed in EDEN_PACKAGES) refreshEdenSetting()
                 }
@@ -2943,7 +2953,7 @@ class FoldcadeApp : Application() {
 
     /** Removing one saved reference must not revoke another saved folder's access. */
     fun releaseUnusedFolderGrant(uri: String, flags: Int) {
-        if (store.folderTreeInUse(uri)) return
+        if (store.folderTreeInUse(uri) || recompPlacement.usesGrant(uri)) return
         try {
             contentResolver.releasePersistableUriPermission(Uri.parse(folderGrantUri(uri)), flags)
         } catch (_: SecurityException) {
@@ -3355,7 +3365,10 @@ class FoldcadeApp : Application() {
         if (ticket != libraryTicket.get()) return@withLock FolderRead(null)
         try {
             val forest = FolderForest(contentResolver, saved.map(Uri::parse))
-            backend.bindTree(forest.root(), forest::children)
+            val hashesNeeded = app.foldcade.plugins.recomp.RecompCatalog.entries.any { packageInstalled(it.packageId) }
+            val openRom: ((String) -> java.io.InputStream?)? =
+                if (hashesNeeded) { uri -> contentResolver.openInputStream(Uri.parse(uri)) } else null
+            backend.bindTree(forest.root(), forest::children, openRom)
             boundForest = forest
             perfMark("folder-walk reload")
             val loaded = loadPlatforms(

@@ -17,6 +17,7 @@ data class HeroItem(
     val control: String? = null,
     val game: Boolean = true,
     val playerLabel: String? = null,
+    val recompLabel: String? = null,
 )
 
 /**

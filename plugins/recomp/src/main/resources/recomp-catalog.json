@@ -1,6 +1,8 @@
 {
   "schemaVersion": 1,
   "verifiedOn": "2026-12-02",
+  "pickerLocation": "Folder: {location}\nFile: {file}",
+  "pickerWithoutLocation": "If the picker can’t see your ROM, choose a copy in Downloads or on your SD card.",
   "entries": [
     {
       "id": "zelda64-recompiled",
@@ -52,8 +54,8 @@
       "thorTested": false,
       "guidance": {
         "rom": "Pick your US Majora’s Mask 1.0 ROM in Zelda64 Recompiled.",
-        "saves": "Keep your saves in Zelda64 Recompiled.",
-        "saveWarning": "Foldcade can’t sync this app’s saves."
+        "saves": "Clearing the app’s data or uninstalling it can erase your saves.",
+        "saveWarning": "Saves for this game won’t sync with RomM."
       }
     },
     {
@@ -88,6 +90,7 @@
       },
       "rom": {
         "rating": "FOLDER",
+        "placementFolder": "SOH",
         "hashes": {
           "sha1": [
             "328a1f1beba30ce5e178f031662019eb32c5f3b5",
@@ -124,7 +127,10 @@
       "thorTested": false,
       "guidance": {
         "rom": "Put your supported Ocarina of Time ROM in SOH, or pick it inside the app.",
-        "saves": "Grant access to SOH to sync saves.",
+        "romPlaced": "Foldcade put your ROM in {location}. Follow the in-app prompt to extract the game.",
+        "folderAccess": "Choose the SOH folder that Ship of Harkinian uses. If it’s missing, open the app once to set it up.",
+        "placementFailure": "Foldcade couldn’t put your ROM in SOH. Place it in the folder yourself, or pick it inside Ship of Harkinian.",
+        "saves": "RomM save sync isn’t available yet. Back up your saves manually from the Save folder inside SOH.",
         "saveWarning": null
       }
     },
@@ -160,6 +166,7 @@
       },
       "rom": {
         "rating": "FOLDER",
+        "placementFolder": "2S2H",
         "hashes": {
           "sha1": [
             "d6133ace5afaa0882cf214cf88daba39e266c078",
@@ -179,7 +186,10 @@
       "thorTested": false,
       "guidance": {
         "rom": "Put your supported Majora’s Mask ROM in 2S2H, or pick it inside the app.",
-        "saves": "Grant access to 2S2H to sync saves.",
+        "romPlaced": "Foldcade put your ROM in {location}. Follow the in-app prompt to extract the game.",
+        "folderAccess": "Choose the 2S2H folder that 2 Ship 2 Harkinian uses. If it’s missing, open the app once to set it up.",
+        "placementFailure": "Foldcade couldn’t put your ROM in 2S2H. Place it in the folder yourself, or pick it inside 2 Ship 2 Harkinian.",
+        "saves": "RomM save sync isn’t available yet. Back up your saves manually from the saves folder inside 2S2H.",
         "saveWarning": null
       }
     },
@@ -236,8 +246,8 @@
       "thorTested": false,
       "guidance": {
         "rom": "Pick your US Star Fox 64 ROM in Starship.",
-        "saves": "Use Starship’s saves manager to export or restore a backup.",
-        "saveWarning": "Foldcade can’t sync these saves. Export a backup in the app."
+        "saves": "Export a backup in Starship’s saves manager before clearing app data or uninstalling.",
+        "saveWarning": "Saves for this game won’t sync with RomM."
       }
     },
     {
@@ -290,8 +300,8 @@
       "thorTested": false,
       "guidance": {
         "rom": "Pick your US Goemon ROM in Goemon 64 Recompiled.",
-        "saves": "Keep your saves in Goemon 64 Recompiled.",
-        "saveWarning": "Foldcade can’t sync this app’s saves."
+        "saves": "Clearing the app’s data or uninstalling it can erase your saves.",
+        "saveWarning": "Saves for this game won’t sync with RomM."
       }
     },
     {
@@ -321,6 +331,7 @@
         "minSdk": 24,
         "targetSdk": 36,
         "mainActivity": "com.aure.banjorecomp/io.github.banjorecomp.BanjoSDLActivity",
+        "usesSecondaryDisplay": true,
         "orientation": "sensorLandscape",
         "romIntent": false
       },
@@ -344,7 +355,7 @@
       "thorTested": false,
       "guidance": {
         "rom": "Pick your US Banjo-Kazooie 1.0 ROM in Banjo: Recompiled.",
-        "saves": "Choose a save folder in Banjo, then grant Foldcade access to that folder.",
+        "saves": "RomM save sync isn’t available yet. Choose a shared save folder in Banjo: Recompiled or export a backup from its save menu.",
         "saveWarning": null
       }
     },
@@ -380,6 +391,8 @@
       },
       "rom": {
         "rating": "AUTO",
+        "placementFolder": "com.maniscat2.sm64coopdx/user",
+        "placementFileName": "baserom.us.z64",
         "hashes": {
           "md5": [
             "20b854b239203baf6c961b850a4a51a2"
@@ -401,7 +414,10 @@
       "thorTested": false,
       "guidance": {
         "rom": "Grant sm64coopdx file access and put your US .z64 in its user folder, or use its picker.",
-        "saves": "Grant access to the public sm64coopdx user folder to sync saves.",
+        "romPlaced": "Foldcade put your ROM in {location}. Grant sm64coopdx all-files access in Android settings so the port can find it, or select the ROM in its picker.",
+        "folderAccess": "Choose the user folder inside com.maniscat2.sm64coopdx on internal storage. If it’s missing, choose File access and allow access, then open sm64coopdx once.",
+        "placementFailure": "Foldcade couldn’t put your ROM in the public sm64coopdx user folder. Place it there yourself, or choose the ROM in sm64coopdx.",
+        "saves": "RomM save sync isn’t available yet. With sm64coopdx granted all-files access, back up sm64_save_file.bin from its public user folder.",
         "saveWarning": null
       }
     },
@@ -456,8 +472,9 @@
       "thorTested": false,
       "guidance": {
         "rom": "Pick your US Perfect Dark ROM in the launcher, then tap Play.",
-        "saves": "Keep your saves in Perfect Dark.",
-        "saveWarning": "Foldcade can’t sync this app’s saves."
+        "saves": "Clearing the app’s data or uninstalling it can erase your saves.",
+        "saveWarning": "Saves for this game won’t sync with RomM.",
+        "signerWarning": "Perfect Dark 2.0.0 uses a different signing key from 1.0. Back up your saves before switching versions."
       }
     }
   ]

@@ -427,6 +427,8 @@ fun findResultHints(
             if (close) add(HintKey(roles.bottomGlyph, Copy.hintClose))
         } else if (screens) {
             addAll(screenHints(confirm, roles.bottomGlyph, playOn))
+        } else if (play == PlayKey.Top) {
+            add(HintKey(confirm, Copy.hintTop))
         } else {
             add(HintKey(confirm, FindCopy.open))
         }

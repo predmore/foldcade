@@ -523,6 +523,7 @@ fun hintFor(place: HintPlace): HintActions? = when (place) {
 enum class PlayKey {
     None,
     Play,
+    Top,
     Resume,
     Open,
 }
@@ -554,6 +555,7 @@ fun gridHints(
     val launch = when {
         play == PlayKey.Resume -> listOfNotNull(HintKey(confirm, Copy.hintResume), HintKey(roles.bottomGlyph, Copy.hintClose).takeIf { close })
         screens -> screenHints(confirm, roles.bottomGlyph, playOn)
+        play == PlayKey.Top -> listOf(HintKey(confirm, Copy.hintTop))
         play == PlayKey.Play -> listOf(HintKey(confirm, Copy.hintPlay))
         play == PlayKey.Open -> listOf(HintKey(confirm, Copy.hintOpen))
         else -> emptyList()

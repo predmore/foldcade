@@ -10,6 +10,13 @@ class PlayerChoicesTest {
     private val choice = PlayerChoiceRow(listOf(first, second), inherited = first)
     private val model = PickerModel(count = 3, rowsPerPage = 1)
 
+    @Test fun aSingleExplicitChoiceCanBeKeptVisible() {
+        val port = PlayerChoice("recomp.zelda64-recompiled", label = "Zelda64 Recompiled")
+        val row = PlayerChoiceRow(listOf(port), inherited = port, showSingleChoice = true)
+        assertTrue(row.visible)
+        assertEquals(port, row.step(1))
+    }
+
     @Test fun defaultAndAutomaticShowWhatTheyWillUse() {
         assertEquals("Default · Pizza Boy GBA", choice.value())
         assertEquals("Auto · Pizza Boy GBA", choice.copy(system = true).value())

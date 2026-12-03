@@ -1,6 +1,7 @@
-package app.foldcade
+// SPDX-License-Identifier: MIT
 
-import java.io.File
+package app.foldcade.plugins.recomp
+
 import java.time.LocalDate
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -11,9 +12,12 @@ import org.junit.Test
 class RecompCatalogTest {
     @Test
     fun shippedCatalogConformsToSchema() {
-        val catalog = JSONObject(File("src/main/assets/recomp-catalog.json").readText())
+        val source = checkNotNull(javaClass.getResourceAsStream("/recomp-catalog.json"))
+            .bufferedReader().use { it.readText() }
+        val catalog = JSONObject(source)
         assertEquals(1, catalog.getInt("schemaVersion"))
         LocalDate.parse(catalog.getString("verifiedOn"))
+        assertTrue(catalog.getString("pickerLocation").contains("{location}"))
         val entries = catalog.getJSONArray("entries")
         assertTrue(entries.length() >= 8)
 
@@ -59,10 +63,14 @@ class RecompCatalogTest {
             val minSdk = android.getInt("minSdk")
             assertTrue(id, minSdk in 1..android.getInt("targetSdk"))
             assertTrue(android.get("romIntent") is Boolean)
+            if (android.has("usesSecondaryDisplay")) {
+                assertTrue(android.get("usesSecondaryDisplay") is Boolean)
+            }
 
             val rom = entry.getJSONObject("rom")
             rom.requireText("details")
-            assertTrue(id, rom.getString("rating") in setOf("AUTO", "FOLDER", "PICKER"))
+            val romRating = rom.getString("rating")
+            assertTrue(id, romRating in setOf("AUTO", "FOLDER", "PICKER"))
             val hashes = rom.getJSONObject("hashes")
             for (algorithm in hashes.keys()) {
                 val length = when (algorithm) {
@@ -85,10 +93,20 @@ class RecompCatalogTest {
             assertTrue(id, saveRating in setOf("SYNC", "BACKUP-ONLY", "UNREACHABLE"))
             val guidance = entry.getJSONObject("guidance")
             guidance.requireText("rom", "saves")
+            if (romRating == "PICKER") {
+                assertFalse(id, rom.has("placementFolder"))
+            } else {
+                assertTrue(id, rom.getString("placementFolder").matches(Regex("[a-zA-Z0-9_.]+(?:/[a-zA-Z0-9_.]+)*")))
+                guidance.requireText("romPlaced", "folderAccess", "placementFailure")
+                assertTrue(id, guidance.getString("romPlaced").contains("{location}"))
+            }
             if (saveRating == "SYNC") {
                 assertEquals(JSONObject.NULL, guidance.get("saveWarning"))
             } else {
                 guidance.requireText("saveWarning")
+            }
+            if (!release.getBoolean("sameSignerAsPrevious")) {
+                guidance.requireText("signerWarning")
             }
         }
     }

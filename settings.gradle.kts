@@ -36,6 +36,7 @@ include(
     ":plugins:local-folder",
     ":plugins:melonds",
     ":plugins:retroarch",
+    ":plugins:recomp",
     ":plugins:moonlight",
     ":plugins:sample",
     ":plugins:romm",

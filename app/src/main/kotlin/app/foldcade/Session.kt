@@ -36,6 +36,10 @@ data class ExternalApp(
     val occupiesBothDisplays: Boolean = false,
     /** Themes and Licenses cover Home, but remain part of its Settings page. */
     val foldcadePage: Boolean = false,
+    /** This top-screen launch has instructions to show on the lower display. */
+    val guidesOnBottom: Boolean = false,
+    /** A launch whose instructions or own presentation need the lower display lit. */
+    val keepsBottomLit: Boolean = false,
 )
 
 /**
@@ -72,6 +76,7 @@ data class Session(
 
     fun surfaceOn(panel: Panel): Surface? {
         if (externalOn(panel) != null) return null
+        if (panel == Panel.Bottom && topApp?.guidesOnBottom == true) return besideApp(panel)
         if (panel == darkPanel()) return Surface.Dark
         if (externalOn(panel.flip()) != null) return besideApp(panel)
         return if (panel == gridPanel()) Surface.Picker else Surface.Hero

@@ -47,6 +47,7 @@ tasks.register("testDebugUnitTest") {
         ":plugins:local-folder:test",
         ":plugins:melonds:test",
         ":plugins:retroarch:test",
+        ":plugins:recomp:test",
         ":plugins:moonlight:test",
         ":plugins:sample:test",
         ":plugins:romm:test",

@@ -1,8 +1,14 @@
 # Android recomps and decomp ports
 
-A recomp is a player bound to a ROM hash. Keep the base game and its ROM in the original RomM platform, such as `n64`. A future built-in `:plugins:recomp` player can offer a matching Android port alongside the emulator when the ROM file's hash matches the catalog. The APK runs in its own Android app. The catalog ships as an asset and this change adds no launch, install, ROM copy or save behavior.
+A recomp is a player bound to a ROM hash. Keep the base game in its original library platform, such as N64. With a supported Android port installed, select the game and use **Y → Open with** to choose the port. **Default** prefers the system’s installed player and can use a matching port if no system player is installed. Foldcade matches the file digests supplied by RomM or calculated for loose N64 files in local folders. When a game represents the installed port, Foldcade hides its duplicate Android tile. Otherwise the port is available in **Android Games**.
 
-The ROM-loading and save ratings come from source inspection. We inspected current and previous APK manifests with `aapt2` and verified both APK signatures with `apksigner verify --print-certs`. APK file hashes matched the GitHub release asset digests. Starship and Banjo additionally publish their own checksum files. No APKs were installed or run. **Every title is not yet tested on Thor.**
+Foldcade opens the port's own Android activity on the top screen. The bottom screen keeps ROM setup and save instructions visible during play. When the bottom display is unavailable, Foldcade shows the instructions before opening the port. Banjo: Recompiled always shows its instructions before launch so its own secondary-display presentation can use the bottom screen.
+
+For PICKER ports, choose the matching file in the port’s own picker. Foldcade displays the file’s shared-storage path when available. For Ship of Harkinian and 2 Ship 2 Harkinian, select the port’s `SOH` or `2S2H` folder in Android’s folder picker. For sm64coopdx, select `com.maniscat2.sm64coopdx/user` on internal storage and grant all-files access **to sm64coopdx** in Android settings. Foldcade keeps its own folder grant and copies the verified loose ROM locally, preserving existing files. The port handles any extraction it needs. Foldcade never uploads ROMs or extracted assets. Use **Set up in app** to set up the ROM manually if the port’s folder is unavailable or you prefer its picker. Copies placed in the port’s folders remain there after the original download is removed.
+
+The save rating describes what the port exposes to Android. Recomp saves are managed manually in this release, including those with a SYNC rating. The included guidance describes where to keep or back them up, and warns when a port’s saves are private or accessible only through backups. Perfect Dark also displays the signing-key change between releases 1.0 and 2.0.0.
+
+The ROM-loading and save ratings come from source inspection. We inspected current and previous APK manifests with `aapt2` and verified both APK signatures with `apksigner verify --print-certs`. APK file hashes matched the GitHub release asset digests. Starship and Banjo additionally publish their own checksum files. Foldcade’s handoff and folder workflow were tested in a dual-display Android emulator with synthetic files and mock apps. The shipping ports still need validation on Thor.
 
 ## Ratings
 
@@ -34,19 +40,19 @@ Confidence is high when the shipped manifest and relevant source trace agree, me
 
 ## Catalog schema
 
-[`recomp-catalog.json`](../../app/src/main/assets/recomp-catalog.json) is UTF-8 JSON. The root contains integer `schemaVersion`, ISO date `verifiedOn` and an `entries` array. Each entry contains the following fields.
+[`recomp-catalog.json`](../../plugins/recomp/src/main/resources/recomp-catalog.json) is UTF-8 JSON. The root contains integer `schemaVersion`, ISO date `verifiedOn`, a `pickerLocation` template, a `pickerWithoutLocation` fallback and an `entries` array. Each entry contains the following fields.
 
 | Field | Meaning |
 | --- | --- |
 | `id`, `title`, `platform`, `repository` | Stable unique player ID, display title, original platform slug and upstream GitHub owner/repo. |
 | `release` | Current tag, exact asset filename, asset-selection glob, lowercase APK and signer SHA-256, and whether the maintainer publishes an additional checksum. `previous` has the tag, exact asset name, APK SHA-256 and signer SHA-256 of the comparison release. `sameSignerAsPrevious` compares the two signer digests. |
-| `android` | APK package ID, version name and code, min and target SDK, fully qualified MAIN activity component, requested orientation and boolean `romIntent` for a usable content-URI entry point. |
-| `rom`, `saves` | Rating and source-derived details. `rom.hashes` contains lowercase `sha1` and/or `md5` arrays where verified. An empty object means a future player cannot claim a game by catalog hash yet. Digests identify ROM bytes, not archives or renamed byte orders. |
+| `android` | APK package ID, version name and code, min and target SDK, fully qualified MAIN activity component, requested orientation and boolean `romIntent` for a usable content-URI entry point. `usesSecondaryDisplay` marks ports that draw on the lower display. |
+| `rom`, `saves` | Rating and source-derived details. `rom.hashes` contains lowercase `sha1` and/or `md5` arrays where verified. `rom.placementFolder` gives the destination for public-folder setup. `rom.placementFileName` records a fixed name when the port expects one. An empty hash object prevents the player from claiming games. Digests identify ROM bytes, not archives or renamed byte orders. |
 | `launchNotes`, `upstreamAsk`, `maintainerActivity` | Controller, display and extra notes, the smallest proposed one-tap change and dated public activity. |
 | `confidence`, `thorTested` | Static evidence confidence and device validation status. |
-| `guidance` | Short `rom` and `saves` strings for the companion screen. `saveWarning` is null for SYNC and a string otherwise. |
+| `guidance` | Short `rom` and `saves` strings. Optional `romPlaced` uses the placed file location, `folderAccess` and `placementFailure` describe folder setup and recovery, and `signerWarning` records signing-key changes. `saveWarning` is set for BACKUP-ONLY and UNREACHABLE. |
 
-Public path ratings assume Foldcade has a tree grant for the named folder and the port can read that same folder. The asset records release filenames without download links. The release pages below identify provenance.
+Public path ratings assume Foldcade has a tree grant for the named folder and the port can read that same folder. The catalog records release filenames without download links. The release pages below identify provenance.
 
 ## Per-title evidence
 
