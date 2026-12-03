@@ -1826,53 +1826,55 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         val generation = beginLaunch(id)
         foldcade.launchWork.job = foldcade.scope.launch {
-            var appRemoved = false
-            try {
-                val local = if (game == null) target else try {
-                    foldcade.plugins.ensureLocal(game.backendId, game).also {
-                        withContext(Dispatchers.Main.immediate) { foldcade.shell.noteOnDevice(game.backendId, game.remoteKey) }
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    whenAppLaunchReady(generation) {
-                        if (fetching) showDownloadFailed(title, noSpace(failure))
-                        else foldcade.shell.present(noFileDialog(hostScreen()))
-                    }
-                    return@launch
-                }
-                val view = romViewIntent(pkg, local, foldcade.rommFolderAuthority)
-                whenLit({ startPanels(false) }) {
-                    whenAppLaunchReady(generation) {
-                        val session = foldcade.store.session
-                        val opensOn = session.singleScreenTarget(launchScreen)
-                        var handedOff = view != null
-                        try {
-                            foldcade.music.onExternalLaunch()
-                            val started = startExternal(id, title, platformId, false, view ?: launcher, startFallback = view?.let {
-                                {
-                                    handedOff = false
-                                    launcher
-                                }
-                            })
-                            if (started && !handedOff) {
-                                showAppLaunchNote("You may need to open the game inside ${choice.label}.", opensOn)
-                            }
-                        } catch (failure: RuntimeException) {
-                            if (failure !is ActivityNotFoundException && failure !is SecurityException) throw failure
-                            foldcade.store.update { session }
-                            if (packageManager.getLaunchIntentForPackage(pkg) == null) {
-                                appRemoved = true
-                            } else {
-                                showAppLaunchNote("${choice.label} could not open. Choose another app in Open with.")
-                            }
+            val local = try {
+                try {
+                    if (game == null) target else {
+                        foldcade.plugins.ensureLocal(game.backendId, game).also {
+                            withContext(Dispatchers.Main.immediate) { foldcade.shell.noteOnDevice(game.backendId, game.remoteKey) }
                         }
                     }
+                } finally {
+                    if (game != null) withContext(NonCancellable + Dispatchers.Main.immediate) {
+                        if (fetching) foldcade.shell.endDownload(game.backendId, game.remoteKey)
+                        foldcade.shell.settleActivity(game.backendId, game.remoteKey)
+                    }
                 }
-            } finally {
-                if (game != null) withContext(NonCancellable + Dispatchers.Main.immediate) {
-                    if (fetching) foldcade.shell.endDownload(game.backendId, game.remoteKey)
-                    foldcade.shell.settleActivity(game.backendId, game.remoteKey)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                whenAppLaunchReady(generation) {
+                    if (fetching) showDownloadFailed(title, noSpace(failure))
+                    else foldcade.shell.present(noFileDialog(hostScreen()))
+                }
+                return@launch
+            }
+            var appRemoved = false
+            val view = romViewIntent(pkg, local, foldcade.rommFolderAuthority)
+            whenLit({ startPanels(false) }) {
+                whenAppLaunchReady(generation) {
+                    val session = foldcade.store.session
+                    val opensOn = session.singleScreenTarget(launchScreen)
+                    var handedOff = view != null
+                    try {
+                        foldcade.music.onExternalLaunch()
+                        val started = startExternal(id, title, platformId, false, view ?: launcher, startFallback = view?.let {
+                            {
+                                handedOff = false
+                                launcher
+                            }
+                        })
+                        if (started && !handedOff) {
+                            showAppLaunchNote("You may need to open the game inside ${choice.label}.", opensOn)
+                        }
+                    } catch (failure: RuntimeException) {
+                        if (failure !is ActivityNotFoundException && failure !is SecurityException) throw failure
+                        foldcade.store.update { session }
+                        if (packageManager.getLaunchIntentForPackage(pkg) == null) {
+                            appRemoved = true
+                        } else {
+                            showAppLaunchNote("${choice.label} could not open. Choose another app in Open with.")
+                        }
+                    }
                 }
             }
             if (appRemoved) whenAppLaunchReady(generation) {
