@@ -4,11 +4,13 @@ import app.foldcade.net.PublicResponse
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -85,6 +87,26 @@ class GitHubReleaseChecksTest {
             }
         }.awaitAll()
         assertEquals(listOf(0L, 300L), requests)
+    }
+
+    @Test
+    fun cancelledBrowseCheckDoesNotSendItsQueuedRequest() = runTest {
+        val waitingForSpacing = CompletableDeferred<Unit>()
+        val spacingComplete = CompletableDeferred<Unit>()
+        val checks = GitHubReleaseChecks(temp.newFolder(), backgroundScope, { 0L }, { 0L }, wait = {
+            waitingForSpacing.complete(Unit)
+            spacingComplete.await()
+        })
+        checks.get("first") { response(200) }
+
+        val browsing = async {
+            checks.get("scrolled-away") { error("A cancelled browse must never send a request") }
+        }
+        waitingForSpacing.await()
+        browsing.cancelAndJoin()
+
+        spacingComplete.complete(Unit)
+        assertEquals(200, checks.get("still-visible") { response(200) }.status)
     }
 
     @Test

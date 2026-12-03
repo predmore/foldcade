@@ -34,6 +34,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -376,7 +377,7 @@ internal class ApkPluginCatalog(
     private var statusDetail: String? = null
     /** When the last check read GitHub's answer, in [SystemClock.elapsedRealtime] time. */
     @Volatile private var checkedAt: Long? = null
-    private var dolphinCheckedAt: Long? = null
+    @Volatile private var dolphinCheckedAt: Long? = null
     /** The installed versionCode [state] was worked out against. */
     private var assessedCode: Long? = null
     private var assessedName: String? = null
@@ -753,24 +754,26 @@ internal class ApkPluginCatalog(
     }
 
     /** A resumed viewport can arrive while a cache-only read is finishing. */
-    suspend fun checkVisibleRelease(cacheOnly: Boolean) {
+    suspend fun checkVisibleRelease(cacheOnly: Boolean) = coroutineScope {
         work?.join()
-        checkRelease(onlyIfStale = true, cacheOnly = cacheOnly)
+        startReleaseCheck(onlyIfStale = true, cacheOnly = cacheOnly, checkScope = this)
     }
 
     /** [onlyIfStale] keeps a recent answer, so reopening a page does not ask GitHub again. */
-    fun checkRelease(onlyIfStale: Boolean = false, cacheOnly: Boolean = false) {
+    fun checkRelease(onlyIfStale: Boolean = false, cacheOnly: Boolean = false) =
+        startReleaseCheck(onlyIfStale, cacheOnly, scope)
+
+    private fun startReleaseCheck(onlyIfStale: Boolean, cacheOnly: Boolean, checkScope: CoroutineScope) {
         if (verifiedApp?.unavailableReason() != null || storageClearing || work?.isActive == true) return
         if (session != null && state.status == PluginCatalogStatus.Installing) { reassess(); if (session != null) return }
         val now = SystemClock.elapsedRealtime()
         val last = dolphinCheckedAt
         if (onlyIfStale && last != null && now - last < DOLPHIN_CHECK_FRESH_MS) { reassess(); return }
-        if (!cacheOnly && !usesGitHubReleaseChecks) dolphinCheckedAt = now
         val previous = state
         quietAttempt = false
         val checkingHeldRelease = !onlyIfStale && state.held
-        work = scope.launch {
-            val showProgress = !onlyIfStale || previous.status == PluginCatalogStatus.Unchecked
+        work = checkScope.launch(Dispatchers.IO) {
+            val showProgress = checkScope === scope && (!onlyIfStale || previous.status == PluginCatalogStatus.Unchecked)
             if (showProgress && !cacheOnly && (!usesGitHubReleaseChecks || github.pausedUntil.value == 0L)) {
                 show(PluginCatalogStatus.Checking)
             }
@@ -783,6 +786,7 @@ internal class ApkPluginCatalog(
                 }
                 if (verifiedApp == null && stagedRelease?.tag == "pre-release" && !includePrereleases() && session == null) clearStaged()
                 checkedAt = SystemClock.elapsedRealtime()
+                if (!usesGitHubReleaseChecks) dolphinCheckedAt = now
                 val code = installedCode()
                 val refusal = release?.let(::refusalFor)
                 if (refusal != null) {
@@ -798,6 +802,7 @@ internal class ApkPluginCatalog(
                 } else {
                     release = null
                     checkedAt = null
+                    if (!usesGitHubReleaseChecks) dolphinCheckedAt = now
                     if (failure is EmulatorReleaseValidationException) show(PluginCatalogStatus.Failed, detail = failure.detail)
                     else show(PluginCatalogStatus.Unavailable)
                 }

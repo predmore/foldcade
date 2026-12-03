@@ -93,8 +93,11 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
             var nextCheck = startedAt + automaticStartupDelay(System.currentTimeMillis(), loaded.lastAutomaticCheck)
             // Restore installed rows immediately. An expired disk entry can revalidate on the
             // usual schedule, while an empty cache waits until the first browsing window ends.
-            val restored = installedCatalogs().filterTo(mutableSetOf()) {
-                it.automaticCheck(automatic = false, onlyIfStale = true, cacheOnly = true)
+            val restored = mutableSetOf<ApkPluginCatalog>()
+            for (catalog in installedCatalogs()) {
+                if (catalog.automaticCheck(automatic = false, onlyIfStale = true, cacheOnly = true)) {
+                    restored += catalog
+                }
             }
             while (true) {
                 if (checkSoon) { checkSoon = false; nextCheck = SystemClock.elapsedRealtime() }

@@ -28,7 +28,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -131,6 +130,7 @@ import app.foldcade.language.settingsTileStatus
 import app.foldcade.language.settingsTitle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 /**
  * Full-screen settings, laid out like Cocoon's: the header over the categories on the left,
@@ -279,7 +279,7 @@ private fun CardRows(
     val model = app.shell.model
     val theme = LocalFoldTheme.current.theme
     val dateStyle = app.deviceStatus.status.collectAsStateWithLifecycle().value.dateStyle
-    val pausedUntil by app.githubReleaseChecks.pausedUntil.collectAsState()
+    val pausedUntil by app.githubReleaseChecks.pausedUntil.collectAsStateWithLifecycle()
     val pauseTime = pausedUntil.takeIf { it > 0 }?.let(app::githubPauseTime)
     val slots = rememberSelectionSlots()
     val iconSlot = rows.any { !it.settingsTile() && settingsRowIcon(it) != null }
@@ -565,7 +565,10 @@ private fun watchVisibleRelease(catalog: ApkPluginCatalog?, pausedUntil: Long): 
     var visible by remember(catalog) { mutableStateOf(false) }
     val pause = pausedUntil.takeIf { catalog.usesGitHubReleaseChecks } ?: 0L
     LaunchedEffect(catalog, visible, pause) {
-        if (visible) catalog.checkVisibleRelease(cacheOnly = pause > 0)
+        if (!visible) return@LaunchedEffect
+        // A row passing through the viewport during a fling does not need a network check.
+        if (pause == 0L) delay(250)
+        catalog.checkVisibleRelease(cacheOnly = pause > 0)
     }
     return Modifier.onGloballyPositioned { coordinates ->
         val bounds = coordinates.boundsInWindow()
