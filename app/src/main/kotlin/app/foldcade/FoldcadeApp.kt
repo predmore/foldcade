@@ -831,6 +831,31 @@ class FoldcadeApp : Application() {
         withContext(Dispatchers.Main.immediate) { refreshFolderQuietly(force = true) }.join()
     }
 
+    internal var appLaunchNote by mutableStateOf<Pair<Panel, String>?>(null)
+        private set
+    private var appLaunchNoteTimeout: Job? = null
+
+    internal fun showAppLaunchNote(message: String, opensOn: Panel?): Boolean {
+        val session = store.session
+        val panel = when {
+            session.draws(Panel.Bottom) && opensOn != Panel.Bottom -> Panel.Bottom
+            session.draws(Panel.Top) && opensOn != Panel.Top -> Panel.Top
+            else -> return false
+        }
+        appLaunchNote = panel to message
+        appLaunchNoteTimeout?.cancel()
+        appLaunchNoteTimeout = scope.launch(Dispatchers.Main.immediate) {
+            kotlinx.coroutines.delay(5_000)
+            appLaunchNote = null
+        }
+        return true
+    }
+
+    internal fun clearAppLaunchNote() {
+        appLaunchNoteTimeout?.cancel()
+        appLaunchNote = null
+    }
+
     internal val launchWork = LaunchWork()
 
     /** Battery, network, Bluetooth, and the clock. Both screens show the same reading. */
@@ -1365,7 +1390,10 @@ class FoldcadeApp : Application() {
         )
         shell.runningPlayer = { id -> runningOn(id)?.takeIf { packageInstalled(it.packageName) }?.player }
         shell.hostedCardChecked = { player, game -> saveProtection.hostedCardChecked(player.saveFolderId(), game) }
-        shell.onPlayerChoiceChanged = { scope -> dismissNotice("foldcade:player-choice:$scope") }
+        shell.onPlayerChoiceChanged = { scope ->
+            dismissNotice("foldcade:player-choice:$scope")
+            if (scope.startsWith("game:")) clearAppLaunchNote()
+        }
         // A switch made while the old emulator held the game: once it closes, the open Saves page shows the new one.
         shell.onSavePickerPlayerChanged = { target -> liveHome()?.reopenSaves(target) }
         shell.onPlayerAvailabilityChanged = ::clearUsablePlayerChoiceNotices

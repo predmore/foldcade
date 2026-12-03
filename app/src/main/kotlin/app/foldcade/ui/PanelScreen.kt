@@ -261,6 +261,7 @@ import app.foldcade.language.withInfoHint
 import app.foldcade.language.tileLabelLines
 import app.foldcade.language.HOME_ROOT
 import app.foldcade.language.GlowFalloff
+import app.foldcade.language.RowControl
 import app.foldcade.language.builtInTheme
 import app.foldcade.language.connectFields
 import app.foldcade.language.triggerHints
@@ -516,6 +517,15 @@ fun PanelHost(activity: FoldcadeHomeActivity, displays: Displays) {
             val guide = presence(screen?.let(model::folderGuideOn)?.takeIf { drawsHere }, motion.durationIsland, scale)
             guide.shown?.let { shown ->
                 Box(Modifier.fillMaxSize().blocksTouch().rise { guide.progress.value }) { FolderGuideScreen(app, shown) }
+            }
+            app.appLaunchNote?.takeIf { it.first == panel && !dark }?.let { (_, message) ->
+                BasicText(
+                    message,
+                    Modifier.align(Alignment.BottomCenter).padding(18.dp)
+                        .background(cardFill(paint.theme, paint.theme.style.menu.islandLift), paint.theme.style.shape.control())
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    style = text(paint.theme.onBackground, paint.theme.style.type.hint, paint.theme),
+                )
             }
         }
     }
@@ -2031,7 +2041,8 @@ private fun heroFactLine(
     val item = (shown as? HeroSubject.Item)?.item
     val dateStyle = rememberDateStyle(app)
     val focusedGame = game?.takeIf { item != null && it.id == item.key }
-    val health = focusedGame?.let { app.shell.saveHealthOf(it.id, app.shell.artRecord(it)) }
+    val health = focusedGame?.takeIf { app.shell.installedGameApp(it.id) == null }
+        ?.let { app.shell.saveHealthOf(it.id, app.shell.artRecord(it)) }
     val activity = focusedGame?.let { app.shell.activityFor(it.id) }
     val played = item?.let { app.plays.run { stamp; shown(app.shell.playId(it.key)) } }
     val rest = listOf(
@@ -3128,7 +3139,7 @@ internal fun PanelRows(
     val fixedHeights = remember(panel.level, rows) { mutableStateMapOf<Int, Int>() }
     val block = remember(rows) { tileBlock(rows) }
     val fixedRows = rows.indices.filter { it in block || rows[it] is Row.PlayActivity ||
-        rows[it] is Row.Notice || rows[it] is Row.Brightness || rows[it] is Row.BottomBrightness || rows[it] is Row.MusicVolume }
+        rows[it] == Row.OpenWith || rows[it] is Row.Notice || rows[it] is Row.Brightness || rows[it] is Row.BottomBrightness || rows[it] is Row.MusicVolume }
     val regularRows = rows.size - fixedRows.size
     val tiled = block.count()
     val blocks = rows.size - tiled + if (tiled > 0) 1 else 0
@@ -3233,7 +3244,7 @@ internal fun PanelRows(
                 .selectionSlot(slots, index)
                 .onSizeChanged { if (index in fixedRows) fixedHeights[index] = it.height }
                 .then(if (island == null) Modifier.keepInView(focused) else Modifier)
-                .cascade(index + 1, progress)
+                .then(if (row is Row.LaunchChoice) Modifier else Modifier.cascade(index + 1, progress))
             val parts = rowText(row, model)
             val notice = (row as? Row.Notice)?.let { item -> model.notices.firstOrNull { it.id == item.id } }
             when {
@@ -3289,7 +3300,9 @@ internal fun PanelRows(
                         ?.let { app.shell.homeFolder(it.folderId) }?.let { placeSymbol(it) },
                     iconSlot = iconSlot,
                     focused = focused,
-                    control = rowControl(row, model, parts.value),
+                    control = if (row == Row.OpenWith) RowControl.Opens else rowControl(row, model, parts.value),
+                    caption = parts.value.takeIf { row == Row.OpenWith },
+                    compactValue = row is Row.LaunchChoice,
                     chord = keys[index],
                     held = model.held,
                     scale = scale,

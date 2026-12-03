@@ -295,11 +295,18 @@ internal fun signersMatch(source: PluginSource, signers: Set<String>): Boolean =
 internal data class PluginArchive(val packageName: String, val versionCode: Long, val signers: Set<String>)
 internal enum class PluginVerification { Verified, WrongPackage, NotNewer, WrongSigner }
 
-private enum class VerifiedAppRefusal(val message: String) {
+internal enum class VerifiedAppRefusal(val message: String) {
     Unreadable(ApkPluginCopy.verificationFailed),
     Checksum("The download didn’t match its published checksum. Foldcade blocked the installation."),
     Package("This download belongs to a different app. Foldcade blocked the installation."),
     Signer(VERIFIED_APK_SIGNER_MISMATCH),
+}
+
+internal fun stagedArchiveRefusal(source: PluginSource, archive: PluginArchive?): VerifiedAppRefusal? = when {
+    archive == null -> VerifiedAppRefusal.Unreadable
+    archive.packageName != source.packageName -> VerifiedAppRefusal.Package
+    !signersMatch(source, archive.signers) -> VerifiedAppRefusal.Signer
+    else -> null
 }
 
 private class ReleaseChecksumMismatch : IOException()
@@ -1093,6 +1100,16 @@ internal class ApkPluginCatalog(
             val code = installedCode()
             showChosen(observedReleaseStatus(release, code), code)
             return
+        }
+        if (verifiedApp != null) {
+            val info = context.packageManager.getPackageArchiveInfo(file.path, PackageManager.GET_SIGNING_CERTIFICATES)
+            val refusal = stagedArchiveRefusal(source, info?.let {
+                PluginArchive(it.packageName, it.longVersionCode, it.signerDigests())
+            })
+            if (refusal != null) {
+                refuse(latest, refusal)
+                return
+            }
         }
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {

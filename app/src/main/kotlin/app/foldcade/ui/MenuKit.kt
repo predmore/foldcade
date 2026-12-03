@@ -784,6 +784,7 @@ internal fun MenuRow(
     caption: String? = null,
     /** Breathes [icon] as a downloading tile's cloud does, for a row whose work is under way. */
     iconBusy: Boolean = false,
+    compactValue: Boolean = false,
 ) {
     val theme = LocalFoldTheme.current.theme
     val lit = eased(if (focused) 1f else 0f, theme.motion.durationFocus, scale)
@@ -867,18 +868,17 @@ internal fun MenuRow(
             }
             is RowControl.Value -> {
                 // The check leads a state that is as it should be, in focus ink as the tiles wear it.
-                if (control.healthy) {
-                    val check = themeIcon("badge.check", R.drawable.ic_badge_check)
-                    Image(check.painter, contentDescription = null, colorFilter = check.tint(theme.focus), modifier = Modifier.size(VALUE_CHECK))
-                }
+                if (control.healthy && !compactValue) ValueCheck(theme)
                 BasicText(control.text,
                     style = when {
                         control.attention -> valueStyle.copy(color = theme.style.colors.attention)
                         control.accent -> valueStyle.copy(color = theme.focus)
                         control.strong -> valueStyle.copy(color = theme.onBackground)
+                        compactValue -> valueStyle.copy(fontSize = theme.style.type.hint)
                         else -> valueStyle
                     },
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (control.healthy && compactValue) ValueCheck(theme)
                 if (control.opens && chord == null) OpensChevron(focused, labelStyle, scale)
             }
             RowControl.Opens -> if (chord == null) OpensChevron(focused, labelStyle, scale)
@@ -886,4 +886,10 @@ internal fun MenuRow(
         }
         ChordHint(chord, held)
     }
+}
+
+@Composable
+private fun ValueCheck(theme: Theme) {
+    val check = themeIcon("badge.check", R.drawable.ic_badge_check)
+    Image(check.painter, contentDescription = null, colorFilter = check.tint(theme.focus), modifier = Modifier.size(VALUE_CHECK))
 }

@@ -17,6 +17,36 @@ class VerifiedAppCatalogTest {
     private fun fixture(name: String) =
         checkNotNull(javaClass.getResource("/verified-apps/$name.json")).readText()
 
+    @Test fun choosingAnInstalledAppLeavesVerifiedUpdateSourcesUnchanged() {
+        val installable = VerifiedAppCatalog.installable
+        val recomps = app.foldcade.plugins.recomp.RecompCatalog.entries.map { it.packageId }.toSet()
+        val emulators = VerifiedAppCatalog.emulators.filter { it.mode == "install" }.map { it.packageId }.toSet()
+        val outside = "com.example.viewer"
+        val installed = (recomps + emulators + outside).map {
+            app.foldcade.language.LaunchableApp(it, "Viewer", false)
+        }
+        val choices = appLaunchChoices(installed, VerifiedAppCatalog.packageIds)
+        assertEquals("Unverified", choices.single { it.choice?.installedAppPackage() == outside }.detail)
+        assertTrue(choices.filterNot { it.choice?.installedAppPackage() == outside }.all { it.detail == "App only" })
+        assertEquals(recomps, installable.filter { it.recomp != null }.map { it.source.packageName }.toSet())
+        assertEquals(emulators, installable.filter { it.emulator != null }.map { it.source.packageName }.toSet())
+        assertFalse(installable.any { it.source.packageName == outside })
+    }
+
+    @Test fun installerPreflightRequiresTheExactPinnedSignerOnTheStagedArchive() {
+        val source = app.foldcade.language.PluginSource(
+            packageName = "com.example.viewer", label = "Viewer", name = "Viewer", detail = "", mark = "",
+            repository = "example/viewer", asset = "viewer.apk", signers = setOf("a".repeat(64)),
+        )
+        val archive = PluginArchive(source.packageName, 1, source.signers)
+        assertNull(stagedArchiveRefusal(source, archive))
+        assertEquals(VerifiedAppRefusal.Signer, stagedArchiveRefusal(source, archive.copy(signers = setOf("b".repeat(64)))))
+        assertEquals(VerifiedAppRefusal.Signer, stagedArchiveRefusal(source, archive.copy(signers = emptySet())))
+        assertEquals(VerifiedAppRefusal.Signer, stagedArchiveRefusal(source, archive.copy(signers = source.signers + "b".repeat(64))))
+        assertEquals(VerifiedAppRefusal.Package, stagedArchiveRefusal(source, archive.copy(packageName = "com.example.other")))
+        assertEquals(VerifiedAppRefusal.Unreadable, stagedArchiveRefusal(source, null))
+    }
+
     @Test fun catalogPackagesAreVisibleAndOnlyInstallEntriesHaveDownloadPolicies() {
         val namespace = "http://schemas.android.com/apk/res/android"
         val document = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }

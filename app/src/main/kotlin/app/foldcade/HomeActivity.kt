@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import app.foldcade.host.play.PlaySignal
 import app.foldcade.api.isAndroidHomeRecall
 import app.foldcade.api.plugin.Availability
@@ -578,6 +579,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 // A second A/X keeps the original request, including its screen and bloom subject.
                 val focused = foldcade.shell.focusedGame()?.id?.let(foldcade.shell::tileOf)
                 if (focused != null && foldcade.launchWork.pending(focused)) return
+                foldcade.clearAppLaunchNote()
                 // Play on's screen, or in a one-screen layout whose other panel is powered off, the lit one.
                 launchScreen = foldcade.shell.model.playScreen().panel().let { if (effect.elsewhere) it.flip() else it }
                 launchSubject = foldcade.shell.focusedRunningApp()
@@ -1446,9 +1448,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     /** A visible early library must not allow a player to bypass startup save preparation. */
-    private fun waitForSavePreparation(then: () -> Unit): Boolean {
+    private fun waitForSavePreparation(subject: String? = null, then: () -> Unit): Boolean {
         if (foldcade.savePreparationReady) return false
-        val generation = beginLaunch()
+        val generation = beginLaunch(subject)
         foldcade.launchWork.job = foldcade.scope.launch {
             foldcade.awaitPlugins()
             withContext(Dispatchers.Main.immediate) {
@@ -1462,7 +1464,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     private fun launchGame(index: Int, saveSyncDeclinedFor: String? = null, foldersChecked: Boolean = false, coresChecked: Boolean = false) {
         val game = Shelf.games.getOrNull(index) ?: return
-        if ((foldcade.shell.activity[game.id] as? app.foldcade.language.TileActivity.Downloading)?.core != null) return
         if (waitForSavePreparation {
             val currentIndex = Shelf.games.indexOfFirst { it.id == game.id }
             if (currentIndex >= 0) launchGame(currentIndex, saveSyncDeclinedFor, foldersChecked, coresChecked)
@@ -1471,6 +1472,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val shelfCopy = shelfGame(game)
         val route = if (game.libraryId != null && game.remoteKey != null) foldcade.shell.shelfLaunchRoute(game.id, shelfCopy) else null
         val apiGame = route?.play ?: shelfCopy
+        if (launchChosenApp(game.id, game.title, game.platformId, apiGame.takeIf { route != null },
+                game.contentUri?.let { LaunchTarget.ContentUri(it) }, shelfLaunch = true) {
+                val currentIndex = Shelf.games.indexOfFirst { it.id == game.id }
+                if (currentIndex >= 0) launchGame(currentIndex, saveSyncDeclinedFor, foldersChecked, coresChecked)
+            }) return
+        if (coreDownloadInProgress(game.id)) return
         if (route != null && resumeRunning(game.id, game.title, game.platformId) {
                 launchBackendGame(game.title, game.platformId, route, fresh = true)
             }) return
@@ -1794,6 +1801,127 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.launchWork.lighting = job
     }
 
+    /** Returns false when the saved app is gone so the caller can use its normal launch. */
+    private fun launchChosenApp(
+        id: String,
+        title: String,
+        platformId: String?,
+        game: Game? = null,
+        target: LaunchTarget? = null,
+        shelfLaunch: Boolean = false,
+        useDefault: () -> Unit,
+    ): Boolean {
+        val choice = foldcade.shell.gameAppChoice(id) ?: return false
+        val pkg = choice.installedAppPackage() ?: return false
+        val launcher = packageManager.getLaunchIntentForPackage(pkg)
+        if (launcher == null) {
+            showMissingAppDefault(choice.label, waitingForCore = shelfLaunch && coreDownloadInProgress(id))
+            return false
+        }
+        val fetching = game?.availability == Availability.RemoteOnly
+        if (game != null) {
+            val copyId = homeGameId(game.backendId, game.remoteKey)
+            if (copyId in foldcade.shell.removing || copyId in foldcade.shell.downloading) return true
+            if (fetching && !foldcade.shell.beginDownload(game.backendId, game.remoteKey)) return true
+        }
+        val generation = beginLaunch(id)
+        foldcade.launchWork.job = foldcade.scope.launch {
+            val local = try {
+                try {
+                    if (game == null) target else {
+                        foldcade.plugins.ensureLocal(game.backendId, game).also {
+                            withContext(Dispatchers.Main.immediate) { foldcade.shell.noteOnDevice(game.backendId, game.remoteKey) }
+                        }
+                    }
+                } finally {
+                    if (game != null) withContext(NonCancellable + Dispatchers.Main.immediate) {
+                        if (fetching) foldcade.shell.endDownload(game.backendId, game.remoteKey)
+                        foldcade.shell.settleActivity(game.backendId, game.remoteKey)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                whenAppLaunchReady(generation) {
+                    if (fetching) showDownloadFailed(title, noSpace(failure))
+                    else foldcade.shell.present(noFileDialog(hostScreen()))
+                }
+                return@launch
+            }
+            var appRemoved = false
+            val view = romViewIntent(pkg, local, foldcade.rommFolderAuthority)
+            whenLit({ startPanels(false) }) {
+                whenAppLaunchReady(generation) {
+                    val session = foldcade.store.session
+                    val opensOn = session.singleScreenTarget(launchScreen)
+                    var handedOff = view != null
+                    try {
+                        foldcade.music.onExternalLaunch()
+                        val started = startExternal(id, title, platformId, false, view ?: launcher, startFallback = view?.let {
+                            {
+                                handedOff = false
+                                launcher
+                            }
+                        })
+                        if (started && !handedOff) {
+                            showAppLaunchNote("You may need to open the game inside ${choice.label}.", opensOn)
+                        }
+                    } catch (failure: RuntimeException) {
+                        if (failure !is ActivityNotFoundException && failure !is SecurityException) throw failure
+                        foldcade.store.update { session }
+                        if (packageManager.getLaunchIntentForPackage(pkg) == null) {
+                            appRemoved = true
+                        } else {
+                            showAppLaunchNote("${choice.label} could not open. Choose another app in Open with.")
+                        }
+                    }
+                }
+            }
+            if (appRemoved) whenAppLaunchReady(generation) {
+                showMissingAppDefault(choice.label, waitingForCore = shelfLaunch && coreDownloadInProgress(id))
+                // Hand off only after this launch’s download state has settled.
+                foldcade.launchWork.job = null
+                useDefault()
+            }
+        }
+        return true
+    }
+
+    private suspend fun whenAppLaunchReady(generation: Int, action: () -> Unit) {
+        lifecycle.withResumed {
+            if (launchCurrent(generation) && !isDestroyed && !isFinishing) action()
+        }
+    }
+
+    private fun coreDownloadInProgress(id: String): Boolean =
+        (foldcade.shell.activity[id] as? app.foldcade.language.TileActivity.Downloading)?.core != null
+
+    private fun showMissingAppDefault(label: String, waitingForCore: Boolean) {
+        if (waitingForCore) {
+            showAppLaunchNote("$label isn’t installed. Try Play after the core download.")
+        } else {
+            val opensOn = foldcade.store.session.singleScreenTarget(launchScreen)
+            showAppLaunchNote("$label isn’t installed. Play uses the default app.", opensOn)
+        }
+    }
+
+    private var appLaunchToast: Toast? = null
+
+    private fun showAppLaunchNote(message: String, opensOn: Panel? = null) {
+        appLaunchToast?.cancel()
+        appLaunchToast = null
+        if (foldcade.showAppLaunchNote(message, opensOn)) return
+        val assignment = displays.assignment(foldcade.store.session.defaultDisplayIsTop)
+        val displayId = when (opensOn) {
+            Panel.Top -> assignment.topDisplayId
+            Panel.Bottom -> assignment.bottomDisplayId
+            null -> null
+        }
+        val target = displayId?.let { getSystemService(DisplayManager::class.java).getDisplay(it) }
+        val context = target?.let(::createDisplayContext) ?: this
+        appLaunchToast = Toast.makeText(context, message, Toast.LENGTH_LONG).also(Toast::show)
+    }
+
     private fun launchInstalled(game: ShelfGame) =
         afterLit(startPanels(game.occupiesBothDisplays), game.id) { launchInstalledNow(game) }
 
@@ -1887,6 +2015,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val game = foldcade.shell.focusedGame() ?: return
         if (game.emptyShelfHint || foldcade.launchWork.pending(game.id)) return
         if (game.androidPackage != null) {
+            if (launchChosenApp(game.id, game.title, game.platformId) { launchInstalled(game) }) return
             launchInstalled(game)
             return
         }
@@ -1897,7 +2026,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         val route = foldcade.shell.launchRoute(game.id)
         if (route != null) {
-            launchBackendGame(title = game.title, platformId = route.play.platformId, route = route)
+            playBackendGame(game.title, route.play.platformId, route)
             return
         }
         if (game.id.startsWith("lib:") || game.id.startsWith(SAME_PREFIX)) {
@@ -1924,7 +2053,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 if (route != null) {
                     foldcade.launchWork.resolved(generation)
                     launchScreen = screen
-                    launchBackendGame(game.title.takeUnless { it == tileId } ?: route.play.label, route.play.platformId, route)
+                    playBackendGame(game.title.takeUnless { it == tileId } ?: route.play.label, route.play.platformId, route)
                 } else {
                     foldcade.shell.present(catalogGameUnavailableDialog(offline = !foldcade.hasValidatedNetwork(), screen = hostScreen()))
                 }
@@ -1943,7 +2072,17 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // The copy pressed plays. Its tile keeps the play, and saves go where the tile's do.
         val tileId = foldcade.shell.tileOf(homeGameId(libraryId, game.remoteKey))
         val route = foldcade.shell.launchRoute(tileId, pressed = game) ?: return
-        launchBackendGame(title = entry.title, platformId = entry.platformId, route = route)
+        playBackendGame(entry.title, entry.platformId, route)
+    }
+
+    private fun playBackendGame(title: String, platformId: String?, route: GameRoute) {
+        if (foldcade.launchWork.pending(route.tileId)) return
+        if (waitForSavePreparation(route.tileId) {
+            val preparedRoute = foldcade.shell.launchRoute(route.tileId, pressed = route.play) ?: route
+            playBackendGame(title, platformId, preparedRoute)
+        }) return
+        val launchDefault = { launchBackendGame(title, platformId, route) }
+        if (!launchChosenApp(route.tileId, title, platformId, route.play, useDefault = launchDefault)) launchDefault()
     }
 
     private fun launchBackendGame(
@@ -3123,6 +3262,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         primary: Boolean = false,
         runningApp: RunningApp? = null,
         keepsBottomLit: Boolean = false,
+        startFallback: (() -> Intent)? = null,
     ): Boolean {
         val session = foldcade.store.session
         val running = runningApp ?: launchSubject?.takeIf { it.title == title } ?: RunningApp(title)
@@ -3155,7 +3295,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.shell.noteGameLaunched(id)
         try {
             foldcade.externalPlay.open(foldcade.plays, id, title, displayId, playerPackage) {
-                startOnDisplay(intent, displayId, multipleTask = !resume && !replacing, bloom = still)
+                try {
+                    startOnDisplay(intent, displayId, multipleTask = !resume && !replacing, bloom = still)
+                } catch (failure: RuntimeException) {
+                    if (startFallback == null || (failure !is ActivityNotFoundException && failure !is SecurityException)) throw failure
+                    startOnDisplay(startFallback(), displayId, multipleTask = false, bloom = still)
+                }
                 if (noteStart()) armRestart(intent, displayId)
             }
         } catch (failure: Exception) {

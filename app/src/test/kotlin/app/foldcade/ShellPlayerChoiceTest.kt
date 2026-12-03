@@ -63,15 +63,18 @@ class ShellPlayerChoiceTest {
         assertEquals(id, shell.model.tileActions!!.game)
         val row = panelRows(shell.model.panel!!, shell.model).indexOf(Row.OpenWith)
         shell.touchPanel(row, shell.model.panel!!.screen)
+        val picker = shell.model.panel!!
+        val playerRow = panelRows(picker, shell.model).indexOfFirst {
+            it is Row.LaunchChoice && it.choice?.playerId == "melonds"
+        }
+        shell.touchPanel(playerRow, picker.screen)
+        shell.touchPanel(playerRow, picker.screen)
         assertEquals("melonds", SessionStore(prefs).gamePlayerChoice(id)!!.playerId)
         assertNull(store.gamePlayerChoice(homeGameId(other.backendId, other.remoteKey)))
-        shell.onMeaning(Meaning.MoveRight, HostScreen.Bottom)
-        assertEquals("melondsds", SessionStore(prefs).gamePlayerChoice(id)!!.core)
-        shell.onMeaning(Meaning.MoveRight, HostScreen.Bottom)
-        assertEquals(selected, SessionStore(prefs).gamePlayerChoice(id))
-        shell.onMeaning(Meaning.Activate, HostScreen.Bottom, repeatCount = 1)
-        assertEquals(selected, store.gamePlayerChoice(id))
-        shell.onMeaning(Meaning.MoveRight, HostScreen.Bottom)
+        shell.onMeaning(Meaning.Activate, HostScreen.Bottom)
+        val choicePanel = shell.model.panel!!
+        walkPanelTo(shell, 0, choicePanel.screen)
+        shell.onMeaning(Meaning.Activate, choicePanel.screen)
         assertNull(store.gamePlayerChoice(id))
     }
 
@@ -87,8 +90,37 @@ class ShellPlayerChoiceTest {
         shell.showPlatforms("romm", emptyList())
         shell.showGames(listOf(cell(game)))
         openWithRow()
-        shell.onMeaning(Meaning.MoveRight, HostScreen.Bottom)
+        shell.onMeaning(Meaning.Activate, HostScreen.Bottom)
+        val picker = shell.model.panel!!
+        walkPanelTo(shell, 0, picker.screen)
+        shell.onMeaning(Meaning.Activate, picker.screen)
         assertNull(shell.gamePlayerChoice(tile))
+        assertNull(SessionStore(prefs).gamePlayerChoice(id))
+    }
+
+    @Test fun installedAppChoiceSurvivesStoreReloadAndClearsBackToPluginDefault() {
+        val app = app.foldcade.language.LaunchableApp("com.example.viewer", "ROM Viewer", false)
+        shell.setInstalledApps(listOf(app), host.playerPackageNames(), host.playerPackageNames())
+        shell.showPlatforms("romm", emptyList())
+        shell.showGames(listOf(cell(game), cell(other)))
+        openWithRow()
+        shell.onMeaning(Meaning.Activate, HostScreen.Bottom)
+        val picker = shell.model.panel!!
+        val index = panelRows(picker, shell.model).indexOfFirst {
+            it is Row.LaunchChoice && it.detail == "Unverified"
+        }
+        walkPanelTo(shell, index, picker.screen)
+        shell.onMeaning(Meaning.Activate, picker.screen)
+        assertEquals(app.packageName, SessionStore(prefs).gamePlayerChoice(id)?.installedAppPackage())
+        assertEquals(app.label, shell.effectiveGamePlayerLabel(shell.focusedGame()!!, game))
+        assertNull(shell.gamePlayerChoice(id))
+        assertNull(shell.gameAppChoice(homeGameId(other.backendId, other.remoteKey)))
+
+        shell.setInstalledApps(emptyList(), host.playerPackageNames(), host.playerPackageNames())
+        assertEquals(app.packageName, shell.gameAppChoice(id)?.installedAppPackage())
+        assertEquals(shell.playerOptionsForGame(id, game.platformId, game).firstOrNull()?.label,
+            shell.effectiveGamePlayerLabel(shell.focusedGame()!!, game))
+        shell.setGamePlayerChoice(id, null)
         assertNull(SessionStore(prefs).gamePlayerChoice(id))
     }
 
