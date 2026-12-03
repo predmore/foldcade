@@ -18,6 +18,30 @@ class EmulatorAppSettingsTest {
     private val verified = PluginCatalogSetting(PluginCatalogStatus.Current, installed = true, latest = "2125.1",
         installedVersion = "2125.1", installedSignerMatches = true)
 
+    @Test fun verifiedEmulatorKeepsItsBadgeAndReleaseState() {
+        fun listing(catalog: PluginCatalogSetting): PluginListing =
+            pluginListing(page, model(azahar.packageName to catalog))!!
+
+        val verifiedUnchecked = listing(verified.copy(status = PluginCatalogStatus.Unchecked))
+        assertTrue(verifiedUnchecked.verified)
+        assertNull(verifiedUnchecked.value)
+
+        val verifiedCurrent = listing(verified)
+        assertTrue(verifiedCurrent.verified)
+        assertEquals("Up to date", verifiedCurrent.value)
+
+        val update = listing(verified.copy(status = PluginCatalogStatus.UpdateAvailable))
+        assertTrue(update.verified)
+        assertEquals(ApkPluginCopy.updateAvailable, update.value)
+
+        val unchecked = listing(PluginCatalogSetting())
+        assertFalse(unchecked.verified)
+        assertEquals("Check for release", unchecked.value)
+        val current = listing(verified.copy(installedSignerMatches = null))
+        assertFalse(current.verified)
+        assertEquals("Up to date", current.value)
+    }
+
     @Test fun theCatalogBringsEmulatorsAndListsCardsUnderTheShelf() {
         assertFalse(SettingsCategory.Players in settingsCategories(PickerModel(count = 4, rowsPerPage = 1)))
         val m = model()
