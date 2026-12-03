@@ -67,14 +67,17 @@ internal fun RecompCatalogEntry.setting(): RecompSetting {
         rank = rank,
         experimental = experimental,
         rom = guidance.rom.substringBefore("\n"),
-        setupNotes = setupNotes,
+        setupNotes = setupNotes + listOfNotNull(
+            "Red, Blue, Yellow, Gold, Silver and Crystal are supported. The Game Boy Advance games are experimental."
+                .takeIf { id == "gen1recomp" },
+        ),
         repository = repository,
         unavailableReason = unavailableReason(),
         shortTitle = when (id) {
             "gen1recomp" -> "Gen1Recomp"
             "gen2recomped" -> "Gen2Recomped"
             "pokeemerald-dualscreen" -> "Pokémon Emerald Dual Screen"
-            "snap64recomp" -> "Snap64Recomp (Pokémon Snap)"
+            "snap64recomp" -> "Pokémon Snap Recomp"
             "dk64-recomp-android" -> "Donkey Kong 64 Recompiled"
             "cbfd-recompiled-android" -> "Conker’s Bad Fur Day"
             "dusklight" -> "Dusklight (Twilight Princess)"
@@ -93,7 +96,7 @@ internal fun RecompCatalogEntry.setting(): RecompSetting {
 
 internal fun RecompCatalogEntry.unavailableReason(): String? = when {
     needs32Bit && android.os.Build.SUPPORTED_32_BIT_ABIS.isEmpty() ->
-        "32-bit build. This device only runs 64-bit apps."
+        "This port is 32-bit. Your device only runs 64-bit apps."
     abis.isNotEmpty() && abis.none(android.os.Build.SUPPORTED_ABIS::contains) ->
         "This build doesn’t support this device’s processor."
     else -> null

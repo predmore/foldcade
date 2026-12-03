@@ -30,6 +30,21 @@ class RecompSettingsTest {
         assertEquals("Recomps", settingsTitle(SettingsCategory.Recomps))
     }
 
+    @Test fun incompatiblePortShowsStatusAndUsesTheShortSavesTitle() {
+        val setting = zelda.copy(
+            title = "Pokémon Emerald Dual Screen (pokeemerald port)",
+            shortTitle = "Pokémon Emerald Dual Screen",
+            rom = "Pick an Emerald ROM.",
+            unavailableReason = "This port is 32-bit. Your device only runs 64-bit apps.",
+        )
+        val m = model().copy(recomps = listOf(setting))
+        val inner = SettingsInner.Recomp(setting.packageName)
+        assertEquals(listOf(Row.RecompSaves(setting.packageName)), settingsInnerRows(inner, m))
+        assertTrue(settingsInnerDetail(inner, m)!!.startsWith("Unavailable"))
+        assertNull(recompPageCheck(setting.packageName, m))
+        assertEquals("Pokémon Emerald Dual Screen saves", recompSavesDialog(setting, false, HostScreen.Bottom).title)
+    }
+
     @Test fun openingAPortChecksItsReleaseAndLeadsWithIt() {
         val (opened, effect) = reduce(model().onSetting(Row.SettingsTile(page)), Meaning.Activate)
         assertEquals(Effect.CheckPluginRelease(dark.packageName, onlyIfStale = true), effect)

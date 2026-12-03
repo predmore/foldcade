@@ -189,7 +189,7 @@ fun recompPageRows(packageName: String, model: PickerModel): List<Row> {
     val catalog = model.recompRelease(packageName)
     return buildList {
         if (setting.unavailableReason == null) add(Row.RecompRelease(packageName))
-        if (setting.rom.isNotBlank()) add(Row.RecompSetup(packageName))
+        if (setting.unavailableReason == null && setting.rom.isNotBlank()) add(Row.RecompSetup(packageName))
         add(Row.RecompSaves(packageName))
         if (setting.unavailableReason == null && catalog.recompInstalled && !catalog.differentKey) add(Row.RecompAutoUpdate(packageName))
     }
@@ -198,7 +198,7 @@ fun recompPageRows(packageName: String, model: PickerModel): List<Row> {
 /** A port's card on Settings › Recomps, in the same frame as a plugin's. */
 fun recompListing(packageName: String, model: PickerModel): PluginListing? {
     val setting = model.recomp(packageName) ?: return null
-    if (setting.unavailableReason != null) return PluginListing(setting.shortTitle, if (setting.unavailableReason.startsWith("32-bit")) "32-bit only · Unavailable" else "Unavailable", null)
+    if (setting.unavailableReason != null) return PluginListing(setting.shortTitle, if (setting.unavailableReason.contains("32-bit")) "32-bit only · Unavailable" else "Unavailable", null)
     val catalog = model.recompRelease(packageName)
     val verified = catalog.recompInstalled && catalog.installedSignerMatches == true
     val line = if (catalog.recompInstalled) {
@@ -241,7 +241,7 @@ fun recompFacts(packageName: String, model: PickerModel): List<PageFact> {
 fun recompChips(packageName: String, model: PickerModel): List<PageChip> {
     val catalog = model.recompRelease(packageName)
     return listOfNotNull(
-        PageChip(RecompCopy.experimental).takeIf { model.recomp(packageName)?.experimental == true },
+        PageChip(RecompCopy.experimental, attention = true).takeIf { model.recomp(packageName)?.experimental == true },
         PageChip(ApkPluginCopy.verified, verified = true).takeIf { catalog.installedSignerMatches == true },
         PageChip(RecompCopy.updateBlocked).takeIf { catalog.installedSignerMatches == false },
     )
@@ -272,11 +272,10 @@ fun recompKeyDialog(setting: RecompSetting, screen: HostScreen): DialogState {
 }
 
 fun recompSetupNotes(setting: RecompSetting): List<String> =
-    listOfNotNull(setting.unavailableReason, setting.rom.takeIf(String::isNotBlank)) +
-        setting.setupNotes.filterNot { setting.unavailableReason != null && it.startsWith("32-bit build") }
+    listOfNotNull(setting.rom.takeIf(String::isNotBlank)) + setting.setupNotes
 
 fun recompSetupSummary(setting: RecompSetting): String =
-    setting.unavailableReason ?: when (setting.id) {
+    when (setting.id) {
         "totk-native" -> "Use your own extracted ExeFS and RomFS, or XCI/NSP, update and prod.keys. All-files access required."
         "peanuts-native" -> "Add your own prod.keys, firmware dump and NSP/XCI game folder."
         "gsrecomp" -> "Put your Golden Sun ROMs in the shared ROMs folder. All-files access required."
@@ -288,7 +287,7 @@ fun recompSavesDialog(setting: RecompSetting, installed: Boolean, screen: HostSc
     val buttons = listOfNotNull(DialogButton.OpenPlayer.takeIf { installed && setting.openAppForSaves }, DialogButton.Ok)
     return DialogState(
         kind = DialogKind.RecompSaves,
-        title = RecompCopy.savesTitle(setting.title),
+        title = RecompCopy.savesTitle(setting.shortTitle),
         body = RecompCopy.savesBody(setting),
         buttons = buttons,
         index = buttons.lastIndex,

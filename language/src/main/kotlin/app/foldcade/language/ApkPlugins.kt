@@ -289,7 +289,7 @@ fun pluginFacts(inner: SettingsInner, model: PickerModel): List<PageFact> {
 }
 
 /** A word beside a page's title: who signed it, or that it is a debug build. */
-data class PageChip(val text: String, val verified: Boolean = false)
+data class PageChip(val text: String, val verified: Boolean = false, val attention: Boolean = false)
 
 /** The chips beside [inner]'s title. Only plugins wear any. */
 fun settingsInnerChips(inner: SettingsInner, model: PickerModel): List<PageChip> {

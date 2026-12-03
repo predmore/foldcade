@@ -866,7 +866,11 @@ fun libraryFolderDetail(folder: LibraryFolder): String? = listOfNotNull(
 fun settingsInnerDetail(inner: SettingsInner, model: PickerModel): String? = when (inner) {
     is SettingsInner.PluginCatalog -> PluginRegistry.source(inner.packageName)?.detail
     is SettingsInner.Recomp -> model.recomp(inner.packageName)?.let {
-        if (it.experimental) "Expect bugs. Keep a save backup." else it.system
+        when {
+            it.unavailableReason != null -> "Unavailable\n${it.unavailableReason}"
+            it.experimental -> "Expect bugs. Keep a save backup."
+            else -> it.system
+        }
     }
     is SettingsInner.ApkPlugin -> when {
         model.apkPlugins.any { it.packageName == inner.packageName && !it.supported } ->

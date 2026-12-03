@@ -408,12 +408,16 @@ private fun CardRows(
 @Composable
 private fun InnerHeader(model: PickerModel, inner: SettingsInner, modifier: Modifier = Modifier) {
     val off = inner is SettingsInner.Host && model.streamHosts.none { it.key == inner.key && it.paired }
-    PageHead(innerArt(inner, model), settingsInnerTitle(inner, model), settingsInnerDetail(inner, model), settingsInnerChips(inner, model), off, modifier)
+    PageHead(innerArt(inner, model), settingsInnerTitle(inner, model), settingsInnerDetail(inner, model),
+        settingsInnerChips(inner, model), off, modifier, recomp = inner is SettingsInner.Recomp)
 }
 
 /** A detail page's head, pinned over its rows: its art larger, its name with any chips, and a line about it. */
 @Composable
-private fun PageHead(art: ShelfArt, title: String, detail: String?, chips: List<PageChip>, off: Boolean, modifier: Modifier = Modifier) {
+private fun PageHead(
+    art: ShelfArt, title: String, detail: String?, chips: List<PageChip>, off: Boolean,
+    modifier: Modifier = Modifier, recomp: Boolean = false,
+) {
     val theme = LocalFoldTheme.current.theme
     Row(
         modifier.fillMaxWidth().padding(bottom = 4.dp),
@@ -434,11 +438,20 @@ private fun PageHead(art: ShelfArt, title: String, detail: String?, chips: List<
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                chips.forEach { Chip(it) }
+                if (!recomp) chips.forEach { Chip(it) }
             }
             // What the page is about, in a word or two each: a folder's path, its games, its art and info.
-            detail?.let {
-                BasicText(it, style = style(theme.muted, theme.style.type.hint, theme), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (recomp && chips.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    chips.forEach { Chip(it) }
+                    detail?.let {
+                        BasicText(it, Modifier.weight(1f), style = style(theme.muted, theme.style.type.hint, theme),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            } else detail?.let {
+                BasicText(it, style = style(theme.muted, theme.style.type.hint, theme),
+                    maxLines = if (recomp) 3 else 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -448,6 +461,10 @@ private fun PageHead(art: ShelfArt, title: String, detail: String?, chips: List<
 @Composable
 private fun Chip(chip: PageChip) {
     val theme = LocalFoldTheme.current.theme
+    if (chip.attention) {
+        AttentionBadge(chip.text)
+        return
+    }
     Row(
         Modifier
             .clip(theme.style.shape.control())
@@ -492,16 +509,7 @@ private fun PluginListingRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (experimental) {
-                    val ink = theme.style.colors.attention
-                    BasicText(
-                        RecompCopy.experimental,
-                        Modifier.clip(theme.style.shape.control()).background(ink.copy(alpha = 0.16f))
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                        style = style(ink, theme.style.type.hint, theme, bold = true),
-                        maxLines = 1,
-                    )
-                }
+                if (experimental) AttentionBadge(RecompCopy.experimental)
                 entry.line?.let { BasicText(it, modifier = Modifier.weight(1f, fill = false), style = style(theme.muted, theme.style.type.hint, theme), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 // The check its page's chip wears, in the same ink.
                 if (entry.verified) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -514,6 +522,19 @@ private fun PluginListingRow(
         ListingValue(entry)
         OpensChevron(focused, style(theme.onBackground, theme.style.type.menuRow, theme, bold = true), scale)
     }
+}
+
+@Composable
+private fun AttentionBadge(label: String) {
+    val theme = LocalFoldTheme.current.theme
+    val ink = theme.style.colors.attention
+    BasicText(
+        label,
+        Modifier.clip(theme.style.shape.control()).background(ink.copy(alpha = 0.16f))
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+        style = style(ink, theme.style.type.hint, theme, bold = true),
+        maxLines = 1,
+    )
 }
 
 /**
