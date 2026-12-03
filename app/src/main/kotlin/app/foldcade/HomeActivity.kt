@@ -1889,10 +1889,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     private fun showMissingAppDefault(label: String) {
         val opensOn = foldcade.store.session.singleScreenTarget(launchScreen)
-        showAppLaunchNote("$label isn’t installed. Using the default.", opensOn)
+        showAppLaunchNote("$label isn’t installed. Play uses the default app.", opensOn)
     }
 
+    private var appLaunchToast: Toast? = null
+
     private fun showAppLaunchNote(message: String, opensOn: Panel? = null) {
+        appLaunchToast?.cancel()
+        appLaunchToast = null
         if (foldcade.showAppLaunchNote(message, opensOn)) return
         val assignment = displays.assignment(foldcade.store.session.defaultDisplayIsTop)
         val displayId = when (opensOn) {
@@ -1902,7 +1906,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         val target = displayId?.let { getSystemService(DisplayManager::class.java).getDisplay(it) }
         val context = target?.let(::createDisplayContext) ?: this
-        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        appLaunchToast = Toast.makeText(context, message, Toast.LENGTH_LONG).also(Toast::show)
     }
 
     private fun launchInstalled(game: ShelfGame) =
