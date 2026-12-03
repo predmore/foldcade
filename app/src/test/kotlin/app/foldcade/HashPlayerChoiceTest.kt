@@ -121,14 +121,15 @@ class HashPlayerChoiceTest {
         assertEquals(emulator.id, restarted.effectivePlayerResolution(id, matching.platformId, game = matching).player?.id)
     }
 
-    @Test fun aLoneClaimantCanBeChosenWithoutChangingDefault() {
+    @Test fun defaultUsesALoneClaimantOnlyForAMatchingCopy() {
         shell.setInstalledApps(emptyList(), host.playerPackageNames(), claimant.packageNames.toSet())
         shell.showPlatforms(library.id, emptyList())
         shell.showGames(listOf(cell(matching)))
-        assertEquals(listOf(choice), shell.model.tileActions?.openWith?.options)
-        assertNull(shell.effectiveGamePlayerLabel(shell.focusedGame()!!, pressed = matching))
-        shell.setGamePlayerChoice(id, choice)
+        assertNull(shell.model.tileActions?.openWith)
+        assertSame(claimant, shell.effectivePlayerResolution(id, matching.platformId, game = matching).player)
         assertEquals(choice.label, shell.effectiveGamePlayerLabel(shell.focusedGame()!!, pressed = matching))
+        assertNull(shell.effectiveGamePlayerLabel(shell.focusedGame()!!, pressed = different))
+        assertNull(shell.effectiveGamePlayerLabel(shell.focusedGame()!!, pressed = unknown))
     }
 
     @Test fun labelTracksThePressedCopyAndThenTheRunningPlayer() {

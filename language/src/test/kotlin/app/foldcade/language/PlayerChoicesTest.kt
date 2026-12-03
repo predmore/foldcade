@@ -35,9 +35,10 @@ class PlayerChoicesTest {
         assertEquals(generic, knownNow.values.last())
     }
 
-    @Test fun gameChoicesIncludeDefaultAndSystemsRequireTwoPlayers() {
-        assertTrue(choice.copy(options = listOf(first)).visible)
+    @Test fun choicesAppearOnlyWhenTheyCanChangeTheDefaultOrClearASavedChoice() {
+        assertFalse(choice.copy(options = listOf(first)).visible)
         assertFalse(choice.copy(options = listOf(first), system = true).visible)
+        assertTrue(choice.copy(options = listOf(second)).visible)
         assertFalse(choice.copy(options = emptyList()).visible)
         assertTrue(choice.visible)
         assertTrue(choice.copy(options = emptyList(), selected = gone).visible)

@@ -14,7 +14,8 @@ data class PlayerChoiceRow(
     val selectedUsable: Boolean = selected == null || options.any { it.samePlayer(selected) },
     val selectedIncompatible: Boolean = false,
 ) {
-    val visible: Boolean get() = selected != null || if (system) options.size >= 2 else options.isNotEmpty()
+    val visible: Boolean get() = selected != null || options.size >= 2 ||
+        (!system && options.singleOrNull()?.let { it.label != inherited } == true)
     val missing: Boolean get() = selected != null && !selectedUsable
     val values: List<PlayerChoice?> get() = listOf(null) + options + listOfNotNull(selected?.takeIf { choice -> options.none { it.samePlayer(choice) } })
 
@@ -50,6 +51,8 @@ data class SystemPlayerChoice(val platformId: String, val label: String, val cho
 object PlayerChoiceCopy {
     const val systems = "Systems"
     const val openWith = "Open with"
+    const val noCompatiblePlayer = "No compatible player"
+    const val noCompatiblePlayerBody = "Install a player that supports this game, then try again."
     const val automatic = "Automatic"
     const val default = "Default"
     fun inherited(system: Boolean, label: String?): String = when {
@@ -62,9 +65,10 @@ object PlayerChoiceCopy {
     const val unavailableEnd = " · unavailable"
     fun notInstalled(label: String): String = "$label$notInstalledEnd"
     fun core(label: String): String = "$label (RetroArch)"
+    fun opensWith(label: String) = "Opens with $label"
     fun opened(label: String): String = "Opened with $label"
     fun unavailable(choice: PlayerChoice, incompatible: Boolean = false): String = when {
-        incompatible -> "${choice.label} isn’t available for this copy."
+        incompatible -> "${choice.label} can’t open this copy. Change the player in Y › Open with."
         choice.core == null -> "${choice.label} isn’t installed."
         else -> "RetroArch’s ${choice.label.removeSuffix(" (RetroArch)")} core isn’t installed."
     }

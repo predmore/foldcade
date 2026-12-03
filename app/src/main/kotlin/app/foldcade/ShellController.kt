@@ -863,11 +863,16 @@ class ShellController(
             apkMoonlightPlayer(gameId)?.takeIf { it.packageNames.any(installed) }
         } else null
         val platformPlayers = plugins.playersFor(platformId)
-        val record = if (gameChoice != null && platformPlayers.none { it.id == gameChoice.playerId }) {
+        val needsFallback = apk == null && platformPlayers.none { it.packageNames.any(installed) }
+        val needsSavedClaim = gameChoice != null && platformPlayers.none { it.id == gameChoice.playerId }
+        val record = if (needsFallback || needsSavedClaim) {
             game ?: gameId?.let { launchRoute(tileOf(it))?.play }
         } else null
         val claimants = record?.let {
-            plugins.playersClaiming(it) { player -> player.id == gameChoice?.playerId && player.packageNames.any(installed) }
+            plugins.playersClaiming(it) { player ->
+                (needsFallback || player.id == gameChoice?.playerId) &&
+                    player !in platformPlayers && player.packageNames.any(installed)
+            }
         }.orEmpty()
         val result = resolvePlayer(
             platformPlayers,
@@ -940,7 +945,7 @@ class ShellController(
             options = playerOptionsForGame(gameId, platform, game),
             selected = selected,
             selectedUsable = usable,
-            inherited = playerChoiceLabel(playerResolution(gameId, platform, gameChoice = null).player
+            inherited = playerChoiceLabel(playerResolution(gameId, platform, game = game, gameChoice = null).player
                 ?.takeIf { it.packageNames.any(installedPlayers::contains) }),
             selectedIncompatible = selected?.let { !usable && gameChoiceIncompatible(it, platform) } == true,
         ).takeIf { it.visible }

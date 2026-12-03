@@ -41,7 +41,10 @@ fun resolvePlayer(
         return PlayerResolution(pinCurrentCore(chosen, coreFiles), source, skipped)
     }
     val ranked = rankPlayers(players, installed, runnable, rank)
-    return PlayerResolution(pinCurrentCore(ranked.firstOrNull(installed) ?: ranked.firstOrNull(), coreFiles), PlayerChoiceSource.Automatic, skipped)
+    val fallback = ranked.firstOrNull(installed)
+        ?: rankPlayers(gameClaimants.filter(installed), installed, runnable, rank).firstOrNull()
+        ?: ranked.firstOrNull()
+    return PlayerResolution(pinCurrentCore(fallback, coreFiles), PlayerChoiceSource.Automatic, skipped)
 }
 
 /** Installed players, with visible RetroArch cores expanded in the system's core order. */
