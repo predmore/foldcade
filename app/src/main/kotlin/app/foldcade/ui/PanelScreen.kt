@@ -266,6 +266,7 @@ import app.foldcade.language.triggerHints
 import app.foldcade.language.hintFor
 import app.foldcade.language.HintKey
 import app.foldcade.language.HomeKeys
+import app.foldcade.language.PlayerChoiceCopy
 import app.foldcade.language.PromptKey
 import app.foldcade.language.gridHints
 import app.foldcade.language.letterOfKey
@@ -2039,9 +2040,12 @@ private fun HeroFacts(shown: HeroSubject, cellFocused: Boolean, line: AnnotatedS
     } else {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             val style = text(theme.muted, theme.style.type.heroMeta, theme).copy(textAlign = TextAlign.Center)
-            BasicText(text = line, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (line.isNotEmpty()) {
+                BasicText(text = line, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             (shown as? HeroSubject.Item)?.item?.playerLabel?.let { name ->
-                BasicText(text = "Opens in $name", style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(text = PlayerChoiceCopy.opensWith(name), style = style,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

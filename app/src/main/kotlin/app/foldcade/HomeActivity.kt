@@ -70,6 +70,7 @@ import app.foldcade.language.SaveConflictAction
 import app.foldcade.language.SaveConflictPrompt
 import app.foldcade.language.SaveConflictSide
 import app.foldcade.language.Copy
+import app.foldcade.language.PlayerChoiceCopy
 import app.foldcade.language.SignedInBackend
 import app.foldcade.language.DialogButton
 import app.foldcade.language.*
@@ -1443,7 +1444,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             if (game.platformId != null) {
                 val generation = beginLaunch()
                 pendingLaunch = index
-                presentMissing(resolution?.skipped?.firstOrNull()?.label ?: "Player", generation)
+                val missing = resolution?.missingChoice(game.platformId)
+                if (missing != null) presentMissing(missing.label, generation)
+                else if (launchCurrent(generation)) showNoCompatiblePlayer()
                 return
             }
             launchStandIn(game)
@@ -1616,7 +1619,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is PlayerLaunch.Blocked -> if (launchCurrent(generation)) when (decision.block) {
                 LaunchBlock.CloseFirst -> foldcade.shell.present(closeBothPanelDialog(hostScreen(), runningBothPanelTitle()))
                 LaunchBlock.MissingPlayer -> presentMissing(game.platformId?.let {
-                    foldcade.playerResolution(game.id, it, game = apiGame).skipped.firstOrNull()?.label
+                    foldcade.playerResolution(game.id, it, game = apiGame).missingChoice(it)?.label
                 } ?: decision.playerName, generation)
                 LaunchBlock.NoLocalFile -> foldcade.shell.present(noFileDialog(hostScreen()))
                 LaunchBlock.SaveFolder -> foldcade.shell.present(
@@ -1962,14 +1965,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         // Say so before a download that could take minutes, not after it.
         val missing = missingPlayer(players, installedPackage)
-            ?: resolution.skipped.firstOrNull()?.takeIf { players.isEmpty() }?.let { GameLaunch.Missing(it.label, emptyList()) }
-        if (missing != null) {
+        if (missing != null || players.isEmpty()) {
+            val name = resolution.missingChoice(game.platformId)?.label ?: missing?.playerName
             withContext(Dispatchers.Main.immediate) {
                 if (fetching) foldcade.shell.endDownload(libraryId, game.remoteKey)
-                // The saved choice is the one named missing, when there was one; the rest, best first, also run it.
-                val name = resolution.skipped.firstOrNull()?.label ?: missing.playerName
-                if (launchCurrent(generation)) showMissing(name,
-                    foldcade.plugins.playersFor(game.platformId).sortedBy(::playerRank).map { it.displayName }.distinct() - name)
+                if (launchCurrent(generation)) {
+                    if (name == null) showNoCompatiblePlayer()
+                    else showMissing(name,
+                        foldcade.plugins.playersFor(game.platformId).sortedBy(::playerRank).map { it.displayName }.distinct() - name)
+                }
             }
             return
         }
@@ -2790,6 +2794,13 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     foldcade.refreshSaveReceipt(prepared.owner ?: route.saves, player, prepared.spots)
                 }
         }
+
+    private fun PlayerResolution.missingChoice(platformId: String): PlayerChoice? =
+        skipped.firstOrNull { !foldcade.shell.gameChoiceIncompatible(it, platformId, ::packageInstalled) }
+
+    private fun showNoCompatiblePlayer() {
+        foldcade.shell.showDialog(playerNotice(PlayerChoiceCopy.noCompatiblePlayer, PlayerChoiceCopy.noCompatiblePlayerBody, hostScreen()))
+    }
 
     private fun showMissing(playerName: String, alsoRuns: List<String>) {
         foldcade.shell.showDialog(
