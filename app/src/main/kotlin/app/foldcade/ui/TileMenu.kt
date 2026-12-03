@@ -200,8 +200,13 @@ internal fun TileMenuLayer(
         val room = (bottom - top).coerceAtLeast(0.dp)
         val reach = ringReach()
         val frame = (reach + TileMenuSize.padDp.dp) * 2
+        val heading = if (shownPanel.level == PanelLevel.OpenWith) {
+            PlayerChoiceCopy.openWith
+        } else model.tileActions?.bulk?.let { SelectionCopy.count(it.size) } ?: app.shell.restoredGapTitle()
+        var headingHeight by remember { mutableStateOf(Dp.Hairline) }
+        val fixedHeading = if (heading != null) headingHeight else Dp.Hairline
         var rowsHeight by remember { mutableStateOf(Dp.Hairline) }
-        val fitted = if (rowsHeight > Dp.Hairline) minOf(room, rowsHeight + frame) else room
+        val fitted = if (rowsHeight > Dp.Hairline) minOf(room, rowsHeight + fixedHeading + frame) else room
         // The first measured height lands at once; Add to's rows, or a row coming or going, ease to the next.
         var settled by remember { mutableStateOf(false) }
         val height = motionState(fitted.value, motion.playful(motion.durationSelect, scale), snap = !settled).value.dp
@@ -306,10 +311,6 @@ internal fun TileMenuLayer(
                 },
             ) {
                 Column(Modifier.fillMaxSize().padding(TileMenuSize.padDp.dp)) {
-                    val heading = if (shownPanel.level == PanelLevel.OpenWith) {
-                        PlayerChoiceCopy.openWith
-                    } else model.tileActions?.bulk?.let { SelectionCopy.count(it.size) } ?: app.shell.restoredGapTitle()
-                    var headingHeight by remember { mutableStateOf(Dp.Hairline) }
                     if (heading != null) {
                         Box(Modifier.fillMaxWidth()
                             .onSizeChanged { headingHeight = with(density) { it.height.toDp() } }
@@ -319,9 +320,8 @@ internal fun TileMenuLayer(
                             TileMenuHeading(heading, Modifier)
                         }
                     }
-                    val fixedHeading = if (heading != null) headingHeight else Dp.Hairline
                     Column(
-                        Modifier.fillMaxSize()
+                        Modifier.weight(1f).fillMaxWidth()
                             .onSizeChanged { viewport = it.height }
                             .menuFade(scroll, fade = if (shownPanel.level == PanelLevel.OpenWith) 22.dp else 12.dp)
                             .verticalScroll(scroll)
@@ -334,7 +334,7 @@ internal fun TileMenuLayer(
                             vertical = false,
                             direction = { from, to -> to.level.depth.compareTo(from.level.depth) },
                             front = Modifier.fillMaxWidth().onSizeChanged {
-                                rowsHeight = with(density) { it.height.toDp() } + fixedHeading
+                                rowsHeight = with(density) { it.height.toDp() }
                             },
                             key = { it.level },
                         ) { panel ->

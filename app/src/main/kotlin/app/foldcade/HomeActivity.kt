@@ -1447,9 +1447,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     /** A visible early library must not allow a player to bypass startup save preparation. */
-    private fun waitForSavePreparation(then: () -> Unit): Boolean {
+    private fun waitForSavePreparation(subject: String? = null, then: () -> Unit): Boolean {
         if (foldcade.savePreparationReady) return false
-        val generation = beginLaunch()
+        val generation = beginLaunch(subject)
         foldcade.launchWork.job = foldcade.scope.launch {
             foldcade.awaitPlugins()
             withContext(Dispatchers.Main.immediate) {
@@ -2041,6 +2041,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     private fun playBackendGame(title: String, platformId: String?, route: GameRoute) {
+        if (foldcade.launchWork.pending(route.tileId)) return
+        if (waitForSavePreparation(route.tileId) {
+            val preparedRoute = foldcade.shell.launchRoute(route.tileId, pressed = route.play) ?: route
+            playBackendGame(title, platformId, preparedRoute)
+        }) return
         val launchDefault = { launchBackendGame(title, platformId, route) }
         if (!launchChosenApp(route.tileId, title, platformId, route.play, useDefault = launchDefault)) launchDefault()
     }
