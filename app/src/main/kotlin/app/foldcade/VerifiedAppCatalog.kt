@@ -59,9 +59,11 @@ internal object VerifiedAppCatalog {
         parseEmulatorCatalog(input.bufferedReader().use { it.readText() })
     }
 
-    val packageIds by lazy {
-        (RecompCatalog.entries.map { it.packageId } + emulators.flatMap { listOf(it.packageId) + it.otherPackageIds }).toSet()
+    val emulatorPackageIds by lazy {
+        emulators.flatMap { listOf(it.packageId) + it.otherPackageIds }.toSet()
     }
+
+    val packageIds by lazy { emulatorPackageIds + RecompCatalog.entries.map { it.packageId } }
 
     val installable by lazy {
         RecompCatalog.entries.map { VerifiedApp(it.updateSource(), recomp = it) } +

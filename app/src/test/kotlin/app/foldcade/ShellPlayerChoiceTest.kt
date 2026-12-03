@@ -3,6 +3,7 @@ package app.foldcade
 import app.foldcade.api.plugin.Availability
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.MemoryCredentialStore
+import app.foldcade.api.plugin.Player
 import app.foldcade.host.PluginHost
 import app.foldcade.language.*
 import app.foldcade.localfolder.LocalFolderEntry
@@ -122,6 +123,48 @@ class ShellPlayerChoiceTest {
             shell.effectiveGamePlayerLabel(shell.focusedGame()!!, game))
         shell.setGamePlayerChoice(id, null)
         assertNull(SessionStore(prefs).gamePlayerChoice(id))
+    }
+
+    @Test fun switchingFromASyncingGameToAnInstalledAppRequiresConfirmation() = assertSaveSyncWarning()
+
+    @Test fun warningUsesTheNextLaunchPlayerWhileANonSyncingPlayerIsRunning() = assertSaveSyncWarning(running = true)
+
+    private fun assertSaveSyncWarning(running: Boolean = false) {
+        val app = LaunchableApp("com.example.viewer", "ROM Viewer", false)
+        val player = host.player(MelonDsPlayer.ID) as MelonDsPlayer
+        player.bindSaveFolder("content://example/saves")
+        store.setGamePlayerChoice(id, PlayerChoice(player.id, label = player.displayName))
+        shell.setInstalledApps(listOf(app), host.playerPackageNames(), setOf(MelonDsPlayer.STABLE_PACKAGE))
+        shell.showPlatforms("romm", emptyList())
+        shell.showGames(listOf(cell(game), cell(other)))
+        // Sync is configured even before the first save check confirms a receipt.
+        assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.FolderNotChecked), shell.saveHealthOf(id, game))
+        if (running) {
+            val runningPlayer = object : Player by player {
+                override val id = "launch-only"
+                override fun supportsSaveSync(game: Game) = false
+            }
+            shell.runningPlayer = { tile -> runningPlayer.takeIf { tile == id } }
+            assertSame(runningPlayer, shell.savePlayer(GameRoute(id, game, game)))
+        }
+        openWithRow()
+        val screen = shell.model.panel!!.screen
+        shell.onMeaning(Meaning.Activate, screen)
+        val picker = shell.model.panel!!
+        val viewer = panelRows(picker, shell.model).indexOfFirst { it is Row.LaunchChoice && it.label == app.label }
+        walkPanelTo(shell, viewer, screen)
+        shell.onMeaning(Meaning.Activate, screen)
+        assertEquals(DialogKind.OpenWithWithoutSync, shell.model.dialog?.kind)
+        assertEquals(player.id, store.gamePlayerChoice(id)?.playerId)
+        shell.onMeaning(Meaning.Back, screen)
+        assertNull(shell.model.dialog)
+        assertEquals(player.id, store.gamePlayerChoice(id)?.playerId)
+        assertEquals(viewer, shell.model.panel?.index)
+
+        shell.onMeaning(Meaning.Activate, screen)
+        shell.touchDialog(0, shell.model.dialog!!.screen)
+        assertEquals(app.packageName, SessionStore(prefs).gamePlayerChoice(id)?.installedAppPackage())
+        assertEquals("ROM Viewer · Unverified", rowText(Row.OpenWith, shell.model).value)
     }
 
     @Test fun runningGameKeepsItsSavePlayerAfterThePreferenceChanges() {

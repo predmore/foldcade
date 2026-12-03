@@ -86,6 +86,7 @@ fun signInAgainPrompt(screen: HostScreen = HostScreen.Top): DialogState = Dialog
 )
 
 enum class DialogKind {
+    OpenWithWithoutSync,
     Home,
     Folder,
     Ok,
@@ -186,6 +187,7 @@ enum class DialogKind {
 }
 
 enum class DialogButton {
+    ChangeApp,
     ApplyThorSetup, RestoreThorSetup, ThorAppInfo, ThorFileAccess,
     ChooseSaveFolder,
     ChooseRomFolder,
@@ -279,6 +281,7 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.PutSaveBack -> "Put it back"
     DialogButton.SetUpSaves -> Copy.setUp
     DialogButton.UseAsHome -> Copy.useAsHome
+    DialogButton.ChangeApp -> "Change app"
     DialogButton.NotNow -> Copy.notNow
     DialogButton.ContinueGrant -> Copy.continueGrant
     DialogButton.Allow -> Copy.allowUsage
@@ -383,6 +386,7 @@ data class DialogState(
      * alone, large, under the title, with a note that Foldcade is waiting for it.
      */
     val code: String? = null,
+    val openWithChange: Effect.SetGamePlayerChoice? = null,
 )
 
 /**
@@ -1133,7 +1137,13 @@ sealed interface Row {
     data object Tidy : Row
 
     data object OpenWith : Row
-    data class LaunchChoice(val choice: PlayerChoice?, val label: String, val detail: String? = null) : Row
+    data class LaunchSection(val label: String, val caption: String? = null) : Row
+    data class LaunchChoice(
+        val choice: PlayerChoice?,
+        val label: String,
+        val detail: String? = null,
+        val otherEmulator: Boolean = false,
+    ) : Row
     data object Systems : Row
     data class SystemPlayer(val platformId: String) : Row
 
@@ -1584,6 +1594,8 @@ data class TileActions(
     val saves: Boolean = false,
     val openWith: PlayerChoiceRow? = null,
     val installedAppChoices: List<Row.LaunchChoice> = emptyList(),
+    val openWithStopsSaveSync: Set<PlayerChoice?> = emptySet(),
+    val installedAppsStopSaveSync: Boolean = false,
     /** The game's own fan tier, while the device plugin can set one for a game. Null leaves the row out. */
     val gameFan: GameFanSetting? = null,
     /** The game's play time, for its Play time row. Null or 0 with nothing [playFound] leaves the row out: not a game, or never played. */
@@ -1764,7 +1776,8 @@ fun retainMenuRows(previous: PickerModel, before: PickerModel): PickerModel {
             val index = rows.indexOf(selected).takeIf { it >= 0 }
                 ?: rows.indexOf(Row.Brightness).takeIf { selected == Row.BottomBrightness && it >= 0 }
                 ?: panel.index.coerceIn(0, rows.lastIndex.coerceAtLeast(0))
-            return stable.copy(panel = panel.copy(index = index))
+            val focus = if (rows.getOrNull(index) is Row.LaunchSection) index + 1 else index
+            return stable.copy(panel = panel.copy(index = focus))
         }
     }
     return stable
@@ -1787,8 +1800,22 @@ private fun livePanelRows(panel: SidePanel, model: PickerModel): List<Row> = whe
     PanelLevel.Collections -> collectionRows(model.tileActions)
     PanelLevel.OpenWith -> model.tileActions?.let { tile ->
         val choice = tile.openWith ?: return@let emptyList()
-        listOf(Row.LaunchChoice(null, PlayerChoiceCopy.default, choice.inherited?.label)) +
-            choice.options.map { Row.LaunchChoice(it, it.label) } + tile.installedAppChoices
+        buildList {
+            add(Row.LaunchChoice(null, PlayerChoiceCopy.default, choice.inherited?.label))
+            if (choice.options.isNotEmpty()) {
+                add(Row.LaunchSection(PlayerChoiceCopy.playsThisGame))
+                choice.options.forEach { add(Row.LaunchChoice(it, it.label)) }
+            }
+            val (emulators, apps) = tile.installedAppChoices.partition { it.otherEmulator }
+            if (emulators.isNotEmpty()) {
+                add(Row.LaunchSection(PlayerChoiceCopy.otherEmulators, PlayerChoiceCopy.otherEmulatorsCaption))
+                addAll(emulators)
+            }
+            if (apps.isNotEmpty()) {
+                add(Row.LaunchSection(PlayerChoiceCopy.otherApps))
+                addAll(apps)
+            }
+        }
     }.orEmpty()
     PanelLevel.RommConnection -> panel.connection?.let {
         listOf(Row.EditRomm(it.pluginId), Row.SignOut(it.pluginId, it.label))
@@ -1869,6 +1896,7 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
         ?: model.savesOnlyHere.takeIf { it > 0 }?.let(SaveSetupCopy::onlyOnThisDevice))
     Row.ScreenLayout -> RowText(ScreenCopy.layout, layoutLabel(model.layout))
     Row.PlayOn -> RowText(ScreenCopy.playOn, screenLabel(model.playOn))
+    is Row.LaunchSection -> RowText(row.label, row.caption)
     is Row.LaunchChoice -> RowText(row.label, row.detail)
     Row.OpenWith -> RowText(PlayerChoiceCopy.openWith, model.tileActions?.openWith?.value())
     Row.Systems -> RowText(PlayerChoiceCopy.systems)
@@ -2548,10 +2576,17 @@ fun reduce(
         if (dialog.kind in setOf(DialogKind.Backup, DialogKind.RestoreBackup, DialogKind.BackupDone, DialogKind.PlayHistory, DialogKind.RommSignOut,
                 DialogKind.SaveFolderFine, DialogKind.SaveProtection, DialogKind.StorageSaveRestore, DialogKind.AddGames, DialogKind.FindGames, DialogKind.RetroArchCores, DialogKind.ThorSetup, DialogKind.RestoreThorSetup, DialogKind.RecompSetup, DialogKind.EmulatorReplace) && repeatCount > 0 &&
             meaning in setOf(Meaning.Activate, Meaning.ActivateBottom, Meaning.Back, Meaning.Dismiss)) return coerced to null
-        if (dialog.kind == DialogKind.CloseGame && repeatCount > 0 &&
+        if (dialog.kind in setOf(DialogKind.CloseGame, DialogKind.OpenWithWithoutSync) && repeatCount > 0 &&
             (meaning == Meaning.Activate || meaning == Meaning.ActivateBottom)) return coerced to null
         if (meaning == Meaning.LeftPanel || meaning == Meaning.RightPanel) return coerced to null
         val (next, choice) = applyDialog(dialog, meaning)
+        if (dialog.kind == DialogKind.OpenWithWithoutSync) {
+            if (choice == null) return coerced.copy(dialog = next) to null
+            val cleared = coerced.copy(dialog = null)
+            if (choice != DialogButton.ChangeApp) return cleared to null
+            val panel = cleared.panel ?: return cleared to null
+            return backPanel(cleared, panel).first to dialog.openWithChange
+        }
         if (dialog.kind == DialogKind.Backup && choice == DialogButton.PlayHistory) {
             return coerced.copy(dialog = playHistoryDialog(dialog.screen)) to null
         }
@@ -2654,7 +2689,7 @@ fun reduce(
         if (repeatCount > 0 && meaning == Meaning.Activate &&
             panelRows(panel, coerced).getOrNull(panel.index)?.let { rowControl(it, coerced) is RowControl.Toggle } == true
         ) return coerced to null
-        return applyPanel(coerced, panel, meaning, screen)
+        return applyPanel(coerced, panel, meaning, screen, repeatCount)
     }
     return applyGrid(coerced, meaning, screen, repeatCount)
 }
@@ -3065,6 +3100,7 @@ private fun applyPanel(
     panel: SidePanel,
     meaning: Meaning,
     screen: HostScreen,
+    repeatCount: Int,
 ): Pair<PickerModel, Effect?> {
     val rows = panelRows(panel, model)
     if (rows.isEmpty()) {
@@ -3072,6 +3108,24 @@ private fun applyPanel(
     }
     val index = panel.index.coerceIn(0, rows.lastIndex)
     val current = panel.copy(index = index)
+    if (panel.level == PanelLevel.OpenWith) {
+        val direction = when (meaning) {
+            Meaning.MoveUp, Meaning.LetterBackward -> -1
+            Meaning.MoveDown, Meaning.LetterForward -> 1
+            else -> 0
+        }
+        if (direction != 0) {
+            val choices = rows.indices.filter { rows[it] is Row.LaunchChoice }
+            val positions = if (meaning == Meaning.LetterBackward || meaning == Meaning.LetterForward) {
+                choices.filter { it == 0 || rows[it - 1] is Row.LaunchSection }
+            } else choices
+            val position = positions.indexOfLast { it <= index }.coerceAtLeast(0)
+            val stepped = position + direction
+            val next = if (repeatCount > 0 && stepped !in positions.indices) index
+                else positions[Math.floorMod(stepped, positions.size)]
+            return model.copy(panel = current.copy(index = next)) to null
+        }
+    }
     if (chordKey(meaning) != null) {
         // A chord pressed while the other island is still folding away belongs to the one
         // opening. The island leaving never takes it, even when the opening one has no such row.
@@ -3079,7 +3133,7 @@ private fun applyPanel(
             val pending = current.pendingSide ?: return model to null
             val opening = freshPanel(pending, current.grid, model.layout).copy(screen = current.screen)
             chordIndex(panelRows(opening, model), meaning) ?: return model to null
-            return applyPanel(model.copy(panel = opening), opening, meaning, screen)
+            return applyPanel(model.copy(panel = opening), opening, meaning, screen, repeatCount)
         }
         val chord = chordIndex(rows, meaning)
         if (chord != null) return activateRow(model, current.copy(index = chord), rows[chord], screen)
@@ -3400,9 +3454,24 @@ private fun activateRow(
             }.coerceAtLeast(0)
             model.copy(panel = picker.copy(index = index)) to null
         }
+        is Row.LaunchSection -> model to null
         is Row.LaunchChoice -> {
-            val (next, _) = backPanel(model, panel)
-            next to model.tileActions?.game?.let { Effect.SetGamePlayerChoice(it, row.choice) }
+            val tile = model.tileActions ?: return model to null
+            val game = tile.game ?: return model to null
+            val change = Effect.SetGamePlayerChoice(game, row.choice)
+            if (row.choice in tile.openWithStopsSaveSync || (tile.installedAppsStopSaveSync && row in tile.installedAppChoices)) {
+                val app = if (row.choice == null) row.detail else row.label
+                model.copy(dialog = DialogState(
+                    kind = DialogKind.OpenWithWithoutSync,
+                    title = "Change app?",
+                    body = PlayerChoiceCopy.syncWarning(app),
+                    buttons = listOf(DialogButton.ChangeApp, DialogButton.NotNow),
+                    index = 1,
+                    safeIndex = 1,
+                    screen = panel.screen,
+                    openWithChange = change,
+                )) to null
+            } else backPanel(model, panel).first to change
         }
         is Row.SystemPlayer -> model.copy(panel = panel) to playerChoiceStep(model, row, 1)
         // The device's choices step forward on A; its slider moves only with left and right.

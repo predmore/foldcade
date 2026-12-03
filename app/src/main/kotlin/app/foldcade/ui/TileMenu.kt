@@ -26,7 +26,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import app.foldcade.language.HintKey
 import app.foldcade.language.PanelLevel
+import app.foldcade.language.PickerModel
+import app.foldcade.language.PromptKey
 import app.foldcade.language.PlayerChoiceCopy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
@@ -75,6 +78,7 @@ import kotlinx.coroutines.withContext
 internal class TileAnchor {
     private var coordinates: LayoutCoordinates? = null
     private var owner: Any? = null
+    private var focusedScale = 1f
 
     /** Its corners' radius, in px, so the card starts with the tile's own shape. */
     var cornerPx = 0f
@@ -90,17 +94,32 @@ internal class TileAnchor {
      */
     var slidePx by mutableFloatStateOf(0f)
 
-    /** How far the grid has slid now, in px, so a card opening while it slides back reads the tile at rest. */
-    var slid: () -> Float = { 0f }
+    /** Translation applied to the grid layer that supplies the tile's coordinates. */
+    var appliedSlidePx = 0f
 
     /** The focused tile's bounds in the window, in px, as drawn now, or null. */
     fun bounds(): Rect? = coordinates?.takeIf { it.isAttached }?.boundsInRoot()?.takeIf { it.width > 0f && it.height > 0f }
 
-    fun place(owner: Any, coordinates: LayoutCoordinates, cornerPx: Float) {
+    fun boundsAtRest(): Rect? {
+        val tile = coordinates?.takeIf { it.isAttached } ?: return null
+        val root = generateSequence(tile) { it.parentLayoutCoordinates }.last()
+        val bounds = root.localBoundingBoxOf(tile, clipBounds = false)
+        if (bounds.width <= 0f || bounds.height <= 0f) return null
+        // The tile can still be growing into focus on the first open. Use its final footprint
+        // around the measured center so the opening frame does not choose the card's X position.
+        val center = bounds.center
+        val halfWidth = tile.size.width * focusedScale / 2f
+        val halfHeight = tile.size.height * focusedScale / 2f
+        return Rect(center.x - appliedSlidePx - halfWidth, center.y - halfHeight,
+            center.x - appliedSlidePx + halfWidth, center.y + halfHeight)
+    }
+
+    fun place(owner: Any, coordinates: LayoutCoordinates, cornerPx: Float, focusedScale: Float) {
         val fresh = this.owner !== owner
         this.owner = owner
         this.coordinates = coordinates
         this.cornerPx = cornerPx
+        this.focusedScale = focusedScale
         if (fresh) revision++
     }
 
@@ -117,11 +136,11 @@ internal val LocalTileAnchor = staticCompositionLocalOf<TileAnchor?> { null }
 
 /** The focused tile, placing itself in this window's [TileAnchor]. */
 @Composable
-internal fun Modifier.tileAnchor(cornerPx: Float): Modifier {
+internal fun Modifier.tileAnchor(cornerPx: Float, focusedScale: Float = 1f): Modifier {
     val anchor = LocalTileAnchor.current ?: return this
     val owner = remember { Any() }
     DisposableEffect(anchor, owner) { onDispose { anchor.clear(owner) } }
-    return onPlaced { anchor.place(owner, it, cornerPx) }
+    return onPlaced { anchor.place(owner, it, cornerPx, focusedScale) }
 }
 
 /** True while Y's menu is open on [screen]: the grid there keeps its ring on the tile and dims around it. */
@@ -203,6 +222,9 @@ internal fun TileMenuLayer(
         val heading = if (shownPanel.level == PanelLevel.OpenWith) {
             PlayerChoiceCopy.openWith
         } else model.tileActions?.bulk?.let { SelectionCopy.count(it.size) } ?: app.shell.restoredGapTitle()
+        val showSectionHint = shownPanel.level == PanelLevel.OpenWith && model.tileActions?.let {
+            it.openWith?.options.orEmpty().isNotEmpty() || it.installedAppChoices.isNotEmpty()
+        } == true
         var headingHeight by remember { mutableStateOf(Dp.Hairline) }
         val fixedHeading = if (heading != null) headingHeight else Dp.Hairline
         var rowsHeight by remember { mutableStateOf(Dp.Hairline) }
@@ -214,9 +236,8 @@ internal fun TileMenuLayer(
         // Where the tile is, in this layer's dp, read once as the card opens: the grid may slide after.
         anchor?.revision
         if (rest == null && open) {
-            rest = anchor?.bounds()?.let { bounds ->
-                // Less however far the grid has still slid, so this is the tile's own place.
-                val left = bounds.left - origin[0] - anchor.slid()
+            rest = anchor?.boundsAtRest()?.let { bounds ->
+                val left = bounds.left - origin[0]
                 with(density) {
                     Rect(
                         left.toDp().value, (bounds.top - origin[1]).toDp().value,
@@ -317,7 +338,7 @@ internal fun TileMenuLayer(
                             .padding(start = reach, end = reach, top = reach)
                             .graphicsLayer { alpha = rowsIn() },
                         ) {
-                            TileMenuHeading(heading, Modifier)
+                            TileMenuHeading(heading, Modifier, model, showSectionHint = showSectionHint)
                         }
                     }
                     Column(
@@ -352,7 +373,7 @@ internal fun TileMenuLayer(
 
 /** What the card acts on, when the tile cannot say it. The key that opened it is never shown. */
 @Composable
-private fun TileMenuHeading(text: String, modifier: Modifier) {
+private fun TileMenuHeading(text: String, modifier: Modifier, model: PickerModel, showSectionHint: Boolean) {
     val theme = LocalFoldTheme.current.theme
     Row(
         modifier.fillMaxWidth().height(HEADING_DP.dp).padding(horizontal = 14.dp),
@@ -361,10 +382,20 @@ private fun TileMenuHeading(text: String, modifier: Modifier) {
     ) {
         BasicText(
             text = text,
+            modifier = Modifier.weight(1f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             style = TextStyle(color = theme.onBackground, fontSize = theme.style.type.sideRow, fontFamily = theme.font, fontWeight = theme.style.type.strongWeight),
         )
+        if (showSectionHint) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                HintWord(model, HintKey(PromptKey.L2, ""))
+                HintWord(model, HintKey(PromptKey.R2, PlayerChoiceCopy.sectionHint))
+            }
+        }
     }
 }
 

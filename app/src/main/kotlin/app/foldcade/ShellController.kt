@@ -988,8 +988,34 @@ class ShellController(
             inherited = playerResolution(gameId, platform, game = game, gameChoice = null).player
                 ?.takeIf { it.packageNames.any(installedPlayers::contains) }?.asPlayerChoice(),
             selectedIncompatible = selected?.let { !usable && gameChoiceIncompatible(it, platform) } == true,
+            selectedUnverified = appPackage != null && appPackage !in VerifiedAppCatalog.packageIds,
             showSingleChoice = options.singleOrNull()?.let { plugins.player(it.playerId) is RecompPlayer } == true,
         ).takeIf { it.visible || installedAppChoices.isNotEmpty() }
+    }
+
+    private fun withOpenWith(tile: TileActions, gameId: String, platformId: String, pressed: Game? = null): TileActions {
+        val choice = openWith(tileOf(gameId), platformId, pressed) ?: return tile
+        val apps = appsForOpenWith(choice)
+        val offered = tile.copy(openWith = choice, installedAppChoices = apps)
+        val route = launchRoute(tileOf(gameId), pressed) ?: return offered
+        if (installedGameApp(gameId) != null || route.servers.isEmpty() || store.storageSaveSyncPaused(route)) return offered
+        val player = playerResolution(route.tileId, route.play.platformId, game = route.play).player
+            ?.takeIf { it.packageNames.any(installedPlayers::contains) } ?: return offered
+        if (!saveSupport.getOrPut(player.id to route.saves) { readGameSaveSupport(route.saves, player) }.supportsSync) return offered
+        // An unchecked save or an active repair can still use sync once the check or repair completes.
+        val health = saveHealthOf(route, player)
+        if (health is SaveStatus.NotSyncing || health is SaveStatus.DeviceOnly) return offered
+        fun supportsSync(candidate: Player): Boolean =
+            saveSupport.getOrPut(candidate.id to route.saves) { readGameSaveSupport(route.saves, candidate) }.supportsSync
+
+        val choicesWithoutSync = choice.options.filterTo(mutableSetOf<PlayerChoice?>()) { option ->
+            plugins.player(option.playerId)?.let { !supportsSync(it) } == true
+        }
+        val defaultPlayer = playerResolution(route.tileId, route.play.platformId, game = route.play, gameChoice = null).player
+        if (defaultPlayer == null || defaultPlayer.packageNames.none(installedPlayers::contains) || !supportsSync(defaultPlayer)) {
+            choicesWithoutSync.add(null)
+        }
+        return offered.copy(openWithStopsSaveSync = choicesWithoutSync, installedAppsStopSaveSync = true)
     }
 
     private fun appsForOpenWith(choice: PlayerChoiceRow?): List<app.foldcade.language.Row.LaunchChoice> {
@@ -1151,7 +1177,6 @@ class ShellController(
     }
 
     internal fun saveHealthOf(id: String, pressed: Game? = null): SaveStatus {
-        saveHealthEpoch // Folder checks, player installs, and catalog changes invalidate this read.
         val homeId = pressed?.let { homeGameId(it.backendId, it.remoteKey) } ?: id
         val route = launchRoute(tileOf(homeId), pressed) ?: return when (home.item(tileOf(homeId))?.kind) {
             HomeKind.AndroidApp, HomeKind.AndroidGame, HomeKind.Emulator -> SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves)
@@ -1160,9 +1185,14 @@ class ShellController(
             HomeKind.DroidDeck -> SaveStatus.Unconfirmed(UnconfirmedWhy.PartnerCloud, keeper = SaveKeeper.Partner("DroidDeck", "Steam Cloud"))
             else -> SaveStatus.Unconfirmed(UnconfirmedWhy.NoPlayer)
         }
+        return saveHealthOf(route, savePlayer(route))
+    }
+
+    private fun saveHealthOf(route: GameRoute, player: Player?): SaveStatus {
+        saveHealthEpoch // Folder checks, player installs, and catalog changes invalidate this read.
         val waiting = route.servers.any { it.remoteKey in unsyncedSaves[it.backendId].orEmpty() }
         // A save still waiting for the server says so even after its emulator is gone.
-        val player = savePlayer(route) ?: return storageSyncHealth(route,
+        if (player == null) return storageSyncHealth(route,
             if (waiting) SaveStatus.Waiting(0) else SaveStatus.Unconfirmed(UnconfirmedWhy.NoPlayer))
         val saves = saveSupport.getOrPut(player.id to route.saves) { readGameSaveSupport(route.saves, player) }
         val reachability = reachableSaves[homeGameId(route.saves.backendId, route.saves.remoteKey) to player.id]
@@ -2954,7 +2984,8 @@ class ShellController(
         installedPlayers: Set<String> = apps.mapTo(HashSet()) { it.packageName },
     ) {
         installed = apps.distinctBy { it.packageName }
-        installedAppChoices = appLaunchChoices(installed, VerifiedAppCatalog.packageIds)
+        installedAppChoices = appLaunchChoices(installed, VerifiedAppCatalog.packageIds,
+            VerifiedAppCatalog.emulatorPackageIds)
         this.installedPlayers = installedPlayers
         onPlayerAvailabilityChanged()
         installedAppsSettled = true
@@ -3480,7 +3511,7 @@ class ShellController(
         val panel = model.panel ?: return null
         if (panel.screen != screen) return null
         val rows = panelRows(panel, model)
-        if (index !in rows.indices) return null
+        if (index !in rows.indices || rows[index] is Row.LaunchSection) return null
         if (panel.index != index) {
             publish(model.copy(panel = panel.copy(index = index)))
             return null
@@ -3670,6 +3701,10 @@ class ShellController(
         cancelHomeReturnOnInput()
         val (next, effect) = focusAndActivateDialog(model, index)
         publish(next)
+        if (effect is Effect.SetGamePlayerChoice) {
+            setGamePlayerChoice(effect.gameId, effect.choice)
+            return null
+        }
         return effect
     }
 
@@ -4787,9 +4822,7 @@ class ShellController(
                 home.item(id)?.let { item -> app.foldcade.language.listedInLibrary(item) } == true
         }
         val withChoice = if (choiceGame != null && targetGame != null) {
-            val choice = openWith(choiceGame, targetGame.platformId.orEmpty())
-            (withSaves ?: TileActions()).copy(game = choiceGame, openWith = choice,
-                installedAppChoices = appsForOpenWith(choice))
+            withOpenWith((withSaves ?: TileActions()).copy(game = choiceGame), choiceGame, targetGame.platformId.orEmpty())
         } else withSaves
         // A game's own play, and where more of it can come from, once anything has been played.
         val playGame = (tile?.game ?: targetGame?.id)?.takeIf {
@@ -5039,9 +5072,10 @@ class ShellController(
             val game = if (ready.panel != null) librarySavesMenuGame ?: libraryEntry(ready)?.game else libraryEntry(ready)?.game
             val id = game?.let { homeGameId(it.backendId, it.remoteKey) }
             val canChoose = game != null && id != null && launchRoute(tileOf(id), game) != null
-            val choice = if (game != null && id != null) openWith(tileOf(id), game.platformId, pressed = game) else null
-            ready.copy(tileActions = if (game != null && id != null) TileActions(saves = canChoose, game = id,
-                openWith = choice, installedAppChoices = appsForOpenWith(choice), gameFan = gameFanSetting(tileOf(id), ready.device)) else null,
+            ready.copy(tileActions = if (game != null && id != null) withOpenWith(
+                TileActions(saves = canChoose, game = id, gameFan = gameFanSetting(tileOf(id), ready.device)),
+                id, game.platformId, pressed = game,
+            ) else null,
                 playerSaves = playerSaveSettings(), systemPlayers = settingsPlayerChoices(ready))
         } else {
             withShelf(ready.copy(libraryGrid = false))
@@ -5395,9 +5429,10 @@ class ShellController(
                     cue(after.themeIndex, if (after.playActivity?.moving == true) "open" else "close")
                 }
             }
-            // L2 and R2 zoom Play activity, and sound as a tab stepping does.
             Meaning.LetterBackward, Meaning.LetterForward ->
-                if (before.playActivity != null && before.playActivity?.zoom != after.playActivity?.zoom) cue(after.themeIndex, "move")
+                if ((before.playActivity != null && before.playActivity?.zoom != after.playActivity?.zoom) ||
+                    (before.panel?.level == PanelLevel.OpenWith && before.panel?.index != after.panel?.index)
+                ) cue(after.themeIndex, "move")
             Meaning.MoveUp, Meaning.MoveDown, Meaning.MoveLeft, Meaning.MoveRight -> {
                 val moved = before.focus != after.focus || before.panel?.index != after.panel?.index ||
                     before.playActivity != after.playActivity

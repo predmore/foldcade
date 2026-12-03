@@ -88,6 +88,97 @@ class PlayerChoicesTest {
         assertEquals(Effect.SetGamePlayerChoice("menu-target", null), reduce(picker, Meaning.Activate).second)
     }
 
+    @Test fun openWithJumpsBetweenNonemptySectionsAndWrapsPastDefault() {
+        val viewer = PlayerChoice("installed-app:viewer", label = "Viewer")
+        val app = Row.LaunchChoice(viewer, viewer.label, PlayerChoiceCopy.unverified)
+        val tile = TileActions(game = "game", openWith = choice, installedAppChoices = listOf(app))
+        val panel = SidePanel(Side.Tile, HostScreen.Top, PanelLevel.OpenWith, 0, GridFocus())
+        val picker = model.copy(tileActions = tile, panel = panel)
+        val rows = panelRows(panel, picker)
+        assertEquals(listOf(
+            Row.LaunchChoice(null, "Default", first.label),
+            Row.LaunchSection("Plays this game"),
+            Row.LaunchChoice(first, first.label),
+            Row.LaunchChoice(second, second.label),
+            Row.LaunchSection("Other apps"),
+            app,
+        ), rows)
+        fun move(at: Int, key: Meaning, repeat: Int = 0) =
+            reduce(picker.copy(panel = panel.copy(index = at)), key, repeatCount = repeat).first.panel!!.index
+        assertEquals(2, move(0, Meaning.LetterForward))
+        assertEquals(5, move(3, Meaning.LetterForward))
+        assertEquals(2, move(5, Meaning.LetterBackward))
+        assertEquals(0, move(2, Meaning.LetterBackward))
+        assertEquals(5, move(0, Meaning.MoveUp))
+        assertEquals(0, move(5, Meaning.MoveDown))
+        assertEquals(0, move(0, Meaning.MoveUp, repeat = 1))
+        assertEquals(5, move(5, Meaning.MoveDown, repeat = 1))
+        assertEquals(Side.Right, reduce(picker, Meaning.RightPanel).first.panel?.side)
+        assertEquals(0, move(2, Meaning.MoveUp))
+        assertEquals(5, move(3, Meaning.MoveDown))
+
+        val otherOnly = picker.copy(tileActions = tile.copy(openWith = choice.copy(options = emptyList())))
+        assertEquals(listOf(rows.first(), Row.LaunchSection("Other apps"), app), panelRows(panel, otherOnly))
+        assertEquals(2, reduce(otherOnly, Meaning.LetterForward).first.panel!!.index)
+    }
+
+    @Test fun otherEmulatorsComeBeforeUtilitiesAndHaveTheirOwnJump() {
+        val utility = Row.LaunchChoice(PlayerChoice("installed-app:settings", label = "Settings"), "Settings")
+        val emulator = Row.LaunchChoice(PlayerChoice("installed-app:other-player", label = "Another player"),
+            "Another player", otherEmulator = true)
+        val tile = TileActions(game = "game", openWith = choice.copy(options = emptyList()),
+            installedAppChoices = listOf(utility, emulator))
+        val panel = SidePanel(Side.Tile, HostScreen.Top, PanelLevel.OpenWith, 0, GridFocus())
+        val picker = model.copy(tileActions = tile, panel = panel)
+        assertEquals(listOf(
+            Row.LaunchChoice(null, "Default", first.label),
+            Row.LaunchSection("Other emulators", PlayerChoiceCopy.otherEmulatorsCaption), emulator,
+            Row.LaunchSection("Other apps"), utility,
+        ), panelRows(panel, picker))
+        val firstJump = reduce(picker, Meaning.LetterForward).first
+        assertEquals(2, firstJump.panel?.index)
+        val secondJump = reduce(firstJump, Meaning.LetterForward).first
+        assertEquals(4, secondJump.panel?.index)
+        assertEquals(0, reduce(secondJump, Meaning.LetterForward).first.panel?.index)
+    }
+
+    @Test fun changingToAnAppWithoutSyncNeedsAnExplicitAnswer() {
+        val viewer = PlayerChoice("installed-app:viewer", label = "Viewer")
+        val tile = TileActions(game = "game", openWith = choice,
+            installedAppChoices = listOf(Row.LaunchChoice(viewer, viewer.label, PlayerChoiceCopy.unverified)),
+            installedAppsStopSaveSync = true)
+        val panel = SidePanel(Side.Tile, HostScreen.Top, PanelLevel.OpenWith, 0, GridFocus())
+        val picker = reduce(model.copy(tileActions = tile, panel = panel), Meaning.LetterBackward).first
+        val (prompt, premature) = reduce(picker, Meaning.Activate, HostScreen.Bottom)
+        assertNull(premature)
+        assertEquals(panel.screen, prompt.dialog?.screen)
+        assertEquals("Saves for this game won’t sync while it opens in Viewer.", prompt.dialog!!.body)
+        assertEquals(picker.panel, prompt.panel)
+        assertEquals(picker.panel, reduce(prompt, Meaning.Back).first.panel)
+        assertNull(reduce(prompt, Meaning.Back).second)
+        assertNull(reduce(prompt, Meaning.Activate).second)
+        val confirm = reduce(prompt, Meaning.MoveLeft).first
+        assertNull(reduce(confirm, Meaning.Activate, repeatCount = 1).second)
+        val (next, effect) = reduce(confirm, Meaning.Activate)
+        assertEquals(Effect.SetGamePlayerChoice("game", viewer), effect)
+        assertNull(next.dialog)
+        assertEquals(PanelLevel.Actions, next.panel!!.level)
+        assertEquals(effect, focusAndActivateDialog(prompt, 0).second)
+
+        val newChoice = tile.openWith!!.copy(selected = viewer, selectedUsable = true, selectedUnverified = true)
+        assertEquals("Viewer · Unverified", rowText(Row.OpenWith, model.copy(tileActions = tile.copy(openWith = newChoice))).value)
+    }
+
+    @Test fun defaultWithoutASyncingPlayerStillRequiresConfirmation() {
+        val tile = TileActions(game = "game", openWith = choice.copy(selected = first, inherited = null),
+            openWithStopsSaveSync = setOf(null))
+        val panel = SidePanel(Side.Tile, HostScreen.Top, PanelLevel.OpenWith, 0, GridFocus())
+        val (prompt, effect) = reduce(model.copy(tileActions = tile, panel = panel), Meaning.Activate)
+        assertNull(effect)
+        assertEquals("Saves for this game won’t sync with the default setting.", prompt.dialog?.body)
+        assertEquals(Effect.SetGamePlayerChoice("game", null), focusAndActivateDialog(prompt, 0).second)
+    }
+
     @Test fun systemsOpensAsARowAndHeldADoesNotChangeItsFirstSystem() {
         val shown = model.copy(systemPlayers = listOf(SystemPlayerChoice("gba", "Game Boy Advance", choice.copy(system = true))))
         val page = shown.openSettings(HostScreen.Top, SettingsCategory.Players)

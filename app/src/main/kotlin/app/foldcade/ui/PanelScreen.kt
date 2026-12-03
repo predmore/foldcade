@@ -2919,7 +2919,9 @@ private fun Picker(
     val anchor = LocalTileAnchor.current
     val slideTo = if (anchor != null && tileMenuOn(app, screen)) anchor.slidePx else 0f
     val slide = motionState(slideTo, motion.tileMenu(slideTo != 0f, model.motionSpeed, scale))
-    androidx.compose.runtime.SideEffect { anchor?.slid = { slide.value } }
+    androidx.compose.runtime.DisposableEffect(anchor) {
+        onDispose { anchor?.appliedSlidePx = 0f }
+    }
     val gridOrigin = remember { floatArrayOf(0f, 0f) }
     val ringPx = with(LocalDensity.current) { ringReach().toPx() }
     // Which menu the dim is for, kept as it fades out, so the tile stays lit while Y's card shrinks back into it.
@@ -2990,7 +2992,10 @@ private fun Picker(
                     // A menu over its own grid has no blur under it, so the dim alone quiets the tiles.
                     .menuDim({ quiet.value }, tileHole, blurred = false, spill = { slide.value })
                     // The grid slides aside for Y's menu when its card would not fit beside the tile.
-                    .graphicsLayer { translationX = slide.value },
+                    .graphicsLayer {
+                        translationX = slide.value
+                        anchor?.appliedSlidePx = translationX
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 // Rows are the same on every panel, so a Home layout reads the same on both.
@@ -3156,7 +3161,7 @@ internal fun PanelRows(
     val fixedHeights = remember(panel.level, rows) { mutableStateMapOf<Int, Int>() }
     val block = remember(rows) { tileBlock(rows) }
     val fixedRows = rows.indices.filter { it in block || rows[it] is Row.PlayActivity ||
-        rows[it] == Row.OpenWith || rows[it] is Row.Notice || rows[it] is Row.Brightness || rows[it] is Row.BottomBrightness || rows[it] is Row.MusicVolume }
+        rows[it] == Row.OpenWith || rows[it] is Row.LaunchSection || rows[it] is Row.Notice || rows[it] is Row.Brightness || rows[it] is Row.BottomBrightness || rows[it] is Row.MusicVolume }
     val regularRows = rows.size - fixedRows.size
     val tiled = block.count()
     val blocks = rows.size - tiled + if (tiled > 0) 1 else 0
@@ -3261,10 +3266,16 @@ internal fun PanelRows(
                 .selectionSlot(slots, index)
                 .onSizeChanged { if (index in fixedRows) fixedHeights[index] = it.height }
                 .then(if (island == null) Modifier.keepInView(focused) else Modifier)
-                .then(if (row is Row.LaunchChoice) Modifier else Modifier.cascade(index + 1, progress))
+                .then(if (row is Row.LaunchChoice || row is Row.LaunchSection) Modifier else Modifier.cascade(index + 1, progress))
             val parts = rowText(row, model)
+            val caption = parts.value.takeIf { row == Row.OpenWith }
             val notice = (row as? Row.Notice)?.let { item -> model.notices.firstOrNull { it.id == item.id } }
             when {
+                row is Row.LaunchSection -> Column(place.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 2.dp)) {
+                    val style = rowStyle.copy(color = theme.muted, fontSize = theme.style.type.hint)
+                    BasicText(parts.label, style = style.copy(fontWeight = theme.style.type.strongWeight))
+                    parts.value?.let { BasicText(it, style = style) }
+                }
                 row is Row.PlayActivity -> PlayStrip(
                     app = app,
                     focused = focused,
@@ -3318,7 +3329,7 @@ internal fun PanelRows(
                     iconSlot = iconSlot,
                     focused = focused,
                     control = if (row == Row.OpenWith) RowControl.Opens else rowControl(row, model, parts.value),
-                    caption = parts.value.takeIf { row == Row.OpenWith },
+                    caption = caption,
                     compactValue = row is Row.LaunchChoice,
                     chord = keys[index],
                     held = model.held,
@@ -4278,7 +4289,7 @@ private fun StripColumn(
                 settledAt = if (face?.folder == true) shell.settledAt(face.id) else 0L,
                 // The focused tile is where a launch grows its art from, and Y's menu its card.
                 bloom = if (focused) {
-                    Modifier.bloomSource(app, screen, BloomFrom.Tile, radiusPx * motion.scaleFocus).tileAnchor(radiusPx * motion.scaleFocus)
+                    Modifier.bloomSource(app, screen, BloomFrom.Tile, radiusPx * motion.scaleFocus).tileAnchor(radiusPx * motion.scaleFocus, motion.scaleFocus)
                 } else Modifier,
                 onClick = { tap() },
                 onDrag = if (editing) {
@@ -4712,7 +4723,7 @@ private fun FoundTile(app: FoldcadeApp, screen: HostScreen, entry: FindEntry, fo
         // The focused result is where a launch from Find grows its art from.
         bloom = if (focused) {
             Modifier.bloomSource(app, screen, BloomFrom.Tile, cornerPx * foldTheme().motion.scaleFocus, find = true)
-                .tileAnchor(cornerPx * foldTheme().motion.scaleFocus)
+                .tileAnchor(cornerPx * foldTheme().motion.scaleFocus, foldTheme().motion.scaleFocus)
         } else Modifier,
         title = entry.title,
         shortTitle = appShortName(game?.androidPackage),
