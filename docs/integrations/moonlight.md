@@ -1,61 +1,35 @@
-# Moonlight
+# Stream games from your PC with Moonlight
 
-Foldcade lists the games on your computer and streams them with the official [Moonlight Android client](https://moonlight-stream.org). Pair your computer and configure streaming in Moonlight first; differently packaged forks are not detected automatically.
+Moonlight runs the game on your computer and sends the picture and sound to your Thor. Set up Sunshine or Apollo on the computer. If you use the official Moonlight Android app, pair it with the computer and check that a game streams there. [Moonlight setup guide](https://github.com/moonlight-stream/moonlight-docs/wiki/Setup-Guide)
 
-Set up your computer with [Sunshine](https://github.com/LizardByte/Sunshine) or Apollo, then pair Moonlight on the Thor using the [Moonlight setup guide](https://github.com/moonlight-stream/moonlight-docs/wiki/Setup-Guide). Check that a game streams in Moonlight.
+## Add your computer’s games
 
-## List every game on a computer
+1. Put the Thor and the computer on the same network.
+2. In Foldcade, open **Settings › Library** and select the computer. If it’s missing, check that the computer is on and reopen Settings.
+3. Choose **Pair**. On the computer, open the **PIN** page in Sunshine or Apollo, enter Foldcade’s four-digit code, and send it.
+4. Open the **Moonlight** folder or **All games**. Choose a game to start streaming.
 
-1. With the Thor on the same network as the computer, open **L1 › Settings › Library**.
-2. Choose your computer's tile. Its page says **Not paired**; choose **Pair**. Foldcade shows a four-digit code, large, and waits for it.
-3. On the computer, open Sunshine's web page (**https://localhost:47990**), choose **PIN**, type the code, give the device a name such as Foldcade, and send it. Apollo's page works the same way.
-4. Every app on the computer appears in the **Moonlight** folder within a few seconds, with the computer's own box art.
+Foldcade and the official Moonlight app pair separately. Keep the official app paired if you use it to play. Changes to your computer’s game list appear while Foldcade’s Home is open.
 
-Apps you add or remove on the computer follow within a few minutes while Home is shown. New apps go on Home only when **New games on Home** is on, like any other library's.
+## Add just one game
 
-Foldcade pairs as a device of its own, next to Moonlight. It only lists apps; Moonlight still streams them, so Moonlight must stay paired with the same computer. On Apollo, a second device can list apps but not start them, which is all Foldcade needs.
+1. Make Foldcade the default home app with **Settings › System › Set as Home**.
+2. In the official Moonlight app, open the game’s menu and choose **Create shortcut**.
+3. Return to Foldcade and find it in **Moonlight**.
 
-Once paired, the page has a **Games** switch. Turn it off and choose **Forget** to stop listing that computer. Its games leave Home, except ones you pinned in Moonlight. Sunshine keeps Foldcade in its client list until you remove it there.
+## Use both Thor screens
 
-If you clear Foldcade's data, reinstall it, or move to another Thor, choose **Pair** again: the key Foldcade paired with stays on the device that made it.
+1. Open **Settings › Plugins › Moonlight** and choose **Install**. This installs the optional **Foldcade Moonlight** add-on from its own GitHub releases.
+2. Pair your computer with Foldcade, then turn on **Share paired computers** on the plugin’s page.
+3. Check that **Use for Moonlight games** is on. Play a game from the computer’s list. The stream opens with a companion screen that has a trackpad and PC controls.
 
-## Add one game with a shortcut
+You can turn off **Use for Moonlight games** to switch back to the official app. [Foldcade Moonlight project](https://github.com/predmore/foldcade-moonlight)
 
-This works without pairing Foldcade, and for a computer on another network that Moonlight reaches.
+## If a stream won’t start
 
-1. Make Foldcade the default home app. With Moonlight installed, Foldcade asks once: choose **Use as Home**. Otherwise use **Set as Home** on your computer's page in **Settings › Library**, or in **Settings › System**.
-2. In Moonlight's game list, open the game's menu, such as by long-pressing its tile, and choose **Create shortcut**.
-3. Return to Foldcade. The game appears in the **Moonlight** folder, even when **New games on Home** is off.
+- **“PC not found” in the official app.** Pair that computer in Moonlight itself.
+- **The pairing code expired or didn’t match.** Choose **Pair** in Foldcade again and enter the new code on the computer.
+- **The add-on didn’t open.** Check both plugin switches and try a game from the computer paired in Foldcade. Shortcuts alone don’t pair the computer.
+- **Looking for your saves?** Your computer or the game’s own cloud service handles them. They stay outside Foldcade’s RomM save sync.
 
-Pins update at startup, when you return to Foldcade, and after creating a shortcut. A computer shortcut does not add all its games.
-
-## Play
-
-Press **A** to stream on the top screen or **X** on the bottom. The other screen remains available to Foldcade.
-
-Moonlight wakes a sleeping computer when it can, asks before quitting a different game that is running, and resumes the same one.
-
-Saves stay on the computer or with the game's cloud service; Foldcade does not sync them through RomM.
-
-## Art and status
-
-Each game shows the box art Moonlight keeps for it, the same art as in Moonlight's game list, with no key or account. For a paired computer, a game Moonlight has not shown yet uses the computer's own art. Anything else uses the shared [artwork setup](README.md#artwork).
-
-While Home is shown, Foldcade asks each computer on your network how it is. The top screen names the computer a game is on, or says it is offline. The game a computer is streaming reads **Running on** that computer, and its tile shows the paused mark. Sunshine says which game that is to any device; Apollo says it only to a paired one.
-
-## Remove or restore a game
-
-**Y › Hide** takes the game off Home. **Show** in **L1 › Edit home › Hidden** restores it. **Unpin** on a Home shortcut keeps the game in the Moonlight folder. A game added with a shortcut also has **Delete shortcut**: hold **A** on it to remove its Android shortcut and Home tile; create a new shortcut in Moonlight to add it again. The game stays installed on your computer.
-
-Foldcade skips shortcuts Moonlight disables after their computer or game is removed.
-
-## If something is missing or streaming fails
-
-- **No tile for the computer:** Check that Moonlight is installed and the Thor is on the computer's network, then reopen Settings. The tile appears once Foldcade finds the computer.
-- **That code didn't match:** Choose **Pair** again for a new code, and type that one.
-- **The computer didn't pair:** Another device may be pairing with it. Wait a few minutes and try again.
-- **Only the Moonlight app tile appears:** Pair Foldcade with the computer, or create individual game shortcuts; the tile in Emulators opens Moonlight itself.
-- **"PC not found" when a game starts:** Moonlight is not paired with that computer. Pair it in Moonlight.
-- **Stream will not start:** Try it in Moonlight and check pairing, the computer, and network access.
-
-[All integration guides](README.md)
+[All game guides](README.md)
