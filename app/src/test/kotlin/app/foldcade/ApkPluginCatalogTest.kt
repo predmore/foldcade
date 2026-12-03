@@ -3,6 +3,7 @@ package app.foldcade
 import app.foldcade.language.PluginCatalogSetting
 import app.foldcade.language.PluginCatalogStatus
 import app.foldcade.language.PluginRegistry
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -72,6 +73,23 @@ class ApkPluginCatalogTest {
         assertNull(parsePluginRelease("""{"prerelease":true,"assets":[]}""", source))
         assertNull(parsePluginRelease("""{"assets":[{"name":"other.apk"}]}""", source))
         assertNull(parsePluginRelease("""{"assets":[$sourceTarball]}""", source))
+    }
+
+    @Test fun aFullPageWithoutAnEligibleReleaseContinuesToTheNextPage() = runBlocking {
+        val fullPage = List(RELEASE_LIST_PAGE_SIZE) { "{}" }.joinToString(",", "[", "]")
+        val secondPage = "[{}]"
+        val match = PluginRelease("older", "https://example", 10)
+        val visited = mutableListOf<Int>()
+        val release = findReleaseInPages(read = { page ->
+            visited += page
+            if (page == 1) fullPage else secondPage
+        }) { json -> match.takeIf { json == secondPage } }
+        assertEquals(match, release)
+        assertEquals(listOf(1, 2), visited)
+        assertNull(findReleaseInPages(read = { page ->
+            assertEquals(1, page)
+            secondPage
+        }, select = { null }))
     }
 
     @Test fun oneReleaseListCanResolveBothFoldcadeChannels() {

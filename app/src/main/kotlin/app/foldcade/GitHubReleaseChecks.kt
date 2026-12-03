@@ -83,6 +83,7 @@ internal class GitHubReleaseChecks(
         url: String,
         revalidate: Boolean = false,
         cacheOnly: Boolean = false,
+        takeRequest: () -> Boolean = { true },
         request: suspend (Map<String, String>) -> PublicResponse,
     ): PublicResponse = withContext(Dispatchers.IO) {
         restoredPause.await()
@@ -96,6 +97,8 @@ internal class GitHubReleaseChecks(
             if (!revalidate && cached != null && now - cached.fetchedAt in 0 until FRESH_MS) {
                 return@withLock cached.response
             }
+
+            if (!takeRequest()) return@withLock cached?.response ?: throw GitHubReleaseNotCached()
 
             val spacing = nextRequestAt - elapsed()
             if (spacing > 0) wait(spacing)
@@ -227,8 +230,9 @@ internal suspend fun GitHubReleaseChecks.githubReleaseResponse(
     revalidate: Boolean,
     followRedirects: Boolean = true,
     cacheOnly: Boolean = false,
+    takeRequest: () -> Boolean = { true },
 ): PublicResponse =
-    get(url, revalidate, cacheOnly) { headers ->
+    get(url, revalidate, cacheOnly, takeRequest) { headers ->
         PublicHttps(setOf("api.github.com"), followRedirects = followRedirects).use { http ->
             http.get(url, headers = headers, maxBytes = maxBytes)
         }

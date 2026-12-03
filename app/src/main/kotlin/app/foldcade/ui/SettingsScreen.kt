@@ -304,7 +304,10 @@ private fun CardRows(
             style = style(theme.muted, theme.style.type.hint, theme),
         )
     }
-    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+    var viewport by remember { mutableStateOf(Rect.Zero) }
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().weight(1f).onGloballyPositioned { viewport = it.boundsInWindow(clipBounds = true) },
+    ) {
         val density = LocalDensity.current
         // System contracts row padding like the island menus, keeping Layout, Play on and
         // every pending Android permission visible without consuming the focus ring's room.
@@ -361,7 +364,7 @@ private fun CardRows(
                 val parts = rowText(row, model, dateStyle)
                 val packageName = row.releasePackage()
                 val catalog = packageName?.let { app.apkPluginCatalogs[it] }
-                val visibility = watchVisibleRelease(catalog.takeIf { interactive }, pausedUntil)
+                val visibility = watchVisibleRelease(catalog.takeIf { interactive }, pausedUntil, viewport)
                 val place = Modifier
                     .fillMaxWidth()
                     .then(visibility)
@@ -560,21 +563,22 @@ private fun Row.releasePackage(): String? = when (this) {
 
 /** The settings column composes every row. Only rows within its clipped viewport can check releases. */
 @Composable
-private fun watchVisibleRelease(catalog: ApkPluginCatalog?, pausedUntil: Long): Modifier {
-    if (catalog == null) return Modifier
-    var visible by remember(catalog) { mutableStateOf(false) }
-    val pause = pausedUntil.takeIf { catalog.usesGitHubReleaseChecks } ?: 0L
+private fun watchVisibleRelease(catalog: ApkPluginCatalog?, pausedUntil: Long, viewport: Rect): Modifier {
+    var bounds by remember(catalog) { mutableStateOf(Rect.Zero) }
+    val visible = releaseRowIntersectsViewport(bounds, viewport)
+    val pause = pausedUntil.takeIf { catalog?.usesGitHubReleaseChecks == true } ?: 0L
     LaunchedEffect(catalog, visible, pause) {
-        if (!visible) return@LaunchedEffect
+        if (catalog == null || !visible) return@LaunchedEffect
         // A row passing through the viewport during a fling does not need a network check.
         if (pause == 0L) delay(250)
         catalog.checkVisibleRelease(cacheOnly = pause > 0)
     }
-    return Modifier.onGloballyPositioned { coordinates ->
-        val bounds = coordinates.boundsInWindow()
-        visible = bounds.width > 0 && bounds.height > 0
-    }
+    if (catalog == null) return Modifier
+    return Modifier.onGloballyPositioned { bounds = it.boundsInWindow(clipBounds = true) }
 }
+
+internal fun releaseRowIntersectsViewport(row: Rect, viewport: Rect): Boolean =
+    !row.isEmpty && !viewport.isEmpty && row.overlaps(viewport)
 
 @Composable
 private fun PluginListingRow(

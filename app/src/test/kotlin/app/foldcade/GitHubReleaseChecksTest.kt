@@ -90,6 +90,22 @@ class GitHubReleaseChecksTest {
     }
 
     @Test
+    fun aFreshCachedPageDoesNotSpendTheNextPagesRequestAllowance() = runTest {
+        val checks = GitHubReleaseChecks(temp.newFolder(), backgroundScope, { 0L }, { 0L }, wait = {})
+        var requests = 0
+        val takeRequest = { requests++ == 0 }
+        checks.get("first") { response(200) }
+
+        checks.get("first", takeRequest = takeRequest) { error("Cached page should not need a request") }
+        assertEquals(0, requests)
+        checks.get("second", takeRequest = takeRequest) { response(200) }
+        val failure = runCatching {
+            checks.get("third", takeRequest = takeRequest) { error("The allowance was already used") }
+        }.exceptionOrNull()
+        assertTrue(failure is GitHubReleaseNotCached)
+    }
+
+    @Test
     fun cancelledBrowseCheckDoesNotSendItsQueuedRequest() = runTest {
         val waitingForSpacing = CompletableDeferred<Unit>()
         val spacingComplete = CompletableDeferred<Unit>()

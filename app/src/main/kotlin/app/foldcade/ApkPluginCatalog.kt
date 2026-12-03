@@ -46,8 +46,10 @@ internal const val MAX_PLUGIN_APK_BYTES = 128L * 1024 * 1024
 private const val DOLPHIN_CHECK_FRESH_MS = 30 * 60 * 1000L
 
 internal const val RELEASE_LIST_MAX_BYTES = 4 * 1024 * 1024
-internal fun releaseListApi(source: PluginSource): String =
-    "https://api.github.com/repos/${source.repository}/releases?per_page=100"
+internal const val RELEASE_LIST_PAGE_SIZE = 100
+internal fun releaseListApi(source: PluginSource, page: Int = 1): String =
+    "https://api.github.com/repos/${source.repository}/releases?per_page=$RELEASE_LIST_PAGE_SIZE" +
+        if (page == 1) "" else "&page=$page"
 
 internal fun latestReleaseApi(source: PluginSource): String = "https://api.github.com/repos/${source.repository}/releases/latest"
 
@@ -94,6 +96,19 @@ internal fun chooseRelease(stable: PluginRelease?, prerelease: PluginRelease?): 
     prerelease == null -> stable
     (prerelease.versionCode ?: 0) > (stable.versionCode ?: 0) -> prerelease
     else -> stable
+}
+
+internal suspend fun findReleaseInPages(
+    read: suspend (Int) -> String?,
+    select: (String) -> PluginRelease?,
+): PluginRelease? {
+    var page = 1
+    while (true) {
+        val json = read(page) ?: return null
+        select(json)?.let { return it }
+        if (JSONArray(json).length() < RELEASE_LIST_PAGE_SIZE) return null
+        page++
+    }
 }
 
 internal fun parseFoldcadeReleaseList(json: String, source: PluginSource, includePrereleases: Boolean): PluginRelease? {
@@ -588,10 +603,15 @@ internal class ApkPluginCatalog(
     }
 
     /** The scheduler owns retries. A gate change never retries the same failed install. */
-    suspend fun automaticCheck(automatic: Boolean, onlyIfStale: Boolean = false, cacheOnly: Boolean = false): Boolean {
+    suspend fun automaticCheck(
+        automatic: Boolean,
+        onlyIfStale: Boolean = false,
+        cacheOnly: Boolean = false,
+        searchOlderReleases: Boolean = false,
+    ): Boolean {
         withContext(Dispatchers.Main.immediate) {
             attemptedAutomatically = false
-            checkRelease(onlyIfStale, cacheOnly)
+            startReleaseCheck(onlyIfStale, cacheOnly, scope, searchOlderReleases)
         }
         work?.join()
         if (checkedAt == null) return false
@@ -763,7 +783,12 @@ internal class ApkPluginCatalog(
     fun checkRelease(onlyIfStale: Boolean = false, cacheOnly: Boolean = false) =
         startReleaseCheck(onlyIfStale, cacheOnly, scope)
 
-    private fun startReleaseCheck(onlyIfStale: Boolean, cacheOnly: Boolean, checkScope: CoroutineScope) {
+    private fun startReleaseCheck(
+        onlyIfStale: Boolean,
+        cacheOnly: Boolean,
+        checkScope: CoroutineScope,
+        searchOlderReleases: Boolean = false,
+    ) {
         if (verifiedApp?.unavailableReason() != null || storageClearing || work?.isActive == true) return
         if (session != null && state.status == PluginCatalogStatus.Installing) { reassess(); if (session != null) return }
         val now = SystemClock.elapsedRealtime()
@@ -780,7 +805,7 @@ internal class ApkPluginCatalog(
             // A fast result can otherwise replace Checking before the row has drawn.
             if (checkingHeldRelease) delay(500)
             try {
-                release = fetchRelease(revalidate = !onlyIfStale, cacheOnly = cacheOnly)?.let { latest ->
+                release = fetchRelease(revalidate = !onlyIfStale, cacheOnly = cacheOnly, searchOlderReleases = searchOlderReleases)?.let { latest ->
                     listOfNotNull(verifiedRelease, stagedRelease).firstOrNull { verifiedApp != null && mayReuseStagedRelease(it, latest) }
                         ?.let { latest.copy(versionCode = it.versionCode, versionName = it.versionName) } ?: latest
                 }
@@ -1048,7 +1073,11 @@ internal class ApkPluginCatalog(
         session?.let(::deferConfirmation)
     }
 
-    private suspend fun fetchRelease(revalidate: Boolean = true, cacheOnly: Boolean = false): PluginRelease? {
+    private suspend fun fetchRelease(
+        revalidate: Boolean = true,
+        cacheOnly: Boolean = false,
+        searchOlderReleases: Boolean = false,
+    ): PluginRelease? {
         if (cacheOnly && !usesGitHubReleaseChecks) throw GitHubReleaseNotCached()
         val policy = verifiedApp
         if (policy?.emulator != null) {
@@ -1068,26 +1097,61 @@ internal class ApkPluginCatalog(
                 parseVerifiedAppReleases(json, policy)
             else parseSiteRelease(json, policy.releaseSource)
         }
-        return fetchGitHubRelease(revalidate, cacheOnly)
+        return fetchGitHubRelease(revalidate, cacheOnly, searchOlderReleases)
     }
 
-    private suspend fun fetchGitHubRelease(revalidate: Boolean, cacheOnly: Boolean): PluginRelease? {
-        val list = verifiedApp != null || source == PluginRegistry.foldcade
-        val url = if (list) releaseListApi(source) else latestReleaseApi(source)
-        val response = github.githubReleaseResponse(url, maxBytes = if (list) RELEASE_LIST_MAX_BYTES else 1024 * 1024,
-            revalidate = revalidate, followRedirects = !revalidate, cacheOnly = cacheOnly)
-        if (response.status == 404) return null
-        check(response.status == 200) { "Release unavailable" }
-        val json = response.body.decodeToString()
+    private suspend fun fetchGitHubRelease(
+        revalidate: Boolean,
+        cacheOnly: Boolean,
+        searchOlderReleases: Boolean,
+    ): PluginRelease? {
+        var requestAvailable = true
+        suspend fun read(url: String, maxBytes: Int, first: Boolean = true): String? {
+            val response = github.githubReleaseResponse(url, maxBytes = maxBytes,
+                revalidate = revalidate && first, followRedirects = !revalidate,
+                cacheOnly = cacheOnly, takeRequest = {
+                    val allowed = requestAvailable || searchOlderReleases
+                    requestAvailable = false
+                    allowed
+                })
+            if (response.status == 404) return null
+            check(response.status == 200) { "Release unavailable" }
+            return response.body.decodeToString()
+        }
+
         val app = verifiedApp
         if (app != null) {
-            return parseRecompReleases(json, source, checkNotNull(app.recomp)) {
-                !app.allowPrereleases || (refusalFor(it) != VerifiedAppRefusal.Signer &&
-                    refusedPrereleases.none { refused -> mayReuseStagedRelease(refused, it) })
+            // Catalog browsing and explicit checks spend at most one request per row. The
+            // installed-app scheduler can fill several older pages in one pass. A browse
+            // can continue an incomplete search once the preceding pages are cached.
+            return findReleaseInPages(read = { page ->
+                read(releaseListApi(source, page), RELEASE_LIST_MAX_BYTES, first = page == 1)
+            }) { json ->
+                parseRecompReleases(json, source, checkNotNull(app.recomp)) {
+                    !app.allowPrereleases || (refusalFor(it) != VerifiedAppRefusal.Signer &&
+                        refusedPrereleases.none { refused -> mayReuseStagedRelease(refused, it) })
+                }
             }
         }
-        if (!list) return parsePluginRelease(json, source)
-        return parseFoldcadeReleaseList(json, source, includePrereleases())
+        if (source != PluginRegistry.foldcade || !includePrereleases()) {
+            return read(latestReleaseApi(source), 1024 * 1024)?.let { parsePluginRelease(it, source) }
+        }
+
+        val json = read(releaseListApi(source), RELEASE_LIST_MAX_BYTES) ?: return null
+        val stable = parseFoldcadeReleaseList(json, source, includePrereleases = false)
+        val preferred = parseFoldcadeReleaseList(json, source, includePrereleases = true)
+        if (stable != null) return preferred
+        // A page of pre-releases can omit stable entirely. Consult its dedicated endpoint
+        // within the same request budget. The scheduler can refresh both endpoints in one pass.
+        val latestStable = try {
+            read(latestReleaseApi(source), 1024 * 1024, first = false)?.let { parsePluginRelease(it, source) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (preferred == null) throw failure
+            null
+        }
+        return chooseRelease(latestStable, preferred)
     }
 
     private fun verifiedAppInstallAllowed(latest: PluginRelease, automatic: Boolean, requiresInstalledApp: Boolean): Boolean {
