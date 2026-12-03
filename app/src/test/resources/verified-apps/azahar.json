@@ -1,0 +1,13 @@
+{
+  "tag_name": "2127.1",
+  "published_at": "2026-11-29T21:38:39Z",
+  "assets": [
+    {
+      "name": "azahar-android-vanilla-2127.1.apk",
+      "size": 51235759,
+      "digest": "sha256:237e005c31f547b85d2483aa35ad63b789a222c0fc211ec8c93f2cb1c9eda600",
+      "browser_download_url": "https://github.com/azahar-emu/azahar/releases/download/2127.1/azahar-android-vanilla-2127.1.apk"
+    },
+    {"name": "azahar-android-googleplay-2127.1.apk"}
+  ]
+}

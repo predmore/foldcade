@@ -23,7 +23,7 @@ For future updates, open **Settings › About**. **Update automatically** can in
 
 You supply your own ROMs (game files).
 
-1. Install an emulator for the system you want to play. An emulator is an app that plays games from older systems. Open it once to finish its setup. [Supported emulators](docs/integrations/emulators.md#supported-emulators-and-formats)
+1. Open **Settings › Emulators** to install an emulator for the system you want to play. Open the emulator once to finish its setup. [Install and update emulators](docs/integrations/emulators.md#install-and-update-emulators)
 2. Add your games from either place:
 
    - **Your Thor or SD card.** On Home, choose **Add games › Add a folder**, or open **Settings › Library › Add**. Choose **Folder** if asked. Select your games folder, then tap **Use this folder** and **Allow**. [Local game folders](docs/integrations/local-games.md)

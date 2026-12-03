@@ -1,6 +1,6 @@
 # Save-sync candidate audit (4 November 2026)
 
-This covers all 21 emulator rows in the original shared table. Foldcade collects no Thor emulator-usage counts, so **demand below is an estimate**, not a measured player count. PSP and GameCube come first as requested; next priority balances likely platform demand against source-verifiable, isolated saves. On the shared Thor, only NetherSX2/AetherSX2 and EmuCoreX from this table were installed before QA. Neither PSP nor GameCube exists in its current RomM catalog (38 games).
+This covers all 21 emulator rows in the original shared table. Foldcade collects no Thor emulator-usage counts, so **demand below is an estimate**, not a measured player count. PSP and GameCube come first as requested; next priority balances likely platform demand against source-verifiable, isolated saves. On the shared Thor, only a legacy PS2 player and EmuCoreX from this table were installed before QA. Neither PSP nor GameCube exists in its current RomM catalog (38 games).
 
 | Rank | Emulator | Estimated demand / complexity | Verified save unit and next step |
 | --- | --- | --- | --- |
@@ -19,11 +19,11 @@ This covers all 21 emulator rows in the original shared table. Foldcade collects
 | 13 | Pizza Boy SC | Lower / unverified | Same source/access blocker; verify cartridge and CD behavior separately. |
 | 14 | My Boy! | Medium / unverified | No verifiable current upstream save writer; active storage and companion files need an official-app probe. |
 | 15 | My OldBoy! | Medium / unverified | Same blocker; RTC handling needs verification too. |
-| 16 | Dolphin MMJR | Lower / medium-high | Fork-specific card configuration and storage must be audited independently; official Dolphin's settings are not evidence for every fork. |
+| 16 | Legacy GameCube player | Lower / medium-high | Fork-specific card configuration and storage must be audited independently; official Dolphin's settings are not evidence for every fork. |
 | 17 | Saturn.emu | Lower / high | `.bkr` backup RAM, `.smpc` RTC, cartridge-dependent NV files; Mednafen filename suffixes can include MD5. Not a single battery file. [EX source](#ex-family). |
 | 18 | Yaba Sanshiro 2 | Medium / unverified | The developer's published upstream URL was unavailable during this audit. No path/format claim is made. Verify its backup-memory implementation and per-game mode before sync. [Developer's source statement](https://www.yabasanshiro.com/terms-of-use). |
 | 19 | Redream | Medium / unverified | No current public upstream writer was available. VMU containers may be shared; require an official-app probe before a per-game declaration. |
-| 20 | NetherSX2 / AetherSX2 | Medium / high | On this Thor, verified PCSX2-lineage cards are `files/memcards/*.ps2`; they can hold many games. No current upstream Android writer/configuration source is available to verify a safe per-game implementation. ARMSX2 already provides supported PS2 folder-card sync. |
+| 20 | Legacy PS2 player | Medium / high | On this Thor, verified PCSX2-lineage cards are `files/memcards/*.ps2`; they can hold many games. No current upstream Android writer/configuration source is available to verify a safe per-game implementation. ARMSX2 already provides supported PS2 folder-card sync. |
 | 21 | EmuCoreX | Lower / high | Same shared-card problem; its current Android writer/configuration lacks verifiable public upstream source. ARMSX2 remains the supported PS2 route. |
 
 The follow-up preserves this ranking: Flycast access was checked first and could not be made writable without root; EX is implemented, then N64 and Pizza Boy are deferred for the access/verification limits below. Do not turn the unverified rows into declarations based on these estimates. A format without a reachable active folder still cannot sync safely. No implementation in this PR reads another app's private files by bypassing Android permissions.

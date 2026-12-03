@@ -3150,6 +3150,15 @@ class ShellController(
         if (model.recomps != recomps) publish(model.copy(recomps = recomps))
     }
 
+    /**
+     * The emulator catalog, for Settings › Emulators › Get emulators. Installable ones' release
+     * states arrive by [setPluginCatalog]; a linked one's install state comes with it, so call this
+     * again as packages come and go.
+     */
+    internal fun setEmulatorApps(apps: List<app.foldcade.language.EmulatorAppSetting>) {
+        if (model.emulatorApps != apps) publish(model.copy(emulatorApps = apps))
+    }
+
     internal fun setPluginCatalog(packageName: String, catalog: app.foldcade.language.PluginCatalogSetting) {
         publish(app.foldcade.language.afterApkPluginInstall(model, model.copy(pluginCatalogs = model.pluginCatalogs + (packageName to catalog))))
     }

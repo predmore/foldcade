@@ -29,11 +29,13 @@ class PublicHttps(
     private val hosts: Set<String>,
     connectTimeout: Duration = Duration.ofSeconds(10),
     readTimeout: Duration = Duration.ofSeconds(20),
+    followRedirects: Boolean = true,
 ) : AutoCloseable {
     private val http = HttpStack.client(
         connectTimeout = connectTimeout,
         readTimeout = readTimeout,
         writeTimeout = readTimeout,
+        followRedirects = followRedirects,
         followSslRedirects = false,
         network = listOf(HostGuard(hosts)),
     )

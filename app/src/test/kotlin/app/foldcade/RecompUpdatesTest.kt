@@ -30,9 +30,9 @@ class RecompUpdatesTest {
     @Test fun releaseIsHeldUntilExactly48HoursAfterPublication() {
         val published = Instant.parse("2026-11-15T20:00:00Z")
         val opens = Instant.parse("2026-11-17T20:00:00Z").toEpochMilli()
-        assertEquals(opens, recompHoldUntil(published, opens - 1))
-        assertNull(recompHoldUntil(published, opens))
-        assertNull(recompHoldUntil(published, opens + 1))
+        assertEquals(opens, verifiedHoldUntil(published, opens - 1))
+        assertNull(verifiedHoldUntil(published, opens))
+        assertNull(verifiedHoldUntil(published, opens + 1))
     }
 
     @Test fun replacingTheApkOrChecksumRestartsTheHold() {
@@ -43,17 +43,17 @@ class RecompUpdatesTest {
         assets.getJSONObject(1).put("updated_at", "2026-11-19T00:00:00Z")
         val parsed = parseRecompReleases(JSONArray().put(original).toString(), banjo.updateSource(), banjo)!!
         val opens = Instant.parse("2026-11-21T00:00:00Z").toEpochMilli()
-        assertEquals(opens, recompReleaseHoldUntil(parsed, opens - 1))
-        assertNull(recompReleaseHoldUntil(parsed, opens))
+        assertEquals(opens, verifiedReleaseHoldUntil(parsed, opens - 1))
+        assertNull(verifiedReleaseHoldUntil(parsed, opens))
         assertFalse(mayReuseStagedRelease(parsed.copy(assetUpdated = null), parsed))
     }
 
     @Test fun autoUpdateRequiresOptInAnInstalledMatchingSignerAndAnExpiredHold() {
-        assertFalse(mayAutoUpdateRecomp(false, true, null))
-        assertTrue(mayAutoUpdateRecomp(true, true, null))
-        assertFalse(mayAutoUpdateRecomp(true, true, 1L))
-        assertFalse(mayAutoUpdateRecomp(true, false, null))
-        assertFalse(mayAutoUpdateRecomp(true, null, null))
+        assertFalse(mayAutoUpdateVerifiedApp(false, true, null))
+        assertTrue(mayAutoUpdateVerifiedApp(true, true, null))
+        assertFalse(mayAutoUpdateVerifiedApp(true, true, 1L))
+        assertFalse(mayAutoUpdateVerifiedApp(true, false, null))
+        assertFalse(mayAutoUpdateVerifiedApp(true, null, null))
     }
 
     @Test fun updatePreferencesDefaultToNotifyAndPersistIndependentlyPerApp() {

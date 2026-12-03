@@ -82,6 +82,10 @@ import app.foldcade.language.recompCanInstall
 import app.foldcade.language.recompInstalled
 import app.foldcade.language.RecompCopy
 import app.foldcade.language.recompRelease
+import app.foldcade.language.EmulatorAppCopy
+import app.foldcade.language.emulatorApp
+import app.foldcade.language.emulatorInstalled
+import app.foldcade.language.emulatorRelease
 import app.foldcade.language.differentKey
 import app.foldcade.language.downloadBlocked
 import app.foldcade.language.held
@@ -317,21 +321,22 @@ private fun CardRows(
                 if (SettingsShelf.scrolls(tiles.size)) ShelfBar(tiles.size, shelfFirst, scale)
             }
             var previousSystem: String? = null
+            var emulatorsHeaded = false
             rows.forEachIndexed { index, row ->
                 if (index < tiles.size) return@forEachIndexed
+                // The emulator catalog's cards sit under one heading, apart from what is set up above them.
+                if (!emulatorsHeaded && (row as? Row.SettingsTile)?.page is SettingsInner.EmulatorApp) {
+                    emulatorsHeaded = true
+                    ListHeading(EmulatorAppCopy.heading,
+                        EmulatorAppCopy.installedCount(model.emulatorApps.count { model.emulatorInstalled(it.packageName) }, model.emulatorApps.size),
+                        first = index == tiles.size)
+                }
                 val recomp = ((row as? Row.SettingsTile)?.page as? SettingsInner.Recomp)?.let { model.recomp(it.packageName) }
                 if (recomp != null && recomp.system != previousSystem) {
                     previousSystem = recomp.system
                     val group = model.recomps.filter { it.system == recomp.system }
                     val installed = group.count { model.recompRelease(it.packageName).recompInstalled }
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        val headingStyle = style(theme.muted, theme.style.type.hint, theme, bold = true)
-                        BasicText(recomp.system, style = headingStyle)
-                        BasicText("$installed/${group.size} installed", style = headingStyle)
-                    }
+                    ListHeading(recomp.system, "$installed/${group.size} installed", first = true)
                 }
                 val focused = focus == index
                 val parts = rowText(row, model)
@@ -365,11 +370,14 @@ private fun CardRows(
                         icon = settingsRowIcon(row),
                     )
                 } else {
+                    val linked = (row as? Row.EmulatorRelease)?.let { model.emulatorApp(it.packageName)?.linked } == true
                     val release = (row as? Row.PluginInstall)?.let { model.pluginCatalog(it.packageName) }
                         ?: (row as? Row.RecompRelease)?.let { model.recompRelease(it.packageName) }
+                        ?: (row as? Row.EmulatorRelease)?.takeIf { !linked }?.let { model.emulatorRelease(it.packageName) }
                     MenuRow(
                         label = parts.label,
-                        icon = release?.let { if (row is Row.RecompRelease) recompReleaseIcon(it) else releaseIcon(it) } ?: settingsRowIcon(row),
+                        icon = release?.let { if (row is Row.RecompRelease || row is Row.EmulatorRelease) recompReleaseIcon(it) else releaseIcon(it) }
+                            ?: settingsRowIcon(row).takeUnless { linked },
                         // A check, download or install under way breathes the row's art, so the row never looks stuck.
                         iconBusy = release?.busy == true,
                         iconSlot = iconSlot,
@@ -401,6 +409,24 @@ private fun CardRows(
     }
     // What a plugin is, under what it does: facts to read, not rows to pass through.
     if (facts.isNotEmpty()) PluginFacts(facts, Modifier.padding(start = reach, end = reach, bottom = reach))
+    }
+}
+
+/**
+ * A quiet heading over a run of cards, with a count on its right: a recomp system's, or Get
+ * emulators under the Emulators shelf. Not a row: the D-pad passes it by. [first] drops the
+ * extra room above it where nothing comes before it but the card's own top.
+ */
+@Composable
+private fun ListHeading(title: String, count: String, first: Boolean) {
+    val theme = LocalFoldTheme.current.theme
+    Row(
+        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = if (first) 8.dp else 14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        val headingStyle = style(theme.muted, theme.style.type.hint, theme, bold = true)
+        BasicText(title, style = headingStyle)
+        BasicText(count, style = headingStyle)
     }
 }
 
@@ -887,6 +913,8 @@ private fun innerArt(inner: SettingsInner, model: PickerModel): ShelfArt = when 
     // An installed port wears its own launcher icon, as its tile on Home does; one not installed wears its platform's mark.
     is SettingsInner.Recomp -> if (model.recompRelease(inner.packageName).recompInstalled) ShelfArt.App(inner.packageName)
         else ShelfArt.Mark(recompMark(model.recomp(inner.packageName)?.platform))
+    // An emulator on this device wears its own icon, as its shelf tile above does; one to get wears the emulators mark.
+    is SettingsInner.EmulatorApp -> if (model.emulatorInstalled(inner.packageName)) ShelfArt.App(inner.packageName) else ShelfArt.Mark("emulators")
     // A registry plugin, and its debug build, keep the mark its catalog card wore before it was installed.
     is SettingsInner.ApkPlugin -> PluginRegistry.sourceOrDebug(inner.packageName)?.let { ShelfArt.Mark(it.mark) }
         ?: ShelfArt.Plugin(inner.packageName, model.apkPlugins.firstOrNull { it.packageName == inner.packageName }?.activity)
@@ -1059,6 +1087,9 @@ private fun settingsRowIcon(row: Row): Int? = when (row) {
     is Row.RecompSetup -> R.drawable.symbol_console
     is Row.RecompSaves -> R.drawable.symbol_saves
     is Row.RecompAutoUpdate -> R.drawable.symbol_restart
+    // A catalog emulator's page: its release, or the store a linked one comes from, and its update switch.
+    is Row.EmulatorRelease -> R.drawable.symbol_cloud
+    is Row.EmulatorAutoUpdate -> R.drawable.symbol_restart
     is Row.PluginGrant -> if (row.scope == app.foldcade.language.DEVICE_SCOPE) R.drawable.symbol_clamshell else R.drawable.symbol_pc
     // Root is a permission the plugin holds, as Android's are.
     is Row.DeviceRoot -> R.drawable.symbol_shield
@@ -1198,6 +1229,7 @@ private fun downloadFill(model: PickerModel, row: Row, scale: Float): Modifier {
     val catalog = when (row) {
         is Row.PluginInstall -> model.pluginCatalog(row.packageName)
         is Row.RecompRelease -> model.recompRelease(row.packageName)
+        is Row.EmulatorRelease -> model.emulatorRelease(row.packageName).takeIf { model.emulatorApp(row.packageName)?.linked == false } ?: return Modifier
         else -> return Modifier
     }
     val theme = LocalFoldTheme.current.theme

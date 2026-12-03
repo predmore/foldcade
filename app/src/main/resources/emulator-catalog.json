@@ -1,0 +1,248 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "id": "azahar",
+      "title": "Azahar",
+      "mode": "install",
+      "packageId": "org.azahar_emu.azahar",
+      "source": "github-release",
+      "assetGlob": "azahar-android-vanilla-*.apk",
+      "signerSha256": "5ba2563e0d13fae2aba067d1c230cd1c863a93005c10d648ce5b331792aa0af1",
+      "minSdk": 29,
+      "repository": "azahar-emu/azahar",
+      "abis": [
+        "arm64-v8a",
+        "x86_64"
+      ],
+      "systems": "Nintendo 3DS"
+    },
+    {
+      "id": "melonds",
+      "title": "melonDS",
+      "mode": "install",
+      "packageId": "me.magnum.melonds",
+      "source": "github-release",
+      "assetGlob": "app-gitHub-prod-release.apk",
+      "signerSha256": "0493bb8749289f0304cc868489dd68b930c19ccc4dce2da876bfe6b9bdbabebc",
+      "minSdk": 24,
+      "repository": "rafaelvcaetano/melonDS-android",
+      "systems": "Nintendo DS"
+    },
+    {
+      "id": "flycast",
+      "title": "Flycast",
+      "mode": "install",
+      "packageId": "com.flycast.emulator",
+      "source": "github-release",
+      "assetGlob": "flycast-*.apk",
+      "signerSha256": "0774794c54c7e463004754e2caba432a2057d917e64c5e24460606a7471b1395",
+      "minSdk": 21,
+      "repository": "flyinghead/flycast",
+      "systems": "Dreamcast / Naomi / Atomiswave"
+    },
+    {
+      "id": "armsx2",
+      "title": "ARMSX2",
+      "mode": "install",
+      "packageId": "com.armsx2",
+      "source": "github-release",
+      "assetGlob": "ARMSX2-*.apk",
+      "signerSha256": "df91c9ce39d3f53c9bab5f2c1e0820e761800c93f1805305b87e87486d244d5a",
+      "minSdk": 26,
+      "repository": "ARMSX2/ARMSX2",
+      "abis": [
+        "arm64-v8a"
+      ],
+      "systems": "PlayStation 2"
+    },
+    {
+      "id": "aps3e",
+      "title": "aPS3e",
+      "mode": "install",
+      "packageId": "aenu.aps3e",
+      "source": "github-release",
+      "assetGlob": "*.apk",
+      "signerSha256": "7acaebec9e121cf269d2654a40423463456dd3bde8219a4d1359bf38138690ca",
+      "minSdk": 28,
+      "repository": "aenu1/aps3e",
+      "abis": [
+        "arm64-v8a"
+      ],
+      "systems": "PlayStation 3"
+    },
+    {
+      "id": "emucorex",
+      "title": "EmuCoreX",
+      "mode": "install",
+      "packageId": "com.sbro.emucorex",
+      "source": "github-release",
+      "assetGlob": "EmuCoreX.v*.apk",
+      "signerSha256": "115afe5643a8e848d188f4dd21139d81883f84839558b6eed7896828e2f228aa",
+      "minSdk": 29,
+      "repository": "sashkinbro/EmuCoreX",
+      "abis": [
+        "arm64-v8a"
+      ],
+      "systems": "PlayStation 2"
+    },
+    {
+      "id": "dolphin",
+      "title": "Dolphin",
+      "mode": "install",
+      "packageId": "org.dolphinemu.dolphinemu",
+      "source": "dolphin-update-json",
+      "assetGlob": "dolphin-*.apk",
+      "signerSha256": "8e7556d64ce8f7f15e36c4b3380aab0e326431146f9b26d2adee35326951fcab",
+      "minSdk": 24,
+      "abis": [
+        "arm64-v8a",
+        "x86_64"
+      ],
+      "systems": "GameCube / Wii"
+    },
+    {
+      "id": "ppsspp",
+      "title": "PPSSPP",
+      "mode": "install",
+      "packageId": "org.ppsspp.ppsspp",
+      "source": "ppsspp-site",
+      "assetGlob": "ppsspp.apk",
+      "signerSha256": "c5342629df16762391907b3297aad122b4c1a8a9e608dfb94217a08e3bbf13a2",
+      "minSdk": 21,
+      "repository": "hrydgard/ppsspp",
+      "systems": "PSP"
+    },
+    {
+      "id": "retroarch",
+      "title": "RetroArch",
+      "mode": "install",
+      "packageId": "com.retroarch.aarch64",
+      "source": "libretro-buildbot",
+      "assetGlob": "RetroArch_aarch64.apk",
+      "signerSha256": "d7a5eab30902c9b2775af6fb4eac2d294a64634fb47dd1382bc3ac5bf669982e",
+      "minSdk": 16,
+      "repository": "libretro/RetroArch",
+      "abis": [
+        "arm64-v8a"
+      ],
+      "systems": "Multiple systems"
+    },
+    {
+      "id": "duckstation",
+      "title": "DuckStation",
+      "mode": "link-out",
+      "packageId": "com.github.stenzek.duckstation",
+      "linkOutUrl": "https://downloads.duckstation.org/android-testing/",
+      "systems": "PlayStation"
+    },
+    {
+      "id": "eden",
+      "title": "Eden",
+      "mode": "link-out",
+      "packageId": "dev.eden.eden_emulator",
+      "linkOutUrl": "https://eden-emu.dev/downloads",
+      "installCandidate": true,
+      "systems": "Nintendo Switch"
+    },
+    {
+      "id": "redream",
+      "title": "Redream",
+      "mode": "link-out",
+      "packageId": "io.recompiled.redream",
+      "linkOutUrl": "https://play.google.com/store/apps/details?id=io.recompiled.redream",
+      "systems": "Dreamcast"
+    },
+    {
+      "id": "ppsspp-gold",
+      "title": "PPSSPP Gold",
+      "mode": "link-out",
+      "packageId": "org.ppsspp.ppssppgold",
+      "linkOutUrl": "https://play.google.com/store/apps/details?id=org.ppsspp.ppssppgold",
+      "systems": "PSP"
+    },
+    {
+      "id": "m64plus-fz",
+      "title": "M64Plus FZ",
+      "mode": "link-out",
+      "packageId": "org.mupen64plusae.v3.fzurita",
+      "linkOutUrl": "https://play.google.com/store/apps/details?id=org.mupen64plusae.v3.fzurita",
+      "otherPackageIds": [
+        "org.mupen64plusae.v3.fzurita.pro",
+        "org.mupen64plusae.v3.fzurita.amazon"
+      ],
+      "systems": "Nintendo 64"
+    },
+    {
+      "id": "mupen64plus-ae",
+      "title": "Mupen64Plus AE",
+      "mode": "link-out",
+      "packageId": "org.mupen64plusae.v3.alpha",
+      "linkOutUrl": "https://github.com/Mupen64Plus-AE/mupen64plus-ae",
+      "systems": "Nintendo 64"
+    },
+    {
+      "id": "yaba-sanshiro-2",
+      "title": "Yaba Sanshiro 2",
+      "mode": "link-out",
+      "packageId": "org.devmiyax.yabasanshioro2",
+      "linkOutUrl": "https://play.google.com/store/apps/details?id=org.devmiyax.yabasanshioro2",
+      "otherPackageIds": [
+        "org.devmiyax.yabasanshioro2.pro"
+      ],
+      "systems": "Saturn"
+    },
+    {
+      "id": "my-boy",
+      "title": "My Boy! / My OldBoy!",
+      "mode": "link-out",
+      "packageId": "com.fastemulator.gba",
+      "linkOutUrl": "https://play.google.com/store/apps/details?id=com.fastemulator.gba",
+      "otherPackageIds": [
+        "com.fastemulator.gbc"
+      ],
+      "systems": "Game Boy / Color / Advance"
+    },
+    {
+      "id": "pizza-boy",
+      "title": "Pizza Boy GBA / GBC / SC",
+      "mode": "link-out",
+      "packageId": "it.dbtecno.pizzaboygba",
+      "linkOutUrl": "https://play.google.com/store/apps/details?id=it.dbtecno.pizzaboygba",
+      "otherPackageIds": [
+        "it.dbtecno.pizzaboygbapro",
+        "it.dbtecno.pizzaboy",
+        "it.dbtecno.pizzaboypro",
+        "it.dbtecno.pizzaboyscbasic",
+        "it.dbtecno.pizzaboyscpro"
+      ],
+      "systems": "Game Boy / Color / Advance, Sega"
+    },
+    {
+      "id": "explus",
+      "title": "Emu.ex Plus Alpha",
+      "mode": "link-out",
+      "packageId": "com.explusalpha.GbaEmu",
+      "linkOutUrl": "https://www.explusalpha.com/",
+      "otherPackageIds": [
+        "com.explusalpha.GbcEmu",
+        "com.explusalpha.NesEmu",
+        "com.explusalpha.Snes9xPlus",
+        "com.explusalpha.MdEmu",
+        "com.explusalpha.SaturnEmu"
+      ],
+      "systems": "Multiple systems"
+    },
+    {
+      "id": "gamenative",
+      "title": "GameNative",
+      "mode": "link-out",
+      "packageId": "app.gamenative",
+      "linkOutUrl": "https://github.com/utkarshdalal/GameNative/releases",
+      "otherPackageIds": [
+        "app.gamenative.gold"
+      ],
+      "systems": "PC"
+    }
+  ]
+}

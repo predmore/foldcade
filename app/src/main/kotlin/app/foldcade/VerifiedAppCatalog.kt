@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: MIT
+
+package app.foldcade
+
+import android.os.Build
+import app.foldcade.language.PluginSource
+import app.foldcade.language.requireValidRegistry
+import app.foldcade.plugins.recomp.RecompCatalog
+import app.foldcade.plugins.recomp.RecompCatalogEntry
+import java.net.URI
+import java.time.Instant
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import org.json.JSONObject
+
+internal const val VERIFIED_APP_HOLD_MILLIS = 48 * 60 * 60_000L
+internal const val MAX_VERIFIED_APP_APK_BYTES = 256L * 1024 * 1024
+internal const val MAX_CHECKSUM_BYTES = 64 * 1024
+internal const val VERIFIED_APK_SIGNER_MISMATCH =
+    "The download uses a different signing key. Foldcade blocked the installation."
+
+/** Catalog globs allow only a literal APK name and '*' wildcards. */
+internal fun verifiedAssetPattern(glob: String): Regex {
+    require(Regex("""[A-Za-z0-9][A-Za-z0-9._*-]*\.apk""").matches(glob))
+    return Regex(glob.split('*').joinToString("[A-Za-z0-9._-]*") { Regex.escape(it) })
+}
+
+internal fun verifiedHoldUntil(published: Instant, nowMillis: Long): Long? =
+    (published.toEpochMilli() + VERIFIED_APP_HOLD_MILLIS).takeIf { nowMillis < it }
+
+internal fun verifiedReleaseHoldUntil(release: PluginRelease, nowMillis: Long): Long? =
+    release.published?.let { verifiedHoldUntil(maxOf(it, release.assetUpdated ?: it), nowMillis) }
+
+internal fun mayAutoUpdateVerifiedApp(enabled: Boolean, installedSignerMatches: Boolean?, holdUntil: Long?): Boolean =
+    enabled && installedSignerMatches == true && holdUntil == null
+
+internal fun publisherDigest(checksums: String, asset: String, allowBare: Boolean = false): String {
+    val line = Regex("""([a-fA-F0-9]{64})[ \t]+\*?${Regex.escape(asset)}""")
+    val bare = checksums.trim().takeIf { allowBare && Regex("[a-fA-F0-9]{64}").matches(it) }
+    return bare?.lowercase() ?: checksums.lineSequence().mapNotNull {
+        line.matchEntire(it.trim())?.groupValues?.get(1)?.lowercase()
+    }.single()
+}
+
+internal enum class VerifiedReleaseSource(val downloadHosts: Set<String>) {
+    GitHub(setOf("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")),
+    Dolphin(setOf("dl.dolphin-emu.org")),
+    Ppsspp(setOf("www.ppsspp.org")),
+    Libretro(setOf("buildbot.libretro.com"));
+
+    val apiHost: String get() = if (this == Dolphin) "dolphin-emu.org" else "api.github.com"
+}
+
+internal object VerifiedAppCatalog {
+    val emulators by lazy {
+        val input = checkNotNull(javaClass.getResourceAsStream("/emulator-catalog.json"))
+        parseEmulatorCatalog(input.bufferedReader().use { it.readText() })
+    }
+
+    val installable by lazy {
+        RecompCatalog.entries.map { VerifiedApp(it.updateSource(), recomp = it) } +
+            emulators.filter { it.mode == "install" }.map { VerifiedApp(it.updateSource(), emulator = it) }
+    }
+}
+
+/** Download policy shared by the two libraries. Recomp-specific release exceptions stay in the recomp adapter. */
+internal class VerifiedApp(
+    val source: PluginSource,
+    val recomp: RecompCatalogEntry? = null,
+    val emulator: EmulatorCatalogEntry? = null,
+) {
+    val signerSha256 get() = source.signers.single()
+    val releaseSource get() = emulator?.releaseSource ?: VerifiedReleaseSource.GitHub
+    val sameCodeRelease get() = recomp?.sameCodeRelease == true
+    val allowPrereleases get() = recomp?.allowPrereleases == true
+    val id get() = recomp?.id ?: checkNotNull(emulator).id
+
+    fun acceptsRelease(tag: String, prerelease: Boolean): Boolean =
+        recomp?.acceptsRelease(tag, prerelease) ?: (!prerelease && !tag.equals("nightly-release", ignoreCase = true))
+
+    fun matchesAsset(name: String, sdk: Int): Boolean =
+        recomp?.let { verifiedAssetPattern(it.assetGlob).matches(name) } ?: checkNotNull(emulator).matchesAsset(name, sdk)
+
+    fun unavailableReason(): String? = recomp?.unavailableReason() ?: emulator?.let {
+        when {
+            Build.VERSION.SDK_INT < it.minSdk -> "This build needs a newer version of Android."
+            it.abis.isNotEmpty() && it.abis.none(Build.SUPPORTED_ABIS::contains) ->
+                "This build doesn’t support this device’s processor."
+            else -> null
+        }
+    }
+
+    fun installedSignerWarning(): String = recomp?.installedSignerWarning() ?:
+        "Installed from another source. Back up your saves and settings before replacing this copy."
+
+    fun apiUrl(): String = if (releaseSource == VerifiedReleaseSource.Dolphin) {
+        "https://dolphin-emu.org/update/latest/beta"
+    } else latestReleaseApi(source)
+}
+
+@Serializable
+internal data class EmulatorCatalogEntry(
+    val id: String,
+    val title: String,
+    val packageId: String,
+    val mode: String,
+    val systems: String,
+    val linkOutUrl: String? = null,
+    val otherPackageIds: List<String> = emptyList(),
+    val installCandidate: Boolean = false,
+    val source: String? = null,
+    val repository: String? = null,
+    val assetGlob: String? = null,
+    val signerSha256: String? = null,
+    val minSdk: Int = 1,
+    val abis: List<String> = emptyList(),
+) {
+    val releaseSource get() = when (source) {
+        "github-release" -> VerifiedReleaseSource.GitHub
+        "dolphin-update-json" -> VerifiedReleaseSource.Dolphin
+        "ppsspp-site" -> VerifiedReleaseSource.Ppsspp
+        "libretro-buildbot" -> VerifiedReleaseSource.Libretro
+        else -> error("Unknown release source for $id")
+    }
+
+    fun updateSource() = PluginSource(
+        packageName = packageId, label = title, name = title, detail = "", mark = "",
+        repository = repository ?: "dolphin-emu/dolphin",
+        asset = checkNotNull(assetGlob).replace("*", "0"),
+        signers = setOf(checkNotNull(signerSha256)),
+    )
+
+    fun matchesAsset(name: String, sdk: Int): Boolean {
+        val glob = checkNotNull(assetGlob)
+        return when (id) {
+            "aps3e" -> Regex("""[0-9]+\.[0-9]+\.apk""").matches(name)
+            "armsx2" -> verifiedAssetPattern(glob).matches(name) && name.endsWith("-${armsx2Variant(sdk)}.apk")
+            "emucorex" -> verifiedAssetPattern(glob).matches(name) && !name.contains("-parallel-", ignoreCase = true)
+            else -> verifiedAssetPattern(glob).matches(name)
+        }
+    }
+}
+
+internal fun armsx2Variant(sdk: Int): String = when {
+    sdk >= 35 -> "a15-armv8.2-sdk35"
+    sdk >= 33 -> "a13-armv8.2-sdk33"
+    sdk >= 30 -> "a11-armv8.2-sdk30"
+    else -> "legacy-armv8.0-sdk26"
+}
+
+@Serializable
+private data class EmulatorCatalogFile(val schemaVersion: Int, val entries: List<EmulatorCatalogEntry>)
+
+internal fun parseEmulatorCatalog(json: String): List<EmulatorCatalogEntry> {
+    val catalog = Json.decodeFromString<EmulatorCatalogFile>(json)
+    require(catalog.schemaVersion == 1)
+    val entries = catalog.entries
+    require(entries.map { it.id }.distinct().size == entries.size)
+    val packages = entries.flatMap { listOf(it.packageId) + it.otherPackageIds }
+    require(packages.distinct().size == packages.size)
+    require(packages.all { Regex("""[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+""").matches(it) })
+    requireValidRegistry(entries.filter { it.mode == "install" }.map { it.updateSource() })
+    entries.forEach { entry ->
+        require(Regex("[a-z0-9-]+").matches(entry.id) && entry.title.isNotBlank())
+        when (entry.mode) {
+            "install" -> {
+                require(entry.linkOutUrl == null && !entry.installCandidate && entry.otherPackageIds.isEmpty())
+                require(entry.releaseSource == VerifiedReleaseSource.Dolphin || entry.repository != null)
+                if (entry.id != "aps3e") verifiedAssetPattern(checkNotNull(entry.assetGlob))
+            }
+            "link-out" -> {
+                require(entry.source == null && entry.repository == null && entry.assetGlob == null && entry.signerSha256 == null)
+                val url = URI(checkNotNull(entry.linkOutUrl))
+                require(url.scheme == "https" && url.host != null && url.port == -1 &&
+                    url.rawUserInfo == null && url.rawFragment == null &&
+                    !url.path.endsWith(".apk", ignoreCase = true))
+            }
+            else -> throw IllegalArgumentException("Unknown emulator mode for ${entry.id}")
+        }
+    }
+    return entries
+}
+
+internal fun parseSiteRelease(json: String, source: VerifiedReleaseSource): PluginRelease? {
+    val root = JSONObject(json)
+    if (source == VerifiedReleaseSource.Dolphin) {
+        val tag = root.getString("shortrev")
+        val expected = siteRelease(source, tag, Instant.parse(root.getString("date")))
+        val artifacts = root.getJSONArray("artifacts")
+        val urls = (0 until artifacts.length()).map(artifacts::getJSONObject)
+            .filter { it.optString("system") == "Android" }
+            .map { it.getString("url") }
+        require(urls.singleOrNull() == expected.url) { "Unexpected Dolphin asset" }
+        return expected
+    }
+    if (root.optBoolean("draft") || root.optBoolean("prerelease")) return null
+    return siteRelease(source, root.getString("tag_name"), Instant.parse(root.getString("published_at")))
+}
+
+internal fun siteRelease(source: VerifiedReleaseSource, tag: String, published: Instant): PluginRelease {
+    val url = when (source) {
+        VerifiedReleaseSource.Dolphin -> {
+            require(Regex("[0-9]{4}[a-z]?").matches(tag))
+            "https://dl.dolphin-emu.org/releases/$tag/dolphin-$tag.apk"
+        }
+        VerifiedReleaseSource.Ppsspp -> {
+            require(Regex("""v?[0-9]+\.[0-9]+(?:\.[0-9]+)?""").matches(tag))
+            val version = tag.removePrefix("v").replace('.', '_')
+            "https://www.ppsspp.org/files/$version/ppsspp.apk"
+        }
+        VerifiedReleaseSource.Libretro -> {
+            require(Regex("""v?[0-9]+\.[0-9]+\.[0-9]+""").matches(tag))
+            "https://buildbot.libretro.com/stable/${tag.removePrefix("v")}/android/RetroArch_aarch64.apk"
+        }
+        VerifiedReleaseSource.GitHub -> error("GitHub assets come from release metadata")
+    }
+    // These publishers provide no checksum or release asset size. The stream cap and APK signer still apply.
+    return PluginRelease(tag, url, bytes = 0, published = published, asset = url.substringAfterLast('/'))
+}

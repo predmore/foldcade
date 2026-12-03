@@ -234,6 +234,7 @@ fun PickerModel.installAsk(): InstallAsk? = pluginCatalogs.entries
         val source = PluginRegistry.source(packageName) ?: PluginRegistry.foldcade.takeIf { it.packageName == packageName }
             // A recomp port: Android's dialog names it by its title, as its page does.
             ?: recomp(packageName)?.let { PluginSource(it.packageName, it.title, it.title, "", "", "", "", emptySet()) }
+            ?: emulatorApp(packageName)?.let { PluginSource(it.packageName, it.title, it.title, "", "", "", "", emptySet()) }
         source?.let { InstallAsk(it, catalog.installed, catalog.asking!!) }
     }
 
@@ -272,6 +273,7 @@ data class PageFact(val label: String, val value: String, val verified: Boolean 
  */
 fun pluginFacts(inner: SettingsInner, model: PickerModel): List<PageFact> {
     if (inner is SettingsInner.Recomp) return recompFacts(inner.packageName, model)
+    if (inner is SettingsInner.EmulatorApp) return emulatorAppFacts(inner.packageName, model)
     if (inner is SettingsInner.PluginCatalog) {
         val source = PluginRegistry.source(inner.packageName) ?: return emptyList()
         return listOfNotNull(
@@ -294,6 +296,7 @@ data class PageChip(val text: String, val verified: Boolean = false, val attenti
 /** The chips beside [inner]'s title. Only plugins wear any. */
 fun settingsInnerChips(inner: SettingsInner, model: PickerModel): List<PageChip> {
     if (inner is SettingsInner.Recomp) return recompChips(inner.packageName, model)
+    if (inner is SettingsInner.EmulatorApp) return emulatorAppChips(inner.packageName, model)
     val plugin = (inner as? SettingsInner.ApkPlugin)?.let { page -> model.apkPlugins.firstOrNull { it.packageName == page.packageName } } ?: return emptyList()
     return listOfNotNull(
         PageChip(ApkPluginCopy.verified, verified = true).takeIf { plugin.verified },
@@ -320,6 +323,7 @@ data class PluginListing(
 
 fun pluginListing(inner: SettingsInner, model: PickerModel): PluginListing? = when (inner) {
     is SettingsInner.Recomp -> recompListing(inner.packageName, model)
+    is SettingsInner.EmulatorApp -> emulatorAppListing(inner.packageName, model)
     is SettingsInner.PluginCatalog -> PluginRegistry.source(inner.packageName)?.let { source ->
         val catalog = model.pluginCatalog(inner.packageName)
         val action = ApkPluginCopy.action(catalog)
@@ -390,6 +394,7 @@ fun afterApkPluginInstall(previous: PickerModel, next: PickerModel): PickerModel
 fun pluginPageCheck(inner: SettingsInner, model: PickerModel): Effect? {
     val packageName = when (inner) {
         is SettingsInner.Recomp -> return recompPageCheck(inner.packageName, model)
+        is SettingsInner.EmulatorApp -> return emulatorAppPageCheck(inner.packageName, model)
         is SettingsInner.PluginCatalog -> inner.packageName
         is SettingsInner.ApkPlugin -> inner.packageName
         else -> return null

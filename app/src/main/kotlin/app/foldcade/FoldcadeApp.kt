@@ -846,17 +846,17 @@ class FoldcadeApp : Application() {
     internal val updateHomeShown: Boolean get() = homeShownNow
 
     internal val apkPluginGrants by lazy { ApkPluginGrants.open(this) }
-    /** APK plugins, recomp ports and an eligible CI Foldcade share one installer, by package. */
+    /** APK plugins, verified apps and an eligible CI Foldcade share one installer, by package. */
     internal val apkPluginCatalogs: Map<String, ApkPluginCatalog> by lazy {
-        val recompEntries = app.foldcade.plugins.recomp.RecompCatalog.entries.associateBy { it.packageId }
+        val verifiedApps = VerifiedAppCatalog.installable.associateBy { it.source.packageName }
         val sources = app.foldcade.language.PluginRegistry.sources +
             listOfNotNull(app.foldcade.language.PluginRegistry.foldcade.takeIf { componentUpdates.selfEligible }) +
-            recompEntries.values.map { it.updateSource() }
+            verifiedApps.values.map { it.source }
         app.foldcade.language.requireValidRegistry(sources)
         sources.associate { source ->
-            val recomp = recompEntries[source.packageName]
+            val verifiedApp = verifiedApps[source.packageName]
             source.packageName to ApkPluginCatalog(this, scope, source,
-                recomp = recomp,
+                verifiedApp = verifiedApp,
                 autoUpdateEnabled = { store.recompAutoUpdate(source.packageName) },
                 includePrereleases = { store.includePrereleases() },
                 onRelease = { componentUpdates.keepRelease(source.packageName, it) },
@@ -870,7 +870,17 @@ class FoldcadeApp : Application() {
     }
 
     internal fun setRecompAutoUpdate(packageName: String, enabled: Boolean) {
-        val catalog = apkPluginCatalogs[packageName]?.takeIf { it.recomp != null } ?: return
+        val catalog = apkPluginCatalogs[packageName]?.takeIf { it.verifiedApp?.recomp != null } ?: return
+        setVerifiedAppAutoUpdate(catalog, enabled)
+    }
+
+    internal fun setEmulatorAutoUpdate(packageName: String, enabled: Boolean) {
+        val catalog = apkPluginCatalogs[packageName]?.takeIf { it.verifiedApp?.emulator != null } ?: return
+        setVerifiedAppAutoUpdate(catalog, enabled)
+    }
+
+    private fun setVerifiedAppAutoUpdate(catalog: ApkPluginCatalog, enabled: Boolean) {
+        val packageName = catalog.source.packageName
         store.setRecompAutoUpdate(packageName, enabled)
         catalog.refreshPolicy()
         if (enabled) scope.launch {
@@ -878,6 +888,27 @@ class FoldcadeApp : Application() {
             withContext(Dispatchers.Main.immediate) { componentUpdates.reevaluate() }
         }
         componentUpdates.reevaluate()
+    }
+
+    private fun refreshEmulatorApps() {
+        shell.setEmulatorApps(VerifiedAppCatalog.emulators.map { entry ->
+            val installed = entry.linkOutUrl?.let {
+                (listOf(entry.packageId) + entry.otherPackageIds).firstNotNullOfOrNull { packageName ->
+                    try { packageManager.getPackageInfo(packageName, 0) }
+                    catch (_: PackageManager.NameNotFoundException) { null }
+                }
+            }
+            app.foldcade.language.EmulatorAppSetting(
+                packageName = entry.packageId, title = entry.title, systems = entry.systems,
+                linkOutUrl = entry.linkOutUrl,
+                repository = entry.repository.orEmpty().takeIf { entry.source == "github-release" }.orEmpty(),
+                downloadHost = when {
+                    entry.mode != "install" || entry.releaseSource == VerifiedReleaseSource.GitHub -> null
+                    else -> entry.releaseSource.downloadHosts.single()
+                },
+                installed = installed != null, installedVersion = installed?.versionName,
+            )
+        })
     }
 
     internal fun refreshApkPlugins() {
@@ -1171,6 +1202,9 @@ class FoldcadeApp : Application() {
                     app.foldcade.ui.LauncherIcons.clear()
                     reloadInstalledApps()
                     val changed = intent.data?.schemeSpecificPart
+                    if (VerifiedAppCatalog.emulators.any {
+                            it.linkOutUrl != null && (changed == it.packageId || changed in it.otherPackageIds)
+                        }) refreshEmulatorApps()
                     // Forget first, so the refresh below sees a removed plugin's route and repairs it.
                     if (intent.action == Intent.ACTION_PACKAGE_REMOVED && !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false) && changed != null) {
                         apkPluginGrants.forget(changed)
@@ -1509,6 +1543,7 @@ class FoldcadeApp : Application() {
         refreshCredentials()
         reloadInstalledApps()
         shell.setRecomps(app.foldcade.plugins.recomp.RecompCatalog.entries.map { it.setting() })
+        refreshEmulatorApps()
         refreshApkPlugins()
         shell.setUpdateBuild(packageName, componentUpdates.selfEligible)
         componentUpdates.start()
