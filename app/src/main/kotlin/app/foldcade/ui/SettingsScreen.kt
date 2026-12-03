@@ -80,6 +80,7 @@ import app.foldcade.language.recomp
 import app.foldcade.language.Meaning
 import app.foldcade.language.recompCanInstall
 import app.foldcade.language.recompInstalled
+import app.foldcade.language.recompSetupNotes
 import app.foldcade.language.recompRelease
 import app.foldcade.language.differentKey
 import app.foldcade.language.downloadBlocked
@@ -315,8 +316,24 @@ private fun CardRows(
                 )
                 if (SettingsShelf.scrolls(tiles.size)) ShelfBar(tiles.size, shelfFirst, scale)
             }
+            val recompDetail = (inner as? SettingsInner.Recomp)?.let { model.recomp(it.packageName) }
+            var previousSystem: String? = null
             rows.forEachIndexed { index, row ->
                 if (index < tiles.size) return@forEachIndexed
+                val recomp = ((row as? Row.SettingsTile)?.page as? SettingsInner.Recomp)?.let { model.recomp(it.packageName) }
+                if (recomp != null && recomp.system != previousSystem) {
+                    previousSystem = recomp.system
+                    val group = model.recomps.filter { it.system == recomp.system }
+                    val installed = group.count { model.recompRelease(it.packageName).recompInstalled }
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        val headingStyle = style(theme.muted, theme.style.type.hint, theme, bold = true)
+                        BasicText(recomp.system, style = headingStyle)
+                        BasicText("$installed/${group.size} installed", style = headingStyle)
+                    }
+                }
                 val focused = focus == index
                 val parts = rowText(row, model)
                 val place = Modifier
@@ -328,11 +345,24 @@ private fun CardRows(
                 if (entry != null) {
                     PluginListingRow(
                         entry = entry,
-                        art = innerArt((row as Row.SettingsTile).page, model),
+                        art = innerArt(row.page, model),
                         focused = focused,
                         scale = scale,
                         modifier = if (interactive) place.press(tap) else place,
                     )
+                } else if (row is Row.RecompSetup && recompDetail != null) {
+                    Column(
+                        (if (interactive) place.press(tap) else place).padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            BasicText(parts.label, style = labelStyle)
+                            OpensChevron(focused, labelStyle, scale)
+                        }
+                        recompSetupNotes(recompDetail).forEach { note ->
+                            BasicText(note, style = style(theme.muted, theme.style.type.hint, theme))
+                        }
+                    }
                 } else if (row == Row.MusicVolume) {
                     SliderRow(
                         label = parts.label,

@@ -105,6 +105,26 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <package android:name="com.theboisclub.pokemonred" />
+        <package android:name="com.underdecodedhd.gen2recomp" />
+        <package android:name="com.pokeemerald.dualscreen" />
+        <package android:name="io.github.shmargus.gsrecomp" />
+        <package android:name="com.phrecomp.ph" />
+        <package android:name="com.strecomp.st" />
+        <package android:name="io.github.jackandbeans.snap64recomp" />
+        <package android:name="com.deivid22srk.dk64recomp" />
+        <package android:name="com.codepdbh.cbfdrecomp" />
+        <package android:name="io.github.doutorraposo.moonpearl" />
+        <package android:name="org.eukaryot.sonic3air" />
+        <package android:name="dev.twilitrealm.dusk" />
+        <package android:name="io.github.them3dium.mareshine" />
+        <package android:name="com.lasrecomp.android" />
+        <package android:name="com.botwrecomp.android" />
+        <package android:name="com.aure.totk" />
+        <package android:name="dev.nxnative.android.peanuts" />
+        <package android:name="org.wwhdrecomp.app" />
+        <package android:name="com.sega.sonicunr" />
+        <package android:name="io.github.thebardockgames.precursor" />
     </queries>
 
     <application

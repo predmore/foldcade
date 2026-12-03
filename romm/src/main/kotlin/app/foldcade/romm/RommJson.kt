@@ -264,6 +264,8 @@ internal fun parseRomFile(obj: JsonObject): RomFileSummary = RomFileSummary(
     md5Hash = obj.optHash("md5_hash", 32),
     sha1Hash = obj.optHash("sha1_hash", 40),
     crcHash = obj.optHash("crc_hash", 8),
+    gameId = obj.optString("game_id")?.takeIf { it.matches(Regex("[A-Za-z0-9]{6}")) },
+    titleId = obj.optHash("title_id", 16),
     category = obj.optString("category"),
     isTopLevel = obj.optBool("is_top_level"),
 )

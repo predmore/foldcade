@@ -71,6 +71,8 @@ data class RomFileSummary(
     val isTopLevel: Boolean? = null,
     val sha1Hash: String? = null,
     val crcHash: String? = null,
+    val gameId: String? = null,
+    val titleId: String? = null,
 )
 
 /** One firmware file RomM keeps for a platform, such as a console's BIOS, from `GET /api/firmware`. */

@@ -37,9 +37,10 @@ internal fun recompReleaseHoldUntil(release: PluginRelease, nowMillis: Long): Lo
 internal fun mayAutoUpdateRecomp(enabled: Boolean, installedSignerMatches: Boolean?, holdUntil: Long?): Boolean =
     enabled && installedSignerMatches == true && holdUntil == null
 
-internal fun publisherDigest(checksums: String, asset: String): String {
+internal fun publisherDigest(checksums: String, asset: String, allowBare: Boolean = false): String {
     val line = Regex("""([a-fA-F0-9]{64})[ \t]+\*?${Regex.escape(asset)}""")
-    return checksums.lineSequence().mapNotNull {
+    val bare = checksums.trim().takeIf { allowBare && Regex("[a-fA-F0-9]{64}").matches(it) }
+    return bare?.lowercase() ?: checksums.lineSequence().mapNotNull {
         line.matchEntire(it.trim())?.groupValues?.get(1)?.lowercase()
     }.single()
 }
@@ -62,5 +63,26 @@ internal fun RecompCatalogEntry.setting(): RecompSetting {
         saveRecovery = saveRecovery,
         saveRecoveryUnavailable = saveRecoveryUnavailable,
         openAppForSaves = openAppForSaves,
+        system = system,
+        rank = rank,
+        experimental = experimental,
+        rom = guidance.rom.substringBefore("\n"),
+        setupNotes = setupNotes,
+        repository = repository,
+        unavailableReason = unavailableReason(),
+        shortTitle = when (id) {
+            "gen1recomp" -> "Gen1Recomp"
+            "gen2recomped" -> "Gen2Recomped"
+            "pokeemerald-dualscreen" -> "Pokémon Emerald Dual Screen"
+            else -> title
+        },
     )
+}
+
+internal fun RecompCatalogEntry.unavailableReason(): String? = when {
+    needs32Bit && android.os.Build.SUPPORTED_32_BIT_ABIS.isEmpty() ->
+        "32-bit build. This device only runs 64-bit apps."
+    abis.isNotEmpty() && abis.none(android.os.Build.SUPPORTED_ABIS::contains) ->
+        "This build doesn’t support this device’s processor."
+    else -> null
 }

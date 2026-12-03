@@ -5,8 +5,14 @@ package app.foldcade.plugins.recomp
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.RomFileHashes
+import app.foldcade.api.plugin.RomFileIdentity
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 private const val CATALOG_RESOURCE = "/recomp-catalog.json"
 private const val ROM_LOCATION = "{location}"
@@ -20,8 +26,9 @@ object RecompCatalog {
             "Missing $CATALOG_RESOURCE"
         }.bufferedReader().use { it.readText() }
         val catalog = json.decodeFromString<CatalogFile>(source)
-        require(catalog.schemaVersion == 1) { "Unsupported recomp catalog schema ${catalog.schemaVersion}" }
+        require(catalog.schemaVersion == 3) { "Unsupported recomp catalog schema ${catalog.schemaVersion}" }
         catalog.entries.map { RecompCatalogEntry(it, catalog.pickerLocation, catalog.pickerWithoutLocation) }
+            .sortedWith(compareBy({ it.experimental }, { it.rank }))
     }
 
     /** Hide only installed players whose package is represented in the visible game catalog. */
@@ -54,23 +61,78 @@ class RecompCatalogEntry internal constructor(
     val id = entry.id
     val title = entry.title
     val platformId = entry.platform
+    val platforms = entry.platforms.toSet()
+    val system = entry.system
+    val rank = entry.rank
+    val experimental = entry.tier == "experimental"
     val repository = entry.repository
+    val abis = entry.android.abis
+    val needs32Bit = abis == listOf("armeabi-v7a")
+    val allowPrereleases = entry.release.prerelease && !entry.release.releasesLatestEndpointWorks
+    val sameCodeRelease = "versionCode-always-1" in entry.flags
     val releaseTag = entry.release.tag
     val releaseAsset = entry.release.asset
     val releaseSha256 = entry.release.sha256
     val assetGlob = entry.release.assetGlob
     val signerSha256 = entry.release.signerSha256
-    val publisherChecksum = entry.release.publisherChecksum
+    private val checksum = entry.release.publisherChecksum?.contentOrNull
+    val publisherChecksum = checksum != null && checksum != "false"
+
+    fun publisherChecksumNames(asset: String): Set<String> = when (checksum) {
+        null, "false" -> emptySet()
+        "true" -> setOf("$asset.sha256", "checksums.txt")
+        "<asset>.sha256" -> setOf("$asset.sha256")
+        else -> setOf(checksum)
+    }
+
+    fun acceptsRelease(tag: String, prerelease: Boolean): Boolean =
+        (!prerelease || allowPrereleases) && when (id) {
+            "sonic3air" -> tag.endsWith("-stable")
+            "mareshine" -> listOf("-rc", "prerelease", "pre-release", "beta", "alpha").none { tag.contains(it, ignoreCase = true) }
+            "las-recomp" -> !tag.contains("nightly", ignoreCase = true)
+            else -> true
+        }
     val versionCode = entry.android.versionCode
     val versionName = entry.android.versionName
     val packageId = entry.android.packageId
     val mainActivity = entry.android.mainActivity.substringAfter('/')
     val usesSecondaryDisplay = entry.android.usesSecondaryDisplay
     val romRating = entry.rom.rating
+    private val hasNewSaveRating = entry.saves?.rating == "SYNC" && entry.match != null
     val romFolder = entry.rom.placementFolder
     val romFileName = entry.rom.placementFileName
-    val sha1 = entry.rom.hashes.sha1
-    val md5 = entry.rom.hashes.md5
+    private val hashIndex = entry.rom.hashes.mapValues { it.value.hashValues() }
+    val sha1 = hashIndex["sha1"].orEmpty()
+    val md5 = hashIndex["md5"].orEmpty()
+    private val match = entry.match
+    val localProbePlatforms: Set<String> = when (match?.mode) {
+        null, "HASH", "GAME_ID" -> platforms
+        else -> emptySet()
+    }
+    private val titleTerms = when (id) {
+        "sonic3air" -> listOf(listOf("sonic 3", "knuckles"), listOf("sonic the hedgehog 3", "knuckles"),
+            listOf("sonic", "knuckles", "wsonic3"))
+        "dusklight" -> listOf(listOf("twilight princess"))
+        "mareshine" -> listOf(listOf("super mario sunshine"))
+        "las-recomp" -> listOf(listOf("link s awakening"), listOf("links awakening"))
+        "wwhd-recomp-android" -> listOf(listOf("wind waker hd"))
+        "unleashed-recomp-android" -> listOf(listOf("sonic unleashed"))
+        "precursor" -> listOf(listOf("jak and daxter", "precursor legacy"), listOf("jak ii"), listOf("jak 3"))
+        else -> emptyList()
+    }
+
+    val setupNotes: List<String> = listOfNotNull(
+        when (id) {
+            "wwhd-recomp-android" -> "Use a Wii U disc image (.wux or .wud) with its disc key, or a Cemu archive (.wua)."
+            "totk-native" -> "Use your extracted ExeFS and RomFS folders, or your XCI/NSP, 1.4.3 update and prod.keys."
+            "peanuts-native" -> "You need your prod.keys, a firmware dump (folder or ZIP), and a folder with NSP or XCI games."
+            else -> null
+        },
+        "All-files access is required by this port to read its game folders."
+            .takeIf { "needs-all-files-access" in entry.flags || id == "totk-native" },
+        "32-bit build, may not install on 64-bit-only devices.".takeIf { needs32Bit },
+        "Experimental build. Expect bugs and keep a separate copy of your saves.".takeIf { experimental },
+    )
     val saveRecovery = entry.guidance.saveRecovery
     val saveRecoveryUnavailable = entry.guidance.saveRecoveryUnavailable
     val openAppForSaves = entry.guidance.openAppForSaves
@@ -82,6 +144,47 @@ class RecompCatalogEntry internal constructor(
 
     fun matches(hashes: RomFileHashes): Boolean =
         hashes.sha1?.lowercase() in sha1 || hashes.md5?.lowercase() in md5
+
+    fun matches(game: Game, files: List<RomFileHashes>, identities: List<RomFileIdentity> = emptyList()): Boolean {
+        val platform = platformAliases[game.platformId.lowercase()] ?: game.platformId.lowercase()
+        if (platform !in platforms) return false
+        val names = files.map { it.fileName } + identities.map { it.fileName } + game.label
+        fun titleMatch(): Boolean {
+            val title = " " + game.label.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim() + " "
+            return titleTerms.any { terms -> terms.all { " $it " in title } }
+        }
+        fun idsMatch(pattern: Regex, allowed: Set<String>, metadata: List<String>): Boolean? {
+            val ids = metadata.ifEmpty {
+                names.flatMap { name -> pattern.findAll(name).map { it.value }.toList() }
+            }.map(String::lowercase)
+            return ids.takeIf { it.isNotEmpty() }?.any { it in allowed }
+        }
+        return when (match?.mode) {
+            "HASH" -> {
+                // Gen2Recomped's later games are still in testing. Offer its stable games only.
+                if (id == "gen2recomped" && platform !in setOf("gb", "gbc")) return false
+                val platformHashes = hashIndex[platform].orEmpty().let {
+                    if (id == "gen2recomped" && platform == "gbc") it - gen2UnstableHashes else it
+                }
+                files.any { file ->
+                    match.hashKinds.any { kind ->
+                        val hash = when (kind) {
+                            "sha1" -> file.sha1
+                            "crc32" -> file.crc
+                            else -> null
+                        }?.lowercase()
+                        hash != null && (hash in platformHashes || hash in hashIndex[kind].orEmpty())
+                    }
+                }
+            }
+            "GAME_ID" -> idsMatch(discId, hashIndex["gameId"].orEmpty(), identities.mapNotNull { it.gameId }) ?: titleMatch()
+            "TITLE_ID" -> idsMatch(switchId, hashIndex["titleId"].orEmpty().ifEmpty {
+                if (id == "peanuts-native") peanutsTitleIds else emptySet()
+            }, identities.mapNotNull { it.titleId }) ?: titleMatch()
+            "PLATFORM_TITLE" -> hashIndex.isEmpty() && titleMatch()
+            else -> files.any(::matches)
+        }
+    }
 
     fun guidance(romLocation: String? = null): RecompGuidance {
         val location = romLocation?.takeIf(String::isNotBlank)
@@ -98,8 +201,13 @@ class RecompCatalogEntry internal constructor(
         return RecompGuidance(
             portName = title,
             rom = rom,
-            saves = copy.saves,
-            saveWarning = copy.saveWarning,
+            saves = when (id) {
+                "gsrecomp" -> "Saves are in the Saves folder next to ROMs."
+                "snap64recomp" -> "Saves are in a regular folder you can back up."
+                "totk-native" -> "Choose a shared-storage save folder so you can back up your progress."
+                else -> copy.saves
+            },
+            saveWarning = copy.saveWarning ?: "Foldcade doesn’t sync saves for this port yet.".takeIf { hasNewSaveRating },
             signerWarning = copy.signerWarning,
             folderAccess = copy.folderAccess,
             placementFailure = copy.placementFailure,
@@ -135,6 +243,13 @@ internal data class CatalogEntry(
     val android: CatalogAndroid,
     val rom: CatalogRom,
     val guidance: CatalogGuidance,
+    val saves: CatalogSaves? = null,
+    val system: String = "Nintendo 64",
+    val platforms: List<String> = listOf(platform),
+    val rank: Int = 0,
+    val tier: String = "keeper",
+    val flags: List<String> = emptyList(),
+    val match: CatalogMatch? = null,
 )
 
 @Serializable
@@ -144,7 +259,10 @@ internal data class CatalogRelease(
     val sha256: String,
     val assetGlob: String,
     val signerSha256: String,
-    val publisherChecksum: Boolean,
+    val publisherChecksum: JsonPrimitive? = null,
+    val prerelease: Boolean = false,
+    val releasesLatestEndpointWorks: Boolean = true,
+    val publishedAt: String? = null,
 )
 
 @Serializable
@@ -154,27 +272,50 @@ internal data class CatalogAndroid(
     val versionName: String,
     val mainActivity: String,
     val usesSecondaryDisplay: Boolean = false,
+    val abis: List<String> = emptyList(),
 )
 
 @Serializable
 internal data class CatalogRom(
     val rating: RecompRomRating,
-    val hashes: CatalogHashes,
+    val hashes: Map<String, JsonElement>,
     val placementFolder: String? = null,
     val placementFileName: String? = null,
 )
 
 @Serializable
-internal data class CatalogHashes(
-    val sha1: Set<String> = emptySet(),
-    val md5: Set<String> = emptySet(),
+internal data class CatalogMatch(val mode: String, val hashKinds: List<String> = emptyList())
+
+private val platformAliases = mapOf(
+    "game-boy" to "gb", "game-boy-color" to "gbc", "game-boy-advance" to "gba",
+    "nintendo-ds" to "nds", "nintendo-64" to "n64", "genesis" to "genesis-slash-megadrive",
+    "gamecube" to "ngc", "nintendo-switch" to "switch", "playstation-2" to "ps2",
 )
+private val peanutsTitleIds by lazy {
+    checkNotNull(RecompCatalog::class.java.getResourceAsStream("/peanuts-release-titles.txt"))
+        .bufferedReader().useLines { lines -> lines.map { it.trim().lowercase() }.filter { switchId.matches(it) }.toSet() }
+}
+private val discId = Regex("(?i)(?<![A-Za-z0-9])[GRS][A-Z0-9]{3}[0-9]{2}(?![A-Za-z0-9])")
+private val switchId = Regex("(?i)(?<![a-f0-9])0100[a-f0-9]{12}(?![a-f0-9])")
+private val gen2UnstableHashes = setOf(
+    "6930b48af5844d373e3c9130f26d6dd1084cf4ed",
+    "752076692ae3387cf426ce5f51a98c6b60e8df6a",
+)
+
+private fun JsonElement.hashValues(): Set<String> = when (this) {
+    is JsonArray -> flatMapTo(mutableSetOf()) { it.hashValues() }
+    is JsonObject -> values.flatMapTo(mutableSetOf()) { it.hashValues() }
+    is JsonPrimitive -> setOf(content.lowercase())
+}
+
+@Serializable
+internal data class CatalogSaves(val rating: String)
 
 @Serializable
 internal data class CatalogGuidance(
     val rom: String,
     val saves: String,
-    val saveWarning: String?,
+    val saveWarning: String? = null,
     val romPlaced: String? = null,
     val folderAccess: String? = null,
     val placementFailure: String? = null,

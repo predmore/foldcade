@@ -310,7 +310,7 @@ private fun toGame(
         return null
     }
     val platform = resolvePlatform(extension, folder) ?: return null
-    val hashable = platform.id == NINTENDO_64_PLATFORM_ID && extension in NINTENDO_64_ROM_EXTENSIONS
+    val hashable = supportsRomIdentity(platform.id, extension)
     return FolderGame(
         documentUri = uri,
         fileName = name,

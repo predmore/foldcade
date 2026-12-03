@@ -117,6 +117,7 @@ data class PluginCatalogSetting(
     val releaseSignerMatches: Boolean? = null,
     val holdUntilMillis: Long? = null,
     val autoUpdate: Boolean = false,
+    val releaseVersionKnown: Boolean = true,
 ) {
     // Current only holds while the package is there; after an uninstall, Install works again. Installed never
     // installs again: before Android reports the package it is still arriving, and a removal re-offers the release.

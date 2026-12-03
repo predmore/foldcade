@@ -1,4 +1,4 @@
-# Play a Nintendo 64 recomp
+# Play a recomp
 
 A recomp is an Android version of a game that runs using your own compatible ROM. The ROM is the original game file. The Android installer, called an APK, installs the port.
 
@@ -12,26 +12,80 @@ Foldcade downloads APKs only from each port’s own GitHub releases. It checks t
 
 ## Open your game with the port
 
-1. Add your own compatible Nintendo 64 ROM from a [local folder](local-games.md) or from [your RomM server](romm.md).
+1. Add your own compatible game file from a [local folder](local-games.md) or from [your RomM server](romm.md).
 2. Highlight the game and press **Y**. On **Open with**, press **D-pad Left** or **D-pad Right** to choose the installed port.
 3. Go back with **B**, then press **A** on the game. Follow Foldcade’s setup instructions. Most ports ask you to pick your ROM inside the app once.
 
-**Open with** lists ports that recognize that exact copy of the game. If you only see the port in **Android Games**, you can open it there and follow its setup. **Default** uses the system’s installed player when there is one. If no system player is installed, it can use a matching port.
+**Open with** lists installed ports that match your game. Some ports require a specific region or revision. If you only see the port in **Android Games**, you can open it there and follow its setup. **Default** uses the system’s installed player when there is one. If no system player is installed, it can use a matching port.
 
 ## Which file should I pick?
 
-| Port | First setup |
-| --- | --- |
-| Zelda64 Recompiled | Pick your US Majora’s Mask 1.0 ROM. |
-| Ship of Harkinian | Use a supported Ocarina of Time ROM. Choose the port’s `SOH` folder when Foldcade offers to copy the file, or pick it inside the app. |
-| 2 Ship 2 Harkinian | Use a supported Majora’s Mask ROM. Choose the port’s `2S2H` folder when offered, or pick it inside the app. |
-| Starship | Pick your US Star Fox 64 ROM. |
-| Goemon 64 Recompiled | Pick your US Goemon ROM. |
-| Banjo: Recompiled | Pick your US Banjo-Kazooie 1.0 ROM. Foldcade shows the steps before opening this port so it can use the bottom screen. |
-| sm64coopdx | Use your US `.z64` ROM. If using the `com.maniscat2.sm64coopdx/user` folder, allow sm64coopdx to manage all files in Android. You can also use its file picker. |
-| Perfect Dark | Pick your US Perfect Dark ROM in the port, then tap **Play**. |
+### Game Boy / Color / Advance
+
+| Port | ROM handoff | Game setup | Saves |
+| --- | --- | --- | --- |
+| Gen1Recomp (Pokémon Red/Blue/Yellow, Gold/Silver/Crystal, GBA Gen 3) | In-app picker | Pick your own Pokémon dump in Gen1Recomp’s file picker the first time. | Keep a backup |
+| Gen2Recomped (Gold/Silver/Crystal and more) | In-app picker | Pick your own Pokémon dump in Gen2Recomped’s file picker. | Keep a backup |
+| Pokémon Emerald Dual Screen (pokeemerald port) | In-app picker | Pick your own Pokémon Emerald (US) ROM in the app. This port requires a device that can run 32-bit apps. | User-accessible folder |
+| Golden Sun Recompiled **Experimental** | Game folder | Put your Golden Sun ROMs in the app’s ROMs folder (Golden Sun Recompiled on shared storage). Allow all-files access. | User-accessible folder |
+
+### Nintendo DS
+
+| Port | ROM handoff | Game setup | Saves |
+| --- | --- | --- | --- |
+| Phantom Hourglass Recomp | In-app picker | Pick your Phantom Hourglass ROM in the launcher; the app builds the game on your device. | Private app storage |
+| Spirit Tracks Recomp | In-app picker | Pick your USA 1.0 Spirit Tracks ROM in the launcher. | Private app storage |
+
+### Nintendo 64
+
+| Port | ROM handoff | Game setup | Saves |
+| --- | --- | --- | --- |
+| Zelda64 Recompiled | In-app picker | Pick your US Majora’s Mask 1.0 ROM in Zelda64 Recompiled. | Private app storage |
+| Ship of Harkinian | Game folder | Put your supported Ocarina of Time ROM in SOH, or pick it inside the app. | User-accessible folder |
+| 2 Ship 2 Harkinian | Game folder | Put your supported Majora’s Mask ROM in 2S2H, or pick it inside the app. | User-accessible folder |
+| Starship | In-app picker | Pick your US Star Fox 64 ROM in Starship. | Keep a backup |
+| Goemon 64 Recompiled | In-app picker | Pick your US Goemon ROM in Goemon 64 Recompiled. | Private app storage |
+| Banjo: Recompiled | In-app picker | Pick your US Banjo-Kazooie 1.0 ROM in Banjo: Recompiled. | User-accessible folder |
+| sm64coopdx | Automatic | Grant sm64coopdx file access and put your US .z64 in its user folder, or use its picker. | User-accessible folder |
+| Perfect Dark | In-app picker | Pick your US Perfect Dark ROM in the launcher, then tap Play. | Private app storage |
+| Snap64Recomp (Pokémon Snap) | Game folder | Point Snap64Recomp at the folder holding your Pokémon Snap (US) ROM. | User-accessible folder |
+| Donkey Kong 64 Recompiled (Android) | In-app picker | Pick your NTSC-U 1.0 Donkey Kong 64 ROM in the app. | Private app storage |
+| Conker’s Bad Fur Day Recompiled (Android) | In-app picker | Pick your US Conker’s Bad Fur Day ROM in the app. | Private app storage |
+
+### SNES / Genesis
+
+| Port | ROM handoff | Game setup | Saves |
+| --- | --- | --- | --- |
+| Moon Pearl (A Link to the Past) | In-app picker | Pick your US A Link to the Past ROM once; the app extracts what it needs. | Keep a backup |
+| Sonic 3 A.I.R. | Automatic | Use Open with to send your Sonic 3 & Knuckles ROM to Sonic 3 A.I.R. | Private app storage |
+
+### GameCube / Wii
+
+| Port | ROM handoff | Game setup | Saves |
+| --- | --- | --- | --- |
+| Dusklight (Twilight Princess) | In-app picker | Pick your own Twilight Princess disc image in Dusklight. | User-accessible folder |
+| Mareshine (Super Mario Sunshine) | Game folder | Pick your US Super Mario Sunshine ISO inside Mareshine. | User-accessible folder |
+
+### Switch / Wii U
+
+| Port | ROM handoff | Game setup | Saves |
+| --- | --- | --- | --- |
+| Link’s Awakening Recomp (Switch) | In-app picker | Copy your own extracted game folder (exefs and romfs) to the device and pick it in the app. | User-accessible folder |
+| Wind Waker HD Recomp (Wii U) | In-app picker | Pick your own Wind Waker HD disc image (or .wua) in the app. | Keep a backup |
+| Breath of the Wild Recomp (Switch) **Experimental** | In-app picker | Pick your own extracted Breath of the Wild folder (exefs and romfs). | Keep a backup |
+| TotK Native (Switch) **Experimental** | In-app picker | Follow TotK Native’s setup and pick your own game files. Use extracted ExeFS and RomFS folders, or an XCI/NSP, the 1.4.3 update and your prod.keys. Allow all-files access. | User-accessible folder |
+| Peanuts Native (Switch, multi-title) **Experimental** | Game folder | Add your keys, firmware and game folder in Peanuts Native’s first-run setup. Bring your prod.keys, a firmware dump and a folder of NSP/XCI games. | Keep a backup |
+
+### Xbox 360 / PS2
+
+| Port | ROM handoff | Game setup | Saves |
+| --- | --- | --- | --- |
+| Unleashed Recompiled (Android) | In-app picker | Use Install game in the launcher and pick your dump (zip or folder). | Private app storage |
+| Precursor (Jak and Daxter trilogy, PS2/PS3 era) **Experimental** | In-app picker | Pick your Jak disc ISO in Precursor’s guided start. | Private app storage |
 
 If Foldcade offers to copy your ROM, you can choose **Set up in app** to pick it inside the port instead. If a port is missing from **Open with**, check for the right region and revision and try an unzipped ROM. Foldcade checks the contents of the ROM, so renaming it won’t make it compatible.
+
+Experimental ports can be unstable. Keep a separate save backup. Peanuts Native matches the title IDs in the [published list for the catalog release](https://github.com/igawa6/peanuts-native/blob/v0.1.10-1/peanuts/release-titles.txt).
 
 ## Keep your saves
 

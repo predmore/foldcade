@@ -12,6 +12,7 @@ import app.foldcade.api.plugin.Placement
 import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.PluginException
 import app.foldcade.api.plugin.RomFileHashes
+import app.foldcade.api.plugin.RomFileIdentity
 import app.foldcade.api.plugin.SaveSet
 import app.foldcade.api.plugin.SaveSlot
 import app.foldcade.api.plugin.SyncOutcome
@@ -90,9 +91,20 @@ class LocalFolderBackend(
         root: FolderEntry,
         childrenOf: (FolderEntry) -> List<FolderEntry>,
         openRom: ((String) -> InputStream?)?,
+    ) = bindTree(root, childrenOf, openRom, probePlatforms = null)
+
+    fun bindTree(
+        root: FolderEntry,
+        childrenOf: (FolderEntry) -> List<FolderEntry>,
+        openRom: ((String) -> InputStream?)?,
+        probePlatforms: Set<String>?,
     ) {
         val ticket = generation.incrementAndGet()
-        val next = Binding(ticket, root, childrenOf, openRom)
+        val normalized = probePlatforms?.let { platforms ->
+            PlatformCatalog.specs.filter { it.platform.id in platforms || it.aliases.any(platforms::contains) }
+                .mapTo(mutableSetOf()) { it.platform.id }
+        }
+        val next = Binding(ticket, root, childrenOf, openRom, normalized)
         while (true) {
             val current = binding.get()
             if (current != null && current.generation > ticket) return
@@ -152,9 +164,16 @@ class LocalFolderBackend(
         return page(scan, platformId, query)
     }
 
-    override fun romFileHashes(game: Game): List<RomFileHashes> {
-        if (game.backendId != id || game.platformId != NINTENDO_64_PLATFORM_ID) return emptyList()
-        return publishedSnapshot()?.hashes?.get(game.remoteKey).orEmpty()
+    override fun romFileHashes(game: Game): List<RomFileHashes> =
+        if (game.backendId == id) listOfNotNull(publishedSnapshot()?.hashes?.get(game.remoteKey)?.hashes)
+        else emptyList()
+
+    override fun romFileIdentities(game: Game): List<RomFileIdentity> {
+        if (game.backendId != id) return emptyList()
+        val snapshot = publishedSnapshot() ?: return emptyList()
+        val identity = snapshot.hashes[game.remoteKey]?.identity
+            ?: snapshot.byUri[game.remoteKey]?.let { RomFileIdentity(it.fileName) }
+        return listOfNotNull(identity)
     }
 
     override suspend fun ensureLocal(game: Game): LaunchTarget {
@@ -263,11 +282,12 @@ class LocalFolderBackend(
             buildMap {
                 for (game in scan.games) {
                     context.ensureActive()
-                    if (game.platformId != NINTENDO_64_PLATFORM_ID || fileExtension(game.fileName) !in NINTENDO_64_ROM_EXTENSIONS) continue
+                    if (current.probePlatforms?.contains(game.platformId) == false) continue
+                    if (!supportsRomIdentity(game.platformId, fileExtension(game.fileName))) continue
                     val uri = game.documentUri
                     val cached = previous?.hashes?.get(uri)?.takeIf { game.hasSameRomVersion(previous.byUri[uri]) }
                     val found = cached ?: readRomHashes(game, { openRom(uri) }, buffer, context::ensureActive)
-                        ?.let(::listOf) ?: continue
+                        ?: continue
                     put(uri, found)
                 }
             }
@@ -370,12 +390,13 @@ private class Binding(
     val root: FolderEntry,
     val childrenOf: (FolderEntry) -> List<FolderEntry>,
     val openRom: ((String) -> InputStream?)?,
+    val probePlatforms: Set<String>?,
 )
 
 private class StoredScan(
     val generation: Int,
     val scan: FolderScan,
-    val hashes: Map<String, List<RomFileHashes>>,
+    val hashes: Map<String, LocalRomProbe>,
 ) {
     val byUri: Map<String, FolderGame> by lazy { scan.games.associateBy { it.documentUri } }
 }

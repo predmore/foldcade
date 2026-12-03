@@ -1,5 +1,7 @@
 package app.foldcade
 
+import app.foldcade.language.PluginCatalogSetting
+import app.foldcade.language.PluginCatalogStatus
 import app.foldcade.plugins.recomp.RecompCatalog
 import java.time.Instant
 import org.json.JSONArray
@@ -101,8 +103,46 @@ class RecompUpdatesTest {
         val hash = "A".repeat(64)
         val name = banjo.releaseAsset
         assertEquals(hash.lowercase(), publisherDigest("$hash  another.apk\n$hash *$name\r\n", name))
+        assertEquals(hash.lowercase(), publisherDigest(hash, name, allowBare = true))
+        assertThrows(NoSuchElementException::class.java) { publisherDigest(hash, name) }
         assertThrows(NoSuchElementException::class.java) { publisherDigest("$hash  another.apk", name) }
         assertThrows(IllegalArgumentException::class.java) { publisherDigest("$hash  $name\n$hash  $name", name) }
+    }
+
+    @Test fun prereleaseOnlyAndStableChannelsUseTheCatalogPolicy() {
+        val golden = RecompCatalog.entries.single { it.id == "gsrecomp" }
+        assertTrue(golden.acceptsRelease("0.9.4", prerelease = true))
+        val sonic = RecompCatalog.entries.single { it.id == "sonic3air" }
+        assertFalse(sonic.acceptsRelease("v26.12.01.0-preview", prerelease = false))
+        assertTrue(sonic.acceptsRelease("v26.12.01.0-stable", prerelease = false))
+        val sunshine = RecompCatalog.entries.single { it.id == "mareshine" }
+        assertFalse(sunshine.acceptsRelease("v2.3.0-rc.3", prerelease = false))
+        val awakening = RecompCatalog.entries.single { it.id == "las-recomp" }
+        assertFalse(awakening.acceptsRelease("nightly", prerelease = false))
+    }
+
+    @Test fun sonicVersionNamesOrderTheSameVersionCodeAndDowngradesAreRefused() {
+        val sonic = RecompCatalog.entries.single { it.id == "sonic3air" }
+        val source = sonic.updateSource()
+        val archive = PluginArchive(sonic.packageId, 1, source.signers)
+        assertTrue(sonicReleaseIsNewer("26.03.28.0", "24.02.02.0"))
+        assertFalse(sonicReleaseIsNewer("26.03.28.0", "26.03.28.0"))
+        assertTrue(sonicReleaseIsNewer("26.03.28.0", "26.03.28.0-preview"))
+        assertFalse(sonicReleaseIsNewer("26.03.28.0", "26.10.09.0"))
+        assertEquals(PluginVerification.Verified, verifyPluginArchive(archive, 1, source, allowSameCode = true))
+        assertEquals(PluginVerification.NotNewer, verifyPluginArchive(archive, 2, source, allowSameCode = true))
+    }
+
+    @Test fun sameCodeUpdateSurvivesReturningFromInstallPermission() {
+        val latest = PluginRelease("v26.03.28.0-stable", "", 1L, versionCode = 1L, versionName = "26.03.28.0")
+        val state = PluginCatalogSetting(PluginCatalogStatus.NeedsPermission, installed = true)
+        assertEquals(PluginCatalogStatus.UpdateAvailable, reassessedStatus(
+            state, 1L, 1L, installsAllowed = true, release = latest,
+            statusForRelease = { release, _ ->
+                if (sonicReleaseIsNewer(release?.name, "24.02.02.0")) PluginCatalogStatus.UpdateAvailable
+                else PluginCatalogStatus.Current
+            },
+        ))
     }
 
     private fun release(tag: String, day: String, vararg names: String): JSONObject =

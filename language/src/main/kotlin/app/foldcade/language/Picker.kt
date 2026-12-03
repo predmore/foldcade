@@ -1016,6 +1016,7 @@ sealed interface Row {
 
     /** Where a recomp port's saves live. A says how to keep them. */
     data class RecompSaves(val packageName: String) : Row
+    data class RecompSetup(val packageName: String) : Row
     data object IconTheme : Row
     data object Theme : Row
     data object Background : Row
@@ -1964,6 +1965,7 @@ fun rowText(row: Row, model: PickerModel): RowText = when (row) {
     is Row.PluginInstall -> ApkPluginCopy.action(model.pluginCatalog(row.packageName)).let { RowText(it.label, it.value) }
     is Row.RecompRelease -> recompAction(model.recompRelease(row.packageName)).let { RowText(it.label, it.value) }
     is Row.RecompAutoUpdate -> RowText(RecompCopy.autoUpdate, if (model.recompRelease(row.packageName).autoUpdate) Copy.on else Copy.off)
+    is Row.RecompSetup -> RowText("Game setup", null)
     is Row.RecompSaves -> RowText(RecompCopy.saves, RecompCopy.savesNotSynced)
     Row.ArtKey -> RowText(Copy.steamGridDb, if (model.artKeySaved) Copy.keySaved else Copy.noKey)
     // Unpaired, the computer's one row pairs it; paired, it is the switch for its games.
@@ -3501,6 +3503,9 @@ private fun activateRow(
         }
         is Row.RecompRelease -> activateRecompRelease(row.packageName, model, screen).let { (next, effect) -> next.copy(panel = panel) to effect }
         is Row.RecompAutoUpdate -> toggleRecompAutoUpdate(row.packageName, model).let { (next, effect) -> next.copy(panel = panel) to effect }
+        is Row.RecompSetup -> model.recomp(row.packageName)?.let {
+            model.copy(panel = panel, dialog = playerNotice("Game setup", recompSetupNotes(it).joinToString("\n\n"), screen)) to null
+        } ?: (model.copy(panel = panel) to null)
         is Row.RecompSaves -> model.recomp(row.packageName)?.let {
             model.copy(panel = panel, dialog = recompSavesDialog(it, model.recompRelease(row.packageName).recompInstalled, screen)) to null
         } ?: (model.copy(panel = panel) to null)

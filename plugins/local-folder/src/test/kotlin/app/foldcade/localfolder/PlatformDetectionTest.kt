@@ -87,7 +87,8 @@ class PlatformDetectionTest {
         assertNull(platformFromFolderName("roms"))
         assertNull(platformFromFolderName("bios"))
         assertNull(platformFromFolderName("pc"))
-        assertNull(platformFromFolderName("wii u"))
+        assertEquals("wiiu", platformFromFolderName("wii u")?.id)
+        assertEquals("xbox360", platformFromFolderName("Xbox 360")?.id)
         assertNull(platformFromFolderName("nintendo"))
         assertEquals("nintendo-3ds", platformFromFolderName("3ds")?.id)
         assertEquals("nintendo-ds", platformFromFolderName("ds")?.id)
@@ -178,8 +179,10 @@ class PlatformDetectionTest {
                 "snes",
                 "virtual-boy",
                 "wii",
+                "wiiu",
                 "wonderswan",
                 "wonderswan-color",
+                "xbox360",
             ),
             PlatformCatalog.specs.map { it.platform.id }.sorted(),
         )
