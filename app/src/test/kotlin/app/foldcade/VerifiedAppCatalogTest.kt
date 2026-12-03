@@ -2,9 +2,11 @@
 
 package app.foldcade
 
+import app.foldcade.language.PluginCatalogStatus
 import java.io.File
 import java.time.Instant
 import javax.xml.parsers.DocumentBuilderFactory
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -78,6 +80,39 @@ class VerifiedAppCatalogTest {
             .put("name", sidecar).put("size", 64)
             .put("browser_download_url", "${release.url}.sha256"))
         assertEquals("${release.url}.sha256", parse()?.checksumUrl)
+    }
+
+    @Test fun dolphinUsesNumberedReleases() {
+        val entry = entries.getValue("dolphin")
+        val app = VerifiedApp(entry.updateSource(), emulator = entry)
+        assertEquals("https://dolphin-emu.org/update/latest/beta", app.apiUrl())
+        assertEquals("2609b", parseSiteRelease(fixture("dolphin"), app.releaseSource)?.tag)
+    }
+
+    @Test fun githubPageFindsTheNewestStableReleaseWithAnUnambiguousMatchingAsset() {
+        val entry = entries.getValue("azahar")
+        val app = VerifiedApp(entry.updateSource(), emulator = entry)
+        assertEquals("https://api.github.com/repos/azahar-emu/azahar/releases?per_page=10", app.apiUrl())
+        val previous = JSONObject(fixture("azahar"))
+        val newest = JSONObject(fixture("azahar"))
+            .put("tag_name", "2128.0")
+            .put("published_at", "2026-12-02T20:00:00Z")
+        fun parse() = parseVerifiedAppReleases(JSONArray().put(previous).put(newest).toString(), app, sdk = 33)
+
+        newest.put("draft", true)
+        assertEquals("2127.1", parse()?.tag)
+        newest.put("draft", false).put("prerelease", true)
+        assertEquals("2127.1", parse()?.tag)
+        newest.put("prerelease", false).put("tag_name", "nightly-release")
+        assertEquals("2127.1", parse()?.tag)
+        newest.put("tag_name", "2128.0").getJSONArray("assets").put(JSONObject().put("name", "azahar-android-vanilla-other.apk"))
+        assertEquals("2127.1", parse()?.tag)
+
+        newest.put("assets", JSONArray().put(JSONObject().put("name", "azahar-linux.zip")))
+        assertEquals("2127.1", parse()?.tag)
+        previous.put("assets", JSONArray())
+        assertNull(parse())
+        assertEquals(PluginCatalogStatus.NotPublished, releaseStatus(parse(), null))
     }
 
     @Test fun publisherSourcesGenerateCanonicalUrlsWithoutClaimingAChecksum() {

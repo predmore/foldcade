@@ -86,9 +86,14 @@ internal class VerifiedApp(
     fun installedSignerWarning(): String = recomp?.installedSignerWarning() ?:
         "Installed from another source. Back up your saves and settings before replacing this copy."
 
-    fun apiUrl(): String = if (releaseSource == VerifiedReleaseSource.Dolphin) {
-        "https://dolphin-emu.org/update/latest/beta"
-    } else latestReleaseApi(source)
+    fun apiUrl(): String = when (releaseSource) {
+        // Dolphin calls the numbered releases on its downloads page "beta" in the updater API.
+        // Its development builds use /dev. The API has no /stable channel.
+        VerifiedReleaseSource.Dolphin -> "https://dolphin-emu.org/update/latest/beta"
+        // One bounded request per emulator check, including when the newest tag has no APK.
+        VerifiedReleaseSource.GitHub -> "https://api.github.com/repos/${source.repository}/releases?per_page=10"
+        VerifiedReleaseSource.Ppsspp, VerifiedReleaseSource.Libretro -> latestReleaseApi(source)
+    }
 }
 
 @Serializable

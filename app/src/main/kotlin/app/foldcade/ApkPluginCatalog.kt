@@ -116,7 +116,7 @@ internal fun parseCatalogRelease(
         val name = asset.optString("name")
         verifiedApp?.matchesAsset(name, sdk) ?: (name == source.asset)
     }
-    if (matches.isEmpty()) return null
+    if (matches.isEmpty() || (verifiedApp?.emulator != null && matches.size > 1)) return null
     require(matches.size == 1) { "Duplicate release asset" }
     val asset = matches.single()
     val assetName = asset.getString("name")
@@ -177,10 +177,18 @@ internal fun parseRecompReleases(
     recomp: RecompCatalogEntry,
     eligible: (PluginRelease) -> Boolean = { true },
 ): PluginRelease? =
+    parseVerifiedAppReleases(json, VerifiedApp(source, recomp = recomp), eligible = eligible)
+
+internal fun parseVerifiedAppReleases(
+    json: String,
+    app: VerifiedApp,
+    sdk: Int = android.os.Build.VERSION.SDK_INT,
+    eligible: (PluginRelease) -> Boolean = { true },
+): PluginRelease? =
     JSONArray(json).objects()
-        .filter { !it.optBoolean("draft") && recomp.acceptsRelease(it.optString("tag_name"), it.optBoolean("prerelease")) }
+        .filter { !it.optBoolean("draft") && app.acceptsRelease(it.optString("tag_name"), it.optBoolean("prerelease")) }
         .sortedByDescending { Instant.parse(it.getString("published_at")) }
-        .firstNotNullOfOrNull { parseCatalogRelease(it, source, ReleaseChannel.Stable, VerifiedApp(source, recomp = recomp))?.takeIf(eligible) }
+        .firstNotNullOfOrNull { parseCatalogRelease(it, app.source, ReleaseChannel.Stable, app, sdk)?.takeIf(eligible) }
 
 internal fun sonicReleaseIsNewer(candidate: String?, installed: String?): Boolean {
     fun parts(value: String?): List<Int>? {
@@ -978,7 +986,7 @@ internal class ApkPluginCatalog(
             check(response.status == 200) { "Release unavailable" }
             val json = response.body.decodeToString()
             return if (policy.releaseSource == VerifiedReleaseSource.GitHub)
-                parseCatalogRelease(JSONObject(json), source, ReleaseChannel.Stable, policy)
+                parseVerifiedAppReleases(json, policy)
             else parseSiteRelease(json, policy.releaseSource)
         }
         return fetchGitHubRelease()
