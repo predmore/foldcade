@@ -84,6 +84,7 @@ class RecompCatalogEntry internal constructor(
             else -> copy.romPlaced?.replace(ROM_LOCATION, location) ?: copy.rom
         }
         return RecompGuidance(
+            portName = title,
             rom = rom,
             saves = copy.saves,
             saveWarning = copy.saveWarning,
@@ -95,6 +96,7 @@ class RecompCatalogEntry internal constructor(
 }
 
 data class RecompGuidance(
+    val portName: String,
     val rom: String,
     val saves: String,
     val saveWarning: String?,

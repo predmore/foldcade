@@ -1019,6 +1019,7 @@ private fun CommandCenterScreen(
                     .verticalScroll(rememberScrollState()).padding(px(12f)),
                 verticalArrangement = Arrangement.spacedBy(px(11f)),
             ) {
+                BasicText(guidance.portName, style = text(theme.onBackground, design.type.dialogTitle, theme))
                 listOfNotNull(guidance.saveWarning, guidance.signerWarning).forEach { warning ->
                     BasicText(warning, style = text(design.colors.attention, design.type.sideRow, theme))
                 }
@@ -2062,8 +2063,8 @@ private fun HeroFacts(shown: HeroSubject, cellFocused: Boolean, line: AnnotatedS
                 item.playerLabel?.let { name ->
                     BasicText(text = "Opens in $name", style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                item.recompLabel?.let { name ->
-                    BasicText(text = "$name available in Open with", style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                item.recompLabel?.let { hint ->
+                    BasicText(text = hint, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

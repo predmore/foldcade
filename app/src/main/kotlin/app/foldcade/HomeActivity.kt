@@ -2380,7 +2380,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             RecompRomPlacement.Result.IncompatibleRom -> {
                 withContext(Dispatchers.Main.immediate) {
                     if (launchCurrent(generation)) foldcade.shell.present(playerNotice(
-                        entry.title, "This file doesn’t match a ROM supported by ${entry.title}. Use Open with to choose another player.", hostScreen(),
+                        entry.title, "This file doesn’t match a ROM supported by ${entry.title}. Use ${foldcade.shell.openWithShortcut()} to choose another player.", hostScreen(),
                     ))
                 }
                 null

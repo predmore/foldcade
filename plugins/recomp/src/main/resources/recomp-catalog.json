@@ -246,7 +246,7 @@
       "thorTested": false,
       "guidance": {
         "rom": "Pick your US Star Fox 64 ROM in Starship.",
-        "saves": "Use Starship’s saves manager to export or restore a backup.",
+        "saves": "Export a backup in Starship’s saves manager before clearing app data or uninstalling.",
         "saveWarning": "Saves for this game won’t sync with RomM."
       }
     },
@@ -415,7 +415,7 @@
       "guidance": {
         "rom": "Grant sm64coopdx file access and put your US .z64 in its user folder, or use its picker.",
         "romPlaced": "Foldcade put your ROM in {location}. Grant sm64coopdx all-files access in Android settings so the port can find it, or select the ROM in its picker.",
-        "folderAccess": "Choose the user folder inside com.maniscat2.sm64coopdx on internal storage. If it’s missing, open sm64coopdx and grant it all-files access first.",
+        "folderAccess": "Choose the user folder inside com.maniscat2.sm64coopdx on internal storage. If it’s missing, choose File access and allow access, then open sm64coopdx once.",
         "placementFailure": "Foldcade couldn’t put your ROM in the public sm64coopdx user folder. Place it there yourself, or choose the ROM in sm64coopdx.",
         "saves": "RomM save sync isn’t available yet. With sm64coopdx granted all-files access, back up sm64_save_file.bin from its public user folder.",
         "saveWarning": null

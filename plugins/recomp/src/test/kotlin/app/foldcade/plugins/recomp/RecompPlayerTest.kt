@@ -109,7 +109,7 @@ class RecompPlayerTest {
             "Pick your US Star Fox 64 ROM in Starship.\nFolder: Internal storage/Download\nFile: Star Fox 64.z64",
             pickerGuide.rom,
         )
-        assertEquals("Use Starship’s saves manager to export or restore a backup.", pickerGuide.saves)
+        assertEquals("Export a backup in Starship’s saves manager before clearing app data or uninstalling.", pickerGuide.saves)
         assertEquals("Saves for this game won’t sync with RomM.", pickerGuide.saveWarning)
         assertNull(pickerGuide.folderAccess)
         assertNull(pickerGuide.placementFailure)

@@ -910,8 +910,10 @@ class ShellController(
             it is RecompPlayer && it.entry.packageId in installedPlayers
         }
         if (ports.any { it.displayName == playerLabel }) return null
-        return ports.firstOrNull()?.displayName
+        return ports.firstOrNull()?.let { "${it.displayName} available in ${openWithShortcut()}" }
     }
+
+    internal fun openWithShortcut(): String = "${actionFaces(model.faceMap).optionsGlyph.name.removePrefix("Face")} › Open with"
 
     private fun gameOnShelf(id: String): Game? {
         val game = home.shelfGame(id) ?: return null
