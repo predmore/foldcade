@@ -99,7 +99,7 @@ fun requireValidRegistry(sources: List<PluginSource>) {
     }
 }
 
-enum class PluginCatalogStatus { Unchecked, Checking, Ready, UpdateAvailable, NotPublished, Unavailable, ChecksPaused, Downloading, Installing, Installed, Current, NeedsPermission, Failed }
+enum class PluginCatalogStatus { Unchecked, Checking, Ready, UpdateAvailable, NotPublished, Unavailable, Downloading, Installing, Installed, Current, NeedsPermission, Failed }
 
 data class PluginCatalogSetting(
     val status: PluginCatalogStatus = PluginCatalogStatus.Unchecked,
@@ -121,7 +121,7 @@ data class PluginCatalogSetting(
 ) {
     // Current only holds while the package is there; after an uninstall, Install works again. Installed never
     // installs again: before Android reports the package it is still arriving, and a removal re-offers the release.
-    val canInstall: Boolean get() = !busy && status !in setOf(PluginCatalogStatus.NotPublished, PluginCatalogStatus.Unavailable, PluginCatalogStatus.ChecksPaused, PluginCatalogStatus.Installed) &&
+    val canInstall: Boolean get() = !busy && status !in setOf(PluginCatalogStatus.NotPublished, PluginCatalogStatus.Unavailable, PluginCatalogStatus.Installed) &&
         !(installed && status in setOf(PluginCatalogStatus.Current, PluginCatalogStatus.Unchecked))
     val busy: Boolean get() = status in setOf(PluginCatalogStatus.Checking, PluginCatalogStatus.Downloading, PluginCatalogStatus.Installing)
 
@@ -174,8 +174,6 @@ object ApkPluginCopy {
     /** Under the sharing switch: everything the switch allows, in one breath. */
     const val consent = "It can stream and quit games on your paired computers. Your pairing key stays in Foldcade."
 
-    fun checksPausedUntil(time: String) = "Checks paused until $time"
-
     /**
      * The one row that installs, updates, or checks: what A does, and the state on its right.
      * A plugin that is current offers the check; one with a release to take offers that.
@@ -190,7 +188,6 @@ object ApkPluginCopy {
             PluginCatalogStatus.Ready -> PluginAction(take, catalog.latest)
             PluginCatalogStatus.UpdateAvailable -> PluginAction(update, catalog.latest, fresh = true)
             PluginCatalogStatus.NotPublished -> PluginAction(check, "Not available yet")
-            PluginCatalogStatus.ChecksPaused -> PluginAction(check, catalog.detail, attention = true)
             PluginCatalogStatus.Unavailable -> PluginAction(check, "Unavailable", attention = true)
             PluginCatalogStatus.Downloading -> PluginAction(if (catalog.installed) updating else installing, catalog.progress?.let { "$it%" } ?: "Downloading…")
             // Most installs need no answer, so Android is just finishing. When it asks, the other screen says how to answer.

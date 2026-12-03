@@ -214,7 +214,7 @@ fun emulatorAppListing(packageName: String, model: PickerModel, style: DateStyle
         !catalog.recompInstalled && catalog.recompCanInstall && catalog.status != PluginCatalogStatus.Unchecked ->
             PluginListing(name, line, ApkPluginCopy.install, offer = true)
         catalog.status == PluginCatalogStatus.Unchecked -> PluginListing(name, line, "Check for release".takeUnless { verified }, verified = verified)
-        catalog.status in setOf(PluginCatalogStatus.Checking, PluginCatalogStatus.NotPublished, PluginCatalogStatus.Unavailable, PluginCatalogStatus.ChecksPaused) ->
+        catalog.status in setOf(PluginCatalogStatus.Checking, PluginCatalogStatus.NotPublished, PluginCatalogStatus.Unavailable) ->
             PluginListing(name, line, action.value, attention = action.attention, verified = verified)
         else -> PluginListing(name, line, null, verified = verified)
     }

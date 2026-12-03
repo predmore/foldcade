@@ -658,7 +658,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is Effect.SetPluginGrant -> foldcade.setPluginGrant(effect.packageName, effect.scope, effect.on)
             is Effect.SetPluginRouting -> foldcade.setPluginRouting(effect.packageName, effect.on)
             is Effect.CheckPluginRelease -> foldcade.apkPluginCatalogs[effect.packageName]?.let { catalog ->
-                if (catalog.verifiedApp == null) catalog.checkRelease(effect.onlyIfStale)
+                val pause = foldcade.githubReleaseChecks.pausedUntil.value
+                if (!effect.onlyIfStale && catalog.usesGitHubReleaseChecks && pause > System.currentTimeMillis()) {
+                    val panel = displays.panelFor(settingsHome(), foldcade.store.session.defaultDisplayIsTop)
+                    val otherPanel = Panel.entries.firstOrNull { it != panel }
+                    showAppLaunchNote("GitHub checks resume at ${foldcade.githubPauseTime(pause)}.", opensOn = otherPanel)
+                } else if (catalog.verifiedApp == null) catalog.checkRelease(effect.onlyIfStale)
                 else foldcade.scope.launch { catalog.automaticCheck(automatic = false, onlyIfStale = effect.onlyIfStale) }
             }
             is Effect.InstallPlugin -> {

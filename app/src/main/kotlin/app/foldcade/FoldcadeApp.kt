@@ -870,6 +870,13 @@ class FoldcadeApp : Application() {
         private set
     internal val updateHomeShown: Boolean get() = homeShownNow
 
+    internal val githubReleaseChecks by lazy {
+        GitHubReleaseChecks(cacheDir = File(noBackupFilesDir, "github-release-checks"), scope = scope)
+    }
+
+    internal fun githubPauseTime(untilMillis: Long): String =
+        formatGitHubPauseUntil(untilMillis, android.text.format.DateFormat.getTimeFormat(this))
+
     internal val apkPluginGrants by lazy { ApkPluginGrants.open(this) }
     /** APK plugins, verified apps and an eligible CI Foldcade share one installer, by package. */
     internal val apkPluginCatalogs: Map<String, ApkPluginCatalog> by lazy {
@@ -880,7 +887,7 @@ class FoldcadeApp : Application() {
         app.foldcade.language.requireValidRegistry(sources)
         sources.associate { source ->
             val verifiedApp = verifiedApps[source.packageName]
-            source.packageName to ApkPluginCatalog(this, scope, source,
+            source.packageName to ApkPluginCatalog(this, scope, source, githubReleaseChecks,
                 verifiedApp = verifiedApp,
                 autoUpdateEnabled = { store.recompAutoUpdate(source.packageName) },
                 includePrereleases = { store.includePrereleases() },

@@ -1,51 +1,80 @@
 package app.foldcade
 
 import app.foldcade.net.PublicResponse
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class GitHubReleaseChecksTest {
+    @get:Rule val temp = TemporaryFolder()
+
     @Test
-    fun repeatedChecksReuseResponseAndRevalidateAfterExpiry() = runBlocking {
-        var elapsed = 0L
-        val checks = GitHubReleaseChecks({ elapsed }, { 0L })
-        val first = checks.get("first") { headers ->
+    fun responseAndEtagSurviveRestartsAndRevalidateAtExpiry() = runTest {
+        val directory = temp.newFolder()
+        var now = 100_000L
+        fun start() = GitHubReleaseChecks(directory, backgroundScope, elapsed = { 0L }, wallTime = { now })
+
+        val first = start().get("first") { headers ->
             assertNull(headers["If-None-Match"])
             response(200, "ETag" to "release-tag")
         }
 
-        elapsed += 60 * 60_000L
-        assertSame(first, checks.get("first") { error("Fresh response should be reused") })
+        val afterRestart = start()
+        now += GitHubReleaseChecks.FRESH_MS - 1
+        val fresh = afterRestart.get("first") { error("Fresh response should be reused") }
+        assertEquals(200, fresh.status)
+        assertArrayEquals(first.body, fresh.body)
 
-        elapsed = GitHubReleaseChecks.FRESH_MS
-        assertSame(first, checks.get("first") { headers ->
+        now++
+        val revalidated = afterRestart.get("first") { headers ->
             assertEquals("release-tag", headers["If-None-Match"])
-            response(304)
-        })
-        assertSame(first, checks.get("first") { error("304 should renew freshness") })
-    }
-
-    @Test
-    fun explicitCheckRevalidatesEvenWhenBrowsingWouldUseCachedResponse() = runBlocking {
-        var elapsed = 0L
-        val checks = GitHubReleaseChecks({ elapsed }, { 0L }, wait = { elapsed += it })
-        checks.get("first") { response(200, "ETag" to "old-tag") }
-        val updated = checks.get("first", revalidate = true) { headers ->
-            assertEquals("old-tag", headers["If-None-Match"])
-            response(200, "ETag" to "new-tag")
+            response(304, "ETag" to "renewed-tag")
         }
-        assertSame(updated, checks.get("first") { error("Updated response should be reused") })
+        assertEquals(200, revalidated.status)
+        assertArrayEquals(first.body, revalidated.body)
+        val afterRevalidation = start()
+        assertArrayEquals(first.body, afterRevalidation.get("first") { error("304 should renew freshness") }.body)
+        assertEquals(200, afterRevalidation.get("first", revalidate = true) { headers ->
+            assertEquals("renewed-tag", headers["If-None-Match"])
+            response(304)
+        }.status)
     }
 
     @Test
-    fun simultaneousChecksShareOneRequestPerEndpointAndAreSpaced() = runBlocking {
+    fun explicitCheckRevalidatesEvenWhenBrowsingWouldUseCachedResponse() = runTest {
         var elapsed = 0L
-        val checks = GitHubReleaseChecks({ elapsed }, { 0L }, wait = { elapsed += it })
+        val checks = GitHubReleaseChecks(temp.newFolder(), backgroundScope, { elapsed }, { 0L }, wait = { elapsed += it })
+        checks.get("first") { response(200, "ETag" to "old-tag") }
+        checks.get("first", revalidate = true) { headers ->
+            assertEquals("old-tag", headers["If-None-Match"])
+            PublicResponse(200, "new payload".encodeToByteArray())
+        }
+        val updated = checks.get("first") { error("Updated response should be reused") }
+        assertEquals("new payload", updated.body.decodeToString())
+    }
+
+    @Test
+    fun simultaneousChecksShareOneRequestPerEndpointAndAreSpaced() = runTest {
+        var elapsed = 0L
+        val checks = GitHubReleaseChecks(temp.newFolder(), backgroundScope, { elapsed }, { 0L }, wait = { elapsed += it })
         val requests = mutableListOf<Long>()
         listOf("first", "second", "first").map { key ->
             async {
@@ -59,25 +88,125 @@ class GitHubReleaseChecksTest {
     }
 
     @Test
-    fun exhausted403And429PauseOtherEndpointsUntilGitHubReset() = runBlocking {
+    fun exhausted403And429SharePauseAcrossEndpointsAndRestarts() = runTest {
         for (status in listOf(403, 429)) {
-            var now = 1_000L
-            val checks = GitHubReleaseChecks({ now }, { now })
-            val first = runCatching {
-                checks.get("first") {
-                    response(status, "X-RateLimit-Remaining" to "0", "X-RateLimit-Reset" to "42")
+            val directory = temp.newFolder()
+            var now = 100_000L
+            fun start() = GitHubReleaseChecks(directory, backgroundScope, { now }, { now })
+            val checks = start()
+            checks.get("first") { response(200, "ETag" to "release-tag") }
+
+            now += GitHubReleaseChecks.FRESH_MS
+            val reset = now + 42_000L
+            val stale = checks.get("first") { headers ->
+                assertEquals("release-tag", headers["If-None-Match"])
+                response(status, "X-RateLimit-Remaining" to "0", "X-RateLimit-Reset" to (reset / 1000).toString())
+            }
+            assertEquals(200, stale.status)
+            assertEquals("payload", stale.body.decodeToString())
+            assertEquals(reset, checks.pausedUntil.value)
+
+            val restarted = start()
+            for (cacheOnly in listOf(false, true)) {
+                val cached = restarted.get("first", revalidate = true, cacheOnly = cacheOnly) {
+                    error("Rate limit should pause revalidation")
                 }
-            }.exceptionOrNull() as GitHubChecksPaused
-            assertEquals(42_000L, first.untilMillis)
+                assertEquals(200, cached.status)
+                val failure = runCatching {
+                    restarted.get("second", revalidate = true, cacheOnly = cacheOnly) {
+                        error("Rate limit should pause other endpoints")
+                    }
+                }.exceptionOrNull() as GitHubChecksPaused
+                assertEquals(reset, failure.untilMillis)
+            }
+            assertEquals(reset, restarted.pausedUntil.value)
 
-            val second = runCatching {
-                checks.get("second", revalidate = true) { error("Rate limit should pause other endpoints") }
-            }.exceptionOrNull() as GitHubChecksPaused
-            assertEquals(first.untilMillis, second.untilMillis)
-
-            now = 42_000L
-            assertEquals(200, checks.get("second") { response(200) }.status)
+            now = reset
+            assertEquals(200, restarted.get("first") { headers ->
+                assertEquals("release-tag", headers["If-None-Match"])
+                response(304)
+            }.status)
+            assertEquals(0L, restarted.pausedUntil.value)
+            val afterReset = start()
+            assertEquals(200, afterReset.get("first", cacheOnly = true) { error("Response should still be cached") }.status)
+            assertEquals(0L, afterReset.pausedUntil.value)
         }
+    }
+
+    @Test
+    fun restoredPauseClearsAtExactResetWithoutAnotherRequest() = runBlocking {
+        val directory = temp.newFolder()
+        val scheduler = TestCoroutineScheduler()
+        val scope = CoroutineScope(StandardTestDispatcher(scheduler))
+        val now = { 1_000L + scheduler.currentTime }
+        fun start() = GitHubReleaseChecks(directory, scope, now, now)
+        try {
+            val checks = start()
+            val failure = runCatching {
+                checks.get("first") { response(429, "X-RateLimit-Remaining" to "0", "X-RateLimit-Reset" to "42") }
+            }.exceptionOrNull() as GitHubChecksPaused
+            assertEquals(42_000L, failure.untilMillis)
+
+            val restored = start()
+            assertEquals(42_000L, restored.pausedUntil.first { it != 0L })
+            scheduler.runCurrent()
+            scheduler.advanceTimeBy(40_999L)
+            assertEquals(42_000L, restored.pausedUntil.value)
+            scheduler.advanceTimeBy(1L)
+            scheduler.runCurrent()
+            assertEquals(0L, restored.pausedUntil.value)
+        } finally {
+            scope.cancel()
+            scheduler.runCurrent()
+        }
+    }
+
+    @Test
+    fun diskCacheRetainsAtMost32ResponsesAndSupportsFullReleaseLists() = runTest {
+        val directory = temp.newFolder()
+        val checks = GitHubReleaseChecks(directory, backgroundScope, { 0L }, { 0L }, wait = {})
+        val smallUrls = (0 until 32).map { "release-$it" }
+        for (url in smallUrls) checks.get(url) { response(200) }
+
+        val body = ByteArray(RELEASE_LIST_MAX_BYTES) { 42 }
+        checks.get("large") { PublicResponse(200, body) }
+        val restarted = GitHubReleaseChecks(directory, backgroundScope, { 0L }, { 0L })
+        val large = restarted.get("large", cacheOnly = true) { error("Release list should be on disk") }
+        assertArrayEquals(body, large.body)
+        val evicted = smallUrls.count { url ->
+            runCatching { restarted.get(url, cacheOnly = true) { error("Cache-only checks should make no requests") } }
+                .exceptionOrNull() is GitHubReleaseNotCached
+        }
+        assertEquals(1, evicted)
+    }
+
+    @Test
+    fun cacheOnlyReturnsExpired404OrTypedMiss() = runTest {
+        val directory = temp.newFolder()
+        var now = 100_000L
+        fun start() = GitHubReleaseChecks(directory, backgroundScope, { now }, { now })
+        start().get("missing-release") { response(404) }
+
+        now += GitHubReleaseChecks.FRESH_MS
+        val checks = start()
+        val cached = checks.get("missing-release", revalidate = true, cacheOnly = true) {
+            error("Cache-only checks should make no requests")
+        }
+        assertEquals(404, cached.status)
+        assertEquals("payload", cached.body.decodeToString())
+        val failure = runCatching {
+            checks.get("uncached", cacheOnly = true) { error("Cache-only checks should make no requests") }
+        }.exceptionOrNull()
+        assertTrue(failure is GitHubReleaseNotCached)
+    }
+
+    @Test
+    fun pauseTimeRoundsUpInTheFormattersTimeZone() {
+        val localTime = SimpleDateFormat("h:mm a", Locale.US).apply { timeZone = TimeZone.getTimeZone("GMT-08:00") }
+        assertEquals("4:00 PM", formatGitHubPauseUntil(0, localTime))
+        assertEquals("4:01 PM", formatGitHubPauseUntil(1, localTime))
+        assertEquals("4:01 PM", formatGitHubPauseUntil(60_000, localTime))
+        assertEquals("5:00 PM", formatGitHubPauseUntil(3_599_999, localTime))
     }
 
     @Test

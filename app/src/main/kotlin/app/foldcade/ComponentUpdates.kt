@@ -13,7 +13,6 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -90,6 +89,9 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
             val loaded = loading.await()
             app.awaitPlugins()
             var nextCheck = SystemClock.elapsedRealtime() + automaticStartupDelay(System.currentTimeMillis(), loaded.lastAutomaticCheck)
+            // Startup restores installed rows from disk. Network work starts with a visible row
+            // or with the next scheduled update pass.
+            var restoring = true
             while (true) {
                 if (checkSoon) { checkSoon = false; nextCheck = SystemClock.elapsedRealtime() }
                 val remaining = nextCheck - SystemClock.elapsedRealtime()
@@ -104,13 +106,19 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
                     val installed = try { app.packageManager.getPackageInfo(catalog.source.packageName, 0); true }
                         catch (_: PackageManager.NameNotFoundException) { false }
                     if (installed) {
-                        val checked = catalog.automaticCheck(enabled)
+                        val checked = catalog.automaticCheck(enabled, onlyIfStale = true, cacheOnly = restoring)
                         if (catalog.verifiedApp == null) success = checked && success
                     }
                 }
-                if (success) loaded.checked(System.currentTimeMillis())
+                if (success && !restoring) loaded.checked(System.currentTimeMillis())
                 withContext(Dispatchers.Main.immediate) { reevaluate() }
-                nextCheck = SystemClock.elapsedRealtime() + if (success) AUTO_UPDATE_INTERVAL_MS else AUTO_UPDATE_RETRY_MS
+                val delay = when {
+                    restoring -> GitHubReleaseChecks.FRESH_MS
+                    success -> AUTO_UPDATE_INTERVAL_MS
+                    else -> AUTO_UPDATE_RETRY_MS
+                }
+                nextCheck = SystemClock.elapsedRealtime() + delay
+                restoring = false
             }
         }
         app.scope.launch(Dispatchers.Main.immediate) {
@@ -133,29 +141,6 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
                 // Turned back on: a release a check found while it was off is downloaded now, not at the next tick.
                 if (on && !previous) checkNow()
                 previous = on
-            }
-        }
-        // About opens directly from the category list, unlike a plugin's inner page.
-        app.scope.launch(Dispatchers.Main.immediate) {
-            snapshotFlow {
-                app.shell.model.settings?.let { settingsCategories(app.shell.model).getOrNull(it.category) == SettingsCategory.About }
-            }.collect { about ->
-                if (about == true && selfEligible) app.apkPluginCatalogs[PluginRegistry.foldcade.packageName]?.checkRelease(onlyIfStale = true)
-            }
-        }
-        app.scope.launch(Dispatchers.Main.immediate) {
-            snapshotFlow {
-                val model = app.shell.model
-                model.settings?.let { settingsCategories(model).getOrNull(it.category) }
-            }.collectLatest { category ->
-                when (category) {
-                    SettingsCategory.Recomps -> app.apkPluginCatalogs.values
-                        .filter { it.verifiedApp?.recomp != null }.forEach { it.checkOnBrowse() }
-                    SettingsCategory.Players -> app.apkPluginCatalogs.values
-                        .filter { it.verifiedApp?.emulator != null }
-                        .forEach { it.checkOnBrowse() }
-                    else -> Unit
-                }
             }
         }
     }
@@ -306,8 +291,8 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
         val source = if (update.packageName == app.packageName) PluginRegistry.foldcade
             else catalog?.source ?: return UpdateNotes(emptyList())
         try {
-            val response = githubReleaseResponse("https://api.github.com/repos/${source.repository}/releases?per_page=30&page=1",
-                maxBytes = 2 * 1024 * 1024, revalidate = true)
+            val response = app.githubReleaseChecks.githubReleaseResponse(releaseListApi(source),
+                maxBytes = RELEASE_LIST_MAX_BYTES, revalidate = false)
             check(response.status == 200)
             val releases = JSONArray(response.body.decodeToString()).objects().filterNot { it.optBoolean("draft") }.map { release ->
                 val body = if (release.isNull("body")) "" else release.optString("body")
@@ -315,7 +300,8 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
                     ?: release.optString("tag_name").removePrefix("v")
                 ReleaseNotes(releaseVersionCode(body), name, body, release.optBoolean("prerelease"), release.optString("tag_name"))
             }
-            store.keepNotes(update.packageName, releases, rangeKey(update))
+            val complete = releases.any { it.code == update.toCode }
+            store.keepNotes(update.packageName, releases, rangeKey(update).takeIf { complete })
             return UpdateNotes(withBundled(store.known(update)))
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
         } catch (failure: Exception) {

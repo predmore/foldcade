@@ -74,6 +74,24 @@ class ApkPluginCatalogTest {
         assertNull(parsePluginRelease("""{"assets":[$sourceTarball]}""", source))
     }
 
+    @Test fun oneReleaseListCanResolveBothFoldcadeChannels() {
+        val foldcade = PluginRegistry.foldcade
+        fun entry(tag: String, code: Int, prerelease: Boolean = false, draft: Boolean = false) = """
+            {"tag_name":"$tag","body":"versionCode: $code","prerelease":$prerelease,"draft":$draft,
+             "assets":[{"name":"${foldcade.asset}","size":100,
+                        "browser_download_url":"https://github.com/${foldcade.repository}/releases/download/$tag/${foldcade.asset}"}]}
+        """.trimIndent()
+
+        val releases = "[" + listOf(
+            entry("v3", 30, draft = true),
+            entry("pre-release", 22, prerelease = true),
+            entry("v2", 20),
+            entry("v1", 10),
+        ).joinToString(",") + "]"
+        assertEquals(20L, parseFoldcadeReleaseList(releases, foldcade, includePrereleases = false)?.versionCode)
+        assertEquals(22L, parseFoldcadeReleaseList(releases, foldcade, includePrereleases = true)?.versionCode)
+    }
+
     @Test fun theHintIsOneWholeVersionCodeLine() {
         assertEquals(3262L, releaseVersionCode("versionName: 12.2-foldcade.1\r\nversionCode: 3262\r\n"))
         assertEquals(7L, releaseVersionCode("  versionCode:7  "))
