@@ -261,6 +261,12 @@ val packageLicenses = tasks.register<PackageLicensesTask>("packageLicenses") {
     assetsDir.set(layout.buildDirectory.dir("generated/licenseAssets"))
 }
 
+// Include the corrected player copy for the already published v0.1.21 release.
+val packagePlayerNotes = tasks.register<PackagePlayerNotesTask>("packagePlayerNotes") {
+    source.set(rootProject.layout.projectDirectory.file(".github/release/notes/v0.1.21.md"))
+    assetsDir.set(layout.buildDirectory.dir("generated/playerNotesAssets"))
+}
+
 // Afterglow is the source of the default icon art, including emergency native fallbacks.
 val packageAfterglowTheme = tasks.register<PackageThemeTask>("packageAfterglowTheme") {
     group = "build"
@@ -285,6 +291,7 @@ androidComponents {
         }
         variant.sources.res?.addGeneratedSourceDirectory(packageThemeIcons, PackageThemeIconsTask::resourceDir)
         variant.sources.assets?.addGeneratedSourceDirectory(packageAfterglowTheme, PackageThemeTask::assetsDir)
+        variant.sources.assets?.addGeneratedSourceDirectory(packagePlayerNotes, PackagePlayerNotesTask::assetsDir)
         variant.sources.assets?.addGeneratedSourceDirectory(renderHomeMusic, RenderHomeMusicTask::assetsDir)
         variant.sources.assets?.addGeneratedSourceDirectory(
             packageLicenses,
@@ -347,6 +354,20 @@ abstract class PackageThemeIconsTask : DefaultTask() {
         sourceDir.get().asFile.listFiles().orEmpty().filter { it.extension == "xml" }.forEach {
             it.copyTo(File(destination, it.name), overwrite = true)
         }
+    }
+}
+
+abstract class PackagePlayerNotesTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val source: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val assetsDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        source.get().asFile.copyTo(assetsDir.file("player-notes-v0.1.21.md").get().asFile, overwrite = true)
     }
 }
 

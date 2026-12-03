@@ -10,6 +10,7 @@ import androidx.compose.runtime.snapshotFlow
 import app.foldcade.language.*
 import app.foldcade.net.PublicHttps
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -286,13 +287,25 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
     suspend fun update(packageName: String): ComponentUpdate? = loading.await().update(packageName, label(packageName))
     suspend fun flush() = loading.await().flush()
 
-    suspend fun notes(update: ComponentUpdate): List<ReleaseNotes> {
+    suspend fun notes(update: ComponentUpdate): UpdateNotes {
         val store = loading.await()
-        store.cached(update)?.let { return it }
+        val bundledCode = 403L
+        val bundled = if (update.packageName == app.packageName && update.fromCode < bundledCode && update.toCode >= bundledCode) {
+            try {
+                val body = app.assets.open("player-notes-v0.1.21.md").bufferedReader().use { it.readText() }
+                ReleaseNotes(bundledCode, "0.1.21", body, tag = "v0.1.21")
+            } catch (_: IOException) {
+                null
+            }
+        } else null
+        fun withBundled(notes: List<ReleaseNotes>): List<ReleaseNotes> =
+            notesWithBundledCopy(update, notes, bundled)
+
+        store.cached(update)?.let { return UpdateNotes(withBundled(it)) }
         val catalog = app.apkPluginCatalogs[update.packageName]
-        if (catalog?.verifiedApp?.emulator != null) return store.known(update)
+        if (catalog?.verifiedApp?.emulator != null) return UpdateNotes(store.known(update))
         val source = if (update.packageName == app.packageName) PluginRegistry.foldcade
-            else catalog?.source ?: return emptyList()
+            else catalog?.source ?: return UpdateNotes(emptyList())
         try {
             PublicHttps(setOf("api.github.com")).use { http ->
                 val response = http.get("https://api.github.com/repos/${source.repository}/releases?per_page=30",
@@ -305,12 +318,13 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
                     ReleaseNotes(releaseVersionCode(body), name, body, release.optBoolean("prerelease"), release.optString("tag_name"))
                 }
                 store.keepNotes(update.packageName, releases, rangeKey(update))
-                return store.known(update)
+                return UpdateNotes(withBundled(store.known(update)))
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
         } catch (failure: Exception) {
             // A downloaded release still has its notes when GitHub is offline or its rolling tag moved.
-            return store.known(update).ifEmpty { throw failure }
+            val available = withBundled(store.known(update)).ifEmpty { throw failure }
+            return updateNotesAfterFetchFailure(update, available)
         }
     }
 }

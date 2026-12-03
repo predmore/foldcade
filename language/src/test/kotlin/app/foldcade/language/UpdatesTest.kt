@@ -111,8 +111,11 @@ class UpdatesTest {
         assertFalse(foldcade.contains("versionCode:"))
         assertFalse(foldcade.contains("commit:"))
         assertFalse(foldcade.contains("The release asset is"))
+        assertFalse(foldcade.contains("hardware checklist"))
         assertTrue(noticeBlocks(foldcade).any { it.heading && it.text == "Thor" })
-        assertTrue(foldcade.contains("(#416)"))
+        assertFalse(foldcade.contains("(#416)"))
+        assertFalse(foldcade.contains("The major version stays 0."))
+        assertFalse(foldcade.contains("Since 0.1.15."))
         val moonlight = cleanReleaseNotes(fixture("moonlight"))
         assertTrue(moonlight.contains("• Play the stream at the top screen's volume"))
         assertFalse(moonlight.contains(" by @"))
@@ -122,6 +125,90 @@ class UpdatesTest {
         assertEquals("Foldcade Thor 0.1.0", cleanReleaseNotes(fixture("thor")))
         assertEquals("• A change\n\nSee the guide", cleanReleaseNotes("versionName: 1\nversionCode: 1\ncommit: a\n\n- A change\n\nSee [the guide](https://example.com)\nAsset name: foldcade.apk"))
         assertEquals("", cleanReleaseNotes("versionCode: 1\n\nAsset name: foldcade.apk"))
+    }
+
+    @Test fun publishedNotesKeepPlayerCopyAndDropGithubReferences() {
+        val body = """
+            ### Emulators
+
+            - New releases wait 2 days before you can install them through Foldcade. (#462)
+            - Use `Open with` for an installed app (#463, #464).
+            - Read [the guide](https://github.com/example/project/wiki).
+            - A save fix. https://github.com/example/project/issues/43
+            - <https://github.com/example/project/issues/99>
+        """.trimIndent()
+        val expected = """
+            ### Emulators
+
+            • New releases wait 2 days before you can install them through Foldcade.
+            • Use Open with for an installed app.
+            • Read the guide.
+            • A save fix.
+        """.trimIndent()
+        assertEquals(expected, cleanReleaseNotes(body))
+    }
+
+    @Test fun notesOmitInternalSectionsAndKeepOnlyTheNewestKnownIssues() {
+        val update = ComponentUpdate("app.foldcade", "Foldcade", 1, "one", 3, "three", 0)
+        val newest = ReleaseNotes(3, "three", """
+            ### Internal QA ###
+            - A private checklist
+            #### Nested QA
+            - Another private detail
+            ### Known issues
+            - The Thor hardware checklist is open. A green emulator run is not a Thor pass.
+            - Reads exported `.steam`, `.epic`, `.gog`, `.amazon`, and `.pcgame` files.
+        """.trimIndent())
+        val older = ReleaseNotes(2, "two", """
+            ### Known Issues
+            - An older issue
+            #### Details
+            - More older details
+            ### Fixes
+            - An earlier fix
+        """.trimIndent())
+        val rendered = updateNotesText(update, listOf(newest, older))
+        assertEquals(1, Regex("### Known issues", RegexOption.IGNORE_CASE).findAll(rendered).count())
+        assertTrue(rendered.contains("Reads exported Steam, Epic, GOG, Amazon, and PC game shortcut files."))
+        assertTrue(rendered.contains("An earlier fix"))
+        listOf("Internal QA", "private", "hardware checklist", "older issue", "older details").forEach {
+            assertFalse(rendered.contains(it))
+        }
+    }
+
+    @Test fun rollingReleaseKeepsKnownIssuesFromTheNewestStableRelease() {
+        val update = ComponentUpdate("app.foldcade", "Foldcade", 1, "one", 4, "four", 0)
+        val notes = listOf(
+            ReleaseNotes(4, "four", "A rolling change", prerelease = true),
+            ReleaseNotes(3, "three", "### Known issues\n- A current issue"),
+            ReleaseNotes(2, "two", "### Known issues\n- An older issue"),
+        )
+        val text = updateNotesText(update, notes)
+        assertTrue(text.contains("A rolling change"))
+        assertTrue(text.contains("A current issue"))
+        assertFalse(text.contains("An older issue"))
+    }
+
+    @Test fun bundledReleaseBodyOverridesPublishedAndRollingCopiesWithTheSameCode() {
+        val update = ComponentUpdate("app.foldcade", "Foldcade", 402L, "0.1.20", 403L, "0.1.21", 0L)
+        val bundled = ReleaseNotes(403L, "0.1.21", "New releases wait 2 days.", tag = "v0.1.21")
+        val published = bundled.copy(body = "New releases wait 48 hours.")
+        val rolling = published.copy(body = "Rolling changes", prerelease = true, tag = "pre-release")
+        val remote = listOf(rolling, published)
+
+        assertEquals(listOf("New releases wait 2 days."), notesWithBundledCopy(update, remote, bundled).map { it.body })
+        assertEquals(listOf("New releases wait 48 hours."), notesWithBundledCopy(update, remote, null).map { it.body })
+    }
+
+    @Test fun partialNotesAfterFetchFailureCarryTheWarningAndCachedCopy() {
+        val update = ComponentUpdate("app.foldcade", "Foldcade", 1, "one", 3, "three", 0)
+        val cached = listOf(ReleaseNotes(2, "two", "An older fix"))
+        val partial = updateNotesAfterFetchFailure(update, cached)
+        assertTrue(partial.latestUnavailable)
+        val text = updateNotesText(update, partial.releases, partial.latestUnavailable)
+        assertTrue(text.contains(UpdateCopy.latestUnavailable))
+        assertTrue(text.contains("An older fix"))
+        assertFalse(updateNotesAfterFetchFailure(update, cached + ReleaseNotes(3, "three", "A new fix")).latestUnavailable)
     }
 
     @Test fun notesCoverOnlyTheUpgradeRangeNewestFirstAndRollingOnlyAtTheInstalledCode() {
