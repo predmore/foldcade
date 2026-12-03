@@ -298,37 +298,3 @@ fun toggleRecompAutoUpdate(packageName: String, model: PickerModel): Pair<Picker
     return model.copy(pluginCatalogs = model.pluginCatalogs + (packageName to catalog.copy(autoUpdate = on))) to
         Effect.SetRecompAutoUpdate(packageName, on)
 }
-
-/** Ports to a line on Settings › Recomps' grid, while the ports have a screen of their own. */
-const val RECOMP_GRID_COLUMNS = 2
-
-/**
- * Settings › Recomps once its ports are entered. With both screens Foldcade's, the page then
- * splits: the focused port's showcase where Settings was, the ports and their controls on the
- * other screen. On the categories it is Settings as ever.
- */
-fun recompPageEntered(page: SettingsPage, model: PickerModel): Boolean =
-    page.onRows && settingsCategories(model).getOrNull(page.category) == SettingsCategory.Recomps
-
-/**
- * The D-pad on the ports' grid, [RECOMP_GRID_COLUMNS] to a line. It stops at the grid's edges,
- * since Settings' categories aren't beside it; B goes back to them. Null for any other key.
- */
-fun recompGridStep(count: Int, index: Int, meaning: Meaning): Int? {
-    if (count <= 0) return null
-    val columns = RECOMP_GRID_COLUMNS
-    val at = index.coerceIn(0, count - 1)
-    val column = at % columns
-    return when (meaning) {
-        Meaning.MoveLeft -> if (column > 0) at - 1 else at
-        Meaning.MoveRight -> if (column < columns - 1 && at + 1 < count) at + 1 else at
-        Meaning.MoveUp -> if (at >= columns) at - columns else at
-        Meaning.MoveDown -> when {
-            at + columns < count -> at + columns
-            // A short last line: down from over its gap lands on its last port.
-            at / columns < (count - 1) / columns -> count - 1
-            else -> at
-        }
-        else -> null
-    }
-}

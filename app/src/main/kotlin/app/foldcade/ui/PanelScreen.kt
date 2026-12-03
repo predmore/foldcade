@@ -694,48 +694,22 @@ private fun PanelBody(
         // The other screen is still Foldcade, so it is never dimmed. Its keys still drive the page.
         // Play activity and Settings name their keys here, for the row in focus; a connect form shows its own.
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = beside.progress.value }) {
-            // Settings › Recomps, entered, splits: its ports and their controls take this screen. Settings
-            // closing from there leaves them as they were while this fades, as the showcase does.
-            val lastRecomps = remember { arrayOfNulls<app.foldcade.language.SettingsPage>(1) }
-            if (model.settings != null || !subject.settings) {
-                lastRecomps[0] = model.settings?.takeIf { subject.settings && it.screen != screen && app.shell.recompSplit(it) }
-            }
-            SlideSwap(
-                target = lastRecomps[0],
-                scale = scale,
-                distance = 28.dp,
-                vertical = true,
-                direction = { _, to -> if (to != null) 1 else -1 },
-                key = { it != null },
-            ) { recomps ->
-                if (recomps != null) RecompPorts(app, recomps, scale, activity::dispatch)
-                else CommandCenterScreen(app, subject, hints = !subject.settings || subject.hints != null || (model.settings != null && !model.connectOpen)) {
-                    when {
-                        model.connectOpen -> app.shell.closeConnect(returnToPage = false)
-                        subject.settings -> {
-                            app.settingsPageActivity?.finish()
-                            app.shell.closeSettings()
-                        }
-                        app.shell.model.gameAbout != null -> app.shell.closeGameAbout()
-                        else -> app.shell.closePlayActivity()
+            CommandCenterScreen(app, subject, hints = !subject.settings || subject.hints != null || (model.settings != null && !model.connectOpen)) {
+                when {
+                    model.connectOpen -> app.shell.closeConnect(returnToPage = false)
+                    subject.settings -> {
+                        app.settingsPageActivity?.finish()
+                        app.shell.closeSettings()
                     }
+                    app.shell.model.gameAbout != null -> app.shell.closeGameAbout()
+                    else -> app.shell.closePlayActivity()
                 }
             }
         }
     }
     settings.shown?.let { shown ->
         Box(Modifier.fillMaxSize().rise { settings.progress.value }.background(foldTheme().background.copy(alpha = 1f))) {
-            // Settings › Recomps, entered with both screens Foldcade's, shows the focused port here instead.
-            SlideSwap(
-                target = app.shell.recompSplit(shown),
-                scale = scale,
-                distance = 28.dp,
-                vertical = true,
-                direction = { _, split -> if (split) 1 else -1 },
-            ) { split ->
-                if (split) RecompShowcase(app, screen, shown, scale, activity::dispatch)
-                else SettingsScreen(app, screen, shown, scale, activity::dispatch)
-            }
+            SettingsScreen(app, screen, shown, scale, activity::dispatch)
         }
     }
     played.shown?.let { shown ->
@@ -1160,7 +1134,13 @@ private fun CommandCenterScreen(
         if (hints) {
             val inset = maxWidth * design.metrics.insetFraction
             Box(Modifier.fillMaxSize().padding(inset), contentAlignment = Alignment.BottomCenter) {
-                GridHints(app, page = (subject as? CenterSubject.Page)?.hints)
+                val page = subject as? CenterSubject.Page
+                val model = app.shell.model
+                if (page?.settings == true && page.hints == null && model.settings != null) {
+                    SettingsCompanionHints(model)
+                } else {
+                    GridHints(app, page = page?.hints)
+                }
             }
         }
     }
@@ -3749,11 +3729,37 @@ internal fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: Li
     }
 }
 
+/** Settings always reserves the action and exit slots, including while a dialog covers the page. */
+@Composable
+private fun SettingsCompanionHints(model: app.foldcade.language.PickerModel) {
+    val theme = foldTheme()
+    val style = text(theme.muted, theme.style.type.hint, theme).copy(fontFeatureSettings = "tnum")
+    val density = LocalDensity.current
+    val em = with(density) { style.fontSize.toDp() }
+    val glyph = 24.dp * theme.style.metrics.glyphScale
+    val line = rememberTextMeasurer().measure("Ag", style, maxLines = 1).size.height
+    val height = maxOf(glyph, with(density) { line.toDp() })
+    val hints = if (model.dialog == null) settingsHints(model) else emptyList()
+    Row(
+        Modifier.fillMaxWidth().height(height),
+        horizontalArrangement = Arrangement.spacedBy(px(16f), Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(glyph + px(8f) + em * 9f)) {
+            if (hints.size > 1) HintWord(model, hints.first(), style)
+        }
+        Box(Modifier.width(glyph + px(8f) + em * 3f)) {
+            hints.lastOrNull()?.let { HintWord(model, it, style) }
+        }
+    }
+}
+
 /** One small glyph and a word. The glyph fills while that key is held. */
 @Composable
 internal fun HintWord(
     model: app.foldcade.language.PickerModel,
     hint: HintKey,
+    style: TextStyle = text(foldTheme().muted, foldTheme().style.type.hint, foldTheme()),
 ) {
     val glyph = promptGlyph(hint.key)
     val held = hint.key in model.held
@@ -3761,9 +3767,11 @@ internal fun HintWord(
         horizontalArrangement = Arrangement.spacedBy(px(8f)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PromptImage(if (held) "${glyph}_filled" else glyph, 24.dp)
-        // One line: a hint that can't fit moves whole to the next line, as a dialog's buttons do.
-        if (hint.label.isNotEmpty()) BasicText(text = hint.label, style = text(foldTheme().muted, LocalFoldTheme.current.theme.style.type.hint, foldTheme()), maxLines = 1, softWrap = false)
+        // Keep the cap's footprint when a theme is still loading an icon or omits a variant.
+        Box(Modifier.size(24.dp * foldTheme().style.metrics.glyphScale), contentAlignment = Alignment.Center) {
+            PromptImage(if (held) "${glyph}_filled" else glyph, 24.dp)
+        }
+        if (hint.label.isNotEmpty()) BasicText(hint.label, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
     }
 }
 

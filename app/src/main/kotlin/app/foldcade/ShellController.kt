@@ -1560,7 +1560,7 @@ class ShellController(
         val before = model
         if (model.libraryGrid && model.panel == null && meaning == Meaning.Options) librarySavesMenuGame = libraryEntry(model)?.game
         val current = if (model.libraryGrid) model else withShelf(model)
-        val (next, effect) = reduce(current, meaning, screen, repeatCount, split = pageSplits(current.settings))
+        val (next, effect) = reduce(current, meaning, screen, repeatCount)
         if (current.dialog?.kind == DialogKind.BackupDone && effect is Effect.DialogChoice && effect.button == app.foldcade.language.DialogButton.Library) {
             heldActions.capture(meaning.ordinal)
         }
@@ -3137,21 +3137,6 @@ class ShellController(
     internal fun setUpdateBuild(packageName: String, eligible: Boolean) {
         model = model.copy(appPackage = packageName, selfUpdates = eligible)
     }
-
-    /**
-     * Both screens are Foldcade's, with [page] on one, so a page that splits may: Settings ›
-     * Recomps, once entered, puts its showcase on [page]'s screen and its ports on the other.
-     * With one screen, or a game on either, every page keeps to one screen.
-     */
-    internal fun pageSplits(page: app.foldcade.language.SettingsPage?): Boolean {
-        page ?: return false
-        val session = store.session
-        return session.bothScreensFree() && session.draws(page.screen.panel()) && session.draws(page.screen.other().panel())
-    }
-
-    /** Settings › Recomps is split over both screens now: its ports entered, and both screens Foldcade's. */
-    internal fun recompSplit(page: app.foldcade.language.SettingsPage? = model.settings): Boolean =
-        page != null && app.foldcade.language.recompPageEntered(page, model) && pageSplits(page)
 
     /** The recomp catalog's ports, for Settings › Recomps. Their release states arrive by [setPluginCatalog]. */
     internal fun setRecomps(recomps: List<app.foldcade.language.RecompSetting>) {

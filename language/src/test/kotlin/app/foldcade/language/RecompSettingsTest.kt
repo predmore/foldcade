@@ -128,67 +128,36 @@ class RecompSettingsTest {
         assertEquals("Install Perfect Dark?", InstallAskCopy.title(m.installAsk()!!))
     }
 
-    private val four = listOf(
-        RecompSetting("a", "A", "port.a", "n64", saves = ""), RecompSetting("b", "B", "port.b", "n64", saves = ""),
-        RecompSetting("c", "C", "port.c", "n64", saves = ""), RecompSetting("d", "D", "port.d", "n64", saves = ""),
-    )
+    @Test fun recompsKeepsTheSettingsScreenAndRestoresFocusFromThePort() {
+        for (screen in HostScreen.entries) {
+            val start = model().openSettings(screen, SettingsCategory.Recomps)
+            val entered = reduce(start, Meaning.Activate, screen.other()).first
+            val selected = reduce(entered, Meaning.MoveDown, screen.other()).first
+            val port = reduce(selected, Meaning.Activate, screen.other()).first
+            assertEquals(screen, port.settings!!.screen)
+            assertEquals(SettingsInner.Recomp(zelda.packageName), port.settings!!.inner)
 
-    /** Settings › Recomps entered, on the port at [row]. */
-    private fun ports(row: Int = 0): PickerModel {
-        val m = PickerModel(count = 4, rowsPerPage = 1, recomps = four)
-        return m.copy(settings = SettingsPage(HostScreen.Top, settingsCategories(m).indexOf(SettingsCategory.Recomps), row, onRows = true))
-    }
-
-    @Test fun theGridStepsTwoToALineAndStopsAtItsEdges() {
-        assertEquals(1, recompGridStep(8, 0, Meaning.MoveRight))
-        assertEquals(1, recompGridStep(8, 1, Meaning.MoveRight))
-        assertEquals(2, recompGridStep(8, 0, Meaning.MoveDown))
-        assertEquals(0, recompGridStep(8, 0, Meaning.MoveLeft))
-        assertEquals(0, recompGridStep(8, 0, Meaning.MoveUp))
-        assertEquals(7, recompGridStep(8, 7, Meaning.MoveDown))
-        // A short last line: down from over its gap lands on its last port.
-        assertEquals(2, recompGridStep(3, 1, Meaning.MoveDown))
-        assertNull(recompGridStep(8, 0, Meaning.Activate))
-    }
-
-    @Test fun splitThePortsAreAGridWithOneScreenTheyStayAList() {
-        assertTrue(recompPageEntered(ports().settings!!, ports()))
-        assertEquals(1, reduce(ports(), Meaning.MoveRight, split = true).first.settings!!.row)
-        assertEquals(2, reduce(ports(), Meaning.MoveDown, split = true).first.settings!!.row)
-        // Left at the grid's edge stays on the ports: the categories aren't beside them. B goes back to them.
-        assertTrue(reduce(ports(), Meaning.MoveLeft, split = true).first.settings!!.onRows)
-        assertFalse(reduce(ports(), Meaning.Back, split = true).first.settings!!.onRows)
-        // One screen: the list Settings always had.
-        assertEquals(1, reduce(ports(), Meaning.MoveDown).first.settings!!.row)
-        assertFalse(reduce(ports(), Meaning.MoveLeft).first.settings!!.onRows)
-        // A on a card opens its rows either way.
-        assertEquals(SettingsInner.Recomp("port.c"), reduce(ports(2), Meaning.Activate, split = true).first.settings!!.inner)
-    }
-
-    @Test fun splitL1OpensItsIslandOverThePageAndClosingItReturnsThere() {
-        val start = ports(3)
-        val (open, _) = reduce(start, Meaning.LeftPanel, HostScreen.Bottom, split = true)
-        assertEquals(Side.Left, open.panel!!.side)
-        // Over the showcase, on the page's screen, whatever screen the key came from.
-        assertEquals(HostScreen.Top, open.panel!!.screen)
-        assertEquals(start.settings, open.settings)
-        // The island takes the D-pad; the page keeps its place under it.
-        val moved = reduce(open, Meaning.MoveDown, split = true).first
-        assertEquals(1, moved.panel!!.index)
-        assertEquals(start.settings, moved.settings)
-        for (close in listOf(Meaning.Back, Meaning.LeftPanel)) {
-            val back = reduce(open, close, split = true).first
-            assertNull(back.panel)
-            assertEquals(start.settings, back.settings)
+            val back = reduce(port, Meaning.Back, screen.other()).first
+            assertEquals(selected.settings, back.settings)
+            assertEquals(start.settings, reduce(entered, Meaning.MoveLeft, screen.other()).first.settings)
+            for (shoulder in listOf(Meaning.LeftPanel, Meaning.RightPanel)) {
+                val closed = reduce(port, shoulder, screen.other()).first
+                assertNull(closed.settings)
+                assertNull(closed.panel)
+                assertEquals(start.focus, closed.focus)
+            }
         }
-        // A row that goes elsewhere leaves Settings too, as it leaves the grid.
-        val played = reduce(open.copy(panel = open.panel!!.copy(index = leftRows().indexOf(Row.PlayActivity))), Meaning.Activate, split = true).first
-        assertNull(played.settings)
-        assertNotNull(played.playActivity)
-        // With one screen, L1 closes Settings, as it always has.
-        assertNull(reduce(start, Meaning.LeftPanel).first.settings)
-        // On the categories, Recomps is Settings as ever, split or not.
-        val categories = start.copy(settings = start.settings!!.copy(onRows = false))
-        assertNull(reduce(categories, Meaning.LeftPanel, split = true).first.settings)
+    }
+
+    @Test fun warningsOpenOverSettingsEvenWhenInputComesFromTheCompanion() {
+        val mismatched = verified.copy(installedSignerMatches = false)
+        val m = model(dark.packageName to mismatched)
+        for (screen in HostScreen.entries) {
+            val start = m.onSetting(release).let { it.copy(settings = it.settings!!.copy(screen = screen)) }
+            val warned = reduce(start, Meaning.Activate, screen.other()).first
+            assertEquals(DialogKind.RecompKey, warned.dialog!!.kind)
+            assertEquals(screen, warned.dialog!!.screen)
+            assertEquals(start.settings, reduce(warned, Meaning.Back, screen.other()).first.settings)
+        }
     }
 }
