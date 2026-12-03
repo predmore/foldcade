@@ -731,7 +731,9 @@ internal class ApkPluginCatalog(
             installedVersion = info?.let { it.versionName ?: it.longVersionCode.toString() },
             installedSignerMatches = signerMatches,
             releaseSignerMatches = releaseSignerMatches,
-            holdUntilMillis = latest?.holdUntil(),
+            // Keep the previous deadline while Checking owns the row, even if it just elapsed.
+            holdUntilMillis = if (status == PluginCatalogStatus.Checking) state.holdUntilMillis.takeIf { state.held }
+                else latest?.holdUntil(),
             autoUpdate = verifiedApp != null && autoUpdateEnabled(),
             releaseVersionKnown = verifiedApp == null || latest?.versionCode != null || verifiedApp.sameCodeRelease,
         )

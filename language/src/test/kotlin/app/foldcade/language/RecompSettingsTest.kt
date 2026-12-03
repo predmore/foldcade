@@ -110,6 +110,18 @@ class RecompSettingsTest {
         assertEquals(RowText("Check for updates", "Up to date"), rowText(release, current))
     }
 
+    @Test fun aHeldReleaseKeepsItsCaptionWhileChecking() {
+        val held = verified.copy(status = PluginCatalogStatus.UpdateAvailable, holdUntilMillis = 1L)
+        val before = model(dark.packageName to held)
+        val checking = held.copy(status = PluginCatalogStatus.Checking)
+        val during = model(dark.packageName to checking)
+        assertEquals(RowText("Check for updates", "Ready now"), rowText(release, before))
+        assertEquals(RowText("Check for updates", "Checking…"), rowText(release, during))
+        assertTrue(checking.showReleaseHold)
+        assertEquals(settingsRowCaption(release, before), settingsRowCaption(release, during))
+        assertEquals(Effect.CheckPluginRelease(dark.packageName), reduce(before.onSetting(release), Meaning.Activate).second)
+    }
+
     @Test fun aBlockedDownloadIsToldApartFromTheVerifiedApp() {
         val blocked = verified.copy(status = PluginCatalogStatus.Failed, latest = "2.0.1", releaseSignerMatches = false)
         val m = model(dark.packageName to blocked)

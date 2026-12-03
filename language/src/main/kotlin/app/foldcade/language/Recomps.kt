@@ -61,6 +61,10 @@ val PluginCatalogSetting.downloadBlocked: Boolean get() = releaseSignerMatches =
 val PluginCatalogSetting.held: Boolean get() = holdUntilMillis != null && !busy && !arriving &&
     status in setOf(PluginCatalogStatus.Ready, PluginCatalogStatus.UpdateAvailable, PluginCatalogStatus.NotPublished, PluginCatalogStatus.Unchecked)
 
+/** Keep the held release presentation while a check refreshes its answer. */
+val PluginCatalogSetting.showReleaseHold: Boolean get() =
+    held || status == PluginCatalogStatus.Checking && holdUntilMillis != null
+
 /** A on the release row takes the release: the key matches, nothing holds it, and nothing is under way. */
 val PluginCatalogSetting.recompCanInstall: Boolean get() = canInstall && !differentKey && !held && !downloadBlocked
 
@@ -68,21 +72,21 @@ val PluginCatalogSetting.recompCanInstall: Boolean get() = canInstall && !differ
 fun recompReadyDay(millis: Long, style: DateStyle = DateStyle(), zone: ZoneId = ZoneId.systemDefault()): String =
     style.monthDay(Instant.ofEpochMilli(millis).atZone(zone))
 
-/** Holds ending in the next 24 hours include the local time and distinguish tomorrow. */
+/** A hold ending within two days includes the local time. An elapsed hold has no deadline to show. */
 internal fun releaseHoldTime(
     millis: Long,
     style: DateStyle,
-    showToday: Boolean,
     now: Instant = Instant.now(),
     zone: ZoneId = ZoneId.systemDefault(),
-): String {
+): String? {
     val end = Instant.ofEpochMilli(millis)
+    if (end <= now) return null
     val localEnd = end.atZone(zone)
-    if (end <= now || end > now.plus(Duration.ofDays(1))) return style.monthDay(localEnd)
+    if (end > now.plus(Duration.ofDays(2))) return style.monthDay(localEnd)
     val time = style.time(localEnd)
     val today = now.atZone(zone).toLocalDate()
     return when (localEnd.toLocalDate()) {
-        today -> if (showToday) "today $time" else time
+        today -> time
         today.plusDays(1) -> "tomorrow $time"
         else -> "${style.monthDay(localEnd)} $time"
     }
@@ -114,7 +118,7 @@ object RecompCopy {
     }
 
     /** A held release's value: when it will be offered. */
-    fun ready(day: String) = "Ready $day"
+    fun ready(time: String?) = "Ready ${time ?: "now"}"
 
     /** Under the release row while a release waits out its first two days. */
     fun holdCaption(version: String?, day: String): String =
@@ -172,7 +176,7 @@ fun recompAction(catalog: PluginCatalogSetting, style: DateStyle = DateStyle()):
     val check = if (catalog.recompInstalled) ApkPluginCopy.check else ApkPluginCopy.checkAgain
     return when {
         catalog.differentKey -> PluginAction(RecompCopy.replace, RecompCopy.updateBlocked, attention = true)
-        catalog.held -> PluginAction(check, RecompCopy.ready(releaseHoldTime(catalog.holdUntilMillis!!, style, showToday = true)))
+        catalog.held -> PluginAction(check, RecompCopy.ready(releaseHoldTime(catalog.holdUntilMillis!!, style)))
         catalog.downloadBlocked && !catalog.busy -> PluginAction(ApkPluginCopy.checkAgain, RecompCopy.downloadBlocked, attention = true)
         // Not yet asked: a port isn't offered before its release is read, so A checks first.
         catalog.status == PluginCatalogStatus.Unchecked -> PluginAction(check, null)
@@ -186,7 +190,7 @@ fun recompAction(catalog: PluginCatalogSetting, style: DateStyle = DateStyle()):
 fun recompActionCaption(catalog: PluginCatalogSetting, setting: RecompSetting?): String? = when {
     catalog.differentKey -> RecompCopy.differentKeyCaption
     catalog.status == PluginCatalogStatus.Unavailable -> "Couldn’t reach the project’s releases. Try again later."
-    catalog.held -> RecompCopy.holdCaption(catalog.latest, recompReadyDay(catalog.holdUntilMillis!!))
+    catalog.showReleaseHold -> RecompCopy.holdCaption(catalog.latest, recompReadyDay(catalog.holdUntilMillis!!))
     catalog.downloadBlocked && !catalog.busy -> RecompCopy.downloadBlockedCaption(setting?.title ?: "the port")
     else -> ApkPluginCopy.actionCaption(catalog)
 }

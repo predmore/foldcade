@@ -90,13 +90,25 @@ class EmulatorAppSettingsTest {
     }
 
     @Test fun aHeldReleaseSaysHeldUntilAndOffersOnlyACheck() {
-        val until = java.time.ZonedDateTime.of(2026, 12, 5, 12, 0, 0, 0, java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val until = System.currentTimeMillis() + 60_000
         val m = model(azahar.packageName to verified.copy(status = PluginCatalogStatus.UpdateAvailable, latest = "2126.0", holdUntilMillis = until))
         val text = rowText(release, m)
         assertEquals("Check for updates", text.label)
         assertTrue(text.value!!.startsWith("Held until "))
         val (_, effect) = reduce(m.onSetting(release), Meaning.Activate)
         assertEquals(Effect.CheckPluginRelease(azahar.packageName), effect)
+    }
+
+    @Test fun aHeldReleaseKeepsItsCaptionWhileChecking() {
+        val held = verified.copy(status = PluginCatalogStatus.UpdateAvailable, holdUntilMillis = 1L)
+        val before = model(azahar.packageName to held)
+        val checking = held.copy(status = PluginCatalogStatus.Checking)
+        val during = model(azahar.packageName to checking)
+        assertEquals(RowText("Check for updates", "Ready now"), rowText(release, before))
+        assertEquals(RowText("Check for updates", "Checking…"), rowText(release, during))
+        assertTrue(checking.showReleaseHold)
+        assertEquals(settingsRowCaption(release, before), settingsRowCaption(release, during))
+        assertEquals(Effect.CheckPluginRelease(azahar.packageName), reduce(before.onSetting(release), Meaning.Activate).second)
     }
 
     @Test fun aCopyFromAnotherSourceWarnsBeforeAndroidUninstallsIt() {

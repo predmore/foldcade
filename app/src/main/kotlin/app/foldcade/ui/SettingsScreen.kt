@@ -89,7 +89,7 @@ import app.foldcade.language.emulatorInstalled
 import app.foldcade.language.emulatorRelease
 import app.foldcade.language.differentKey
 import app.foldcade.language.downloadBlocked
-import app.foldcade.language.held
+import app.foldcade.language.showReleaseHold
 import app.foldcade.language.PromptKey
 import app.foldcade.language.Row
 import app.foldcade.language.SettingsCategory
@@ -1051,7 +1051,7 @@ private fun recompMark(platform: String?): String = when (platform?.lowercase())
 /** A port's release row: replacing a copy signed with another key wears the shield, as a permission does. */
 private fun recompReleaseIcon(catalog: app.foldcade.language.PluginCatalogSetting): Int = when {
     catalog.differentKey || catalog.downloadBlocked && !catalog.busy -> R.drawable.symbol_shield
-    catalog.held -> R.drawable.symbol_hourglass
+    catalog.showReleaseHold -> R.drawable.symbol_hourglass
     catalog.recompCanInstall && catalog.status != app.foldcade.language.PluginCatalogStatus.Unchecked -> R.drawable.symbol_cloud
     else -> releaseIcon(catalog)
 }
