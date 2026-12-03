@@ -1,35 +1,17 @@
 # Android games and apps
 
-Foldcade automatically finds installed apps with launcher icons. Games start in **Android Games**, other apps in **Apps**, and recognized emulators and streaming apps in **Emulators**.
+Foldcade finds installed apps that have a launcher icon. Look in **Android Games** for games, **Apps** for other apps, and **Emulators** for recognized emulators and streaming apps.
 
-## Add a game
+1. Install the game or app and return to Foldcade.
+2. Find it in its folder, or press **Select** to search for it.
+3. Press **A** to open it. Press **X** to use the other screen when the app supports it.
 
-1. Install the game and return to Foldcade.
-2. Find it in **Android Games**, **Apps**, or **All**. The L1 drawer also opens the Games and Apps lists.
-3. Press **A** to open it on the top screen or **X** on the bottom.
+If a game is in **Apps**, choose **Y › Move to Android Games**. For an app in **Android Games**, choose **Y › Move to Apps**. Use **Y › Hide** to clear the tile from Home and **L1 › Edit home › Hidden** to restore it.
 
-Android decides whether an app is a game. Use **Y › Move to Android Games/Apps** from its Home folder or L1 shelf to change its classification.
-
-Empty default folders are hidden. If Android Games is absent, check Apps and All.
-
-## Arrange your apps
-
-Press **Y** to move tiles, add them to collections, or **Hide** them. Hidden tiles stay in All; **Show** in **L1 › Edit home › Hidden** restores their former slots, pins, and collections without reinstalling the app. The Android shelves share this hidden state.
-
-Check [New games on Home](README.md#a-game-is-in-all-but-missing-from-home) if new apps appear only in All.
-
-An emulator's tile opens the app. Add its games through [local folders](local-games.md), [RomM](romm.md), or the relevant [source guide](README.md).
+Each Android app handles its own saves. For games in an emulator, add the actual game files through [local folders](local-games.md) or [RomM](romm.md).
 
 ## PlayStation streaming with PXPlay
 
-PXPlay (PS Play, `psplay.grill.com`) streams your PS5 or PS4. It opens on the top screen and takes both screens: while it streams, its DualSense touchpad and buttons are on the bottom screen, and Foldcade leaves that screen alone instead of dimming it. Press **A** to play it. To change what goes there, open PXPlay's settings and set **Content on external display** to **Gamepad overlay** or **Stream view**.
+PXPlay can stream a PS4 or PS5. Open its tile with **A**. For the Thor’s second screen, open **Content on external display** in PXPlay and choose **Gamepad overlay** or **Stream view**. To start a stream when the app opens, turn on **Auto-connect on app launch** in the console’s settings in PXPlay.
 
-PXPlay has no links into a console or a game, so its tile opens PXPlay's console list. To go straight into a stream, turn on **Auto-connect on app launch** in your console's settings in PXPlay.
-
-## Updates and saves
-
-The list updates at startup, when you return, and when apps are installed, removed, or changed. Apps without launcher icons do not become tiles.
-
-Each app handles its own saves and cloud sync; Foldcade does not back up Android saves to RomM.
-
-[All integration guides](README.md)
+[All game guides](README.md)

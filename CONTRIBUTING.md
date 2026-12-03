@@ -6,13 +6,7 @@ Foldcade's original code, artwork, and music are licensed under [MIT](LICENSE), 
 
 Original contributions are accepted under MIT. Preserve the license and attribution notices for third-party material, including the Nunito font and MuseScore General SoundFont.
 
-- [Building](docs/building.md)
-- [Plugins](docs/plugins.md)
-- [Iconography](docs/iconography.md)
-- [Licensing](docs/licensing.md)
-- [Releases, versioning, and signing](docs/releases.md)
-- [Architecture and CI](docs/architecture.md)
-- [Credits](licenses/CREDITS.md)
+See the [developer guide](docs/developers.md) for builds, architecture, plugins, releases, and credits.
 
 ## Tests
 
@@ -20,7 +14,7 @@ Original contributions are accepted under MIT. Preserve the license and attribut
 ./gradlew testDebugUnitTest
 ```
 
-Pull requests run that task, and `.github/release/check-version-bump.sh`.
+Pull requests check the stable version, run unit tests and Android lint, validate theme icons, and build an unsigned release. The Home music check renders audio when its sources or build settings change. See [Architecture and CI](docs/architecture.md) for the workflows.
 
 ## Versioning
 

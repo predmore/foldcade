@@ -18,7 +18,7 @@ The rolling pre-release keeps its `versionName:`, `versionCode:` and `commit:` h
 
 Add `https://github.com/predmore/foldcade`. Set the APK filter to `^foldcade\.apk$`. Every release file is named `foldcade.apk`.
 
-The badge on the [README](../README.md) does that for you. It adds the GitHub source, sets the APK filter to `^foldcade\.apk$`, and leaves pre-releases off, so it follows stable releases. The README itself only shows the install steps.
+For a direct install and in-app updates, see [Install Foldcade](../README.md#install-foldcade).
 
 ### Stable releases only
 
