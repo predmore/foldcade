@@ -506,6 +506,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     override fun capturingConfirm(): Boolean = foldcade.shell.model.capturingConfirm
 
     override fun onMeaningReleased(meaning: app.foldcade.language.Meaning, canceled: Boolean) {
+        if (meaning == app.foldcade.language.Meaning.MoveUp || meaning == app.foldcade.language.Meaning.MoveDown) {
+            (companionPageInputTarget() as? NoticeScrollActivity)?.releaseNoticeDirection(meaning, canceled)
+        }
         dispatch(foldcade.shell.releaseMeaning(meaning, inputWindow, canceled))
     }
 
@@ -1014,13 +1017,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
-    private var noticeStickTarget: NoticeScrollActivity? = null
-
     override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
         if (event.isFromSource(android.view.InputDevice.SOURCE_JOYSTICK)) {
             val target = companionPageInputTarget() as? NoticeScrollActivity
-            if (noticeStickTarget !== target) noticeStickTarget?.stopNoticeStick()
-            noticeStickTarget = target
             if (target?.dispatchNoticeStick(event) == true) {
                 foldcade.componentUpdates.playerInput()
                 return true
@@ -1200,8 +1199,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         super.onWindowFocusChanged(hasFocus)
         foldcade.shell.inputFocus(inputWindow, hasFocus)
         if (!hasFocus) {
-            noticeStickTarget?.stopNoticeStick()
-            noticeStickTarget = null
+            (companionPageInputTarget() as? NoticeScrollActivity)?.stopNoticeInput()
         }
         if (hasFocus) {
             hideSystemBars()

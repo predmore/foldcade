@@ -8,6 +8,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
+import app.foldcade.language.Meaning
 import app.foldcade.language.PanelKeyActivity
 import app.foldcade.language.Theme
 import app.foldcade.language.leftStickVertical
@@ -39,17 +40,29 @@ abstract class NoticeScrollActivity : PanelKeyActivity() {
         return controllerScroll?.stick(rate) ?: (rate != 0f)
     }
 
-    internal fun stopNoticeStick() {
-        controllerScroll?.stopStick()
+    internal fun releaseNoticeDirection(meaning: Meaning, canceled: Boolean) {
+        when (meaning) {
+            Meaning.MoveUp -> controllerScroll?.release(-1, canceled)
+            Meaning.MoveDown -> controllerScroll?.release(1, canceled)
+            else -> Unit
+        }
+    }
+
+    override fun onMeaningReleased(meaning: Meaning, canceled: Boolean) {
+        releaseNoticeDirection(meaning, canceled)
+    }
+
+    internal fun stopNoticeInput() {
+        controllerScroll?.stop()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) stopNoticeStick()
+        if (!hasFocus) stopNoticeInput()
     }
 
     override fun onStop() {
-        controllerScroll?.stop()
+        stopNoticeInput()
         super.onStop()
     }
 }
@@ -64,20 +77,60 @@ private class NoticeControllerScroll(
     private var stepDirection = 0
     private var stepTarget = 0
 
+    private var heldDirection = 0
+    private var repeatJob: Job? = null
+
     fun step(direction: Int, repeatCount: Int, theme: Theme, scale: Float) {
-        if (stickRate != 0f || scroll.viewportSize == 0) return
-        // Let each held step finish before accepting another OS repeat. A fresh tap
-        // or a change in direction responds immediately.
+        if (stickRate != 0f || scroll.viewportSize <= 1) return
+        if (repeatCount > 0) {
+            repeat(direction)
+            return
+        }
+        stopRepeating()
         val continuing = stepDirection == direction && stepJob?.isActive == true
-        if (repeatCount > 0 && continuing) return
         val start = if (continuing) stepTarget else scroll.value
         val target = (start + direction * noticeScrollStep(scroll.viewportSize)).coerceIn(0, scroll.maxValue)
         stepJob?.cancel()
         stepDirection = direction
         stepTarget = target
         if (target == scroll.value) return
-        val animation = if (repeatCount > 0) theme.motion.readingRepeat(scale) else theme.motion.arrive(120, scale)
-        stepJob = scope.launch { scroll.animateScrollTo(target, animation) }
+        stepJob = scope.launch { scroll.animateScrollTo(target, theme.motion.readingStep(scale)) }
+    }
+
+    private fun repeat(direction: Int) {
+        if (heldDirection == direction && repeatJob?.isActive == true) return
+        if (scroll.isScrollInProgress && stepJob?.isActive != true) return
+        stopRepeating()
+        stepJob?.cancel()
+        heldDirection = direction
+        repeatJob = scope.launch {
+            val step = noticeScrollStep(scroll.viewportSize).toFloat()
+            var remaining = step
+            scrollFrames { seconds ->
+                if (scroll.isScrollInProgress) {
+                    heldDirection != 0
+                } else {
+                    val distance = step * seconds / 0.24f
+                    // Carry the current frame's motion across the step boundary.
+                    if (distance >= remaining && heldDirection == direction) remaining += step
+                    val requested = minOf(remaining, distance)
+                    val consumed = scroll.scrollBy(direction * requested)
+                    remaining -= requested
+                    remaining > 0f && abs(consumed) + 0.01f >= requested
+                }
+            }
+        }
+    }
+
+    fun release(direction: Int, canceled: Boolean) {
+        if (heldDirection != direction) return
+        if (canceled) stopRepeating() else heldDirection = 0
+    }
+
+    private fun stopRepeating() {
+        heldDirection = 0
+        repeatJob?.cancel()
+        repeatJob = null
     }
 
     fun stick(rate: Float): Boolean {
@@ -89,22 +142,20 @@ private class NoticeControllerScroll(
         }
         if (stickJob?.isActive != true) {
             stepJob?.cancel()
+            stopRepeating()
             stickJob = scope.launch {
-                var previousFrame = withFrameNanos { it }
-                while (true) {
-                    val frame = withFrameNanos { it }
-                    val seconds = (frame - previousFrame).coerceAtMost(50_000_000) / 1_000_000_000f
-                    previousFrame = frame
+                scrollFrames { seconds ->
                     if (!scroll.isScrollInProgress) {
                         scroll.scrollBy(stickRate * scroll.viewportSize * seconds)
                     }
+                    true
                 }
             }
         }
         return true
     }
 
-    fun stopStick() {
+    private fun stopStick() {
         stickRate = 0f
         stickJob?.cancel()
         stickJob = null
@@ -112,8 +163,18 @@ private class NoticeControllerScroll(
 
     fun stop() {
         stopStick()
+        stopRepeating()
         stepJob?.cancel()
     }
+}
+
+private suspend fun scrollFrames(onFrame: suspend (seconds: Float) -> Boolean) {
+    var previousFrame = withFrameNanos { it }
+    do {
+        val frame = withFrameNanos { it }
+        val seconds = (frame - previousFrame).coerceAtMost(50_000_000) / 1_000_000_000f
+        previousFrame = frame
+    } while (onFrame(seconds))
 }
 
 internal fun noticeScrollStep(viewport: Int): Int = (viewport * 0.4f).roundToInt()
