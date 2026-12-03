@@ -932,7 +932,11 @@ internal class ApkPluginCatalog(
                         PluginVerification.WrongSigner -> {
                             refuse(latest, VerifiedAppRefusal.Signer)
                             if (verifiedApp?.allowPrereleases == true) {
-                                candidate = fetchRelease(revalidate = false) ?: return@launch
+                                candidate = try {
+                                    fetchRelease(revalidate = false, cacheOnly = true)
+                                } catch (_: GitHubReleaseNotCached) {
+                                    null
+                                } ?: return@launch
                                 continue
                             }
                             return@launch
@@ -1062,7 +1066,7 @@ internal class ApkPluginCatalog(
         val list = verifiedApp != null || source == PluginRegistry.foldcade
         val url = if (list) releaseListApi(source) else latestReleaseApi(source)
         val response = github.githubReleaseResponse(url, maxBytes = if (list) RELEASE_LIST_MAX_BYTES else 1024 * 1024,
-            revalidate = revalidate, cacheOnly = cacheOnly)
+            revalidate = revalidate, followRedirects = !revalidate, cacheOnly = cacheOnly)
         if (response.status == 404) return null
         check(response.status == 200) { "Release unavailable" }
         val json = response.body.decodeToString()

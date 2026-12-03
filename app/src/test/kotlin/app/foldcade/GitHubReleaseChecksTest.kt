@@ -162,10 +162,10 @@ class GitHubReleaseChecksTest {
     }
 
     @Test
-    fun diskCacheRetainsAtMost32ResponsesAndSupportsFullReleaseLists() = runTest {
+    fun diskCacheRetainsAtMost64ResponsesAndSupportsFullReleaseLists() = runTest {
         val directory = temp.newFolder()
         val checks = GitHubReleaseChecks(directory, backgroundScope, { 0L }, { 0L }, wait = {})
-        val smallUrls = (0 until 32).map { "release-$it" }
+        val smallUrls = (0 until 64).map { "release-$it" }
         for (url in smallUrls) checks.get(url) { response(200) }
 
         val body = ByteArray(RELEASE_LIST_MAX_BYTES) { 42 }

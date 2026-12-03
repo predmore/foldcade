@@ -211,7 +211,8 @@ private class GitHubReleaseCache(private val directory: File) {
     companion object {
         private const val VERSION = 1
         private const val RESPONSE_SUFFIX = ".response"
-        private const val MAX_ENTRIES = 32
+        // A full catalog and the registry’s separate notes endpoints fit in one cache.
+        private const val MAX_ENTRIES = 64
     }
 }
 
