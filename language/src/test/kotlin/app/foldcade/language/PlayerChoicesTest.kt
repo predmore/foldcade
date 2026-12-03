@@ -64,7 +64,7 @@ class PlayerChoicesTest {
         val rows = actionRows(tile)
         assertEquals(listOf(Row.ChooseArt, Row.Saves, Row.OpenWith, Row.PlayTime), rows)
         val shown = model.copy(tileActions = tile)
-        assertEquals(RowControl.Choice("Default · Pizza Boy GBA", short = "Pizza Boy GBA"), rowControl(Row.OpenWith, shown))
+        assertEquals(RowControl.Choice("Default · Pizza Boy GBA", short = "Default"), rowControl(Row.OpenWith, shown))
         val panel = SidePanel(Side.Left, HostScreen.Top, PanelLevel.Actions, rows.indexOf(Row.OpenWith), GridFocus(cellIndex = 2))
         val menu = shown.copy(panel = panel)
         assertEquals(Effect.SetGamePlayerChoice("menu-target", first), reduce(menu, Meaning.Activate).second)

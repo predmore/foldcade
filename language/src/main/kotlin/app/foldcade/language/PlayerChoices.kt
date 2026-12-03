@@ -26,11 +26,12 @@ data class PlayerChoiceRow(
         }
     } ?: PlayerChoiceCopy.inherited(system, inherited)
 
-    /**
-     * The emulator alone, for a row too narrow for "Default · X" or "Auto · X": which emulator
-     * plays matters more than that it was inherited. Null when [value] is already just a name.
-     */
-    fun shortValue(): String? = if (selected == null) inherited else null
+    /** Keep Default distinct from an explicit choice when the whole value does not fit. */
+    fun shortValue(): String? = when {
+        selected != null || inherited == null -> null
+        system -> inherited
+        else -> PlayerChoiceCopy.default
+    }
 
     fun step(direction: Int): PlayerChoice? {
         val values = values
