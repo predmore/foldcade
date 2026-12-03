@@ -176,6 +176,19 @@ class UpdatesTest {
         }
     }
 
+    @Test fun rollingReleaseKeepsKnownIssuesFromTheNewestStableRelease() {
+        val update = ComponentUpdate("app.foldcade", "Foldcade", 1, "one", 4, "four", 0)
+        val notes = listOf(
+            ReleaseNotes(4, "four", "A rolling change", prerelease = true),
+            ReleaseNotes(3, "three", "### Known issues\n- A current issue"),
+            ReleaseNotes(2, "two", "### Known issues\n- An older issue"),
+        )
+        val text = updateNotesText(update, notes)
+        assertTrue(text.contains("A rolling change"))
+        assertTrue(text.contains("A current issue"))
+        assertFalse(text.contains("An older issue"))
+    }
+
     @Test fun partialNotesAfterFetchFailureCarryTheWarningAndCachedCopy() {
         val update = ComponentUpdate("app.foldcade", "Foldcade", 1, "one", 3, "three", 0)
         val cached = listOf(ReleaseNotes(2, "two", "An older fix"))

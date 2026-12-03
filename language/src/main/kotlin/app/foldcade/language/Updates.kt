@@ -152,10 +152,12 @@ fun updateNotesText(
     update.updatedFromLine()?.let { appendLine(); appendLine(it) }
     if (latestUnavailable) { appendLine(); appendLine(UpdateCopy.latestUnavailable) }
     if (notes.isEmpty()) { appendLine(); appendLine(UpdateCopy.empty) }
+    // Rolling builds list commits. Keep the newest stable release's player-facing limitations.
+    val knownIssuesIndex = notes.indexOfFirst { !it.prerelease }.coerceAtLeast(0)
     notes.forEachIndexed { index, release ->
         appendLine()
         if (notes.size > 1) appendLine("## ${release.name}")
-        appendLine(cleanReleaseNotes(release.body, includeKnownIssues = index == 0).ifBlank { UpdateCopy.empty })
+        appendLine(cleanReleaseNotes(release.body, includeKnownIssues = index == knownIssuesIndex).ifBlank { UpdateCopy.empty })
     }
 }.trim()
 
