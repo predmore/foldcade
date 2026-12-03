@@ -6,7 +6,7 @@ import org.junit.Test
 class EmulatorAppSettingsTest {
     private val azahar = EmulatorAppSetting("org.azahar_emu.azahar", "Azahar", systems = "Nintendo 3DS", repository = "azahar-emu/azahar")
     private val redream = EmulatorAppSetting("io.recompiled.redream", "Redream",
-        linkOutUrl = "https://play.google.com/store/apps/details?id=io.recompiled.redream")
+        linkOutUrl = "https://play.google.com/store/apps/details?id=io.recompiled.redream", playListingAvailable = true)
     private val duck = EmulatorAppSetting("com.github.stenzek.duckstation", "DuckStation",
         linkOutUrl = "https://downloads.duckstation.org/android-testing/")
     private val page = SettingsInner.EmulatorApp(azahar.packageName)
@@ -140,6 +140,28 @@ class EmulatorAppSettingsTest {
         assertEquals(Effect.OpenEmulatorLink(redream.packageName), effect)
         assertEquals(PluginListing("Redream", "Not installed", "Get it"), pluginListing(inner, m))
         assertTrue(settingsInnerChips(inner, m).isEmpty())
+    }
+
+    @Test fun aPlayListingWithoutTheStoreShowsThePackageAndStaysInSettings() {
+        val app = redream.copy(playListingAvailable = false)
+        val row = Row.EmulatorRelease(app.packageName)
+        val inner = SettingsInner.EmulatorApp(app.packageName)
+        val m = model().copy(emulatorApps = listOf(app)).onSetting(row)
+
+        assertEquals(RowText("Google Play", "Unavailable"), rowText(row, m))
+        assertEquals(RowControl.Value("Unavailable"), rowControl(row, m))
+        assertEquals("Google Play Store is unavailable on this device.", settingsRowCaption(row, m))
+        assertEquals(PluginListing("Redream", "Not installed", null), pluginListing(inner, m))
+        assertEquals(listOf(PageFact("Package", app.packageName, wrap = true)), pluginFacts(inner, m))
+        assertEquals(1, settingsHints(m).size)
+        assertEquals(m to null, reduce(m, Meaning.Activate))
+    }
+
+    @Test fun aProjectPageStillOpensWithoutGooglePlay() {
+        val row = Row.EmulatorRelease(duck.packageName)
+        val m = model().onSetting(row)
+        assertEquals(RowText("Get it", "Project page"), rowText(row, m))
+        assertEquals(Effect.OpenEmulatorLink(duck.packageName), reduce(m, Meaning.Activate).second)
     }
 
     @Test fun aLinkedEmulatorOnThisDeviceSaysWhereItUpdates() {

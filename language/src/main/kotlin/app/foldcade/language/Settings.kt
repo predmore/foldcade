@@ -115,7 +115,7 @@ fun settingsHints(model: PickerModel): List<HintKey> {
         row is Row.RecompRelease -> model.recompRelease(row.packageName).takeUnless { it.busy || it.arriving }
             ?.let { HintKey(confirm, recompAction(it).label) }
         row is Row.EmulatorRelease -> model.emulatorApp(row.packageName)?.let { app ->
-            model.emulatorRelease(row.packageName).takeUnless { !app.linked && (it.busy || it.arriving) }
+            model.emulatorRelease(row.packageName).takeUnless { app.playListingUnavailable || !app.linked && (it.busy || it.arriving) }
                 ?.let { HintKey(confirm, emulatorAction(app, it).label) }
         }
         row.destructive() -> HintKey(confirm, Copy.hold)
@@ -784,7 +784,7 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
         val catalog = model.emulatorRelease(row.packageName)
         val action = emulatorAction(app, catalog)
         action.value?.let { RowControl.Value(it, attention = action.attention, healthy = action.healthy, accent = action.fresh,
-            strong = !app.linked && catalog.busy, opens = app.linked) }
+            strong = !app.linked && catalog.busy, opens = app.linked && !app.playListingUnavailable) }
     } ?: RowControl.None
     is Row.EmulatorAutoUpdate -> RowControl.Toggle(model.emulatorRelease(row.packageName).autoUpdate)
     // Never syncing is no fault to fix here, so it reads plainly; A says where the saves are.

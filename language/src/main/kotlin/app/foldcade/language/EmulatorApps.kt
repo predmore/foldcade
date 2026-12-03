@@ -26,8 +26,11 @@ data class EmulatorAppSetting(
     /** A linked emulator's version here. Unused for an installable one. */
     val installedVersion: String? = null,
     val unavailableReason: String? = null,
+    val playListingAvailable: Boolean = false,
 ) {
     val linked: Boolean get() = linkOutUrl != null
+    val playListingUnavailable: Boolean
+        get() = !playListingAvailable && linkOutUrl?.let(::marketLink) != null
 }
 
 /** The catalog emulator behind [packageName], or null for anything else. */
@@ -105,7 +108,7 @@ fun emulatorStoreName(url: String): String {
 
 /**
  * A Google Play link as the store app opens it, `market://details?id=…`, or null for any other
- * page. The host tries this first and falls back to [url] in the browser.
+ * page.
  */
 fun marketLink(url: String): String? {
     val host = url.substringAfter("://", "").substringBefore('/').lowercase()
@@ -117,6 +120,7 @@ fun marketLink(url: String): String? {
 
 /** The release row: what A does, and the state on its right. */
 fun emulatorAction(app: EmulatorAppSetting, catalog: PluginCatalogSetting): PluginAction {
+    if (app.playListingUnavailable) return PluginAction(EmulatorAppCopy.googlePlay, "Unavailable")
     app.linkOutUrl?.let { url ->
         return PluginAction(EmulatorAppCopy.getIt,
             if (marketLink(url) != null) EmulatorAppCopy.googlePlay else EmulatorAppCopy.projectPage)
@@ -141,6 +145,7 @@ fun emulatorAction(app: EmulatorAppSetting, catalog: PluginCatalogSetting): Plug
 
 /** Under the release row: where a linked one comes from, why A can't take the release, or what stopped it. */
 fun emulatorActionCaption(app: EmulatorAppSetting, catalog: PluginCatalogSetting): String? {
+    if (app.playListingUnavailable) return "Google Play Store is unavailable on this device."
     app.linkOutUrl?.let { return EmulatorAppCopy.linkedCaption(marketLink(it) != null, app.installed) }
     return when {
         catalog.differentKey -> EmulatorAppCopy.otherSourceCaption
@@ -179,7 +184,7 @@ fun emulatorAppListing(packageName: String, model: PickerModel): PluginListing? 
     val waiting = app.systems.ifBlank { EmulatorAppCopy.notInstalled }
     if (app.linked) {
         val line = if (app.installed) app.installedVersion ?: EmulatorAppCopy.installed else waiting
-        return PluginListing(name, line, EmulatorAppCopy.getIt.takeIf { !app.installed })
+        return PluginListing(name, line, EmulatorAppCopy.getIt.takeIf { !app.installed && !app.playListingUnavailable })
     }
     val catalog = model.emulatorRelease(packageName)
     val verified = catalog.recompInstalled && catalog.installedSignerMatches == true
@@ -213,8 +218,8 @@ fun emulatorAppFacts(packageName: String, model: PickerModel): List<PageFact> {
     app.linkOutUrl?.let { url ->
         return listOfNotNull(
             app.installedVersion?.takeIf { app.installed }?.let { PageFact(ApkPluginCopy.version, it) },
-            PageFact(EmulatorAppCopy.getItFrom, emulatorStoreName(url)),
-            PageFact(ApkPluginCopy.packageName, packageName),
+            PageFact(EmulatorAppCopy.getItFrom, emulatorStoreName(url)).takeUnless { app.playListingUnavailable },
+            PageFact(ApkPluginCopy.packageName, packageName, wrap = app.playListingUnavailable),
         )
     }
     val catalog = model.emulatorRelease(packageName)
@@ -278,7 +283,7 @@ fun emulatorReplaceEffect(dialog: DialogState, choice: DialogButton, model: Pick
 /** A on an emulator's release row. */
 fun activateEmulatorRelease(packageName: String, model: PickerModel, screen: HostScreen): Pair<PickerModel, Effect?> {
     val app = model.emulatorApp(packageName) ?: return model to null
-    if (app.unavailableReason != null) return model to null
+    if (app.unavailableReason != null || app.playListingUnavailable) return model to null
     if (app.linked) return model to Effect.OpenEmulatorLink(packageName)
     val catalog = model.emulatorRelease(packageName)
     return when {

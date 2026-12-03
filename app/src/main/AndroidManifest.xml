@@ -26,6 +26,7 @@
     <!-- Package visibility for the bundled players. Each plugin owns its ids. -->
     <!-- Launcher visibility uses the same MAIN / LAUNCHER filter as queryIntentActivities. -->
     <queries>
+        <package android:name="com.android.vending" />
         <package android:name="app.foldcade.moonlight" />
         <intent>
             <action android:name="app.foldcade.plugin.action.PLAY" />

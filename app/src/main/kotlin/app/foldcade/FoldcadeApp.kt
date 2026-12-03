@@ -926,6 +926,7 @@ class FoldcadeApp : Application() {
             app.foldcade.language.EmulatorAppSetting(
                 packageName = entry.packageId, title = entry.title, systems = entry.systems,
                 linkOutUrl = entry.linkOutUrl,
+                playListingAvailable = entry.linkOutUrl?.let(::emulatorPlayIntent)?.resolveActivity(packageManager) != null,
                 repository = entry.repository.orEmpty().takeIf { entry.source == "github-release" }.orEmpty(),
                 downloadHost = when {
                     entry.mode != "install" || entry.releaseSource == VerifiedReleaseSource.GitHub -> null
@@ -1228,7 +1229,7 @@ class FoldcadeApp : Application() {
                     app.foldcade.ui.LauncherIcons.clear()
                     reloadInstalledApps()
                     val changed = intent.data?.schemeSpecificPart
-                    if (VerifiedAppCatalog.emulators.any {
+                    if (changed == GOOGLE_PLAY_PACKAGE || VerifiedAppCatalog.emulators.any {
                             it.linkOutUrl != null && (changed == it.packageId || changed in it.otherPackageIds)
                         }) refreshEmulatorApps()
                     // Forget first, so the refresh below sees a removed plugin's route and repairs it.
