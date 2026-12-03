@@ -26,7 +26,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import app.foldcade.language.HintKey
 import app.foldcade.language.PanelLevel
+import app.foldcade.language.PickerModel
+import app.foldcade.language.PromptKey
 import app.foldcade.language.PlayerChoiceCopy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
@@ -90,11 +93,18 @@ internal class TileAnchor {
      */
     var slidePx by mutableFloatStateOf(0f)
 
-    /** How far the grid has slid now, in px, so a card opening while it slides back reads the tile at rest. */
-    var slid: () -> Float = { 0f }
+    /** Translation applied to the grid layer that supplies the tile's coordinates. */
+    var appliedSlidePx = 0f
 
     /** The focused tile's bounds in the window, in px, as drawn now, or null. */
     fun bounds(): Rect? = coordinates?.takeIf { it.isAttached }?.boundsInRoot()?.takeIf { it.width > 0f && it.height > 0f }
+
+    fun boundsAtRest(): Rect? {
+        val tile = coordinates?.takeIf { it.isAttached } ?: return null
+        val root = generateSequence(tile) { it.parentLayoutCoordinates }.last()
+        val bounds = root.localBoundingBoxOf(tile, clipBounds = false)
+        return bounds.translate(-appliedSlidePx, 0f).takeIf { it.width > 0f && it.height > 0f }
+    }
 
     fun place(owner: Any, coordinates: LayoutCoordinates, cornerPx: Float) {
         val fresh = this.owner !== owner
@@ -217,9 +227,8 @@ internal fun TileMenuLayer(
         // Where the tile is, in this layer's dp, read once as the card opens: the grid may slide after.
         anchor?.revision
         if (rest == null && open) {
-            rest = anchor?.bounds()?.let { bounds ->
-                // Less however far the grid has still slid, so this is the tile's own place.
-                val left = bounds.left - origin[0] - anchor.slid()
+            rest = anchor?.boundsAtRest()?.let { bounds ->
+                val left = bounds.left - origin[0]
                 with(density) {
                     Rect(
                         left.toDp().value, (bounds.top - origin[1]).toDp().value,
@@ -320,7 +329,7 @@ internal fun TileMenuLayer(
                             .padding(start = reach, end = reach, top = reach)
                             .graphicsLayer { alpha = rowsIn() },
                         ) {
-                            TileMenuHeading(heading, Modifier, showSectionHint = showSectionHint)
+                            TileMenuHeading(heading, Modifier, model, showSectionHint = showSectionHint)
                         }
                     }
                     Column(
@@ -355,7 +364,7 @@ internal fun TileMenuLayer(
 
 /** What the card acts on, when the tile cannot say it. The key that opened it is never shown. */
 @Composable
-private fun TileMenuHeading(text: String, modifier: Modifier, showSectionHint: Boolean) {
+private fun TileMenuHeading(text: String, modifier: Modifier, model: PickerModel, showSectionHint: Boolean) {
     val theme = LocalFoldTheme.current.theme
     Row(
         modifier.fillMaxWidth().height(HEADING_DP.dp).padding(horizontal = 14.dp),
@@ -370,11 +379,10 @@ private fun TileMenuHeading(text: String, modifier: Modifier, showSectionHint: B
             style = TextStyle(color = theme.onBackground, fontSize = theme.style.type.sideRow, fontFamily = theme.font, fontWeight = theme.style.type.strongWeight),
         )
         if (showSectionHint) {
-            BasicText(
-                text = PlayerChoiceCopy.sectionHint,
-                maxLines = 1,
-                style = TextStyle(color = theme.muted, fontSize = theme.style.type.hint, fontFamily = theme.font),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HintWord(model, HintKey(PromptKey.L2, ""))
+                HintWord(model, HintKey(PromptKey.R2, PlayerChoiceCopy.sectionHint))
+            }
         }
     }
 }

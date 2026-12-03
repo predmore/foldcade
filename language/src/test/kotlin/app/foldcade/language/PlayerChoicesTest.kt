@@ -122,6 +122,26 @@ class PlayerChoicesTest {
         assertEquals(2, reduce(otherOnly, Meaning.LetterForward).first.panel!!.index)
     }
 
+    @Test fun otherEmulatorsComeBeforeUtilitiesAndHaveTheirOwnJump() {
+        val utility = Row.LaunchChoice(PlayerChoice("installed-app:settings", label = "Settings"), "Settings")
+        val emulator = Row.LaunchChoice(PlayerChoice("installed-app:other-player", label = "Another player"),
+            "Another player", PlayerChoiceCopy.directLaunch, otherEmulator = true)
+        val tile = TileActions(game = "game", openWith = choice.copy(options = emptyList()),
+            installedAppChoices = listOf(utility, emulator))
+        val panel = SidePanel(Side.Tile, HostScreen.Top, PanelLevel.OpenWith, 0, GridFocus())
+        val picker = model.copy(tileActions = tile, panel = panel)
+        assertEquals(listOf(
+            Row.LaunchChoice(null, "Default", first.label),
+            Row.LaunchSection("Other emulators"), emulator,
+            Row.LaunchSection("Other apps"), utility,
+        ), panelRows(panel, picker))
+        val firstJump = reduce(picker, Meaning.LetterForward).first
+        assertEquals(2, firstJump.panel?.index)
+        val secondJump = reduce(firstJump, Meaning.LetterForward).first
+        assertEquals(4, secondJump.panel?.index)
+        assertEquals(0, reduce(secondJump, Meaning.LetterForward).first.panel?.index)
+    }
+
     @Test fun changingToAnAppWithoutSyncNeedsAnExplicitAnswer() {
         val viewer = PlayerChoice("installed-app:viewer", label = "Viewer")
         val tile = TileActions(game = "game", openWith = choice,

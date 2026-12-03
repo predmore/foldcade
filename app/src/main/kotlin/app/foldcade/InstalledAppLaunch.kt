@@ -17,10 +17,18 @@ private const val INSTALLED_APP_CHOICE = "installed-app:"
 internal fun PlayerChoice.installedAppPackage(): String? =
     playerId.takeIf { it.startsWith(INSTALLED_APP_CHOICE) }?.removePrefix(INSTALLED_APP_CHOICE)
 
-internal fun appLaunchChoices(apps: List<LaunchableApp>, catalogPackages: Set<String>): List<Row.LaunchChoice> =
+internal fun appLaunchChoices(
+    apps: List<LaunchableApp>,
+    catalogPackages: Set<String>,
+    emulatorPackages: Set<String>,
+): List<Row.LaunchChoice> =
     apps.sortedWith(compareBy<LaunchableApp> { it.label.lowercase() }.thenBy { it.packageName }).map { app ->
         val choice = PlayerChoice(INSTALLED_APP_CHOICE + app.packageName, label = app.label)
-        Row.LaunchChoice(choice, app.label, if (app.packageName in catalogPackages) "App only" else PlayerChoiceCopy.unverified)
+        Row.LaunchChoice(
+            choice, app.label,
+            if (app.packageName in catalogPackages) PlayerChoiceCopy.directLaunch else PlayerChoiceCopy.unverified,
+            otherEmulator = app.packageName in emulatorPackages,
+        )
     }
 
 internal fun Context.romViewIntent(packageName: String, target: LaunchTarget?, downloadAuthority: String): Intent? {

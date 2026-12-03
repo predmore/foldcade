@@ -2904,7 +2904,9 @@ private fun Picker(
     val anchor = LocalTileAnchor.current
     val slideTo = if (anchor != null && tileMenuOn(app, screen)) anchor.slidePx else 0f
     val slide = motionState(slideTo, motion.tileMenu(slideTo != 0f, model.motionSpeed, scale))
-    androidx.compose.runtime.SideEffect { anchor?.slid = { slide.value } }
+    androidx.compose.runtime.DisposableEffect(anchor) {
+        onDispose { anchor?.appliedSlidePx = 0f }
+    }
     val gridOrigin = remember { floatArrayOf(0f, 0f) }
     val ringPx = with(LocalDensity.current) { ringReach().toPx() }
     // Which menu the dim is for, kept as it fades out, so the tile stays lit while Y's card shrinks back into it.
@@ -2975,7 +2977,10 @@ private fun Picker(
                     // A menu over its own grid has no blur under it, so the dim alone quiets the tiles.
                     .menuDim({ quiet.value }, tileHole, blurred = false, spill = { slide.value })
                     // The grid slides aside for Y's menu when its card would not fit beside the tile.
-                    .graphicsLayer { translationX = slide.value },
+                    .graphicsLayer {
+                        translationX = slide.value
+                        anchor?.appliedSlidePx = translationX
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 // Rows are the same on every panel, so a Home layout reads the same on both.
@@ -3248,6 +3253,9 @@ internal fun PanelRows(
                 .then(if (island == null) Modifier.keepInView(focused) else Modifier)
                 .then(if (row is Row.LaunchChoice || row is Row.LaunchSection) Modifier else Modifier.cascade(index + 1, progress))
             val parts = rowText(row, model)
+            val caption = parts.value.takeIf {
+                row == Row.OpenWith || (row is Row.LaunchChoice && it == PlayerChoiceCopy.directLaunch)
+            }
             val notice = (row as? Row.Notice)?.let { item -> model.notices.firstOrNull { it.id == item.id } }
             when {
                 row is Row.LaunchSection -> BasicText(
@@ -3308,8 +3316,8 @@ internal fun PanelRows(
                         ?.let { app.shell.homeFolder(it.folderId) }?.let { placeSymbol(it) },
                     iconSlot = iconSlot,
                     focused = focused,
-                    control = if (row == Row.OpenWith) RowControl.Opens else rowControl(row, model, parts.value),
-                    caption = parts.value.takeIf { row == Row.OpenWith },
+                    control = if (row == Row.OpenWith) RowControl.Opens else rowControl(row, model, parts.value.takeIf { caption == null }),
+                    caption = caption,
                     compactValue = row is Row.LaunchChoice,
                     chord = keys[index],
                     held = model.held,

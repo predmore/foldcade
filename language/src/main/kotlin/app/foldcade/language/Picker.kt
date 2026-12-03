@@ -1138,7 +1138,12 @@ sealed interface Row {
 
     data object OpenWith : Row
     data class LaunchSection(val label: String) : Row
-    data class LaunchChoice(val choice: PlayerChoice?, val label: String, val detail: String? = null) : Row
+    data class LaunchChoice(
+        val choice: PlayerChoice?,
+        val label: String,
+        val detail: String? = null,
+        val otherEmulator: Boolean = false,
+    ) : Row
     data object Systems : Row
     data class SystemPlayer(val platformId: String) : Row
 
@@ -1801,9 +1806,14 @@ private fun livePanelRows(panel: SidePanel, model: PickerModel): List<Row> = whe
                 add(Row.LaunchSection(PlayerChoiceCopy.playsThisGame))
                 choice.options.forEach { add(Row.LaunchChoice(it, it.label)) }
             }
-            if (tile.installedAppChoices.isNotEmpty()) {
+            val (emulators, apps) = tile.installedAppChoices.partition { it.otherEmulator }
+            if (emulators.isNotEmpty()) {
+                add(Row.LaunchSection(PlayerChoiceCopy.otherEmulators))
+                addAll(emulators)
+            }
+            if (apps.isNotEmpty()) {
                 add(Row.LaunchSection(PlayerChoiceCopy.otherApps))
-                addAll(tile.installedAppChoices)
+                addAll(apps)
             }
         }
     }.orEmpty()
