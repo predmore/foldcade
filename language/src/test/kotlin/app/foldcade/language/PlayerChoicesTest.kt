@@ -132,7 +132,7 @@ class PlayerChoicesTest {
         val (prompt, premature) = reduce(picker, Meaning.Activate, HostScreen.Bottom)
         assertNull(premature)
         assertEquals(panel.screen, prompt.dialog?.screen)
-        assertEquals("Saves for this game won't sync while it opens in Viewer.", prompt.dialog!!.body)
+        assertEquals("Saves for this game won’t sync while it opens in Viewer.", prompt.dialog!!.body)
         assertEquals(picker.panel, prompt.panel)
         assertEquals(picker.panel, reduce(prompt, Meaning.Back).first.panel)
         assertNull(reduce(prompt, Meaning.Back).second)

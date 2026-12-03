@@ -60,7 +60,7 @@ object PlayerChoiceCopy {
     const val otherApps = "Other apps"
     const val unverified = "Unverified"
     const val sectionHint = "L2 / R2 · Jump sections"
-    fun syncWarning(app: String) = "Saves for this game won't sync while it opens in $app."
+    fun syncWarning(app: String) = "Saves for this game won’t sync while it opens in $app."
     const val noCompatiblePlayer = "No compatible player"
     const val noCompatiblePlayerBody = "Install a player that supports this game, then try again."
     const val automatic = "Automatic"
