@@ -246,16 +246,19 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
     }
 
     suspend fun keepRelease(packageName: String, release: PluginRelease) {
-        loading.await().keepNotes(packageName, listOf(ReleaseNotes(release.versionCode, release.name.orEmpty(), release.body, release.tag == "pre-release", release.tag)))
+        loading.await().keepNotes(packageName, listOf(ReleaseNotes(release.versionCode, release.name.orEmpty(), release.body, release.prerelease, release.tag)))
     }
+
+    private fun ApkPluginCatalog.readyVersion(): ReadyUpdateVersion? =
+        stagedCode?.let { ReadyUpdateVersion(it, stagedName.takeIf { recomp?.sameCodeRelease == true }) }
 
     fun publishNotices() {
         val store = store ?: return // Loaded history is observed before any update notice is published.
         val notices = store.unread().map { it.notice() }.toMutableList()
         app.apkPluginCatalogs.values.forEach { catalog ->
-            val code = catalog.stagedCode
+            val version = catalog.readyVersion()
             val ready = if (catalog.recomp == null) catalog.needsConfirmation else catalog.canNotify()
-            if (code != null && ready && !store.readyHidden(catalog.source.packageName, code)) {
+            if (version != null && ready && !store.readyHidden(catalog.source.packageName, version)) {
                 notices += readyUpdateNotice(catalog.source.packageName, catalog.source.label, catalog.stagedName.orEmpty(), catalog.stagedAt)
             }
         }
@@ -265,12 +268,12 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
     fun dismiss(ids: List<String>) {
         val store = store ?: return
         val read = mutableSetOf<String>()
-        val ready = mutableMapOf<String, Long>()
+        val ready = mutableMapOf<String, ReadyUpdateVersion>()
         ids.forEach { id -> when {
             id.startsWith(UpdateCopy.updatedPrefix) -> read += id.removePrefix(UpdateCopy.updatedPrefix)
             id.startsWith(UpdateCopy.readyPrefix) -> {
                 val packageName = id.removePrefix(UpdateCopy.readyPrefix)
-                app.apkPluginCatalogs[packageName]?.stagedCode?.let { ready[packageName] = it }
+                app.apkPluginCatalogs[packageName]?.readyVersion()?.let { ready[packageName] = it }
             }
         } }
         if (read.isNotEmpty() || ready.isNotEmpty()) store.dismiss(read, ready)

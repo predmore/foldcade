@@ -365,6 +365,9 @@ internal class ApkPluginCatalog(
             try {
                 val saved = JSONObject(verifiedInfo.readText())
                 check(saved.getString("signer") == recomp.signerSha256)
+                saved.optJSONArray("refusedPrereleases")?.objects()?.mapNotNullTo(refusedPrereleases) {
+                    parsePluginRelease(it, source, ReleaseChannel.Stable, recomp)
+                }
                 val prior = parsePluginRelease(saved.getString("release"), source, recomp = recomp)
                 if (prior != null) {
                     if (saved.has("refusal")) refusedRelease = prior to RecompRefusal.valueOf(saved.getString("refusal"))
@@ -432,17 +435,27 @@ internal class ApkPluginCatalog(
         if (!wasRefused && previous == latest) return
         val saved = JSONObject().put("release", releaseMetadata(latest).toString())
             .put("code", latest.versionCode).put("name", latest.name ?: latest.tag).put("signer", recomp.signerSha256)
+        writeVerifiedInfo(saved)
+    }
+
+    private fun writeVerifiedInfo(saved: JSONObject) {
+        if (refusedPrereleases.isNotEmpty()) {
+            val refused = JSONArray()
+            refusedPrereleases.forEach { refused.put(releaseMetadata(it)) }
+            saved.put("refusedPrereleases", refused)
+        }
         writeReleaseInfo(verifiedInfo, saved)
     }
 
     private suspend fun refuse(latest: PluginRelease, reason: RecompRefusal) {
         if (recomp != null) {
             refusedRelease = latest to reason
-            if (recomp.allowPrereleases && reason == RecompRefusal.Signer) refusedPrereleases.add(latest)
+            if (recomp.allowPrereleases && reason == RecompRefusal.Signer &&
+                refusedPrereleases.none { mayReuseStagedRelease(it, latest) }) refusedPrereleases.add(latest)
             if (mayReuseStagedRelease(verifiedRelease, latest)) verifiedRelease = null
             val saved = JSONObject().put("release", releaseMetadata(latest).toString())
                 .put("refusal", reason.name).put("signer", recomp.signerSha256)
-            writeReleaseInfo(verifiedInfo, saved)
+            writeVerifiedInfo(saved)
         }
         clearStaged()
         show(PluginCatalogStatus.Failed, detail = if (recomp == null) ApkPluginCopy.verificationFailed else reason.message)
