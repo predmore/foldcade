@@ -10,6 +10,7 @@ import androidx.compose.runtime.snapshotFlow
 import app.foldcade.language.*
 import app.foldcade.net.PublicHttps
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -288,12 +289,17 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
 
     suspend fun notes(update: ComponentUpdate): UpdateNotes {
         val store = loading.await()
-        val bundled = if (update.packageName == app.packageName && update.fromCode < 403 && update.toCode >= 403) {
-            val body = app.assets.open("player-notes-v0.1.21.md").bufferedReader().use { it.readText() }
-            listOf(ReleaseNotes(403, "0.1.21", body, tag = "v0.1.21"))
-        } else emptyList()
+        val bundledCode = 403L
+        val bundled = if (update.packageName == app.packageName && update.fromCode < bundledCode && update.toCode >= bundledCode) {
+            try {
+                val body = app.assets.open("player-notes-v0.1.21.md").bufferedReader().use { it.readText() }
+                ReleaseNotes(bundledCode, "0.1.21", body, tag = "v0.1.21")
+            } catch (_: IOException) {
+                null
+            }
+        } else null
         fun withBundled(notes: List<ReleaseNotes>): List<ReleaseNotes> =
-            notesInRange(bundled + notes, update.fromCode, update.toCode)
+            notesWithBundledCopy(update, notes, bundled)
 
         store.cached(update)?.let { return UpdateNotes(withBundled(it)) }
         val catalog = app.apkPluginCatalogs[update.packageName]

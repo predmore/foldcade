@@ -189,6 +189,17 @@ class UpdatesTest {
         assertFalse(text.contains("An older issue"))
     }
 
+    @Test fun bundledReleaseBodyOverridesPublishedAndRollingCopiesWithTheSameCode() {
+        val update = ComponentUpdate("app.foldcade", "Foldcade", 402L, "0.1.20", 403L, "0.1.21", 0L)
+        val bundled = ReleaseNotes(403L, "0.1.21", "New releases wait 2 days.", tag = "v0.1.21")
+        val published = bundled.copy(body = "New releases wait 48 hours.")
+        val rolling = published.copy(body = "Rolling changes", prerelease = true, tag = "pre-release")
+        val remote = listOf(rolling, published)
+
+        assertEquals(listOf("New releases wait 2 days."), notesWithBundledCopy(update, remote, bundled).map { it.body })
+        assertEquals(listOf("New releases wait 48 hours."), notesWithBundledCopy(update, remote, null).map { it.body })
+    }
+
     @Test fun partialNotesAfterFetchFailureCarryTheWarningAndCachedCopy() {
         val update = ComponentUpdate("app.foldcade", "Foldcade", 1, "one", 3, "three", 0)
         val cached = listOf(ReleaseNotes(2, "two", "An older fix"))

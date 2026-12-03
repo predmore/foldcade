@@ -84,6 +84,12 @@ fun notesInRange(notes: List<ReleaseNotes>, from: Long, to: Long): List<ReleaseN
     .filter { it.code?.let { code -> code > from && code <= to && (!it.prerelease || (it.tag == "pre-release" && code == to)) } == true }
     .sortedBy { it.prerelease }.distinctBy { it.code }.sortedByDescending { it.code }
 
+/** Prefer the packaged player copy over any fetched or cached note for its version code. */
+fun notesWithBundledCopy(update: ComponentUpdate, notes: List<ReleaseNotes>, bundled: ReleaseNotes?): List<ReleaseNotes> {
+    val candidates = if (bundled == null) notes else notes.filterNot { it.code == bundled.code } + bundled
+    return notesInRange(candidates, update.fromCode, update.toCode)
+}
+
 private val NOTE_HEADER = Regex("^(versionName|versionCode|commit):.*$")
 private val MARKDOWN_LINK = Regex("\\[([^]]+)]\\([^)]*\\)")
 private val GITHUB_CREDIT = Regex(" by @[A-Za-z0-9_-]+ in https://github\\.com/\\S+/pull/[0-9]+\\s*$")
