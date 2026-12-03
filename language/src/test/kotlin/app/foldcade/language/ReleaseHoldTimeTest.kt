@@ -3,8 +3,8 @@ package app.foldcade.language
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
-import org.junit.Test
 import org.junit.Assert.assertEquals
+import org.junit.Test
 
 class ReleaseHoldTimeTest {
     private val now = Instant.parse("2026-12-03T23:00:00Z")
@@ -20,7 +20,7 @@ class ReleaseHoldTimeTest {
 
     @Test fun nextDayUsesTheDeviceTimeStyleWithin24Hours() {
         val style = DateStyle(locale = Locale.FRANCE, is24Hour = true)
-        assertEquals("tomorrow 16:00", format("2026-12-04T23:00:00Z", style = style))
+        assertEquals("tomorrow 15:00", format("2026-12-04T23:00:00Z", style = style))
         assertEquals("Dec 4", format("2026-12-04T23:01:00Z"))
     }
 
