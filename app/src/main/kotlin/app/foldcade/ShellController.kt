@@ -942,7 +942,7 @@ class ShellController(
             selectedUsable = usable,
             inherited = playerChoiceLabel(playerResolution(gameId, platform, gameChoice = null).player
                 ?.takeIf { it.packageNames.any(installedPlayers::contains) }),
-            selectedIncompatible = !usable && gameChoiceIncompatible(selected, platform),
+            selectedIncompatible = selected?.let { !usable && gameChoiceIncompatible(it, platform) } == true,
         ).takeIf { it.visible }
     }
 
