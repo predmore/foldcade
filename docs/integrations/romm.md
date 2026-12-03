@@ -9,7 +9,18 @@ RomM is a server for your own game collection. Foldcade can list and download yo
 3. On your phone, tap **Continue to RomM**, then **Approve Foldcade on RomM** when shown. Sign in on RomM and approve the request.
 4. Wait for the library to load. Choose a game from its system folder or **L1 › Games**.
 
-If the phone can’t reach the form, use **Or type it** on the Thor to enter the address and get a code. If a code expires, choose **Pair with phone** again. Foldcade stores a sign-in token from RomM so it can reconnect. You can also enter a token yourself in **Token (optional)**. [RomM’s token guide](https://docs.romm.app/latest/developers/client-api-tokens/)
+If the phone can’t reach the form, use **Or type it** on the Thor to enter the address and get a code. If a code expires, choose **Pair with phone** again. Foldcade stores a sign-in token from RomM so it can reconnect.
+
+#### Sign in with a token
+
+If you need to sign in by hand, create a client token in RomM with these permissions. RomM calls them scopes.
+
+- Games and systems: `roms.read`, `platforms.read`
+- Saves: `assets.read`, `assets.write`
+- Thor registration: `devices.read`, `devices.write`
+- Firmware: `firmware.read`
+
+Add `me.read` if you want Foldcade to look up the RetroAchievements account linked to your RomM profile. Paste the token in **Token (optional)**, then choose **Connect**. [RomM’s token guide](https://docs.romm.app/latest/developers/client-api-tokens/)
 
 Foldcade keeps one RomM server. To change or remove it, open its tile in **Settings › Library**, then choose **Edit connection** or **Sign out**. Changing to a different address while signed in requires a token for that server.
 
@@ -45,7 +56,7 @@ If a supported emulator needs a BIOS or firmware (software from the original sys
 
 ### Switch keys and firmware
 
-In **Settings › Emulators › Eden › Saves, keys & firmware**, give Foldcade access to Eden’s data folder. Foldcade can add your own missing keys and firmware from RomM. If asked to restart Eden, save any game that’s open first. Choose **Continue**, tap **Force stop** in Android and confirm, then press **B** and try the game again. If you use a custom system storage folder in Eden, manage its firmware in Eden.
+Give Foldcade access to Eden’s data folder by following [Eden’s folder setup](emulators.md#eden-nintendo-switch). Foldcade can add your own missing keys and firmware from RomM. If asked to restart Eden, save any game that’s open first. Choose **Continue**, tap **Force stop** in Android and confirm, then press **B** and try the game again. If you use a custom system storage folder in Eden, manage its firmware in Eden.
 
 ## If something goes wrong
 

@@ -48,9 +48,13 @@ Press **A** on a game still running to return to it. **Y › Restart** starts a 
 
 Open **Settings › Emulators › Set up saves** when available. Each emulator may need its own folder. Open **Y › Saves** on a game to see whether its setup needs attention. [How RomM save sync works](romm.md#save-sync)
 
+If Android blocks the folder under `Android/data`, follow your emulator’s steps below. Some emulators offer their own entry in the folder picker. If your emulator keeps saves in a shared folder, choose that same folder in Foldcade.
+
+[Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Eden](#eden-nintendo-switch) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube)
+
 ### Azahar: Nintendo 3DS
 
-In **Settings › Emulators › Azahar**, choose **Save folder** and select Azahar’s user folder. It contains `sdmc`, `nand`, and `config`. If you change this folder in Azahar, choose the new one in Foldcade too. Use decrypted `.cci` for save sync. Compressed `.zcci` games can play, with saves kept on the device.
+In **Settings › Emulators › Azahar**, choose **Save folder** and select Azahar’s user folder. It contains `sdmc`, `nand`, and `config`. If you change this folder in Azahar, choose the new one in Foldcade too. Use decrypted `.cci` for save sync. For a `.3ds` file, check **Y › Saves** to see if Foldcade can match it to a save. Compressed `.zcci` games keep their saves on the device.
 
 #### Thor setup
 
@@ -71,17 +75,22 @@ Use your own PlayStation BIOS. Import it in DuckStation or let Foldcade look in 
 1. In DuckStation, open **App Settings** and turn on **Show Advanced Settings** in the three-dot menu.
 2. Open **Folders › Memory Cards › Choose New Location**.
 3. In the picker’s side menu, choose **Foldcade**, marked **DuckStation memory cards**. Tap **Use this folder**, then **Allow**. Choose **Copy Files** to bring your existing cards.
-4. Use a separate card per game in slot 1. If your filenames differ from DuckStation’s game titles, use **Separate Card Per Game (File Title)**.
 
-Saves on an old shared card stay on that card. If your game looks like it started over, reselect the old card in DuckStation to load those saves.
+   New progress goes to the cards in Foldcade’s storage and reaches RomM only after a successful sync. Uninstalling Foldcade or clearing its app data erases those local cards. Back them up or confirm your latest save is on RomM first.
+
+4. In DuckStation’s **Memory Cards** settings, use a separate card per game in slot 1. Choose **Separate Card Per Game (File Title)** if your filenames differ from DuckStation’s game titles. Foldcade syncs the slot 1 card that matches the game’s filename.
+
+Progress on a shared card or a card with a different name stays there. To load an old shared save, reselect the card in DuckStation’s **Memory Cards** settings. Progress made on the shared card stays outside Foldcade’s RomM sync.
 
 ### ARMSX2: PlayStation 2
 
 Finish ARMSX2’s own setup once and use your own PlayStation 2 BIOS. In **Settings › Emulators › ARMSX2**, choose the data folder for your installed build.
 
+If Android blocks that folder, open ARMSX2’s **☰ › Setup / Change Folders › App Data Folder** and choose the shared folder that will hold its data. Keep a copy of your existing cards before switching. Once ARMSX2 uses the shared folder, select that same folder in Foldcade.
+
 #### Memory cards
 
-RomM sync uses slot 1 with a folder memory card inside the chosen data folder. Keep a copy of your old card before changing it.
+RomM sync uses slot 1 with a folder memory card inside the chosen data folder. Before changing cards, use a file manager to copy the old card somewhere safe. The default card folder is `memcards` inside ARMSX2’s data folder. If you set a different card folder, copy from there.
 
 1. In ARMSX2, open **Memory Cards** and tap **+**.
 2. Set **Type** to **Folder**, tap **Create**, then assign **Slot 1** to the new card.
@@ -91,11 +100,13 @@ Some games in the `.chd` format can play with saves kept on the Thor. If you use
 
 ### aPS3e: PlayStation 3
 
-Use a decrypted `.iso` and finish aPS3e’s setup. When you grant the app’s own data folder, Foldcade can place your RomM copy of `PS3UPDAT.PUP` for you to install in aPS3e. Keep the default storage path and account for save sync. After reinstalling aPS3e, give Foldcade access to its folder again.
+Use a decrypted `.iso` and finish aPS3e’s setup. In **Settings › Emulators › aPS3e › Save folder**, open the aPS3e entry in Android’s picker if it hasn’t opened there already. Tap **Use this folder**, then **Allow** on the first screen of that entry, before opening any folder inside it. After reinstalling aPS3e, allow the folder again.
+
+With that access, Foldcade can place your RomM copy of `PS3UPDAT.PUP` for you to install in aPS3e. Keep the default storage path and account for save sync.
 
 ### Eden (Nintendo Switch)
 
-Use **Settings › Emulators › Eden › Saves, keys & firmware** to choose Eden’s data folder. Foldcade syncs supported saves for Eden’s current profile. For a custom save folder, choose **Fix it** if Foldcade asks for separate access. [Switch keys and firmware](romm.md#switch-keys-and-firmware)
+Open **Settings › Emulators › Eden › Saves, keys & firmware**. When the picker opens at Eden’s own entry, tap **Use this folder**, then **Allow** before opening any folder inside it. Foldcade syncs supported saves for Eden’s current profile. If you use a custom save folder and see **Fix it**, follow the prompt to allow the folder Eden uses. [Switch keys and firmware](romm.md#switch-keys-and-firmware)
 
 ### PPSSPP: PSP
 
@@ -103,7 +114,9 @@ Set up the **Memory Stick Folder** in PPSSPP first. In Foldcade, open **Settings
 
 ### Dolphin: GameCube
 
-For official Dolphin and ISO or GCM games, use the default **GameCube Slot A Device: GCI Folder**. Choose **Settings › Emulators › Dolphin › Save folder** and grant Dolphin’s own folder. Sync covers the in-game saves in that Slot A folder. Wii, RVZ, and shared memory card files stay with Dolphin.
+For official Dolphin and ISO or GCM games, use the default **GameCube Slot A Device: GCI Folder**. Choose **Settings › Emulators › Dolphin › Save folder**. Open Dolphin’s entry in Android’s picker if needed, then tap **Use this folder** and **Allow** before opening any folder inside it. If you reinstall Dolphin, allow its folder again.
+
+Sync covers the in-game saves in that Slot A folder. Wii, RVZ, and shared memory card files stay with Dolphin.
 
 ### Other emulators
 

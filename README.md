@@ -71,7 +71,7 @@ These are the known issues for v0.1.20. [Published release notes](https://github
 - The Thor hardware checklist is still open. Some features have only been tested on a computer so far. [Thor checklist](https://github.com/predmore/foldcade/issues/43)
 - Foldcade reads GameNative’s Home shortcuts and exported `.steam`, `.epic`, `.gog`, `.amazon`, and `.pcgame` files. The private GameNative library is inaccessible to Foldcade. [GameNative library issue](https://github.com/predmore/foldcade/issues/100)
 - Android games launched from Foldcade do not record play history or appear in **Recent** or **Most played**.
-- On Android 17, the folder picker blocks folders under `Android/data`. To sync saves from there, first move the emulator’s data or save folder to shared storage.
+- On Android 17, the folder picker blocks folders under `Android/data`. To sync saves from there, first move the emulator’s data or save folder to shared storage. [Save folder setup](docs/integrations/emulators.md#set-up-saves-on-romm)
 - If Android closes Azahar in the background to free memory, Foldcade can still show **Resume**. Android gives Foldcade no notice. The next press of **A** restarts the game through the save check.
 - Foldcade cannot see the ARMSX2 option for a separate memory card per game. Games using it stay at **Save folder not checked yet**.
 - PPSSPP chooses its own save folder. Foldcade checks where the saves land. [PPSSPP save setup](docs/integrations/emulators.md#ppsspp-psp)
