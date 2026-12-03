@@ -3618,7 +3618,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val home = settingsHome()
         val playIntent = emulatorPlayIntent(url)
         if (playIntent != null && playIntent.resolveActivity(home.packageManager) == null) return
-        val intent = playIntent ?: Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent = (playIntent ?: Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val panel = displays.panelFor(home, foldcade.store.session.defaultDisplayIsTop)
         foldcade.store.handoffAndroidSetting(panel) {
             try {
