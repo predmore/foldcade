@@ -75,3 +75,6 @@ internal fun playerChoiceLabel(player: Player?): String? = when (player) {
         ?.let { PlayerChoiceCopy.core(it.libraryName) } ?: player.displayName
     else -> player?.displayName
 }
+
+internal fun Player.asPlayerChoice(): PlayerChoice =
+    PlayerChoice(id, (this as? RetroArchPlayer)?.pinnedCore, playerChoiceLabel(this) ?: displayName)

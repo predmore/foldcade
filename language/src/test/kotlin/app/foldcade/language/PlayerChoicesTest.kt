@@ -7,7 +7,7 @@ class PlayerChoicesTest {
     private val first = PlayerChoice("pizza", label = "Pizza Boy GBA")
     private val second = PlayerChoice("retroarch.gba", "mgba", "mGBA (RetroArch)")
     private val gone = PlayerChoice("myboy", label = "My Boy!")
-    private val choice = PlayerChoiceRow(listOf(first, second), inherited = first.label)
+    private val choice = PlayerChoiceRow(listOf(first, second), inherited = first)
     private val model = PickerModel(count = 3, rowsPerPage = 1)
 
     @Test fun defaultAndAutomaticShowWhatTheyWillUse() {
@@ -39,6 +39,10 @@ class PlayerChoicesTest {
         assertFalse(choice.copy(options = listOf(first)).visible)
         assertFalse(choice.copy(options = listOf(first), system = true).visible)
         assertTrue(choice.copy(options = listOf(second)).visible)
+        val genericRetroArch = second.copy(core = null, label = "RetroArch")
+        assertFalse(choice.copy(options = listOf(genericRetroArch), inherited = second).visible)
+        val otherCore = second.copy(core = "other-core")
+        assertTrue(choice.copy(options = listOf(otherCore), inherited = second).visible)
         assertFalse(choice.copy(options = emptyList()).visible)
         assertTrue(choice.visible)
         assertTrue(choice.copy(options = emptyList(), selected = gone).visible)

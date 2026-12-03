@@ -9,13 +9,14 @@ fun PlayerChoice.samePlayer(other: PlayerChoice): Boolean = playerId == other.pl
 data class PlayerChoiceRow(
     val options: List<PlayerChoice>,
     val selected: PlayerChoice? = null,
-    val inherited: String? = null,
+    val inherited: PlayerChoice? = null,
     val system: Boolean = false,
     val selectedUsable: Boolean = selected == null || options.any { it.samePlayer(selected) },
     val selectedIncompatible: Boolean = false,
 ) {
     val visible: Boolean get() = selected != null || options.size >= 2 ||
-        (!system && options.singleOrNull()?.let { it.label != inherited } == true)
+        (!system && options.singleOrNull()?.let { it.playerId != inherited?.playerId ||
+            (it.core != null && it.core != inherited.core) } == true)
     val missing: Boolean get() = selected != null && !selectedUsable
     val values: List<PlayerChoice?> get() = listOf(null) + options + listOfNotNull(selected?.takeIf { choice -> options.none { it.samePlayer(choice) } })
 
@@ -25,12 +26,12 @@ data class PlayerChoiceRow(
             missing -> PlayerChoiceCopy.notInstalled(choice.label)
             else -> choice.label
         }
-    } ?: PlayerChoiceCopy.inherited(system, inherited)
+    } ?: PlayerChoiceCopy.inherited(system, inherited?.label)
 
     /** Keep Default distinct from an explicit choice when the whole value does not fit. */
     fun shortValue(): String? = when {
         selected != null || inherited == null -> null
-        system -> inherited
+        system -> inherited.label
         else -> PlayerChoiceCopy.default
     }
 
@@ -68,7 +69,7 @@ object PlayerChoiceCopy {
     fun opensWith(label: String) = "Opens with $label"
     fun opened(label: String): String = "Opened with $label"
     fun unavailable(choice: PlayerChoice, incompatible: Boolean = false): String = when {
-        incompatible -> "${choice.label} can’t open this copy. Change the player in Y › Open with."
+        incompatible -> "${choice.label} can’t open this copy. Change the player under Open with in the game’s menu."
         choice.core == null -> "${choice.label} isn’t installed."
         else -> "RetroArch’s ${choice.label.removeSuffix(" (RetroArch)")} core isn’t installed."
     }

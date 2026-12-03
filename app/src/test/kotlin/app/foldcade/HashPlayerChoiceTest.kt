@@ -21,6 +21,7 @@ import app.foldcade.localfolder.LocalFolderBackend
 import app.foldcade.localfolder.LocalFolderEntry
 import app.foldcade.plugins.melonds.MelonDsEntry
 import app.foldcade.plugins.melonds.MelonDsPlayer
+import app.foldcade.plugins.retroarch.RetroArchEntry
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.*
 import org.junit.Test
@@ -130,6 +131,18 @@ class HashPlayerChoiceTest {
         assertEquals(choice.label, shell.effectiveGamePlayerLabel(shell.focusedGame()!!, pressed = matching))
         assertNull(shell.effectiveGamePlayerLabel(shell.focusedGame()!!, pressed = different))
         assertNull(shell.effectiveGamePlayerLabel(shell.focusedGame()!!, pressed = unknown))
+    }
+
+    @Test fun soleRetroArchPlayerWithoutAKnownCoreListDoesNotOfferARedundantChoice() {
+        val retroArch = RetroArchEntry()
+        host.register(retroArch)
+        shell.setInstalledApps(emptyList(), host.playerPackageNames(), retroArch.players.flatMap { it.packageNames }.toSet())
+        shell.showPlatforms(library.id, emptyList())
+        shell.showGames(listOf(cell(different)))
+        assertEquals("RetroArch", shell.playerOptionsForGame(homeGameId(library.id, different.remoteKey),
+            different.platformId, different).single().label)
+        assertTrue(shell.effectiveGamePlayerLabel(shell.focusedGame()!!, pressed = different).orEmpty().endsWith("(RetroArch)"))
+        assertNull(shell.model.tileActions?.openWith)
     }
 
     @Test fun labelTracksThePressedCopyAndThenTheRunningPlayer() {
