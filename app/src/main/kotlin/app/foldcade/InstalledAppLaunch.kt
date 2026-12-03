@@ -27,7 +27,7 @@ internal fun appLaunchChoices(
         Row.LaunchChoice(
             choice, app.label,
             if (app.packageName in catalogPackages) PlayerChoiceCopy.directLaunch else PlayerChoiceCopy.unverified,
-            otherEmulator = app.packageName in emulatorPackages,
+            otherEmulator = app.packageName in emulatorPackages && app.packageName !in VerifiedAppCatalog.recompPackageIds,
         )
     }
 

@@ -25,7 +25,7 @@ class VerifiedAppCatalogTest {
         val installed = (recomps + emulators + outside).map {
             app.foldcade.language.LaunchableApp(it, "Viewer", false)
         }
-        val choices = appLaunchChoices(installed, VerifiedAppCatalog.packageIds, VerifiedAppCatalog.emulatorPackageIds)
+        val choices = appLaunchChoices(installed, VerifiedAppCatalog.packageIds, VerifiedAppCatalog.emulatorPackageIds + recomps)
         assertEquals("Unverified", choices.single { it.choice?.installedAppPackage() == outside }.detail)
         assertTrue(choices.filterNot { it.choice?.installedAppPackage() == outside }.all { it.detail == app.foldcade.language.PlayerChoiceCopy.directLaunch })
         assertEquals(emulators, choices.filter { it.otherEmulator }.mapNotNull { it.choice?.installedAppPackage() }.toSet())

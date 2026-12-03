@@ -379,7 +379,10 @@ private fun TileMenuHeading(text: String, modifier: Modifier, model: PickerModel
             style = TextStyle(color = theme.onBackground, fontSize = theme.style.type.sideRow, fontFamily = theme.font, fontWeight = theme.style.type.strongWeight),
         )
         if (showSectionHint) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 HintWord(model, HintKey(PromptKey.L2, ""))
                 HintWord(model, HintKey(PromptKey.R2, PlayerChoiceCopy.sectionHint))
             }
