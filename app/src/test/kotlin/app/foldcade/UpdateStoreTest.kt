@@ -26,19 +26,33 @@ class UpdateStoreTest {
             store.observe("app.foldcade.debug", "Foldcade Debug", 2, "two", 200)
             val update = store.unread().single()
             store.keepNotes(update.packageName, listOf(ReleaseNotes(2, "two", "New stuff")), rangeKey(update))
-            store.hideReady("plugin", 3)
+            store.hideReady("plugin", ReadyUpdateVersion(3))
             store.checked(400)
             store.flush()
             val reopened = UpdateStore(file, scope)
             assertEquals(update, reopened.unread().single())
             assertEquals("New stuff", reopened.cached(update)!!.single().body)
             assertEquals(400L, reopened.lastAutomaticCheck)
-            assertTrue(reopened.readyHidden("plugin", 3))
-            assertFalse(reopened.readyHidden("plugin", 4))
+            assertTrue(reopened.readyHidden("plugin", ReadyUpdateVersion(3)))
+            assertFalse(reopened.readyHidden("plugin", ReadyUpdateVersion(4)))
             reopened.read(update.packageName)
             reopened.flush()
             assertTrue(UpdateStore(file, scope).unread().isEmpty())
             assertEquals(1L, reopened.update(update.packageName, "Foldcade Debug")!!.fromCode)
+        } finally { directory.deleteRecursively() }
+    }
+
+    @Test fun sameCodeReleaseDismissalKeepsTheNextVersionVisible() = runBlocking {
+        val directory = Files.createTempDirectory("sonic-ready-test").toFile()
+        try {
+            val file = directory.resolve("ledger.json")
+            val store = UpdateStore(file, scope)
+            val packageName = "org.eukaryot.sonic3air"
+            store.hideReady(packageName, ReadyUpdateVersion(1, "26.03.28.0"))
+            store.flush()
+            val reopened = UpdateStore(file, scope)
+            assertTrue(reopened.readyHidden(packageName, ReadyUpdateVersion(1, "26.03.28.0")))
+            assertFalse(reopened.readyHidden(packageName, ReadyUpdateVersion(1, "26.12.01.0")))
         } finally { directory.deleteRecursively() }
     }
 
@@ -71,9 +85,9 @@ class UpdateStoreTest {
             val cache = directory.resolve("notes.json")
             val contents = cache.readText()
             assertTrue(cache.setLastModified(1_000))
-            store.dismiss(setOf("self", "plugin"), mapOf("plugin" to 3L))
+            store.dismiss(setOf("self", "plugin"), mapOf("plugin" to ReadyUpdateVersion(3)))
             assertTrue(store.unread().isEmpty())
-            assertTrue(store.readyHidden("plugin", 3))
+            assertTrue(store.readyHidden("plugin", ReadyUpdateVersion(3)))
             store.flush()
             assertEquals(1_000L, cache.lastModified())
             assertEquals(contents, cache.readText())
@@ -107,11 +121,11 @@ class UpdateStoreTest {
             store.flush() // Both durable writes fail with IOException.
             assertEquals(update, store.unread().single())
             assertEquals("Still available", store.cached(update)!!.single().body)
-            store.dismiss(setOf("self"), mapOf("plugin" to 2L))
+            store.dismiss(setOf("self"), mapOf("plugin" to ReadyUpdateVersion(2)))
             store.checked(3)
             store.flush()
             assertTrue(store.unread().isEmpty())
-            assertTrue(store.readyHidden("plugin", 2))
+            assertTrue(store.readyHidden("plugin", ReadyUpdateVersion(2)))
             assertEquals(3L, store.lastAutomaticCheck)
         } finally { directory.deleteRecursively() }
     }

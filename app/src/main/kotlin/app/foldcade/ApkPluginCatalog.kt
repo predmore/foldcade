@@ -58,6 +58,7 @@ internal data class PluginRelease(
     val digest: String? = null,
     val checksumUrl: String? = null,
     val assetUpdated: Instant? = null,
+    val prerelease: Boolean = false,
 ) {
     val name: String? get() = versionName ?: tag.removePrefix("v").ifBlank { null }
 }
@@ -103,9 +104,10 @@ private fun parsePluginRelease(
     recomp: RecompCatalogEntry?,
 ): PluginRelease? {
     if (root.optBoolean("draft")) return null
-    if (channel == ReleaseChannel.Stable && root.optBoolean("prerelease")) return null
+    if (recomp == null && channel == ReleaseChannel.Stable && root.optBoolean("prerelease")) return null
     if (channel == ReleaseChannel.Prerelease && (!root.optBoolean("prerelease") || root.optString("tag_name") != "pre-release")) return null
     val tag = root.optString("tag_name")
+    if (recomp != null && !recomp.acceptsRelease(tag, root.optBoolean("prerelease"))) return null
     val assets = root.getJSONArray("assets").objects()
     val pattern = recomp?.let { recompAssetPattern(it.assetGlob) }
     val matches = assets.filter { asset ->
@@ -121,7 +123,7 @@ private fun parsePluginRelease(
     val url = releaseAssetUrl(asset, source, tag, recomp != null)
     val checksum = if (recomp?.publisherChecksum == true) {
         requireNotNull(assets.singleOrNull {
-            it.optString("name") in setOf("$assetName.sha256", "checksums.txt")
+            it.optString("name") in recomp.publisherChecksumNames(assetName)
         }) { "Missing or ambiguous publisher checksum" }
     } else null
     val checksumUrl = checksum?.let {
@@ -130,15 +132,17 @@ private fun parsePluginRelease(
     }
     val digest = asset.optString("digest").takeIf { recomp != null && it.startsWith("sha256:") }
         ?.removePrefix("sha256:")?.also { require(Regex("[a-f0-9]{64}").matches(it)) }
-    val snapshot = recomp?.takeIf { tag == it.releaseTag && assetName == it.releaseAsset && digest == it.releaseSha256 }
+    val snapshot = recomp?.takeIf { tag == it.releaseTag && assetName == it.releaseAsset }
+    require(snapshot == null || digest == null || digest == snapshot.releaseSha256) { "Pinned release digest changed" }
     val body = if (root.isNull("body")) "" else root.optString("body")
     val name = body.lineSequence().firstOrNull { it.startsWith("versionName:") }?.substringAfter(':')?.trim()?.ifBlank { null }
     return PluginRelease(
         tag, url, bytes, snapshot?.versionCode ?: releaseVersionCode(body).takeIf { recomp == null }, body,
-        snapshot?.versionName ?: name,
+        snapshot?.versionName ?: name ?: tag.removePrefix("v").removeSuffix("-stable").takeIf { recomp?.sameCodeRelease == true },
         published = recomp?.let { Instant.parse(root.getString("published_at")) },
-        asset = assetName, digest = digest, checksumUrl = checksumUrl,
+        asset = assetName, digest = snapshot?.releaseSha256 ?: digest, checksumUrl = checksumUrl,
         assetUpdated = recomp?.let { listOfNotNull(asset.updatedAt(), checksum?.updatedAt()).maxOrNull() },
+        prerelease = root.optBoolean("prerelease"),
     )
 }
 
@@ -161,13 +165,41 @@ private fun releaseAssetUrl(asset: JSONObject, source: PluginSource, tag: String
     return url
 }
 
-internal fun parseRecompReleases(json: String, source: PluginSource, recomp: RecompCatalogEntry): PluginRelease? =
+internal fun parseRecompReleases(
+    json: String,
+    source: PluginSource,
+    recomp: RecompCatalogEntry,
+    eligible: (PluginRelease) -> Boolean = { true },
+): PluginRelease? =
     JSONArray(json).objects()
-        .filterNot { it.optBoolean("draft") || it.optBoolean("prerelease") }
+        .filter { !it.optBoolean("draft") && recomp.acceptsRelease(it.optString("tag_name"), it.optBoolean("prerelease")) }
         .sortedByDescending { Instant.parse(it.getString("published_at")) }
-        .firstNotNullOfOrNull { parsePluginRelease(it, source, ReleaseChannel.Stable, recomp) }
+        .firstNotNullOfOrNull { parsePluginRelease(it, source, ReleaseChannel.Stable, recomp)?.takeIf(eligible) }
 
-/** What a check can say before anything is downloaded. Without a hint, only the APK can tell. */
+internal fun sonicReleaseIsNewer(candidate: String?, installed: String?): Boolean {
+    fun parts(value: String?): List<Int>? {
+        val version = value?.let { Regex("""^v?(\d+)\.(\d+)\.(\d+)\.(\d+)""").find(it) } ?: return null
+        return version.groupValues.drop(1).map { it.toIntOrNull() ?: return null }
+    }
+    val next = parts(candidate) ?: return false
+    val current = parts(installed) ?: return false
+    val difference = next.zip(current).firstOrNull { it.first != it.second }
+    if (difference != null) return difference.first > difference.second
+    val preview = Regex("[-. ](?:preview|test|beta|rc)", RegexOption.IGNORE_CASE)
+    return preview.containsMatchIn(installed.orEmpty()) && !preview.containsMatchIn(candidate.orEmpty())
+}
+
+private fun mareshineWouldDowngrade(candidate: String?, installed: String?): Boolean {
+    fun parts(value: String?): List<Int>? {
+        val version = value?.let { Regex("""^v?(\d+)\.(\d+)\.(\d+)""").find(it) } ?: return null
+        return version.groupValues.drop(1).map { it.toIntOrNull() ?: return null }
+    }
+    val next = parts(candidate) ?: return false
+    val current = parts(installed) ?: return false
+    return next.zip(current).firstOrNull { it.first != it.second }?.let { it.first < it.second } ?: false
+}
+
+/** What a check can say from release metadata alone. */
 internal fun releaseStatus(release: PluginRelease?, installedCode: Long?): PluginCatalogStatus = when {
     release == null -> PluginCatalogStatus.NotPublished
     installedCode == null || release.versionCode == null -> PluginCatalogStatus.Ready
@@ -198,20 +230,22 @@ internal fun reassessedStatus(
      * install arriving, not an update made some other way.
      */
     quietAttempt: Boolean = false,
+    statusForRelease: (PluginRelease?, Long?) -> PluginCatalogStatus = ::releaseStatus,
+    installedVersionChanged: Boolean = installedCode != assessedCode,
 ): PluginCatalogStatus? = when {
     current.status == PluginCatalogStatus.Installing && sessionGone ->
-        if (installedCode != null && installedCode != assessedCode) PluginCatalogStatus.Installed else releaseStatus(release, installedCode)
+        if (installedCode != null && installedVersionChanged) PluginCatalogStatus.Installed else statusForRelease(release, installedCode)
     current.busy -> null
-    quietAttempt && installedCode != null && installedCode != assessedCode -> PluginCatalogStatus.Installed
+    quietAttempt && installedCode != null && installedVersionChanged -> PluginCatalogStatus.Installed
     // Removed only once a version it was recorded with has gone; a first install Android has not reported yet is still Installed.
     current.status == PluginCatalogStatus.Installed -> when {
-        installedCode == null && assessedCode != null -> releaseStatus(release, null)
+        installedCode == null && assessedCode != null -> statusForRelease(release, null)
         // Android has now reported the package: record its version, still Installed.
         installedCode != null && assessedCode == null -> PluginCatalogStatus.Installed
         else -> null
     }
-    current.status == PluginCatalogStatus.NeedsPermission && installsAllowed -> releaseStatus(release, installedCode)
-    release != null && installedCode != assessedCode -> releaseStatus(release, installedCode)
+    current.status == PluginCatalogStatus.NeedsPermission && installsAllowed -> statusForRelease(release, installedCode)
+    release != null && installedVersionChanged -> statusForRelease(release, installedCode)
     else -> null
 }
 
@@ -231,10 +265,15 @@ private enum class RecompRefusal(val message: String) {
 private class ReleaseChecksumMismatch : IOException()
 
 /** The registry's pinned signers decide trust, exactly: one extra or missing signer refuses the APK. */
-internal fun verifyPluginArchive(archive: PluginArchive, installedCode: Long?, source: PluginSource): PluginVerification = when {
+internal fun verifyPluginArchive(
+    archive: PluginArchive,
+    installedCode: Long?,
+    source: PluginSource,
+    allowSameCode: Boolean = false,
+): PluginVerification = when {
     archive.packageName != source.packageName -> PluginVerification.WrongPackage
     !signersMatch(source, archive.signers) -> PluginVerification.WrongSigner
-    archive.versionCode <= 0 || (installedCode != null && archive.versionCode <= installedCode) -> PluginVerification.NotNewer
+    archive.versionCode <= 0 || (installedCode != null && (archive.versionCode < installedCode || archive.versionCode == installedCode && !allowSameCode)) -> PluginVerification.NotNewer
     else -> PluginVerification.Verified
 }
 
@@ -267,6 +306,7 @@ internal class ApkPluginCatalog(
     private var stagedRelease: PluginRelease? = null
     private var verifiedRelease: PluginRelease? = null
     private var refusedRelease: Pair<PluginRelease, RecompRefusal>? = null
+    private val refusedPrereleases = mutableListOf<PluginRelease>()
     private var state = PluginCatalogSetting()
     private var publishedState = false
     private var statusDetail: String? = null
@@ -276,6 +316,7 @@ internal class ApkPluginCatalog(
     private var recompCheckedAt: Long? = null
     /** The installed versionCode [state] was worked out against. */
     private var assessedCode: Long? = null
+    private var assessedName: String? = null
     /** The Android install session waiting on the player's confirmation, until it reports or goes. */
     @Volatile private var session: Int? = null
 
@@ -324,6 +365,9 @@ internal class ApkPluginCatalog(
             try {
                 val saved = JSONObject(verifiedInfo.readText())
                 check(saved.getString("signer") == recomp.signerSha256)
+                saved.optJSONArray("refusedPrereleases")?.objects()?.mapNotNullTo(refusedPrereleases) {
+                    parsePluginRelease(it, source, ReleaseChannel.Stable, recomp)
+                }
                 val prior = parsePluginRelease(saved.getString("release"), source, recomp = recomp)
                 if (prior != null) {
                     if (saved.has("refusal")) refusedRelease = prior to RecompRefusal.valueOf(saved.getString("refusal"))
@@ -336,7 +380,7 @@ internal class ApkPluginCatalog(
             if (stagedFile.isFile) {
                 if (recomp != null) check(saved.getString("signer") == recomp.signerSha256)
                 release = parsePluginRelease(saved.getString("release"), source,
-                    if (saved.optBoolean("prerelease")) ReleaseChannel.Prerelease else ReleaseChannel.Stable, recomp)
+                    if (recomp == null && saved.optBoolean("prerelease")) ReleaseChannel.Prerelease else ReleaseChannel.Stable, recomp)
                 stagedCode = saved.getLong("code")
                 stagedName = saved.getString("name")
                 release = release?.copy(versionCode = stagedCode, versionName = stagedName)
@@ -347,6 +391,7 @@ internal class ApkPluginCatalog(
                 automaticSession = saved.optBoolean("automatic")
                 val previousSession = saved.optInt("session", -1)
                 session = restoredAutomaticSession(previousSession, automaticSession || recomp != null)
+                assessedName = saved.optString("assessedName").takeIf(String::isNotEmpty)
                 assessedCode = if (saved.has("assessedCode") && !saved.isNull("assessedCode")) saved.getLong("assessedCode") else null
                 // Forget manual confirmations from older metadata; they are reassessed by installed version.
                 if (recomp == null && !automaticSession && previousSession >= 0) saveStaged()
@@ -359,14 +404,14 @@ internal class ApkPluginCatalog(
                     }
                 }
                 if (session != null) state = PluginCatalogSetting(PluginCatalogStatus.Installing, installed = assessedCode != null)
-                else state = PluginCatalogSetting(releaseStatus(release, assessedCode), installed = assessedCode != null)
+                else state = PluginCatalogSetting(observedReleaseStatus(release, assessedCode), installed = assessedCode != null)
             }
         } catch (_: Exception) { clearStaged() }
     }
 
     private fun releaseMetadata(latest: PluginRelease): JSONObject {
         val asset = latest.asset ?: source.asset
-        val prerelease = recomp == null && latest.tag == "pre-release"
+        val prerelease = latest.prerelease || (recomp == null && latest.tag == "pre-release")
         val assets = JSONArray().put(JSONObject()
             .put("name", asset).put("size", latest.bytes).put("browser_download_url", latest.url)
             .put("digest", latest.digest?.let { "sha256:$it" })
@@ -390,16 +435,27 @@ internal class ApkPluginCatalog(
         if (!wasRefused && previous == latest) return
         val saved = JSONObject().put("release", releaseMetadata(latest).toString())
             .put("code", latest.versionCode).put("name", latest.name ?: latest.tag).put("signer", recomp.signerSha256)
+        writeVerifiedInfo(saved)
+    }
+
+    private fun writeVerifiedInfo(saved: JSONObject) {
+        if (refusedPrereleases.isNotEmpty()) {
+            val refused = JSONArray()
+            refusedPrereleases.forEach { refused.put(releaseMetadata(it)) }
+            saved.put("refusedPrereleases", refused)
+        }
         writeReleaseInfo(verifiedInfo, saved)
     }
 
     private suspend fun refuse(latest: PluginRelease, reason: RecompRefusal) {
         if (recomp != null) {
             refusedRelease = latest to reason
+            if (recomp.allowPrereleases && reason == RecompRefusal.Signer &&
+                refusedPrereleases.none { mayReuseStagedRelease(it, latest) }) refusedPrereleases.add(latest)
             if (mayReuseStagedRelease(verifiedRelease, latest)) verifiedRelease = null
             val saved = JSONObject().put("release", releaseMetadata(latest).toString())
                 .put("refusal", reason.name).put("signer", recomp.signerSha256)
-            writeReleaseInfo(verifiedInfo, saved)
+            writeVerifiedInfo(saved)
         }
         clearStaged()
         show(PluginCatalogStatus.Failed, detail = if (recomp == null) ApkPluginCopy.verificationFailed else reason.message)
@@ -415,7 +471,7 @@ internal class ApkPluginCatalog(
             .put("code", stagedCode).put("name", stagedName).put("confirmation", needsConfirmation)
             .put("signer", recomp?.signerSha256)
             .put("atMillis", stagedAt).put("session", session.takeIf { automaticSession || recomp != null } ?: -1)
-            .put("automatic", automaticSession).put("assessedCode", assessedCode)
+            .put("automatic", automaticSession).put("assessedCode", assessedCode).put("assessedName", assessedName)
         writeReleaseInfo(stagedInfo, saved)
     }
 
@@ -519,7 +575,7 @@ internal class ApkPluginCatalog(
         abandonConfirmation(sessionId)
         saveStaged()
         val code = installedCode()
-        showFor(if (recomp == null) PluginCatalogStatus.UpdateAvailable else releaseStatus(release, code), code)
+        showFor(if (recomp == null) PluginCatalogStatus.UpdateAvailable else observedReleaseStatus(release, code), code)
         onStaged()
     }
 
@@ -546,6 +602,22 @@ internal class ApkPluginCatalog(
 
     private fun installedCode(): Long? = installedInfo()?.longVersionCode
 
+    private fun observedReleaseStatus(latest: PluginRelease?, code: Long?): PluginCatalogStatus {
+        if (latest == null || code == null) return releaseStatus(latest, code)
+        if (recomp?.id == "mareshine" && mareshineWouldDowngrade(latest.name, installedInfo()?.versionName)) {
+            return PluginCatalogStatus.Current
+        }
+        if (recomp?.sameCodeRelease != true) return releaseStatus(latest, code)
+        if (latest.versionCode?.let { it < code } == true) return PluginCatalogStatus.Current
+        return if (sonicReleaseIsNewer(latest.name, installedInfo()?.versionName)) PluginCatalogStatus.UpdateAvailable
+        else PluginCatalogStatus.Current
+    }
+
+    private fun installedIsCurrent(code: Long, candidateCode: Long, candidateName: String?): Boolean =
+        code > candidateCode || (code == candidateCode &&
+            !(recomp?.sameCodeRelease == true && sonicReleaseIsNewer(candidateName, installedInfo()?.versionName))) ||
+            (recomp?.id == "mareshine" && mareshineWouldDowngrade(candidateName, installedInfo()?.versionName))
+
     private fun installedSignerMatches(): Boolean? = installedInfo()?.let { signersMatch(source, it.signerDigests()) }
 
     private fun PluginRelease.holdUntil(): Long? = recompReleaseHoldUntil(this, System.currentTimeMillis())
@@ -560,7 +632,7 @@ internal class ApkPluginCatalog(
         if (recomp == null || session != null || openingAutomaticConfirmation || latest.holdUntil() != null ||
             !canOfferStagedRecomp(latest)) return false
         val installed = installedInfo() ?: return false
-        return installed.longVersionCode < code && signersMatch(source, installed.signerDigests())
+        return !installedIsCurrent(installed.longVersionCode, code, stagedName) && signersMatch(source, installed.signerDigests())
     }
 
     private fun canOfferStagedRecomp(latest: PluginRelease): Boolean =
@@ -580,6 +652,7 @@ internal class ApkPluginCatalog(
         assessedCode = code
         statusDetail = detail
         val info = recomp?.let { installedInfo() }
+        assessedName = info?.versionName
         val signerMatches = info?.let { signersMatch(source, it.signerDigests()) }
         val latest = release
         val releaseSignerMatches = latest?.let {
@@ -598,6 +671,7 @@ internal class ApkPluginCatalog(
             releaseSignerMatches = releaseSignerMatches,
             holdUntilMillis = latest?.holdUntil(),
             autoUpdate = recomp != null && autoUpdateEnabled(),
+            releaseVersionKnown = recomp == null || latest?.versionCode != null || recomp.sameCodeRelease,
         )
         if (!publishedState || next != state) {
             publishedState = true
@@ -608,7 +682,7 @@ internal class ApkPluginCatalog(
 
     /** [onlyIfStale] keeps a recent answer, so reopening a page does not ask GitHub again. */
     fun checkRelease(onlyIfStale: Boolean = false) {
-        if (storageClearing || work?.isActive == true) return
+        if (recomp?.unavailableReason() != null || storageClearing || work?.isActive == true) return
         if (session != null && state.status == PluginCatalogStatus.Installing) { reassess(); if (session != null) return }
         val last = if (recomp == null) checkedAt else recompCheckedAt
         val freshFor = if (recomp == null) PLUGIN_CHECK_FRESH_MS else RECOMP_CHECK_FRESH_MS
@@ -630,7 +704,7 @@ internal class ApkPluginCatalog(
                 if (refusal != null) {
                     show(PluginCatalogStatus.Failed, detail = refusal.message)
                 } else {
-                    showChosen(releaseStatus(release, code), code)
+                    showChosen(observedReleaseStatus(release, code), code)
                 }
                 if (recomp != null) withContext(Dispatchers.Main.immediate) { onStaged() }
             } catch (cancelled: CancellationException) { throw cancelled
@@ -651,15 +725,19 @@ internal class ApkPluginCatalog(
     fun reassess() {
         if (work?.isActive == true) return
         val code = installedCode()
-        if (abandonUncommittedSession()) showFor(releaseStatus(release, code), code)
-        if (stagedCode?.let { code == null || code >= it } == true) {
+        if (abandonUncommittedSession()) showFor(observedReleaseStatus(release, code), code)
+        if (stagedCode?.let { code == null || installedIsCurrent(code, it, stagedName) } == true) {
             clearStaged()
             onStaged()
         }
         val pending = session
         val gone = state.status == PluginCatalogStatus.Installing && pending != null &&
             context.packageManager.packageInstaller.getSessionInfo(pending) == null
-        reassessedStatus(state, assessedCode, code, context.packageManager.canRequestPackageInstalls(), release, gone, quietAttempt)?.let {
+        val versionChanged = code != assessedCode || (recomp?.sameCodeRelease == true && installedInfo()?.versionName != assessedName)
+        reassessedStatus(
+            state, assessedCode, code, context.packageManager.canRequestPackageInstalls(),
+            release, gone, quietAttempt, ::observedReleaseStatus, versionChanged,
+        )?.let {
             if (gone) session = null
             // Settled as declined: a version change still to come is this install's. Anything else ends the attempt.
             quietAttempt = gone && it != PluginCatalogStatus.Installed
@@ -684,96 +762,109 @@ internal class ApkPluginCatalog(
                 withContext(Dispatchers.Main.immediate) { awake.hold(true) }
                 show(PluginCatalogStatus.Checking)
                 val cached = if (useStaged && recomp == null) stagedRelease else release
-                val latest = cached ?: fetchRelease().also { release = it }
-                if (latest == null) { show(PluginCatalogStatus.NotPublished); return@launch }
-                val requiresInstalledApp = automatic || stageOnly || useStaged
-                if (recomp != null && !recompInstallAllowed(latest, automatic && !stageOnly, requiresInstalledApp)) {
-                    val code = installedCode()
-                    showChosen(releaseStatus(latest, code), code)
-                    return@launch
-                }
-                if ((!automatic || (recomp != null && !stageOnly)) && !context.packageManager.canRequestPackageInstalls()) {
-                    show(PluginCatalogStatus.NeedsPermission)
-                    return@launch
-                }
-                staged.parentFile?.mkdirs()
-                if (stagedCode == null || !staged.isFile || !mayReuseStagedRelease(stagedRelease, latest)) {
-                    clearStaged()
-                    show(PluginCatalogStatus.Downloading)
-                    // Each whole percent fills the row a little more; the release's own size stands in for a missing length.
-                    var shown = -1
-                    publicClient().use { http ->
-                        http.download(latest.url, staged, if (recomp == null) MAX_PLUGIN_APK_BYTES else MAX_RECOMP_APK_BYTES) { read, total ->
-                            val size = total ?: latest.bytes
-                            val percent = if (size > 0) (read * 100 / size).toInt().coerceIn(0, 100) else return@download
-                            if (percent != shown) {
-                                shown = percent
-                                scope.launch(Dispatchers.Main.immediate) {
-                                    if (state.status == PluginCatalogStatus.Downloading) {
-                                        state = state.copy(progress = percent)
-                                        publish(state)
+                var candidate = cached ?: fetchRelease()
+                if (candidate == null) { show(PluginCatalogStatus.NotPublished); return@launch }
+                while (true) {
+                    val latest = checkNotNull(candidate)
+                    release = latest
+                    val requiresInstalledApp = automatic || stageOnly || useStaged
+                    if (recomp != null && !recompInstallAllowed(latest, automatic && !stageOnly, requiresInstalledApp)) {
+                        val code = installedCode()
+                        showChosen(observedReleaseStatus(latest, code), code)
+                        return@launch
+                    }
+                    val verifyOnly = stageOnly || recomp != null && installedCode() != null &&
+                        latest.versionCode == null && !recomp.sameCodeRelease
+                    if (!verifyOnly && (!automatic || (recomp != null && !stageOnly)) && !context.packageManager.canRequestPackageInstalls()) {
+                        show(PluginCatalogStatus.NeedsPermission)
+                        return@launch
+                    }
+                    failureMessage = ApkPluginCopy.downloadFailed
+                    staged.parentFile?.mkdirs()
+                    if (stagedCode == null || !staged.isFile || !mayReuseStagedRelease(stagedRelease, latest)) {
+                        clearStaged()
+                        show(PluginCatalogStatus.Downloading)
+                        // Each whole percent fills the row a little more; the release's own size stands in for a missing length.
+                        var shown = -1
+                        publicClient().use { http ->
+                            http.download(latest.url, staged, if (recomp == null) MAX_PLUGIN_APK_BYTES else MAX_RECOMP_APK_BYTES) { read, total ->
+                                val size = total ?: latest.bytes
+                                val percent = if (size > 0) (read * 100 / size).toInt().coerceIn(0, 100) else return@download
+                                if (percent != shown) {
+                                    shown = percent
+                                    scope.launch(Dispatchers.Main.immediate) {
+                                        if (state.status == PluginCatalogStatus.Downloading) {
+                                            state = state.copy(progress = percent)
+                                            publish(state)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
-                if (staged.length() != latest.bytes) { clearStaged(); error("Incomplete release asset") }
-                failureMessage = ApkPluginCopy.verificationFailed
-                if (recomp != null) {
-                    try { verifyChecksums(latest, staged) }
-                    catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: ReleaseChecksumMismatch) {
-                        refuse(latest, RecompRefusal.Checksum)
-                        return@launch
-                    } catch (failure: Exception) {
-                        clearStaged()
-                        throw failure
+                    if (staged.length() != latest.bytes) { clearStaged(); error("Incomplete release asset") }
+                    failureMessage = ApkPluginCopy.verificationFailed
+                    if (recomp != null) {
+                        try { verifyChecksums(latest, staged) }
+                        catch (cancelled: CancellationException) { throw cancelled }
+                        catch (_: ReleaseChecksumMismatch) {
+                            refuse(latest, RecompRefusal.Checksum)
+                            return@launch
+                        } catch (failure: Exception) {
+                            clearStaged()
+                            throw failure
+                        }
                     }
-                }
-                val pm = context.packageManager
-                val info = pm.getPackageArchiveInfo(staged.path, PackageManager.GET_SIGNING_CERTIFICATES)
-                val archive = info?.let { PluginArchive(it.packageName, it.longVersionCode, it.signerDigests()) }
-                if (archive == null) {
-                    refuse(latest, RecompRefusal.Unreadable)
+                    val pm = context.packageManager
+                    val info = pm.getPackageArchiveInfo(staged.path, PackageManager.GET_SIGNING_CERTIFICATES)
+                    val archive = info?.let { PluginArchive(it.packageName, it.longVersionCode, it.signerDigests()) }
+                    if (archive == null) {
+                        refuse(latest, RecompRefusal.Unreadable)
+                        return@launch
+                    }
+                    val code = installedCode()
+                    val verified = latest.copy(versionCode = archive.versionCode, versionName = info.versionName ?: latest.name.orEmpty())
+                    when (verifyPluginArchive(archive, code, source,
+                        allowSameCode = recomp?.sameCodeRelease == true && sonicReleaseIsNewer(info.versionName, installedInfo()?.versionName))) {
+                        PluginVerification.NotNewer -> {
+                            rememberVerified(verified)
+                            clearStaged()
+                            showChosen(PluginCatalogStatus.Current, code)
+                            return@launch
+                        }
+                        PluginVerification.Verified -> Unit
+                        PluginVerification.WrongSigner -> {
+                            refuse(latest, RecompRefusal.Signer)
+                            if (recomp?.allowPrereleases == true) {
+                                candidate = fetchRelease() ?: return@launch
+                                continue
+                            }
+                            return@launch
+                        }
+                        PluginVerification.WrongPackage -> {
+                            refuse(latest, RecompRefusal.Package)
+                            return@launch
+                        }
+                    }
+                    java.io.RandomAccessFile(staged, "rw").use { it.fd.sync() }
+                    rememberVerified(verified)
+                    stagedRelease = verified
+                    if (stagedCode != archive.versionCode) stagedAt = System.currentTimeMillis()
+                    stagedCode = archive.versionCode
+                    stagedName = info.versionName ?: latest.name.orEmpty()
+                    saveStaged()
+                    onRelease(verified)
+                    if (verifyOnly) {
+                        showChosen(PluginCatalogStatus.UpdateAvailable, code)
+                        return@launch
+                    }
+                    // Removed since it was staged: an automatic update installs nothing new, and the row offers it again.
+                    if (automatic && installedCode() == null) { clearStaged(); showChosen(observedReleaseStatus(latest, null), null); return@launch }
+                    show(PluginCatalogStatus.Installing)
+                    failureMessage = ApkPluginCopy.installFailed
+                    stageInstall(staged, automatic, latest, requiresInstalledApp)
                     return@launch
                 }
-                val code = installedCode()
-                val verified = latest.copy(versionCode = archive.versionCode, versionName = info.versionName ?: latest.name.orEmpty())
-                when (verifyPluginArchive(archive, code, source)) {
-                    PluginVerification.NotNewer -> {
-                        rememberVerified(verified)
-                        clearStaged()
-                        showChosen(PluginCatalogStatus.Current, code)
-                        return@launch
-                    }
-                    PluginVerification.Verified -> Unit
-                    PluginVerification.WrongSigner -> {
-                        refuse(latest, RecompRefusal.Signer)
-                        return@launch
-                    }
-                    PluginVerification.WrongPackage -> {
-                        refuse(latest, RecompRefusal.Package)
-                        return@launch
-                    }
-                }
-                java.io.RandomAccessFile(staged, "rw").use { it.fd.sync() }
-                rememberVerified(verified)
-                stagedRelease = verified
-                if (stagedCode != archive.versionCode) stagedAt = System.currentTimeMillis()
-                stagedCode = archive.versionCode
-                stagedName = info.versionName ?: latest.name.orEmpty()
-                saveStaged()
-                onRelease(verified)
-                if (stageOnly) {
-                    showChosen(PluginCatalogStatus.UpdateAvailable, code)
-                    return@launch
-                }
-                // Removed since it was staged: an automatic update installs nothing new, and the row offers it again.
-                if (automatic && installedCode() == null) { clearStaged(); showChosen(releaseStatus(latest, null), null); return@launch }
-                show(PluginCatalogStatus.Installing)
-                failureMessage = ApkPluginCopy.installFailed
-                stageInstall(staged, automatic, latest, requiresInstalledApp)
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (_: SecurityException) {
                 if (automatic) attemptedAutomatically = true
@@ -810,7 +901,7 @@ internal class ApkPluginCatalog(
             // Declined in Android's dialog: the player said no to the dialog, not to the release, so it is offered again.
             PackageInstaller.STATUS_FAILURE_ABORTED -> {
                 if (recomp != null) needsConfirmation = true
-                showFor(releaseStatus(release, code), code)
+                showFor(observedReleaseStatus(release, code), code)
             }
             else -> showFor(PluginCatalogStatus.Failed, code)
         }
@@ -861,7 +952,10 @@ internal class ApkPluginCatalog(
                 if (response.status == 404) return@use null
                 check(response.status == 200) { "Release unavailable" }
                 val releases = response.body.decodeToString()
-                parseRecompReleases(releases, source, recomp)?.let { return@use it }
+                parseRecompReleases(releases, source, recomp) {
+                    !recomp.allowPrereleases || (refusalFor(it) != RecompRefusal.Signer &&
+                        refusedPrereleases.none { refused -> mayReuseStagedRelease(refused, it) })
+                }?.let { return@use it }
                 if (JSONArray(releases).length() < 30) return@use null
                 page++
             }
@@ -876,6 +970,9 @@ internal class ApkPluginCatalog(
     }
 
     private fun recompInstallAllowed(latest: PluginRelease, automatic: Boolean, requiresInstalledApp: Boolean): Boolean {
+        if (recomp?.unavailableReason() != null) return false
+        if (recomp?.id == "mareshine" && mareshineWouldDowngrade(latest.name, installedInfo()?.versionName)) return false
+        if (installedCode()?.let { code -> latest.versionCode?.let { installedIsCurrent(code, it, latest.name) } } == true) return false
         val signerMatches = installedSignerMatches()
         val hold = latest.holdUntil()
         return if (automatic) mayAutoUpdateRecomp(autoUpdateEnabled(), signerMatches, hold)
@@ -888,8 +985,10 @@ internal class ApkPluginCatalog(
         latest.checksumUrl?.let { url ->
             val response = publicClient().use { it.get(url, maxBytes = MAX_CHECKSUM_BYTES) }
             check(response.status == 200)
-            val digest = runCatching { publisherDigest(response.body.decodeToString(), checkNotNull(latest.asset)) }
-                .getOrElse { throw ReleaseChecksumMismatch() }
+            val asset = checkNotNull(latest.asset)
+            val digest = runCatching {
+                publisherDigest(response.body.decodeToString(), asset, allowBare = url.substringAfterLast('/') == "$asset.sha256")
+            }.getOrElse { throw ReleaseChecksumMismatch() }
             expected += digest
         }
         if (expected.isEmpty()) return
@@ -909,7 +1008,7 @@ internal class ApkPluginCatalog(
     private suspend fun stageInstall(file: File, automatic: Boolean, latest: PluginRelease, requiresInstalledApp: Boolean) {
         if (recomp != null && !recompInstallAllowed(latest, automatic, requiresInstalledApp)) {
             val code = installedCode()
-            showChosen(releaseStatus(release, code), code)
+            showChosen(observedReleaseStatus(release, code), code)
             return
         }
         val installer = context.packageManager.packageInstaller
@@ -968,7 +1067,7 @@ internal class ApkPluginCatalog(
                     // Android replaces Foldcade without asking, so a self update the player chose also waits
                     // for any save, download, backup, launch, plugin work or game started meanwhile, and stays on offer.
                     val recompBlocked = recomp != null && (!recompInstallAllowed(latest, automatic, requiresInstalledApp) ||
-                        installedCode()?.let { it >= checkNotNull(stagedCode) } == true)
+                        installedCode()?.let { installedIsCurrent(it, checkNotNull(stagedCode), stagedName) } == true)
                     if (recompBlocked || (automatic && !automaticAllowed()) || self?.componentUpdates?.mayUpdateSelfNow() == false) {
                         this@ApkPluginCatalog.session = null
                         attemptedAutomatically = false

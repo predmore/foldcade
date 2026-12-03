@@ -2291,7 +2291,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
         } ?: return
         val rom = requireNotNull(target)
-        val guidance = if (entry.romRating == RecompRomRating.PICKER) {
+        val guidance = if (entry.romFolder == null || entry.romRating == RecompRomRating.PICKER) {
             val path = rom.saveReadUri()?.let(foldcade.sharedPaths::pathFor)
             entry.guidance(path?.recompStorageLabel())
         } else {
@@ -2305,7 +2305,13 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         whenLit({ setOf(Panel.Top, Panel.Bottom) }) {
             withContext(Dispatchers.Main.immediate) {
                 if (!launchCurrent(generation) || !recompTopAvailable(player)) return@withContext
-                val intent = ready.intent.toAndroidIntent().takeIf { packageManager.resolveActivity(it, 0) != null }
+                val intent = ready.intent.toAndroidIntent().apply {
+                    if (action == Intent.ACTION_VIEW) {
+                        // Resolve the file receiver declared by this installed package.
+                        component = null
+                        setPackage(entry.packageId)
+                    }
+                }.takeIf { packageManager.resolveActivity(it, PackageManager.MATCH_DEFAULT_ONLY) != null }
                     ?: packageManager.getLaunchIntentForPackage(entry.packageId)
                     ?: packageManager.getLeanbackLaunchIntentForPackage(entry.packageId)
                 if (intent == null) {

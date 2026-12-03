@@ -1,6 +1,12 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 3,
+  "schemaNotes": [
+    "Extends schemaVersion 2: adds system, platforms[], kind, games[], match{mode,...}, release.prerelease/publishedAt/publisherChecksum/releasesLatestEndpointWorks/apiDigestMatches, android.abis/signingSchemes/sizeBytes, license, licenseNote, shipsGameCodeOrAssets, tier, flags.",
+    "rom.hashes is a map keyed by hash kind or RomM platform (sha1, crc32, gameId, titleId, xxh3_128).",
+    "The 8 existing N64 entries from catalog v2 are unchanged and not repeated here; merge by id."
+  ],
   "verifiedOn": "2026-12-02",
+  "generatedFrom": "exp/probe/*.json (apksigner + aapt2 on downloaded APKs; never installed)",
   "pickerLocation": "Folder: {location}\nFile: {file}",
   "pickerWithoutLocation": "If the picker can’t see your ROM, choose a copy in Downloads or on your SD card.",
   "entries": [
@@ -481,6 +487,1785 @@
         "signerWarning": "Perfect Dark 2.0.0 uses a different signing key from 1.0. Back up your saves before switching versions.",
         "saveRecovery": "The developer recommends copying eeprom.bin from Android/data/com.perfectdark.port/files to a safe folder. Android may block your file manager from opening that folder."
       }
+    },
+    {
+      "id": "gen1recomp",
+      "title": "Gen1Recomp (Pokémon Red/Blue/Yellow, Gold/Silver/Crystal, GBA Gen 3)",
+      "system": "Game Boy / Color / Advance",
+      "platform": "gb",
+      "platforms": [
+        "gb",
+        "gbc",
+        "gba"
+      ],
+      "kind": "engine reimplementation (LÖVE2D, game data loaded from the user’s cartridge dump at first launch)",
+      "repository": "bryanthaboi/gen1recomp",
+      "games": [
+        "Pokémon Red/Blue/Yellow",
+        "Pokémon Gold/Silver/Crystal",
+        "Pokémon FireRed/LeafGreen/Ruby/Sapphire/Emerald (experimental in the README table)"
+      ],
+      "release": {
+        "tag": "v0.4.8",
+        "publishedAt": "2026-11-17T01:16:00Z",
+        "prerelease": false,
+        "asset": "gen1recomp-0.4.8-android.apk",
+        "sha256": "cc1cd1402a472ec6c68d9aa06c51971553762117c66c556505c5911c23dfb4f4",
+        "signerSha256": "533ca935ab53dd87a1575dc53e744fdda8c8b68ede803d97d764ee4f3f01fa27",
+        "assetGlob": "gen1recomp-*-android.apk",
+        "publisherChecksum": "sha256sums.txt",
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "v0.4.7",
+          "asset": "gen1recomp-0.4.7-android.apk",
+          "sha256": "128afc58ba511213a72355eb1158fd40fd23f28a400bf81fb8007fa28716f5bf",
+          "signerSha256": "533ca935ab53dd87a1575dc53e744fdda8c8b68ede803d97d764ee4f3f01fa27"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": true
+      },
+      "android": {
+        "packageId": "com.theboisclub.pokemonred",
+        "versionName": "0.4.8",
+        "versionCode": 4008,
+        "minSdk": 19,
+        "targetSdk": 36,
+        "abis": [
+          "arm64-v8a",
+          "armeabi-v7a"
+        ],
+        "mainActivity": "com.theboisclub.pokemonred/org.love2d.android.GameActivity",
+        "signingSchemes": [
+          "v1",
+          "v2"
+        ],
+        "sizeBytes": 46575344
+      },
+      "match": {
+        "mode": "HASH",
+        "hashKinds": [
+          "sha1"
+        ],
+        "note": "Open with only for hashes in rom.hashes; Gen 3 GBA titles are experimental so rank them below Gen 1/2."
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {
+          "gb": [
+            "ea9bcae617fdf159b045185467ae58b2e4a48b9a",
+            "d7037c83e1ae5b39bde3c30787637ba1d4c48ce2",
+            "cc7d03262ebfaf2f06772c1a480c7d9d5f4a38e1"
+          ],
+          "gbc": [
+            "d8b8a3600a465308c9953dfa04f0081c05bdcb94",
+            "49b163f7e57702bc939d642a18f591de55d92dae",
+            "f4cd194bdee0d04ca4eac29e09b8e4e9d818c133",
+            "f2f52230b536214ef7c9924f483392993e226cfb"
+          ],
+          "gba": [
+            "41cb23d8dccc8ebd7c649cd8fbb58eeace6e2fdc",
+            "dd5945db9b930750cb39d00c84da8571feebf417",
+            "574fa542ffebb14be69902d1d36f1ec0a4afd71e",
+            "7862c67bdecbe21d1d69ce082ce34327e1c6ed5e",
+            "f3ae088181bf583e55daf962a92bb46f4f1d07b7",
+            "f28b6ffc97847e94a6c21a63cacf633ee5c8df1e",
+            "610b96a9c9a7d03d2bafb655e7560ccff1a6d894",
+            "5b64eacf892920518db4ec664e62a086dd5f5bc8",
+            "3ccbbd45f8553c36463f13b938e833f652b793e4",
+            "4722efb8cd45772ca32555b98fd3b9719f8e60a9",
+            "89b45fb172e6b55d51fc0e61989775187f6fe63c"
+          ]
+        },
+        "details": "Pick your own .gb/.gbc/.gba dump in the in-app file picker (README table: sha1 per game and revision; 1 MiB GB, 2 MiB GBC, 16 MiB GBA). The app has a gen1recomp++://launch?game=<id> deep link for starting a game, but it does not take a ROM by Intent."
+      },
+      "saves": {
+        "rating": "BACKUP-ONLY",
+        "details": "LÖVE save directory sits under the app’s Android/data (not reachable on Android 13+). Cartridge .sav import/export exists inside the app, so a manual backup is possible; RomM sync is not."
+      },
+      "launch": "gen1recomp++://launch?game=<id> (exact ids per README; verify before use)",
+      "launchNotes": "Touch UI + gamepad. Single screen.",
+      "license": "GPL-3.0 with Section 7 additional terms (attribution/credit required for forks and derivatives)",
+      "licenseNote": "Nothing blocks Foldcade launching or listing it; the credit terms apply to redistribution of the code, not to linking to releases.",
+      "shipsGameCodeOrAssets": false,
+      "confidence": "high",
+      "confidenceNote": "Release asset, package, signer and hashes verified from the APK and README; deep link taken from README, not exercised.",
+      "thorTested": false,
+      "tier": "keeper",
+      "guidance": {
+        "rom": "Pick your own Pokémon dump in Gen1Recomp’s file picker the first time.",
+        "saves": "Saves live inside the app and Foldcade can’t read them. Use the in-app save export to keep a copy.",
+        "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
+        "saveRecoveryUnavailable": true
+      },
+      "rank": 10,
+      "flags": []
+    },
+    {
+      "id": "gen2recomped",
+      "title": "Gen2Recomped (Gold/Silver/Crystal and more)",
+      "system": "Game Boy / Color / Advance",
+      "platform": "gbc",
+      "platforms": [
+        "gb",
+        "gbc",
+        "gba",
+        "nds"
+      ],
+      "kind": "engine reimplementation (LÖVE2D), data from the user’s cartridge dump",
+      "repository": "UNDERdecoded/Gen2Recomped",
+      "games": [
+        "Red/Blue/Yellow (stable)",
+        "Gold/Silver/Crystal (stable)",
+        "Polished Crystal 3.2.3 (beta)",
+        "Prism (experimental)",
+        "FireRed Rev 0, Emerald (alpha)",
+        "Platinum, HeartGold, SoulSilver, Black, White (pre-alpha)"
+      ],
+      "release": {
+        "tag": "v0.8.62",
+        "publishedAt": "2026-11-30T01:18:48Z",
+        "prerelease": false,
+        "asset": "Gen2Recomped-0.8.62-android.apk",
+        "sha256": "f235913d9faeb9865c4c6e5f57503f9b7dda7c08e7de8b6b6e7b38f32a7fed52",
+        "signerSha256": "91ff1bad5d97a2cafd3da7ecf04a6b084792073dcd28df63db812a787cfb24ea",
+        "assetGlob": "Gen2Recomped-*-android.apk",
+        "publisherChecksum": "sha256sums.txt",
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "v0.8.61",
+          "asset": "Gen2Recomped-0.8.61-android.apk",
+          "sha256": "76a10cf8a4b6925eb6aa367128d6457c405d69679212fb16701bedd958f82c75",
+          "signerSha256": "91ff1bad5d97a2cafd3da7ecf04a6b084792073dcd28df63db812a787cfb24ea"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": true
+      },
+      "android": {
+        "packageId": "com.underdecodedhd.gen2recomp",
+        "versionName": "0.8.62",
+        "versionCode": 862,
+        "minSdk": 23,
+        "targetSdk": 34,
+        "abis": [
+          "arm64-v8a",
+          "armeabi-v7a",
+          "x86",
+          "x86_64"
+        ],
+        "mainActivity": "com.underdecodedhd.gen2recomp/org.love2d.android.GameActivity",
+        "signingSchemes": [
+          "v1",
+          "v2"
+        ],
+        "sizeBytes": 136455045
+      },
+      "match": {
+        "mode": "HASH",
+        "hashKinds": [
+          "sha1"
+        ],
+        "note": "Only offer Red/Blue/Yellow/Gold/Silver/Crystal as primary matches. Beta/alpha/pre-alpha hashes are listed but should be hidden or tagged Experimental."
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {
+          "gb": [
+            "ea9bcae617fdf159b045185467ae58b2e4a48b9a",
+            "d7037c83e1ae5b39bde3c30787637ba1d4c48ce2",
+            "cc7d03262ebfaf2f06772c1a480c7d9d5f4a38e1"
+          ],
+          "gbc": [
+            "d8b8a3600a465308c9953dfa04f0081c05bdcb94",
+            "49b163f7e57702bc939d642a18f591de55d92dae",
+            "f2f52230b536214ef7c9924f483392993e226cfb",
+            "f4cd194bdee0d04ca4eac29e09b8e4e9d818c133",
+            "6930b48af5844d373e3c9130f26d6dd1084cf4ed",
+            "752076692ae3387cf426ce5f51a98c6b60e8df6a"
+          ],
+          "gba": [
+            "41cb23d8dccc8ebd7c649cd8fbb58eeace6e2fdc",
+            "f3ae088181bf583e55daf962a92bb46f4f1d07b7"
+          ],
+          "nds": [
+            "0862ec35b24de5c7e2dcb88c9eea0873110d755c",
+            "ce81046eda7d232513069519cb2085349896dec7",
+            "4fcded0e2713dc03929845de631d0932ea2b5a37",
+            "f8dc38ea20c17541a43b58c5e6d18c1732c7e582",
+            "26ad0b9967aa279c4a266ee69f52b9b2332399a5",
+            "bc696a0dfb448c7b3a8a206f0f8214411a039208"
+          ]
+        },
+        "details": "Pick your own dump in the in-app picker. Manifest requests All-files access (MANAGE_EXTERNAL_STORAGE) for its own folder scan; no ROM Intent filter and no custom URI scheme."
+      },
+      "saves": {
+        "rating": "BACKUP-ONLY",
+        "details": "LÖVE save directory under the app’s Android/data. Not reachable by Foldcade on Android 13+; unverified whether it offers .sav export on Android (Gen1Recomp does), so treat as backup-only at best."
+      },
+      "launch": "",
+      "launchNotes": "Touch + gamepad. Release cadence: 5 releases in the last 2 weeks.",
+      "license": "Source-available, all rights reserved (no redistribution, no commercial use)",
+      "licenseNote": "Listing and launching an unmodified release is fine; Foldcade must not re-host or rebundle the APK (it only links releases).",
+      "shipsGameCodeOrAssets": false,
+      "confidence": "medium",
+      "confidenceNote": "Hash table and signer verified; Android save/export behaviour not verified on a device. 481 stars, one maintainer.",
+      "thorTested": false,
+      "tier": "keeper",
+      "guidance": {
+        "rom": "Pick your own Pokémon dump in Gen2Recomped’s file picker.",
+        "saves": "Saves live inside the app and Foldcade can’t read them.",
+        "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
+        "saveRecoveryUnavailable": true
+      },
+      "rank": 20,
+      "flags": [
+        "prerelease-systems-in-readme"
+      ]
+    },
+    {
+      "id": "pokeemerald-dualscreen",
+      "title": "Pokémon Emerald Dual Screen (pokeemerald port)",
+      "system": "Game Boy / Color / Advance",
+      "platform": "gba",
+      "platforms": [
+        "gba"
+      ],
+      "kind": "decomp-based native port (pret/pokeemerald multiplatform fork); the app builds from the user’s ROM",
+      "repository": "Goldoire/pokeemerald-dualscreen",
+      "games": [
+        "Pokémon Emerald (US, built from the pret decomp using your ROM)"
+      ],
+      "release": {
+        "tag": "v0.6.0",
+        "publishedAt": "2026-10-13T06:09:42Z",
+        "prerelease": false,
+        "asset": "pokemon-emerald-dualscreen-v0.6.0.apk",
+        "sha256": "1936be63401608550fb4ce774abd3de603cb52c084973787adea936cbafdb0ca",
+        "signerSha256": "e983e2e9e0f7707a542b38738bcca19a8c9c1607e8b9a8536423684520689f72",
+        "assetGlob": "pokemon-emerald-dualscreen-v*.apk",
+        "publisherChecksum": false,
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "v0.5.0",
+          "asset": "pokemon-emerald-dualscreen-v0.5.0.apk",
+          "sha256": "04499b58f63fd372dc87fbb15e1cf108c10f2e8f6ae68d8a3ddfa601a22a08cf",
+          "signerSha256": "e983e2e9e0f7707a542b38738bcca19a8c9c1607e8b9a8536423684520689f72"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": true
+      },
+      "android": {
+        "packageId": "com.pokeemerald.dualscreen",
+        "versionName": "0.6.0",
+        "versionCode": 60000,
+        "minSdk": 21,
+        "targetSdk": 36,
+        "abis": [
+          "armeabi-v7a"
+        ],
+        "mainActivity": "com.pokeemerald.dualscreen/com.pokeemerald.experimental.RomGateActivity",
+        "signingSchemes": [
+          "v1",
+          "v2",
+          "v3"
+        ],
+        "sizeBytes": 9606953
+      },
+      "match": {
+        "mode": "HASH",
+        "hashKinds": [
+          "sha1"
+        ]
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {
+          "sha1": [
+            "f3ae088181bf583e55daf962a92bb46f4f1d07b7"
+          ]
+        },
+        "details": "Provide your own Pokémon Emerald (US 1.0) .gba in the app’s picker; it must be the original sha1 above."
+      },
+      "saves": {
+        "rating": "SYNC",
+        "details": "Save file in a reachable user folder per the README; verified only from docs, not on device. If it turns out to be private, downgrade to BACKUP-ONLY."
+      },
+      "launch": "",
+      "launchNotes": "Designed for dual-screen handhelds (top/bottom). armeabi-v7a only: confirm Thor installs 32-bit APKs before listing as supported.",
+      "license": "MIT for the port modifications; upstream pret code and game assets remain Nintendo/Game Freak property (none shipped)",
+      "licenseNote": null,
+      "shipsGameCodeOrAssets": false,
+      "confidence": "low-medium",
+      "confidenceNote": "Single-ABI 32-bit APK, 66 stars, last release 2026-10-13. Device compatibility is the open question.",
+      "thorTested": false,
+      "tier": "keeper",
+      "guidance": {
+        "rom": "Pick your own Pokémon Emerald (US) ROM in the app.",
+        "saves": "Save location is described in the app’s README.",
+        "saveWarning": "Saves for this game won’t sync with RomM."
+      },
+      "rank": 30,
+      "flags": [
+        "armeabi-v7a-only",
+        "dual-screen"
+      ]
+    },
+    {
+      "id": "gsrecomp",
+      "title": "Golden Sun Recompiled",
+      "system": "Game Boy / Color / Advance",
+      "platform": "gba",
+      "platforms": [
+        "gba"
+      ],
+      "kind": "static recompilation (gbarecomp); game code is generated on the device from the user’s ROM",
+      "repository": "Shmargus/GSRecomp",
+      "games": [
+        "Golden Sun: The Broken Seal",
+        "Golden Sun: The Lost Age (USA/Europe, ES, IT, FR, DE; fan translations and romhacks accepted by the launcher)"
+      ],
+      "release": {
+        "tag": "0.9.3",
+        "publishedAt": "2026-12-01T20:03:09Z",
+        "prerelease": true,
+        "asset": "GoldenSunRecompiled-0.9.3-android.apk",
+        "sha256": "a0112b792d2da184b743da46fc5fb755d61387f1443816ad3e33cf3bf0cea6e3",
+        "signerSha256": "af2c2ce1796b1d4ed3d0227f2319d2c904f62e67648e75ed8260f747095fe236",
+        "assetGlob": "GoldenSunRecompiled-*-android.apk",
+        "publisherChecksum": false,
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "0.9.2",
+          "asset": "GoldenSunRecompiled-0.9.2-android.apk",
+          "sha256": "895e8b4b884eb48853d329915ec2519b8a64be93387a697dbe92e43b2478cd4b",
+          "signerSha256": "af2c2ce1796b1d4ed3d0227f2319d2c904f62e67648e75ed8260f747095fe236"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": false
+      },
+      "android": {
+        "packageId": "io.github.shmargus.gsrecomp",
+        "versionName": "0.9.3",
+        "versionCode": 29935905,
+        "minSdk": 28,
+        "targetSdk": 35,
+        "abis": [
+          "arm64-v8a"
+        ],
+        "mainActivity": "io.github.shmargus.gsrecomp/io.github.shmargus.gsrecomp.LauncherActivity",
+        "signingSchemes": [
+          "v3"
+        ],
+        "sizeBytes": 65471861
+      },
+      "match": {
+        "mode": "HASH",
+        "hashKinds": [
+          "sha1"
+        ]
+      },
+      "rom": {
+        "rating": "FOLDER",
+        "hashes": {
+          "sha1": {
+            "Broken Seal": [
+              "5c4695205413df7db52b9a184815a07783999971",
+              "de0bdc889594b012cad213ca83707feb81ada28b",
+              "ca45e04b26b2f040ac63e679a459d21869f5f28d",
+              "42f3b262c16cfc5bde1fa2b25016fb74046de1b3",
+              "c23ab91a39434623cf1a999f387d743ade1a22a6"
+            ],
+            "Lost Age": [
+              "b500663220cb9bf56b9f8e8c0c544f1d6fa3a824",
+              "a2e3e80036195343c2713410ac14f4e329e3f40d",
+              "57f1d005666b81645e55412658427e27099c5907",
+              "f14855c0f8c87a95cc52189e8e3b2bd9df186322",
+              "7820b4c7ba9002b0e9be23a6f45a9ab204986438"
+            ]
+          }
+        },
+        "details": "After granting All-files access, the app uses /sdcard/<app label>/ROMs (visible) and keeps Saves/ beside it (source: GsrActivity.sharedFolder(), android_host.cpp). No GBA BIOS needed. ROM hash is checked unless Skip the ROM check is enabled."
+      },
+      "saves": {
+        "rating": "SYNC",
+        "details": "Saves and savestates in the visible Saves/ folder once All-files access is granted (verified in source)."
+      },
+      "launch": "",
+      "launchNotes": "Both releases are prereleases, so releases/latest returns 404: use the releases list endpoint. Needs MANAGE_EXTERNAL_STORAGE.",
+      "license": "All rights reserved, plus a PolyForm Noncommercial engine (Matthew Stan)",
+      "licenseNote": "Linking to releases is fine; do not mirror the APK. Noncommercial engine terms are a reason to keep this entry Experimental.",
+      "shipsGameCodeOrAssets": false,
+      "confidence": "medium",
+      "confidenceNote": "Source-verified storage model; 0.9.x pre-release, 173 stars.",
+      "thorTested": false,
+      "tier": "experimental",
+      "guidance": {
+        "rom": "Put your Golden Sun ROMs in the app’s ROMs folder (Golden Sun Recompiled on shared storage).",
+        "saves": "Saves are in the Saves folder next to it, so Foldcade can sync them."
+      },
+      "rank": 35,
+      "flags": [
+        "prerelease-only",
+        "needs-all-files-access"
+      ]
+    },
+    {
+      "id": "phantom-hourglass-recomp",
+      "title": "Phantom Hourglass Recomp",
+      "system": "Nintendo DS",
+      "platform": "nds",
+      "platforms": [
+        "nds"
+      ],
+      "kind": "static recompilation; the app builds the game module on the device",
+      "repository": "dguillot-gh/phantom-hourglass-recomp",
+      "games": [
+        "The Legend of Zelda: Phantom Hourglass (US, Europe, D-pad/button patches)"
+      ],
+      "release": {
+        "tag": "v0.4.7",
+        "publishedAt": "2026-12-02T19:02:57Z",
+        "prerelease": false,
+        "asset": "PhantomHourglass.apk",
+        "sha256": "d72fe8f54b3a70b30dc8e93d5a1e8227f61cf6115947f8baf15ca74bb8b35b73",
+        "signerSha256": "d37a20996aa8eec0a672d9e4b8ef11027322e462574551da2051c862600a7cd7",
+        "assetGlob": "PhantomHourglass.apk",
+        "publisherChecksum": "SHA256SUMS.txt",
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "v0.4.6",
+          "asset": "PhantomHourglass.apk",
+          "sha256": "59ee6bbc466a3332fb3023de26767d2c03349ebd6ca5e0e4e4065a56b1c866eb",
+          "signerSha256": "d37a20996aa8eec0a672d9e4b8ef11027322e462574551da2051c862600a7cd7"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": true
+      },
+      "android": {
+        "packageId": "com.phrecomp.ph",
+        "versionName": "0.4.7",
+        "versionCode": 483555,
+        "minSdk": 26,
+        "targetSdk": 35,
+        "abis": [
+          "arm64-v8a"
+        ],
+        "mainActivity": "com.phrecomp.ph/com.phrecomp.ph.LauncherActivity",
+        "signingSchemes": [
+          "v2"
+        ],
+        "sizeBytes": 77555465
+      },
+      "match": {
+        "mode": "HASH",
+        "hashKinds": [
+          "sha1"
+        ]
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {
+          "sha1": [
+            "4c8f52dd719918bbcd46e73a8bae8628139c1b85",
+            "02be55db55cf254bd064d2b3eb368b92a5b4156d",
+            "7e0d26d143992f1eee182b24f1abb9e7f038eacf",
+            "2e61c66d449c64e4d79a4b8694712803f45878c1",
+            "8915d99da2dd99bd2c05bc7a79fd2660a5e8ce5e",
+            "8e3bbda6056c47f06fecf1a06d9f144a19283d88"
+          ]
+        },
+        "details": "ROM is copied to the app’s files/rom/azee.nds from a picker."
+      },
+      "saves": {
+        "rating": "UNREACHABLE",
+        "details": "Saves and states in files/saves and files/states (private)."
+      },
+      "launch": "",
+      "launchNotes": "Published SHA256SUMS.txt per release. Frequent releases (daily).",
+      "license": "GPL-3.0",
+      "licenseNote": null,
+      "shipsGameCodeOrAssets": false,
+      "confidence": "medium-low",
+      "confidenceNote": "127 stars; same author as Spirit Tracks; very fast cadence; ROM picker flow verified in source, not on device.",
+      "thorTested": false,
+      "tier": "keeper",
+      "guidance": {
+        "rom": "Pick your Phantom Hourglass ROM in the launcher; the app builds the game on your device.",
+        "saves": "Saves live inside the app.",
+        "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
+        "saveRecoveryUnavailable": true
+      },
+      "rank": 130,
+      "flags": []
+    },
+    {
+      "id": "spirit-tracks-recomp",
+      "title": "Spirit Tracks Recomp",
+      "system": "Nintendo DS",
+      "platform": "nds",
+      "platforms": [
+        "nds"
+      ],
+      "kind": "static recompilation; the app builds the game module on the device",
+      "repository": "dguillot-gh/spirit-tracks-recomp",
+      "games": [
+        "The Legend of Zelda: Spirit Tracks (USA 1.0 main target; EU variants)"
+      ],
+      "release": {
+        "tag": "v0.5.7",
+        "publishedAt": "2026-12-02T19:01:23Z",
+        "prerelease": false,
+        "asset": "SpiritTracks.apk",
+        "sha256": "648af228fd071823050a89b302e7115538b409f3c5d464bc64afad532e645605",
+        "signerSha256": "7d5e91f1fbc1e89eff1ec19493f6232d007296b0fd0e8f2c73f37cd14757a009",
+        "assetGlob": "SpiritTracks.apk",
+        "publisherChecksum": "SHA256SUMS.txt",
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "v0.5.6",
+          "asset": "SpiritTracks.apk",
+          "sha256": "cb51d594f23d44fadd0360cd1bd8a15be3eff11bd6659500d5ba2e1dc4158e58",
+          "signerSha256": "7d5e91f1fbc1e89eff1ec19493f6232d007296b0fd0e8f2c73f37cd14757a009"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": true
+      },
+      "android": {
+        "packageId": "com.strecomp.st",
+        "versionName": "0.5.7",
+        "versionCode": 483548,
+        "minSdk": 26,
+        "targetSdk": 35,
+        "abis": [
+          "arm64-v8a"
+        ],
+        "mainActivity": "com.strecomp.st/com.strecomp.st.LauncherActivity",
+        "signingSchemes": [
+          "v2"
+        ],
+        "sizeBytes": 77401022
+      },
+      "match": {
+        "mode": "HASH",
+        "hashKinds": [
+          "sha1"
+        ]
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {
+          "sha1": [
+            "1f0921b5e99db9d92d24710f1b004e4f3c997b73",
+            "6a63d88702c34da626e273dfca4931d52ac4551b",
+            "6896c1db2b3a725cb991f711a875fc2228b7620e",
+            "9e99cc803a14ce038eb908db585431f8254f09ee",
+            "25754d08acf6d38b1faf79d2817a798e740dacd1"
+          ]
+        },
+        "details": "ROM is copied to files/rom/bkie.nds. USA 1.1 (9953bce6…) is not supported."
+      },
+      "saves": {
+        "rating": "UNREACHABLE",
+        "details": "Private storage."
+      },
+      "launch": "",
+      "launchNotes": "",
+      "license": "GPL-3.0",
+      "licenseNote": null,
+      "shipsGameCodeOrAssets": false,
+      "confidence": "medium-low",
+      "confidenceNote": "84 stars; daily releases.",
+      "thorTested": false,
+      "tier": "keeper",
+      "guidance": {
+        "rom": "Pick your USA 1.0 Spirit Tracks ROM in the launcher.",
+        "saves": "Saves live inside the app.",
+        "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
+        "saveRecoveryUnavailable": true
+      },
+      "rank": 140,
+      "flags": []
+    },
+    {
+      "id": "snap64recomp",
+      "title": "Snap64Recomp (Pokémon Snap)",
+      "system": "Nintendo 64",
+      "platform": "n64",
+      "platforms": [
+        "n64"
+      ],
+      "kind": "static recompilation (N64Recomp/RT64)",
+      "repository": "JackandBeans/Snap64Recomp",
+      "games": [
+        "Pokémon Snap (US)"
+      ],
+      "release": {
+        "tag": "v1.1.9",
+        "publishedAt": "2026-11-30T23:16:06Z",
+        "prerelease": false,
+        "asset": "Snap64Recomp-1.1.9-android.apk",
+        "sha256": "89e30e4d8735728680b76b8d8166b761c49f523810321def9c140445e78af2cc",
+        "signerSha256": "3bf45f49832f6a8b57c181c2838c5306d4ae4f69de01ad56ffa41c778fbcc1bb",
+        "assetGlob": "Snap64Recomp-*-android.apk",
+        "publisherChecksum": "<asset>.sha256",
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "v1.1.8",
+          "asset": "Snap64Recomp-1.1.8-android.apk",
+          "sha256": "2cd504234064ef843f02921f943f501474e13d4bece698287a2bee6b7541b2f9",
+          "signerSha256": "3bf45f49832f6a8b57c181c2838c5306d4ae4f69de01ad56ffa41c778fbcc1bb"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": true
+      },
+      "android": {
+        "packageId": "io.github.jackandbeans.snap64recomp",
+        "versionName": "1.1.9",
+        "versionCode": 10109,
+        "minSdk": 29,
+        "targetSdk": 35,
+        "abis": [
+          "arm64-v8a",
+          "x86_64"
+        ],
+        "mainActivity": "io.github.jackandbeans.snap64recomp/io.github.jackandbeans.snap64recomp.Snap64Launcher",
+        "signingSchemes": [
+          "v3"
+        ],
+        "sizeBytes": 10812027
+      },
+      "match": {
+        "mode": "HASH",
+        "hashKinds": [
+          "sha1"
+        ]
+      },
+      "rom": {
+        "rating": "FOLDER",
+        "hashes": {
+          "sha1": [
+            "edc7c49cc568c045fe48be0d18011c30f393cbaf"
+          ]
+        },
+        "details": "Pokémon Snap (US) .z64/.n64/.v64 sha1 above; the app reads it from a chosen folder."
+      },
+      "saves": {
+        "rating": "SYNC",
+        "details": "Saves written to a user-visible folder per README (not private Android/data)."
+      },
+      "launch": "",
+      "launchNotes": "Publisher .sha256 sidecar per asset.",
+      "license": "GPL-3.0",
+      "licenseNote": null,
+      "shipsGameCodeOrAssets": false,
+      "confidence": "medium-high",
+      "confidenceNote": "Two releases in the last 16 days with stable signer; save/ROM folder behaviour from README.",
+      "thorTested": false,
+      "tier": "keeper",
+      "guidance": {
+        "rom": "Point Snap64Recomp at the folder holding your Pokémon Snap (US) ROM.",
+        "saves": "Saves are in a regular folder, so Foldcade can sync them."
+      },
+      "rank": 40,
+      "flags": []
+    },
+    {
+      "id": "dk64-recomp-android",
+      "title": "Donkey Kong 64 Recompiled (Android)",
+      "system": "Nintendo 64",
+      "platform": "n64",
+      "platforms": [
+        "n64"
+      ],
+      "kind": "static recompilation (N64Recomp/RT64)",
+      "repository": "deivid22srk/dk64-recomp-android",
+      "games": [
+        "Donkey Kong 64 (NTSC-U 1.0)"
+      ],
+      "release": {
+        "tag": "v1.0.3-android-r7",
+        "publishedAt": "2026-09-05T10:08:49Z",
+        "prerelease": false,
+        "asset": "dk64recomp-android-v1.0.3-android-r7.apk",
+        "sha256": "041a9e3794e5593ebdd75a2ce28c577f376ffb2477dc0cf876175e4c8072755d",
+        "signerSha256": "c62dee7e55ed7e95d0d422d94e78f89eb6649b4f1b337f79dbdc568b00d91428",
+        "assetGlob": "dk64recomp-android-v*-android-r*.apk",
+        "publisherChecksum": false,
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "v1.0.3-android-r6",
+          "asset": "dk64recomp-android-v1.0.3-android-r6.apk",
+          "sha256": "bc378293e81103a5a0da31c045c9d2b4a49bc7e90675969575f263a3c14dc989",
+          "signerSha256": "c62dee7e55ed7e95d0d422d94e78f89eb6649b4f1b337f79dbdc568b00d91428"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": true
+      },
+      "android": {
+        "packageId": "com.deivid22srk.dk64recomp",
+        "versionName": "1.0.3-android",
+        "versionCode": 4,
+        "minSdk": 26,
+        "targetSdk": 34,
+        "abis": [
+          "arm64-v8a"
+        ],
+        "mainActivity": "com.deivid22srk.dk64recomp/com.deivid22srk.dk64recomp.MainActivity",
+        "signingSchemes": [
+          "v2"
+        ],
+        "sizeBytes": 10488083
+      },
+      "match": {
+        "mode": "HASH",
+        "hashKinds": [
+          "sha1"
+        ]
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {
+          "sha1": [
+            "cf806ff2603640a748fca5026ded28802f1f4a50"
+          ]
+        },
+        "details": "Pick your NTSC-U 1.0 ROM in the app."
+      },
+      "saves": {
+        "rating": "UNREACHABLE",
+        "details": "Stored in the app’s private storage."
+      },
+      "launch": "",
+      "launchNotes": "",
+      "license": "GPL-3.0",
+      "licenseNote": null,
+      "shipsGameCodeOrAssets": false,
+      "confidence": "medium",
+      "confidenceNote": "Android fork by a third party of the upstream project; last push 2026-09-05.",
+      "thorTested": false,
+      "tier": "keeper",
+      "guidance": {
+        "rom": "Pick your NTSC-U 1.0 Donkey Kong 64 ROM in the app.",
+        "saves": "Saves live inside the app.",
+        "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
+        "saveRecoveryUnavailable": true
+      },
+      "rank": 50,
+      "flags": []
+    },
+    {
+      "id": "cbfd-recompiled-android",
+      "title": "Conker’s Bad Fur Day Recompiled (Android)",
+      "system": "Nintendo 64",
+      "platform": "n64",
+      "platforms": [
+        "n64"
+      ],
+      "kind": "static recompilation (N64Recomp/RT64)",
+      "repository": "codepdbh/CBFD-Recompiled-Android-Evolved",
+      "games": [
+        "Conker’s Bad Fur Day (US)"
+      ],
+      "release": {
+        "tag": "android-v0.2.17",
+        "publishedAt": "2026-12-01T14:51:04Z",
+        "prerelease": false,
+        "asset": "ConkerRecompiled-Android-v0.2.17-arm64-v8a.apk",
+        "sha256": "d3466f0f7bf4bcee29fed7d7827cc71f6eb1b87ed670ebf04a66f4f88804a670",
+        "signerSha256": "53f31cba4e09e3d22206639f9705f78bc8aa887f649e465d3590fe70db12b4cf",
+        "assetGlob": "ConkerRecompiled-Android-v*-arm64-v8a.apk",
+        "publisherChecksum": false,
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "android-v0.2.16",
+          "asset": "ConkerRecompiled-Android-v0.2.16-arm64-v8a.apk",
+          "sha256": "64f9a604923f4a44fbdbfa0f3cdb803e2ad77ff57313c9e16692cafdb9e80043",
+          "signerSha256": "53f31cba4e09e3d22206639f9705f78bc8aa887f649e465d3590fe70db12b4cf"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": true
+      },
+      "android": {
+        "packageId": "com.codepdbh.cbfdrecomp",
+        "versionName": "0.2.17",
+        "versionCode": 192,
+        "minSdk": 30,
+        "targetSdk": 36,
+        "abis": [
+          "arm64-v8a"
+        ],
+        "mainActivity": "com.codepdbh.cbfdrecomp/com.codepdbh.cbfdrecomp.MainActivity",
+        "signingSchemes": [
+          "v2"
+        ],
+        "sizeBytes": 13368632
+      },
+      "match": {
+        "mode": "HASH",
+        "hashKinds": [
+          "sha1"
+        ]
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {
+          "sha1": [
+            "4cbadd3c4e0729dec46af64ad018050eada4f47a"
+          ]
+        },
+        "details": "Pick your US .z64 in the app (README: never committed)."
+      },
+      "saves": {
+        "rating": "UNREACHABLE",
+        "details": "Private app storage."
+      },
+      "launch": "",
+      "launchNotes": "",
+      "license": "MIT",
+      "licenseNote": null,
+      "shipsGameCodeOrAssets": false,
+      "confidence": "medium",
+      "confidenceNote": "Active (release 2026-12-01).",
+      "thorTested": false,
+      "tier": "keeper",
+      "guidance": {
+        "rom": "Pick your US Conker’s Bad Fur Day ROM in the app.",
+        "saves": "Saves live inside the app.",
+        "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
+        "saveRecoveryUnavailable": true
+      },
+      "rank": 60,
+      "flags": []
+    },
+    {
+      "id": "moonpearl",
+      "title": "Moon Pearl (A Link to the Past)",
+      "system": "SNES / Genesis",
+      "platform": "snes",
+      "platforms": [
+        "snes"
+      ],
+      "kind": "engine reimplementation (based on snesrev/zelda3, C)",
+      "repository": "DoutorRaposo/moonpearl",
+      "games": [
+        "The Legend of Zelda: A Link to the Past (US)"
+      ],
+      "release": {
+        "tag": "v1.0.0",
+        "publishedAt": "2026-10-07T20:38:43Z",
+        "prerelease": false,
+        "asset": "moonpearl-1.0.0.apk",
+        "sha256": "4d65448b89df4cee4e8aa43c2895f55d83b3168fce7dca7c63eeded9ca93d2b1",
+        "signerSha256": "f134e83bc236438a70ca5ac6151820ce8c3b336b08c4277097d694ba98ff885a",
+        "assetGlob": "moonpearl-*.apk",
+        "publisherChecksum": false,
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "v0.6.0",
+          "asset": "moonpearl-0.6.0.apk",
+          "sha256": "992cfc0fdf5dc619c503fd390071f12148680b4e295ba68c5b40c843c4c96b51",
+          "signerSha256": "f134e83bc236438a70ca5ac6151820ce8c3b336b08c4277097d694ba98ff885a"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": true
+      },
+      "android": {
+        "packageId": "io.github.doutorraposo.moonpearl",
+        "versionName": "1.0.0",
+        "versionCode": 10000,
+        "minSdk": 26,
+        "targetSdk": 36,
+        "abis": [
+          "arm64-v8a",
+          "x86_64"
+        ],
+        "mainActivity": "io.github.doutorraposo.moonpearl/io.github.doutorraposo.moonpearl.LauncherActivity",
+        "signingSchemes": [
+          "v2"
+        ],
+        "sizeBytes": 11149966
+      },
+      "match": {
+        "mode": "HASH",
+        "hashKinds": [
+          "crc32"
+        ],
+        "note": "RomM exposes crc_hash; use it."
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {
+          "crc32": [
+            "777AAC2F"
+          ]
+        },
+        "details": "Pick your US ALttP .sfc/.smc (1 MiB; a 512-byte header is stripped). Only CRC32 is published by the project; there is no published SHA-1. Assets are extracted into app storage once."
+      },
+      "saves": {
+        "rating": "BACKUP-ONLY",
+        "details": "Private app storage with .srm import/export in the app’s Manage saves screen."
+      },
+      "launch": "",
+      "launchNotes": "",
+      "license": "MIT",
+      "licenseNote": null,
+      "shipsGameCodeOrAssets": false,
+      "confidence": "medium",
+      "confidenceNote": "Verified package, signer, README hash; 1.0.0 released 2026-10-07.",
+      "thorTested": false,
+      "tier": "keeper",
+      "guidance": {
+        "rom": "Pick your US A Link to the Past ROM once; the app extracts what it needs.",
+        "saves": "Use Manage saves to export a .srm copy.",
+        "saveWarning": "Saves for this game won’t sync with RomM.",
+        "saveRecoveryUnavailable": true
+      },
+      "rank": 70,
+      "flags": []
+    },
+    {
+      "id": "sonic3air",
+      "title": "Sonic 3 A.I.R.",
+      "system": "SNES / Genesis",
+      "platform": "genesis-slash-megadrive",
+      "platforms": [
+        "genesis-slash-megadrive"
+      ],
+      "kind": "engine reimplementation (Oxygen Engine); asks for the Sonic 3 & Knuckles locked-on ROM",
+      "repository": "Eukaryot/sonic3air",
+      "games": [
+        "Sonic 3 & Knuckles (+ Sonic 3 A.I.R. mods)"
+      ],
+      "release": {
+        "tag": "v26.03.28.0-stable",
+        "publishedAt": "2026-03-28T15:37:07Z",
+        "prerelease": false,
+        "asset": "sonic3air_game.apk",
+        "sha256": "915fbf525efadfff06ed27923f8aead490ff29723b87445fbf172e1a4b476838",
+        "signerSha256": "340b403e3078f04fbd27f242eeebe9ccbe5bbd2137509f6b318ac38eba4a2aea",
+        "assetGlob": "sonic3air_game.apk",
+        "publisherChecksum": false,
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "v24.02.02.0-stable",
+          "asset": "sonic3air_game.apk",
+          "sha256": "23a6445ea8c329aa54f734e749988331c81164ca0527ef7a114f6357a4abbc7d",
+          "signerSha256": "340b403e3078f04fbd27f242eeebe9ccbe5bbd2137509f6b318ac38eba4a2aea"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": true
+      },
+      "android": {
+        "packageId": "org.eukaryot.sonic3air",
+        "versionName": "26.03.28.0",
+        "versionCode": 1,
+        "minSdk": 23,
+        "targetSdk": 29,
+        "abis": [
+          "arm64-v8a",
+          "armeabi-v7a",
+          "x86",
+          "x86_64"
+        ],
+        "mainActivity": "org.eukaryot.sonic3air/org.eukaryot.sonic3air.GameActivity",
+        "signingSchemes": [
+          "v1",
+          "v2"
+        ],
+        "sizeBytes": 43770194
+      },
+      "match": {
+        "mode": "PLATFORM_TITLE",
+        "note": "No published hash. Match Genesis titles whose name contains “Sonic 3” and “Knuckles”."
+      },
+      "rom": {
+        "rating": "AUTO",
+        "hashes": {},
+        "details": "Receives ACTION_VIEW with application/octet-stream through IntentReceiverActivity, so “Open with” can hand over the ROM (manifest-verified, not device-tested). Expected file is Sonic_Knuckles_wSonic3.bin (the locked-on cart). No sha1 is published in the repository."
+      },
+      "saves": {
+        "rating": "UNREACHABLE",
+        "details": "Saves and mods under the app’s Android/data (unreachable on Android 13+)."
+      },
+      "launch": "",
+      "launchNotes": "Identical asset name for stable and preview, versionCode is 1 on every release: updaters must compare tag/versionName (not versionCode) and use the -stable tag channel.",
+      "license": "GPL-3.0",
+      "licenseNote": null,
+      "shipsGameCodeOrAssets": false,
+      "confidence": "medium",
+      "confidenceNote": "Stable signer verified 2024-02 to 2026-03. Last stable 2026-03-28 (8 months old); preview builds are not stable.",
+      "thorTested": false,
+      "tier": "keeper",
+      "guidance": {
+        "rom": "Use Open with to send your Sonic 3 & Knuckles ROM to Sonic 3 A.I.R.",
+        "saves": "Saves live inside the app and Foldcade can’t read them.",
+        "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
+        "saveRecoveryUnavailable": true
+      },
+      "rank": 80,
+      "flags": [
+        "versionCode-always-1",
+        "stable-and-preview-same-asset-name"
+      ]
+    },
+    {
+      "id": "dusklight",
+      "title": "Dusklight (Twilight Princess)",
+      "system": "GameCube / Wii",
+      "platform": "ngc",
+      "platforms": [
+        "ngc",
+        "wii"
+      ],
+      "kind": "decomp-based native port",
+      "repository": "TwilitRealm/dusklight",
+      "games": [
+        "The Legend of Zelda: Twilight Princess (GC USA/JPN/PAL; Wii USA rev 0 & 2, JPN, PAL)"
+      ],
+      "release": {
+        "tag": "v2.0.3",
+        "publishedAt": "2026-09-30T07:06:44Z",
+        "prerelease": false,
+        "asset": "Dusklight-v2.0.3-android-arm64.apk",
+        "sha256": "44aa6ed4717fb0fc6094b62c45e4ddcc8b26ce6ecd9bbca11e97d837cf56fad6",
+        "signerSha256": "aa162c0df5ae18b0e72e2b16e29768bd28eaf60ef8bb09d0d486df7dd2b99702",
+        "assetGlob": "Dusklight-v*-android-arm64.apk",
+        "publisherChecksum": false,
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "v2.0.2",
+          "asset": "Dusklight-v2.0.2-android-arm64.apk",
+          "sha256": "cef2144fdc344fb189a7ef363f3d8fa2246015504dbf7caea2ea05011fe881c1",
+          "signerSha256": "aa162c0df5ae18b0e72e2b16e29768bd28eaf60ef8bb09d0d486df7dd2b99702"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": true
+      },
+      "android": {
+        "packageId": "dev.twilitrealm.dusk",
+        "versionName": "2.0.3",
+        "versionCode": 20003000,
+        "minSdk": 28,
+        "targetSdk": 36,
+        "abis": [
+          "arm64-v8a"
+        ],
+        "mainActivity": "dev.twilitrealm.dusk/dev.twilitrealm.dusk.DuskActivity",
+        "signingSchemes": [
+          "v3"
+        ],
+        "sizeBytes": 58700704
+      },
+      "match": {
+        "mode": "GAME_ID",
+        "gameIds": [
+          "GZ2E01",
+          "GZ2J01",
+          "GZ2P01",
+          "RZDE01",
+          "RZDJ01",
+          "RZDP01"
+        ],
+        "note": "RomM exposes no disc game ID for every file; fall back to PLATFORM_TITLE (name contains “Twilight Princess”) on ngc/wii."
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {
+          "gameId": [
+            "GZ2E01",
+            "GZ2J01",
+            "GZ2P01",
+            "RZDE01",
+            "RZDJ01",
+            "RZDP01"
+          ],
+          "xxh3_128": [
+            "14e886f08e548a000afde98a3195e788",
+            "5967dc7a6a553652f4d2050aeef6f368",
+            "9ef597588b0035ca9e91b333fa9a8a7e",
+            "b3d91fbea59e5c66934d04c01566728e",
+            "c3ec420921a1b36d6ae43f576491d25c",
+            "d3866821c7fc6999e6e8bbef8b6875aa",
+            "6095a924a57e5fb4294ac96fb85a09a1"
+          ]
+        },
+        "details": "Disc image picked in the app. The app validates by disc game ID and an XXH3-128 hash of the disc (source: src/dusk/iso_validate.cpp), not SHA-1. Korean Wii (RZDK01) is recognised but rejected."
+      },
+      "saves": {
+        "rating": "SYNC",
+        "details": "Medium confidence: exposes its data through a DocumentsProvider / user-visible folder per our earlier read; verify on device before enabling sync."
+      },
+      "launch": "",
+      "launchNotes": "",
+      "license": "CC0-1.0 (code); game data is never shipped",
+      "licenseNote": null,
+      "shipsGameCodeOrAssets": false,
+      "confidence": "medium",
+      "confidenceNote": "6.6k stars, signer stable across 2.0.2/2.0.3. Release is 2 months old, repo pushed daily.",
+      "thorTested": false,
+      "tier": "keeper",
+      "guidance": {
+        "rom": "Pick your own Twilight Princess disc image in Dusklight.",
+        "saves": "Saves are in a folder Foldcade can reach, once sync is verified."
+      },
+      "rank": 90,
+      "flags": []
+    },
+    {
+      "id": "mareshine",
+      "title": "Mareshine (Super Mario Sunshine)",
+      "system": "GameCube / Wii",
+      "platform": "ngc",
+      "platforms": [
+        "ngc"
+      ],
+      "kind": "decomp-based native port",
+      "repository": "TheM3dium/mareshine",
+      "games": [
+        "Super Mario Sunshine (GMSE01 rev 0; optional GMSP01 for other languages)"
+      ],
+      "release": {
+        "tag": "v2.2.2",
+        "publishedAt": "2026-12-02T08:55:52Z",
+        "prerelease": false,
+        "asset": "Mareshine-2.2.2.apk",
+        "sha256": "669de085a4f710adff70993f856f010fc640b4bf8ddf22348cb1d22a523ae919",
+        "signerSha256": "ad9c2bb036f1d1fee41710a919bea71a02d5fa06492a6ffe9a24114b755b0e09",
+        "assetGlob": "Mareshine-*.apk",
+        "publisherChecksum": "<asset>.sha256",
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "v2.3.0-rc.3",
+          "asset": "Mareshine-2.3.0-rc.3.apk",
+          "sha256": "659ef7c32063b48b2a7d5cdb7d89808995fb99557b9089c25e7e35d5d52589c3",
+          "signerSha256": "ad9c2bb036f1d1fee41710a919bea71a02d5fa06492a6ffe9a24114b755b0e09"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": true
+      },
+      "android": {
+        "packageId": "io.github.them3dium.mareshine",
+        "versionName": "2.2.2",
+        "versionCode": 1280,
+        "minSdk": 26,
+        "targetSdk": 35,
+        "abis": [
+          "arm64-v8a"
+        ],
+        "mainActivity": "io.github.them3dium.mareshine/io.github.them3dium.mareshine.LauncherActivity",
+        "signingSchemes": [
+          "v2"
+        ],
+        "sizeBytes": 14266740
+      },
+      "match": {
+        "mode": "GAME_ID",
+        "gameIds": [
+          "GMSE01",
+          "GMSP01"
+        ],
+        "note": "Fallback PLATFORM_TITLE “Super Mario Sunshine”."
+      },
+      "rom": {
+        "rating": "FOLDER",
+        "hashes": {
+          "gameId": [
+            "GMSE01",
+            "GMSP01"
+          ]
+        },
+        "details": "Pick the .iso in Settings > Game > Disc image, or place it in the app’s iso/ folder."
+      },
+      "saves": {
+        "rating": "SYNC",
+        "details": "Medium confidence: data folder is user-visible per README; not device-verified."
+      },
+      "launch": "",
+      "launchNotes": "",
+      "license": "MIT",
+      "licenseNote": null,
+      "shipsGameCodeOrAssets": false,
+      "confidence": "medium",
+      "confidenceNote": "Pinned to 2.2.2. A 2.3.0-rc.3 tag was published the same day (2026-12-02) with a LOWER versionCode (1262 < 1280), so it cannot upgrade over 2.2.2 and an updater that takes \"newest by date\" would break installs. Skip rc tags.",
+      "thorTested": false,
+      "tier": "keeper",
+      "guidance": {
+        "rom": "Pick your US Super Mario Sunshine ISO inside Mareshine.",
+        "saves": "Saves are in a folder Foldcade can reach."
+      },
+      "rank": 100,
+      "flags": [
+        "rc-newer-than-stable-with-lower-versionCode"
+      ]
+    },
+    {
+      "id": "las-recomp",
+      "title": "Link’s Awakening Recomp (Switch)",
+      "system": "Switch / Wii U",
+      "platform": "switch",
+      "platforms": [
+        "switch"
+      ],
+      "kind": "static recompilation of the user’s game dump; the APK contains no game code",
+      "repository": "peiikai/LASRecomp",
+      "games": [
+        "The Legend of Zelda: Link’s Awakening (Switch, title 01006BB00C6F0000)"
+      ],
+      "release": {
+        "tag": "v0.6.2",
+        "publishedAt": "2026-12-02T06:07:41Z",
+        "prerelease": false,
+        "asset": "LAS.Recomp-v0.6.2-android.apk",
+        "sha256": "d4c1aca7e3912bb467265c8c854769fc6d3a221e1887a051a4bd3c9b28807b46",
+        "signerSha256": "121ad480fa92b9e3ad56b753bc80479525929dfeecd29f1d4a52a4f4c889eee7",
+        "assetGlob": "LAS.Recomp-v*-android.apk",
+        "publisherChecksum": false,
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "v0.6.1",
+          "asset": "LAS.Recomp-v0.6.1-android.apk",
+          "sha256": "c5be4b35b5fa4680e3f560f435a51dea8eaebb8621801f5754b34e56eb736e70",
+          "signerSha256": "121ad480fa92b9e3ad56b753bc80479525929dfeecd29f1d4a52a4f4c889eee7"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": true
+      },
+      "android": {
+        "packageId": "com.lasrecomp.android",
+        "versionName": "v0.6.2",
+        "versionCode": 482746,
+        "minSdk": 30,
+        "targetSdk": 36,
+        "abis": [
+          "arm64-v8a"
+        ],
+        "mainActivity": "com.lasrecomp.android/com.lasrecomp.LASRecompActivity",
+        "signingSchemes": [
+          "v2"
+        ],
+        "sizeBytes": 90788569
+      },
+      "match": {
+        "mode": "TITLE_ID",
+        "titleIds": [
+          "01006BB00C6F0000"
+        ],
+        "note": "RomM switch platform: match by title name; hash matching does not apply to extracted folders."
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {
+          "titleId": [
+            "01006BB00C6F0000"
+          ]
+        },
+        "details": "Own extracted game folder (exefs + romfs) copied to the device and picked. No NSP/XCI."
+      },
+      "saves": {
+        "rating": "SYNC",
+        "details": "After moving the data folder to shared storage, saves are reachable; default data folder is private."
+      },
+      "launch": "",
+      "launchNotes": "Stable and nightly channels exist with different package IDs (com.lasrecomp.android vs .nightly); only list stable.",
+      "license": "MIT",
+      "licenseNote": null,
+      "shipsGameCodeOrAssets": false,
+      "confidence": "medium",
+      "confidenceNote": "2.7k stars, verified signer stable across v0.6.1/v0.6.2/nightly. Release cadence is daily.",
+      "thorTested": false,
+      "tier": "keeper",
+      "guidance": {
+        "rom": "Copy your own extracted game folder (exefs and romfs) to the device and pick it in the app.",
+        "saves": "Move the app’s data folder to shared storage to make saves reachable.",
+        "saveWarning": "Saves for this game won’t sync with RomM. Check where the data folder lives first."
+      },
+      "rank": 150,
+      "flags": [
+        "nightly-different-package"
+      ]
+    },
+    {
+      "id": "botw-recomp-android",
+      "title": "Breath of the Wild Recomp (Switch)",
+      "system": "Switch / Wii U",
+      "platform": "switch",
+      "platforms": [
+        "switch"
+      ],
+      "kind": "static recompilation of the user’s dump (extracted folder); no game code in the APK",
+      "repository": "mamcjr/BOTWRecompAndroid",
+      "games": [
+        "The Legend of the Zelda: Breath of the Wild (title 01007EF00011E000)"
+      ],
+      "release": {
+        "tag": "v0.6.1-beta",
+        "publishedAt": "2026-12-02T22:58:42Z",
+        "prerelease": true,
+        "asset": "BOTWRecompAndroid-0.6.1-beta.apk",
+        "sha256": "4bb8c53319b29418838228655d3ae89c720ce8a8e3ac3834d857d6fd11e320b9",
+        "signerSha256": "4e9c572c8bb1c92ce916e64e9e9af58fa4e5d6fc00c7bd59f18cdeec5129e884",
+        "assetGlob": "BOTWRecompAndroid-*.apk",
+        "publisherChecksum": false,
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "v0.6.0-beta",
+          "asset": "BOTWRecompAndroid-0.6.0-beta.apk",
+          "sha256": "2ad4f04a2eac6509acc3752726891924fc4779c7239d9c261b9c8304550febaa",
+          "signerSha256": "4e9c572c8bb1c92ce916e64e9e9af58fa4e5d6fc00c7bd59f18cdeec5129e884"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": false
+      },
+      "android": {
+        "packageId": "com.botwrecomp.android",
+        "versionName": "0.6.1-beta",
+        "versionCode": 59,
+        "minSdk": 30,
+        "targetSdk": 36,
+        "abis": [
+          "arm64-v8a"
+        ],
+        "mainActivity": "com.botwrecomp.android/com.botwrecompandroid.BOTWRecompAndroidActivity",
+        "signingSchemes": [
+          "v2"
+        ],
+        "sizeBytes": 91302985
+      },
+      "match": {
+        "mode": "TITLE_ID",
+        "titleIds": [
+          "01007EF00011E000"
+        ]
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {
+          "titleId": [
+            "01007EF00011E000"
+          ]
+        },
+        "details": "Own extracted game folder with exefs and romfs. The app does not open NSP/XCI or use prod.keys. DLC romfs can be installed in Settings > DLC."
+      },
+      "saves": {
+        "rating": "BACKUP-ONLY",
+        "details": "Private storage with in-app save import/export."
+      },
+      "launch": "",
+      "launchNotes": "Releases are marked prerelease (beta): releases/latest 404s.",
+      "license": "MIT (derives from the LAS Recomp Android layer)",
+      "licenseNote": null,
+      "shipsGameCodeOrAssets": false,
+      "confidence": "medium-low",
+      "confidenceNote": "0.6.x-beta, 1.2k stars, same-day releases.",
+      "thorTested": false,
+      "tier": "experimental",
+      "guidance": {
+        "rom": "Pick your own extracted Breath of the Wild folder (exefs and romfs).",
+        "saves": "Use the in-app save export to keep a copy.",
+        "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
+        "saveRecoveryUnavailable": true
+      },
+      "rank": 160,
+      "flags": [
+        "prerelease-only"
+      ]
+    },
+    {
+      "id": "totk-native",
+      "title": "TotK Native (Switch)",
+      "system": "Switch / Wii U",
+      "platform": "switch",
+      "platforms": [
+        "switch"
+      ],
+      "kind": "native build from the user’s dump on the device; no game code in the APK",
+      "repository": "AurelioB/totk-android",
+      "games": [
+        "The Legend of Zelda: Tears of the Kingdom 1.4.3 (title 0100F2C0115B6000)"
+      ],
+      "release": {
+        "tag": "v1.1.0",
+        "publishedAt": "2026-11-29T10:37:33Z",
+        "prerelease": false,
+        "asset": "TotK-Native-1.1.0.apk",
+        "sha256": "b37d9162776f9e298d8b4ab14f61d59f0ae6d08d310781f8f52bcbdb82988777",
+        "signerSha256": "a9e7a2a9fad6fdaede18c45a458e4555c0904658c9d7f4b74a73d9c83b67e2bf",
+        "assetGlob": "TotK-Native-*.apk",
+        "publisherChecksum": "<asset>.sha256",
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "v1.0.1",
+          "asset": "TotK-Native-1.0.1.apk",
+          "sha256": "5f590c91b3af683b26fea74c121890d7439d97b687ad4a34eff7660ca75399d5",
+          "signerSha256": "a9e7a2a9fad6fdaede18c45a458e4555c0904658c9d7f4b74a73d9c83b67e2bf"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": true
+      },
+      "android": {
+        "packageId": "com.aure.totk",
+        "versionName": "1.1.0",
+        "versionCode": 10100,
+        "minSdk": 33,
+        "targetSdk": 33,
+        "abis": [
+          "arm64-v8a"
+        ],
+        "mainActivity": "com.aure.totk/com.aure.totk.setup.SetupActivity",
+        "signingSchemes": [
+          "v3"
+        ],
+        "sizeBytes": 18584519
+      },
+      "match": {
+        "mode": "TITLE_ID",
+        "titleIds": [
+          "0100F2C0115B6000"
+        ]
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {
+          "titleId": [
+            "0100F2C0115B6000"
+          ]
+        },
+        "details": "Either a RomFS+ExeFS dump (no keys) or XCI/NSP + 1.4.3 update + your prod.keys; decrypted and merged on the device. Requires All-files access."
+      },
+      "saves": {
+        "rating": "SYNC",
+        "details": "Optional save folder can be on shared storage (verify during setup)."
+      },
+      "launch": "",
+      "launchNotes": "targetSdk/minSdk 33: Android 13+ only. Publisher .sha256 sidecar.",
+      "license": "MIT",
+      "licenseNote": null,
+      "shipsGameCodeOrAssets": false,
+      "confidence": "medium",
+      "confidenceNote": "280 stars; setup flow verified in README.",
+      "thorTested": false,
+      "tier": "experimental",
+      "guidance": {
+        "rom": "Follow TotK Native’s setup and pick your own game files.",
+        "saves": "Choose a shared-storage save folder so Foldcade can sync saves."
+      },
+      "rank": 170,
+      "flags": [
+        "android13-plus"
+      ]
+    },
+    {
+      "id": "peanuts-native",
+      "title": "Peanuts Native (Switch, multi-title)",
+      "system": "Switch / Wii U",
+      "platform": "switch",
+      "platforms": [
+        "switch"
+      ],
+      "kind": "native runtime built from the user’s own dumps; contains no Nintendo code, firmware or keys",
+      "repository": "igawa6/peanuts-native",
+      "games": [
+        "~150 Switch titles listed in peanuts/games.tsv; ~half currently ship (peanuts/release-titles.txt)"
+      ],
+      "release": {
+        "tag": "v0.1.10-1",
+        "publishedAt": "2026-12-02T02:44:02Z",
+        "prerelease": false,
+        "asset": "PeanutsNative-0.1.10.apk",
+        "sha256": "91c5e42deceaaaecea85f34df16af7975155fe6f1989bf592f6f091e1c13e5d7",
+        "signerSha256": "91e91c79fa67c0e0a372106e599b49910b2237f194f5285d11b796e49d3bf4d1",
+        "assetGlob": "PeanutsNative-*.apk",
+        "publisherChecksum": false,
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "v0.1.9-1",
+          "asset": "PeanutsNative-0.1.9.apk",
+          "sha256": "8808457c40f87c213ac5ccdd3afd7c4080231df649910063d615e58ea42d8ff5",
+          "signerSha256": "91e91c79fa67c0e0a372106e599b49910b2237f194f5285d11b796e49d3bf4d1"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": true
+      },
+      "android": {
+        "packageId": "dev.nxnative.android.peanuts",
+        "versionName": "0.1.10",
+        "versionCode": 11,
+        "minSdk": 31,
+        "targetSdk": 35,
+        "abis": [
+          "arm64-v8a"
+        ],
+        "mainActivity": "dev.nxnative.android.peanuts/dev.nxnative.android.MainActivity",
+        "signingSchemes": [
+          "v2"
+        ],
+        "sizeBytes": 35989927
+      },
+      "match": {
+        "mode": "TITLE_ID",
+        "note": "Title IDs are listed in the repo’s release-titles.txt; refresh from there rather than hard-coding."
+      },
+      "rom": {
+        "rating": "FOLDER",
+        "hashes": {},
+        "details": "First-run setup: your prod.keys, your own firmware dump (folder or zip) and a game folder with NSP/XCI. Games are discovered from the chosen folder."
+      },
+      "saves": {
+        "rating": "BACKUP-ONLY",
+        "details": "Private app storage; backup/export inside the app."
+      },
+      "launch": "",
+      "launchNotes": "Release tags like v0.1.10-1; asset PeanutsNative-0.1.10.apk. One-person project, 2k stars, release same day as probe.",
+      "license": "MIT",
+      "licenseNote": null,
+      "shipsGameCodeOrAssets": false,
+      "confidence": "medium-low",
+      "confidenceNote": "Early-stage: 0.1.x. Large per-title compatibility variance.",
+      "thorTested": false,
+      "tier": "experimental",
+      "guidance": {
+        "rom": "Add your keys, firmware and game folder in Peanuts Native’s first-run setup.",
+        "saves": "Use the in-app backup for saves.",
+        "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
+        "saveRecoveryUnavailable": true
+      },
+      "rank": 180,
+      "flags": []
+    },
+    {
+      "id": "wwhd-recomp-android",
+      "title": "Wind Waker HD Recomp (Wii U)",
+      "system": "Switch / Wii U",
+      "platform": "wiiu",
+      "platforms": [
+        "wiiu"
+      ],
+      "kind": "recompilation built on the device from the user’s disc image; APK has no game code",
+      "repository": "GreenNaugahyde/ZeldaWWHDRecompAndroid",
+      "games": [
+        "The Legend of Zelda: The Wind Waker HD (USA, EUR, JPN)"
+      ],
+      "release": {
+        "tag": "v0.9.9f",
+        "publishedAt": "2026-11-28T21:10:03Z",
+        "prerelease": false,
+        "asset": "tloz_tww_hd_recomp-0.9.9f.apk",
+        "sha256": "445067f972de07c42e8ae2cff5bb9d78cb62a786404c95529eeff82fb37af3c8",
+        "signerSha256": "4962e2bcc68f84fcc62bc59132c6659a4c4d1cc4fa8760f6dfd74a35eb41bfbe",
+        "assetGlob": "tloz_tww_hd_recomp-*.apk",
+        "publisherChecksum": "<asset>.sha256",
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "v0.9.9e",
+          "asset": "tloz_tww_hd_recomp-0.9.9e.apk",
+          "sha256": "80196343260d5fa32fba6a5b4790ec36cfb49f88557e68c49dd120a1582e9a6d",
+          "signerSha256": "4962e2bcc68f84fcc62bc59132c6659a4c4d1cc4fa8760f6dfd74a35eb41bfbe"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": true
+      },
+      "android": {
+        "packageId": "org.wwhdrecomp.app",
+        "versionName": "0.9.9f",
+        "versionCode": 25,
+        "minSdk": 30,
+        "targetSdk": 36,
+        "abis": [
+          "arm64-v8a"
+        ],
+        "mainActivity": "org.wwhdrecomp.app/org.wwhdrecomp.app.MainActivity",
+        "signingSchemes": [
+          "v2"
+        ],
+        "sizeBytes": 80190604
+      },
+      "match": {
+        "mode": "PLATFORM_TITLE",
+        "note": "Match wiiu titles named Wind Waker HD; Wii U dumps are rarely hash-matchable in RomM."
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {},
+        "details": "Pick a .wux/.wud disc image with its disc key, or a Cemu .wua archive; extracted on first start."
+      },
+      "saves": {
+        "rating": "BACKUP-ONLY",
+        "details": "Private storage; imports GameCube .gci saves from the original Wind Waker; export is in-app."
+      },
+      "launch": "",
+      "launchNotes": "Publisher .sha256 sidecar per APK.",
+      "license": "MPL-2.0",
+      "licenseNote": null,
+      "shipsGameCodeOrAssets": false,
+      "confidence": "medium",
+      "confidenceNote": "264 stars, two releases same day with stable signer; last push 2026-11-28.",
+      "thorTested": false,
+      "tier": "keeper",
+      "guidance": {
+        "rom": "Pick your own Wind Waker HD disc image (or .wua) in the app.",
+        "saves": "Use the in-app save export to keep a copy.",
+        "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
+        "saveRecoveryUnavailable": true
+      },
+      "rank": 190,
+      "flags": []
+    },
+    {
+      "id": "unleashed-recomp-android",
+      "title": "Unleashed Recompiled (Android)",
+      "system": "Xbox 360 / PS2",
+      "platform": "xbox360",
+      "platforms": [
+        "xbox360"
+      ],
+      "kind": "static recompilation (XenonRecomp)",
+      "repository": "SansNope/UnleashedRecomp-Android",
+      "games": [
+        "Sonic Unleashed (Xbox 360 base game, TU, DLC)"
+      ],
+      "release": {
+        "tag": "v0.6.1",
+        "publishedAt": "2026-10-10T02:06:44Z",
+        "prerelease": false,
+        "asset": "UnleashedRecomp_0.6.1.apk",
+        "sha256": "05717f167db907ca0d0f8e45112613c7e24ef0737ecdc5e192a430a047f74c34",
+        "signerSha256": "a7856dc08093f92e9187d0d3bcb88e8cdfc1d104ff137a42e9855b897fa70eb0",
+        "assetGlob": "UnleashedRecomp_*.apk",
+        "publisherChecksum": false,
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "v0.6.0",
+          "asset": "UnleashedRecomp_0.6.0.apk",
+          "sha256": "15206423132686387abf8faa6447ec3aee940caa0896b469759bd2ee3aac15fe",
+          "signerSha256": "a7856dc08093f92e9187d0d3bcb88e8cdfc1d104ff137a42e9855b897fa70eb0"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": true
+      },
+      "android": {
+        "packageId": "com.sega.sonicunr",
+        "versionName": "0.6.1",
+        "versionCode": 22,
+        "minSdk": 29,
+        "targetSdk": 34,
+        "abis": [
+          "arm64-v8a"
+        ],
+        "mainActivity": "com.sega.sonicunr/org.libsdl.app.LauncherActivity",
+        "signingSchemes": [
+          "v2"
+        ],
+        "sizeBytes": 70169911
+      },
+      "match": {
+        "mode": "PLATFORM_TITLE",
+        "note": "Xbox 360 dumps in RomM are rarely hashable; match by name “Sonic Unleashed” on xbox360."
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {},
+        "details": "Install game / DLC (.zip or extracted folder) from the launcher’s Game files section; the dump is verified and installed into app storage. Extracted folders also work, so a pre-extracted directory in Android/media is possible."
+      },
+      "saves": {
+        "rating": "UNREACHABLE",
+        "details": "Private storage; no export documented."
+      },
+      "launch": "",
+      "launchNotes": "",
+      "license": "GPL-3.0",
+      "licenseNote": null,
+      "shipsGameCodeOrAssets": false,
+      "confidence": "medium",
+      "confidenceNote": "Last release 2026-10-10; Android port of the PC project; multi-GB install step.",
+      "thorTested": false,
+      "tier": "keeper",
+      "guidance": {
+        "rom": "Use Install game in the launcher and pick your dump (zip or folder).",
+        "saves": "Saves live inside the app.",
+        "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
+        "saveRecoveryUnavailable": true
+      },
+      "rank": 110,
+      "flags": []
+    },
+    {
+      "id": "precursor",
+      "title": "Precursor (Jak and Daxter trilogy, PS2/PS3 era)",
+      "system": "Xbox 360 / PS2",
+      "platform": "ps2",
+      "platforms": [
+        "ps2"
+      ],
+      "kind": "decomp-based native port (OpenGOAL), launcher extracts from the user’s ISO",
+      "repository": "thebardockgames/Precursor",
+      "games": [
+        "Jak and Daxter: The Precursor Legacy",
+        "Jak II",
+        "Jak 3 (OpenGOAL-based)"
+      ],
+      "release": {
+        "tag": "v0.2.1-beta",
+        "publishedAt": "2026-10-25T02:07:52Z",
+        "prerelease": false,
+        "asset": "Precursor-0.2.1-beta.apk",
+        "sha256": "4f64c5a124f8dff03549deabe95f8a0680ae178e0a5d4609e696fcad7f792a26",
+        "signerSha256": "88f5391fcd3f9ae97d9ecdfc05d552612dd3fbe5fcbe0fa2fc6e4638b005d806",
+        "assetGlob": "Precursor-*.apk",
+        "publisherChecksum": false,
+        "apiDigestMatches": true,
+        "previous": {
+          "tag": "v0.2.0-beta",
+          "asset": "Precursor-0.2.0-beta.apk",
+          "sha256": "5b51541a4e004259817bb3c52a0f954504c557b9483fbd64e38ebfdd3dd4eb6b",
+          "signerSha256": "88f5391fcd3f9ae97d9ecdfc05d552612dd3fbe5fcbe0fa2fc6e4638b005d806"
+        },
+        "sameSignerAsPrevious": true,
+        "releasesLatestEndpointWorks": true
+      },
+      "android": {
+        "packageId": "io.github.thebardockgames.precursor",
+        "versionName": "0.2.1-beta",
+        "versionCode": 20140,
+        "minSdk": 28,
+        "targetSdk": 35,
+        "abis": [
+          "arm64-v8a"
+        ],
+        "mainActivity": "io.github.thebardockgames.precursor/com.opengoalandroid.jak1.LauncherActivity",
+        "signingSchemes": [
+          "v2"
+        ],
+        "sizeBytes": 51488183
+      },
+      "match": {
+        "mode": "PLATFORM_TITLE",
+        "note": "Match PS2 titles named Jak and Daxter / Jak II / Jak 3."
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {},
+        "details": "Pick your disc ISO in the guided start; the launcher validates and extracts it. SCUS-97124 is the Jak 1 serial the code references."
+      },
+      "saves": {
+        "rating": "UNREACHABLE",
+        "details": "Private storage; unverified."
+      },
+      "launch": "",
+      "launchNotes": "",
+      "license": "ISC",
+      "licenseNote": null,
+      "shipsGameCodeOrAssets": false,
+      "confidence": "low-medium",
+      "confidenceNote": "0.2.1-beta; README is Spanish; heavy beta caveats. Include only as Experimental.",
+      "thorTested": false,
+      "tier": "experimental",
+      "guidance": {
+        "rom": "Pick your Jak disc ISO in Precursor’s guided start.",
+        "saves": "Saves live inside the app.",
+        "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
+        "saveRecoveryUnavailable": true
+      },
+      "rank": 120,
+      "flags": []
     }
   ]
 }

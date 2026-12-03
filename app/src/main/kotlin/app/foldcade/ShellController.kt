@@ -882,7 +882,7 @@ class ShellController(
             systemChoice = if (apk == null) store.systemPlayerChoice(canonicalSystem(platformId)) else null,
             installed = { it.packageNames.any(installed) },
             runnable = { runnableWith(it, it.packageNames.firstOrNull(installed)) },
-            rank = ::playerRank,
+            rank = { playerRankForGame(it, platformId) },
             coreFiles = { player -> (player as? RetroArchPlayer)?.let { it.packageNames.firstOrNull(installed)?.let(it.cores::coreFiles) } },
             gameClaimants = listOfNotNull(apk) + claimants,
         )
@@ -936,16 +936,23 @@ class ShellController(
         val claimants = record?.let {
             plugins.playersClaiming(it) { player -> player !in platformPlayers && player.packageNames.any(installedPlayers::contains) }
         }.orEmpty()
-        return optionsForPlayers(platformPlayers + listOfNotNull(apk) + claimants)
+        return optionsForPlayers(platformPlayers + listOfNotNull(apk) + claimants, platformId).map {
+            if (it.playerId == "recomp.gen1recomp" && platformId in setOf("gba", "game-boy-advance")) {
+                it.copy(label = "Gen1Recomp (Experimental)")
+            } else it
+        }
     }
 
     internal fun playerOptionsFor(platformId: String): List<PlayerChoice> = optionsForPlayers(plugins.playersFor(platformId))
 
-    private fun optionsForPlayers(players: List<Player>): List<PlayerChoice> = playerOptions(
+    private fun playerRankForGame(player: Player, platformId: String): Int =
+        playerRank(player) + if (player.id == "recomp.gen1recomp" && platformId in setOf("gba", "game-boy-advance")) 1000 else 0
+
+    private fun optionsForPlayers(players: List<Player>, platformId: String = ""): List<PlayerChoice> = playerOptions(
         players,
         installed = { it.packageNames.any(installedPlayers::contains) },
         runnable = { runnableWith(it, it.packageNames.firstOrNull(installedPlayers::contains)) },
-        rank = ::playerRank,
+        rank = { playerRankForGame(it, platformId) },
         coreFiles = { player -> (player as? RetroArchPlayer)?.let { it.packageNames.firstOrNull(installedPlayers::contains)?.let(it.cores::coreFiles) } },
     )
 

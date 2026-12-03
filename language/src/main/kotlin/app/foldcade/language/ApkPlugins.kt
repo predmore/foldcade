@@ -117,6 +117,7 @@ data class PluginCatalogSetting(
     val releaseSignerMatches: Boolean? = null,
     val holdUntilMillis: Long? = null,
     val autoUpdate: Boolean = false,
+    val releaseVersionKnown: Boolean = true,
 ) {
     // Current only holds while the package is there; after an uninstall, Install works again. Installed never
     // installs again: before Android reports the package it is still arriving, and a removal re-offers the release.
@@ -263,7 +264,7 @@ object InstallAskCopy {
 }
 
 /** One of a page's facts under its rows, as a plugin's version or the device About describes: read, never changed. */
-data class PageFact(val label: String, val value: String, val verified: Boolean = false)
+data class PageFact(val label: String, val value: String, val verified: Boolean = false, val wrap: Boolean = false)
 
 /**
  * A plugin page's facts: the version installed, its package, and who signed it. Before it is
@@ -288,7 +289,7 @@ fun pluginFacts(inner: SettingsInner, model: PickerModel): List<PageFact> {
 }
 
 /** A word beside a page's title: who signed it, or that it is a debug build. */
-data class PageChip(val text: String, val verified: Boolean = false)
+data class PageChip(val text: String, val verified: Boolean = false, val attention: Boolean = false)
 
 /** The chips beside [inner]'s title. Only plugins wear any. */
 fun settingsInnerChips(inner: SettingsInner, model: PickerModel): List<PageChip> {

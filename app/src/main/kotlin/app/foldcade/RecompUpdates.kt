@@ -37,9 +37,10 @@ internal fun recompReleaseHoldUntil(release: PluginRelease, nowMillis: Long): Lo
 internal fun mayAutoUpdateRecomp(enabled: Boolean, installedSignerMatches: Boolean?, holdUntil: Long?): Boolean =
     enabled && installedSignerMatches == true && holdUntil == null
 
-internal fun publisherDigest(checksums: String, asset: String): String {
+internal fun publisherDigest(checksums: String, asset: String, allowBare: Boolean = false): String {
     val line = Regex("""([a-fA-F0-9]{64})[ \t]+\*?${Regex.escape(asset)}""")
-    return checksums.lineSequence().mapNotNull {
+    val bare = checksums.trim().takeIf { allowBare && Regex("[a-fA-F0-9]{64}").matches(it) }
+    return bare?.lowercase() ?: checksums.lineSequence().mapNotNull {
         line.matchEntire(it.trim())?.groupValues?.get(1)?.lowercase()
     }.single()
 }
@@ -62,5 +63,41 @@ internal fun RecompCatalogEntry.setting(): RecompSetting {
         saveRecovery = saveRecovery,
         saveRecoveryUnavailable = saveRecoveryUnavailable,
         openAppForSaves = openAppForSaves,
+        system = system,
+        rank = rank,
+        experimental = experimental,
+        rom = guidance.rom.substringBefore("\n"),
+        setupNotes = setupNotes + listOfNotNull(
+            "Red, Blue, Yellow, Gold, Silver and Crystal are supported. The Game Boy Advance games are experimental."
+                .takeIf { id == "gen1recomp" },
+        ),
+        repository = repository,
+        unavailableReason = unavailableReason(),
+        shortTitle = when (id) {
+            "gen1recomp" -> "Gen1Recomp"
+            "gen2recomped" -> "Gen2Recomped"
+            "pokeemerald-dualscreen" -> "Pokémon Emerald Dual Screen"
+            "snap64recomp" -> "Pokémon Snap Recomp"
+            "dk64-recomp-android" -> "Donkey Kong 64 Recompiled"
+            "cbfd-recompiled-android" -> "Conker’s Bad Fur Day"
+            "dusklight" -> "Dusklight (Twilight Princess)"
+            "mareshine" -> "Mareshine (Mario Sunshine)"
+            "las-recomp" -> "Link’s Awakening Recomp"
+            "botw-recomp-android" -> "Breath of the Wild Recomp"
+            "totk-native" -> "TotK Native"
+            "peanuts-native" -> "Peanuts Native"
+            "wwhd-recomp-android" -> "Wind Waker HD Recomp"
+            "unleashed-recomp-android" -> "Unleashed Recompiled"
+            "precursor" -> "Precursor (Jak and Daxter)"
+            else -> title
+        },
     )
+}
+
+internal fun RecompCatalogEntry.unavailableReason(): String? = when {
+    needs32Bit && android.os.Build.SUPPORTED_32_BIT_ABIS.isEmpty() ->
+        "This port is 32-bit. Your device only runs 64-bit apps."
+    abis.isNotEmpty() && abis.none(android.os.Build.SUPPORTED_ABIS::contains) ->
+        "This build doesn’t support this device’s processor."
+    else -> null
 }

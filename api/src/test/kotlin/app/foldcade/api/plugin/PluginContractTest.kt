@@ -121,7 +121,7 @@ class PluginContractTest {
         assertTrue(aliases.isDefault)
         assertTrue(IdlePlatform().aliases.isEmpty())
         assertEquals(1, PLUGIN_API_VERSION)
-        assertEquals(30, PLUGIN_API_MINOR)
+        assertEquals(31, PLUGIN_API_MINOR)
         for (name in listOf("findSaveFolderParts", "saveArchiveFilter", "canPlaceSave", "firmwareDestination", "getFirmwareKeepsFolders", "missingFirmware", "playsGame")) {
             assertTrue(Player::class.java.methods.single { it.name == name }.isDefault)
         }

@@ -85,6 +85,18 @@ internal object PlatformCatalog {
             folderOnlyExtensions = setOf("iso", "rvz"),
         ),
         spec(
+            id = "wiiu",
+            name = "Wii U",
+            folders = setOf("wiiu", "wii u", "nintendo wii u"),
+            extensions = setOf("wua", "wux", "wud"),
+        ),
+        spec(
+            id = "xbox360",
+            name = "Xbox 360",
+            folders = setOf("xbox360", "xbox 360"),
+            folderOnlyExtensions = setOf("iso"),
+        ),
+        spec(
             id = "nintendo-switch",
             name = "Nintendo Switch",
             folders = setOf("switch", "nintendo switch", "nsw"),
@@ -145,8 +157,9 @@ internal object PlatformCatalog {
             name = "Sega Genesis",
             folders = setOf("genesis", "mega drive", "megadrive", "md"),
             extensions = setOf("gen", "smd"),
-            // .md is also markdown, so a bare file is not a Genesis game.
+            // These suffixes are ambiguous outside a Genesis folder.
             folderOnlyExtensions = setOf("md"),
+            aliases = setOf("genesis-slash-megadrive"),
         ),
         spec(
             id = "master-system",
@@ -538,6 +551,7 @@ fun platformFromExtension(extension: String): FolderPlatform? {
 
 internal fun resolvePlatform(extension: String, folder: FolderPlatform?): FolderPlatform? {
     val ext = normalizeExtension(extension)
+    if (ext == "bin" && folder?.id == "genesis") return folder
     if (ext.isEmpty() || ext in NEVER_EXTENSIONS) return null
     val spec = folder?.let { PlatformCatalog.byId[it.id] }
     if (spec != null && spec.accepts(ext)) return spec.platform

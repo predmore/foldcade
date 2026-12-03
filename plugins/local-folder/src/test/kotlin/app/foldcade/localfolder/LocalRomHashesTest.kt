@@ -25,7 +25,7 @@ class LocalRomHashesTest {
     )
 
     @Test
-    fun enumerationHashesOnlyLooseN64RomsAndProvidesACachedLookup() = runBlocking {
+    fun enumerationHashesSupportedLooseRomsAndProvidesACachedLookup() = runBlocking {
         val caller = Thread.currentThread()
         val opened = mutableListOf<String>()
         val entries = listOf(
@@ -50,7 +50,7 @@ class LocalRomHashesTest {
         val scan = backend.mediaScan()
         assertEquals(FolderRescan.Unchanged, backend.rescan())
         assertSame(scan, backend.mediaScan())
-        assertEquals(listOf(game.remoteKey), opened)
+        assertEquals(listOf(game.remoteKey, "nds").sorted(), opened.sorted())
     }
 
     @Test

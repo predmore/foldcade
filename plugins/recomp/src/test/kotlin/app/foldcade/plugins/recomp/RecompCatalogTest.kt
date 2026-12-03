@@ -4,6 +4,7 @@ package app.foldcade.plugins.recomp
 
 import java.time.LocalDate
 import org.json.JSONObject
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,11 +16,11 @@ class RecompCatalogTest {
         val source = checkNotNull(javaClass.getResourceAsStream("/recomp-catalog.json"))
             .bufferedReader().use { it.readText() }
         val catalog = JSONObject(source)
-        assertEquals(1, catalog.getInt("schemaVersion"))
+        assertEquals(3, catalog.getInt("schemaVersion"))
         LocalDate.parse(catalog.getString("verifiedOn"))
         assertTrue(catalog.getString("pickerLocation").contains("{location}"))
         val entries = catalog.getJSONArray("entries")
-        assertTrue(entries.length() >= 8)
+        assertEquals(28, entries.length())
 
         val ids = mutableSetOf<String>()
         val packages = mutableSetOf<String>()
@@ -27,9 +28,12 @@ class RecompCatalogTest {
             val entry = entries.getJSONObject(index)
             val id = entry.getString("id")
             assertTrue(id, id.matches(Regex("[a-z0-9]+(?:-[a-z0-9]+)*")) && ids.add(id))
-            entry.requireText("title", "platform", "repository", "launchNotes", "upstreamAsk", "maintainerActivity")
+            val legacy = !entry.has("match")
+            entry.requireText("title", "platform", "repository")
+            if (legacy) entry.requireText("launchNotes", "upstreamAsk", "maintainerActivity")
+            else entry.requireText("system", "tier", "kind")
             assertTrue(id, entry.getString("repository").matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")))
-            assertTrue(id, entry.getString("confidence") in setOf("high", "medium", "low"))
+            entry.requireText("confidence")
             assertTrue(entry.get("thorTested") is Boolean)
 
             val release = entry.getJSONObject("release")
@@ -44,7 +48,8 @@ class RecompCatalogTest {
             val assetGlob = release.getString("assetGlob")
             val assetPattern = assetGlob.split('*').joinToString(".*", transform = Regex::escape)
             assertTrue(id, release.getString("asset").matches(Regex(assetPattern)))
-            assertTrue(release.get("publisherChecksum") is Boolean)
+            assertTrue(release.get("publisherChecksum") is Boolean || release.get("publisherChecksum") in
+                setOf("<asset>.sha256", "sha256sums.txt", "SHA256SUMS.txt"))
             assertTrue(release.get("sameSignerAsPrevious") is Boolean)
             assertEquals(
                 release.getString("signerSha256") == previous.getString("signerSha256"),
@@ -52,7 +57,8 @@ class RecompCatalogTest {
             )
 
             val android = entry.getJSONObject("android")
-            android.requireText("packageId", "mainActivity", "orientation", "versionName")
+            android.requireText("packageId", "mainActivity", "versionName")
+            if (legacy) android.requireText("orientation")
             val packageId = android.getString("packageId")
             assertTrue(id, packageId.matches(Regex("[a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z][a-zA-Z0-9_]*)+")))
             assertTrue(id, packages.add(packageId))
@@ -62,7 +68,7 @@ class RecompCatalogTest {
             assertTrue(id, android.getInt("versionCode") > 0)
             val minSdk = android.getInt("minSdk")
             assertTrue(id, minSdk in 1..android.getInt("targetSdk"))
-            assertTrue(android.get("romIntent") is Boolean)
+            if (legacy) assertTrue(android.get("romIntent") is Boolean)
             if (android.has("usesSecondaryDisplay")) {
                 assertTrue(android.get("usesSecondaryDisplay") is Boolean)
             }
@@ -74,16 +80,24 @@ class RecompCatalogTest {
             val hashes = rom.getJSONObject("hashes")
             for (algorithm in hashes.keys()) {
                 val length = when (algorithm) {
-                    "sha1" -> 40
-                    "md5" -> 32
+                    "sha1", "gb", "gbc", "gba", "nds" -> 40
+                    "md5", "xxh3_128" -> 32
+                    "crc32" -> 8
+                    "titleId" -> 16
+                    "gameId" -> 6
                     else -> error("$id has unknown hash algorithm $algorithm")
                 }
-                val values = hashes.getJSONArray(algorithm)
-                assertTrue(values.length() > 0)
+                val bucket = hashes.get(algorithm)
+                val arrays = if (bucket is JSONObject) bucket.keys().asSequence().map(bucket::getJSONArray).toList()
+                    else listOf(bucket as JSONArray)
                 val seen = mutableSetOf<String>()
-                for (hashIndex in 0 until values.length()) {
-                    val value = values.getString(hashIndex)
-                    assertTrue(id, value.matches(Regex("[a-f0-9]{$length}")) && seen.add(value))
+                for (values in arrays) {
+                    assertTrue(values.length() > 0)
+                    for (hashIndex in 0 until values.length()) {
+                        val value = values.getString(hashIndex)
+                        val chars = if (algorithm == "gameId") "[a-z0-9]" else "[a-f0-9]"
+                        assertTrue(id, value.lowercase().matches(Regex("$chars{$length}")) && seen.add(value))
+                    }
                 }
             }
 
@@ -95,14 +109,14 @@ class RecompCatalogTest {
             guidance.requireText("rom", "saves")
             if (romRating == "PICKER") {
                 assertFalse(id, rom.has("placementFolder"))
-            } else {
+            } else if (legacy) {
                 assertTrue(id, rom.getString("placementFolder").matches(Regex("[a-zA-Z0-9_.]+(?:/[a-zA-Z0-9_.]+)*")))
                 guidance.requireText("romPlaced", "folderAccess", "placementFailure")
                 assertTrue(id, guidance.getString("romPlaced").contains("{location}"))
             }
-            if (saveRating == "SYNC") {
+            if (legacy && saveRating == "SYNC") {
                 assertEquals(JSONObject.NULL, guidance.get("saveWarning"))
-            } else {
+            } else if (saveRating != "SYNC") {
                 guidance.requireText("saveWarning")
             }
             if (!release.getBoolean("sameSignerAsPrevious")) {

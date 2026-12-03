@@ -80,6 +80,7 @@ import app.foldcade.language.recomp
 import app.foldcade.language.Meaning
 import app.foldcade.language.recompCanInstall
 import app.foldcade.language.recompInstalled
+import app.foldcade.language.RecompCopy
 import app.foldcade.language.recompRelease
 import app.foldcade.language.differentKey
 import app.foldcade.language.downloadBlocked
@@ -315,8 +316,23 @@ private fun CardRows(
                 )
                 if (SettingsShelf.scrolls(tiles.size)) ShelfBar(tiles.size, shelfFirst, scale)
             }
+            var previousSystem: String? = null
             rows.forEachIndexed { index, row ->
                 if (index < tiles.size) return@forEachIndexed
+                val recomp = ((row as? Row.SettingsTile)?.page as? SettingsInner.Recomp)?.let { model.recomp(it.packageName) }
+                if (recomp != null && recomp.system != previousSystem) {
+                    previousSystem = recomp.system
+                    val group = model.recomps.filter { it.system == recomp.system }
+                    val installed = group.count { model.recompRelease(it.packageName).recompInstalled }
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        val headingStyle = style(theme.muted, theme.style.type.hint, theme, bold = true)
+                        BasicText(recomp.system, style = headingStyle)
+                        BasicText("$installed/${group.size} installed", style = headingStyle)
+                    }
+                }
                 val focused = focus == index
                 val parts = rowText(row, model)
                 val place = Modifier
@@ -328,7 +344,8 @@ private fun CardRows(
                 if (entry != null) {
                     PluginListingRow(
                         entry = entry,
-                        art = innerArt((row as Row.SettingsTile).page, model),
+                        art = innerArt(row.page, model),
+                        experimental = recomp?.experimental == true,
                         focused = focused,
                         scale = scale,
                         modifier = if (interactive) place.press(tap) else place,
@@ -391,12 +408,16 @@ private fun CardRows(
 @Composable
 private fun InnerHeader(model: PickerModel, inner: SettingsInner, modifier: Modifier = Modifier) {
     val off = inner is SettingsInner.Host && model.streamHosts.none { it.key == inner.key && it.paired }
-    PageHead(innerArt(inner, model), settingsInnerTitle(inner, model), settingsInnerDetail(inner, model), settingsInnerChips(inner, model), off, modifier)
+    PageHead(innerArt(inner, model), settingsInnerTitle(inner, model), settingsInnerDetail(inner, model),
+        settingsInnerChips(inner, model), off, modifier, recomp = inner is SettingsInner.Recomp)
 }
 
 /** A detail page's head, pinned over its rows: its art larger, its name with any chips, and a line about it. */
 @Composable
-private fun PageHead(art: ShelfArt, title: String, detail: String?, chips: List<PageChip>, off: Boolean, modifier: Modifier = Modifier) {
+private fun PageHead(
+    art: ShelfArt, title: String, detail: String?, chips: List<PageChip>, off: Boolean,
+    modifier: Modifier = Modifier, recomp: Boolean = false,
+) {
     val theme = LocalFoldTheme.current.theme
     Row(
         modifier.fillMaxWidth().padding(bottom = 4.dp),
@@ -417,11 +438,20 @@ private fun PageHead(art: ShelfArt, title: String, detail: String?, chips: List<
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                chips.forEach { Chip(it) }
+                if (!recomp) chips.forEach { Chip(it) }
             }
             // What the page is about, in a word or two each: a folder's path, its games, its art and info.
-            detail?.let {
-                BasicText(it, style = style(theme.muted, theme.style.type.hint, theme), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (recomp && chips.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    chips.forEach { Chip(it) }
+                    detail?.let {
+                        BasicText(it, Modifier.weight(1f), style = style(theme.muted, theme.style.type.hint, theme),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            } else detail?.let {
+                BasicText(it, style = style(theme.muted, theme.style.type.hint, theme),
+                    maxLines = if (recomp) 3 else 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -431,6 +461,10 @@ private fun PageHead(art: ShelfArt, title: String, detail: String?, chips: List<
 @Composable
 private fun Chip(chip: PageChip) {
     val theme = LocalFoldTheme.current.theme
+    if (chip.attention) {
+        AttentionBadge(chip.text)
+        return
+    }
     Row(
         Modifier
             .clip(theme.style.shape.control())
@@ -452,7 +486,10 @@ private fun Chip(chip: PageChip) {
  * what needs doing. An update waiting is the one value in focus ink, on a pill, so it reads first.
  */
 @Composable
-private fun PluginListingRow(entry: PluginListing, art: ShelfArt, focused: Boolean, scale: Float, modifier: Modifier) {
+private fun PluginListingRow(
+    entry: PluginListing, art: ShelfArt, focused: Boolean, scale: Float, modifier: Modifier,
+    experimental: Boolean = false,
+) {
     val theme = LocalFoldTheme.current.theme
     val lit = eased(if (focused) 1f else 0f, theme.motion.durationFocus, scale)
     val lift = bouncy(if (focused) 1f else 0f, scale)
@@ -472,6 +509,7 @@ private fun PluginListingRow(entry: PluginListing, art: ShelfArt, focused: Boole
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (experimental) AttentionBadge(RecompCopy.experimental)
                 entry.line?.let { BasicText(it, modifier = Modifier.weight(1f, fill = false), style = style(theme.muted, theme.style.type.hint, theme), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 // The check its page's chip wears, in the same ink.
                 if (entry.verified) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -484,6 +522,19 @@ private fun PluginListingRow(entry: PluginListing, art: ShelfArt, focused: Boole
         ListingValue(entry)
         OpensChevron(focused, style(theme.onBackground, theme.style.type.menuRow, theme, bold = true), scale)
     }
+}
+
+@Composable
+private fun AttentionBadge(label: String) {
+    val theme = LocalFoldTheme.current.theme
+    val ink = theme.style.colors.attention
+    BasicText(
+        label,
+        Modifier.clip(theme.style.shape.control()).background(ink.copy(alpha = 0.16f))
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+        style = style(ink, theme.style.type.hint, theme, bold = true),
+        maxLines = 1,
+    )
 }
 
 /**
@@ -546,7 +597,7 @@ private fun PluginFacts(facts: List<PageFact>, modifier: Modifier) {
                     )
                     // Who signed it reads as Verified beside the title; here it is the fingerprint, for the curious.
                     BasicText(fact.value, style = style(theme.onBackground.copy(alpha = FACT_VALUE_ALPHA), theme.style.type.hint, theme),
-                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        maxLines = if (fact.wrap) 2 else 1, softWrap = fact.wrap, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -1005,6 +1056,7 @@ private fun settingsRowIcon(row: Row): Int? = when (row) {
     is Row.PluginInstall -> R.drawable.symbol_restart
     // A port's page: its release, its saves, and its own update switch.
     is Row.RecompRelease -> R.drawable.symbol_restart
+    is Row.RecompSetup -> R.drawable.symbol_console
     is Row.RecompSaves -> R.drawable.symbol_saves
     is Row.RecompAutoUpdate -> R.drawable.symbol_restart
     is Row.PluginGrant -> if (row.scope == app.foldcade.language.DEVICE_SCOPE) R.drawable.symbol_clamshell else R.drawable.symbol_pc

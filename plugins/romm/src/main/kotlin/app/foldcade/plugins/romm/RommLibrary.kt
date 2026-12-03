@@ -22,6 +22,7 @@ import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.PluginException
 import app.foldcade.api.plugin.canonicalPlatformId
 import app.foldcade.api.plugin.RomFileHashes
+import app.foldcade.api.plugin.RomFileIdentity
 import app.foldcade.api.plugin.SaveConflict
 import app.foldcade.api.plugin.SaveConflictChoice
 import app.foldcade.api.plugin.SaveSet
@@ -203,6 +204,12 @@ internal class RommLibrary internal constructor(
             if (file.sha1Hash == null && file.md5Hash == null && file.crcHash == null) null
             else RomFileHashes(file.fileName, file.sha1Hash, file.md5Hash, file.crcHash)
         }
+    }
+
+    override fun romFileIdentities(game: Game): List<RomFileIdentity> {
+        val wiring = gate.peek() ?: return emptyList()
+        val rom = gate.catalog(wiring).rom(game.remoteKey) ?: return emptyList()
+        return rom.files.map { RomFileIdentity(it.fileName, it.gameId, it.titleId) }
     }
 
     override fun setup(): List<Setup> = listOf(

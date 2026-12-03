@@ -463,6 +463,10 @@ fun settingsRowCaption(row: Row, model: PickerModel): String? = when (row) {
     is Row.PluginRouting -> ApkPluginCopy.officialMoonlight.takeIf { model.apkPlugins.any { it.packageName == row.packageName && !it.useForMoonlight } }
     is Row.PluginInstall -> ApkPluginCopy.actionCaption(model.pluginCatalog(row.packageName))
     is Row.RecompRelease -> recompActionCaption(model.recompRelease(row.packageName), model.recomp(row.packageName))
+    is Row.RecompSetup -> model.recomp(row.packageName)?.let(::recompSetupSummary)
+    is Row.RecompSaves -> model.recomp(row.packageName)?.saveWarning?.let { warning ->
+        if ("erase your saves" in warning) "Uninstalling or clearing app data can erase saves." else null
+    }
     is Row.RecompAutoUpdate -> RecompCopy.autoUpdateCaption(model.recompRelease(row.packageName).autoUpdate)
     else -> null
 }
@@ -474,7 +478,7 @@ fun settingsRowCaption(row: Row, model: PickerModel): String? = when (row) {
 fun settingsInnerTitle(inner: SettingsInner, model: PickerModel): String = when (inner) {
     SettingsInner.Romm -> model.signedIn.firstOrNull { it.pluginId == "romm" }?.label ?: "RomM"
     is SettingsInner.PluginCatalog -> PluginRegistry.source(inner.packageName)?.label.orEmpty()
-    is SettingsInner.Recomp -> model.recomp(inner.packageName)?.title.orEmpty()
+    is SettingsInner.Recomp -> model.recomp(inner.packageName)?.shortTitle.orEmpty()
     // A debug build is titled as its release is; its page wears Debug beside the name ([settingsInnerChips]).
     is SettingsInner.ApkPlugin -> PluginRegistry.sourceOrDebug(inner.packageName)?.label
         ?: model.apkPlugins.firstOrNull { it.packageName == inner.packageName }?.label.orEmpty()
@@ -761,6 +765,7 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
     }
     is Row.RecompAutoUpdate -> RowControl.Toggle(model.recompRelease(row.packageName).autoUpdate)
     // Never syncing is no fault to fix here, so it reads plainly; A says where the saves are.
+    is Row.RecompSetup -> RowControl.Value("", opens = true)
     is Row.RecompSaves -> RowControl.Value(RecompCopy.savesNotSynced, opens = true)
     is Row.StreamHost -> if (model.streamHosts.any { it.key == row.key && it.paired }) RowControl.Toggle(true) else RowControl.Opens
     // RomM out of reach reads in the attention colour until a sync gets through.
@@ -860,7 +865,13 @@ fun libraryFolderDetail(folder: LibraryFolder): String? = listOfNotNull(
 /** The line under an inner page's name, or null for a page that has none. */
 fun settingsInnerDetail(inner: SettingsInner, model: PickerModel): String? = when (inner) {
     is SettingsInner.PluginCatalog -> PluginRegistry.source(inner.packageName)?.detail
-    is SettingsInner.Recomp -> model.recomp(inner.packageName)?.platform?.let(RecompCopy::detail)
+    is SettingsInner.Recomp -> model.recomp(inner.packageName)?.let {
+        when {
+            it.unavailableReason != null -> "Unavailable\n${it.unavailableReason}"
+            it.experimental -> "Expect bugs. Keep a save backup."
+            else -> it.system
+        }
+    }
     is SettingsInner.ApkPlugin -> when {
         model.apkPlugins.any { it.packageName == inner.packageName && !it.supported } ->
             if (model.apkPlugins.any { it.packageName == inner.packageName && it.device != null }) DeviceCopy.unsupported else ApkPluginCopy.unsupported

@@ -15,13 +15,15 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal data class ReadyUpdateVersion(val code: Long, val name: String? = null)
+
 /** Device history must survive an APK replacement, but must never follow a setup backup. */
 internal class UpdateStore(private val file: File, scope: CoroutineScope) {
     private val notesFile = File(file.parentFile, "notes.json")
     private var ledger = UpdateLedger()
     private val notes = mutableMapOf<String, List<ReleaseNotes>>()
     private val fetched = mutableSetOf<String>()
-    private val hiddenReady = mutableMapOf<String, Long>()
+    private val hiddenReady = mutableMapOf<String, ReadyUpdateVersion>()
     private val writes = Channel<Unit>(Channel.CONFLATED)
     private val writing = Mutex()
     private var ledgerDirty = false
@@ -42,7 +44,13 @@ internal class UpdateStore(private val file: File, scope: CoroutineScope) {
             })
             // Migrate the original combined file without losing offline notes or read state.
             if (!notesFile.isFile && root.has("notes")) { loadNotes(root); ledgerDirty = true; notesDirty = true }
-            root.optJSONObject("hiddenReady")?.let { saved -> saved.keys().forEach { hiddenReady[it] = saved.getLong(it) } }
+            root.optJSONObject("hiddenReady")?.let { saved ->
+                for (packageName in saved.keys()) {
+                    val version = saved.optJSONObject(packageName)
+                    hiddenReady[packageName] = if (version == null) ReadyUpdateVersion(saved.getLong(packageName))
+                    else ReadyUpdateVersion(version.getLong("code"), version.optionalString("name"))
+                }
+            }
             lastAutomaticCheck = root.optLong("lastAutomaticCheck")
         } catch (_: Exception) { /* A missing or damaged ledger establishes a fresh baseline. */ }
         try { loadNotes(JSONObject(notesFile.readText())) } catch (_: Exception) { /* Cache misses can be fetched again. */ }
@@ -55,14 +63,14 @@ internal class UpdateStore(private val file: File, scope: CoroutineScope) {
         if (next != ledger) { ledger = next; changed() }
     }
     @Synchronized fun unread(): List<ComponentUpdate> = ledger.unread
-    @Synchronized fun dismiss(read: Set<String>, ready: Map<String, Long> = emptyMap()) {
+    @Synchronized fun dismiss(read: Set<String>, ready: Map<String, ReadyUpdateVersion> = emptyMap()) {
         ledger = ledger.copy(unread = ledger.unread.filterNot { it.packageName in read })
         hiddenReady.putAll(ready)
         changed()
     }
     fun read(packageName: String) = dismiss(setOf(packageName))
-    fun hideReady(packageName: String, code: Long) = dismiss(emptySet(), mapOf(packageName to code))
-    @Synchronized fun readyHidden(packageName: String, code: Long): Boolean = hiddenReady[packageName] == code
+    fun hideReady(packageName: String, version: ReadyUpdateVersion) = dismiss(emptySet(), mapOf(packageName to version))
+    @Synchronized fun readyHidden(packageName: String, version: ReadyUpdateVersion): Boolean = hiddenReady[packageName] == version
     @Synchronized fun checked(now: Long) { lastAutomaticCheck = now; changed() }
 
     @Synchronized fun update(packageName: String, label: String): ComponentUpdate? {
@@ -122,7 +130,11 @@ internal class UpdateStore(private val file: File, scope: CoroutineScope) {
         ledger.unread.forEach { v -> unread.put(JSONObject().put("package", v.packageName).put("label", v.label)
             .put("fromCode", v.fromCode).put("fromName", v.fromName).put("toCode", v.toCode).put("toName", v.toName).put("atMillis", v.atMillis)) }
         return JSONObject().put("versions", versions).put("unread", unread)
-            .put("hiddenReady", JSONObject(hiddenReady.toMap())).put("lastAutomaticCheck", lastAutomaticCheck)
+            .put("hiddenReady", JSONObject().apply {
+                hiddenReady.forEach { (packageName, version) ->
+                    put(packageName, JSONObject().put("code", version.code).put("name", version.name))
+                }
+            }).put("lastAutomaticCheck", lastAutomaticCheck)
     }
 
     private fun notesJson(): JSONObject {

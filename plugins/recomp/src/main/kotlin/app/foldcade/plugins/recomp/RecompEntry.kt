@@ -3,8 +3,10 @@
 package app.foldcade.plugins.recomp
 
 import app.foldcade.api.plugin.Game
+import app.foldcade.api.plugin.GameIdentityPlayer
 import app.foldcade.api.plugin.LaunchFlag
 import app.foldcade.api.plugin.LaunchRequest
+import app.foldcade.api.plugin.LaunchTarget
 import app.foldcade.api.plugin.PLUGIN_API_MINOR
 import app.foldcade.api.plugin.PLUGIN_API_VERSION
 import app.foldcade.api.plugin.Player
@@ -12,6 +14,7 @@ import app.foldcade.api.plugin.PlayerIntent
 import app.foldcade.api.plugin.PluginEntry
 import app.foldcade.api.plugin.PluginException
 import app.foldcade.api.plugin.RomFileHashes
+import app.foldcade.api.plugin.RomFileIdentity
 import app.foldcade.api.plugin.SaveDeclaration
 import app.foldcade.api.plugin.StartDisplay
 
@@ -22,7 +25,7 @@ class RecompEntry : PluginEntry {
     override val players: List<Player> = RecompCatalog.entries.map(::RecompPlayer)
 }
 
-class RecompPlayer(val entry: RecompCatalogEntry) : Player {
+class RecompPlayer(val entry: RecompCatalogEntry) : GameIdentityPlayer {
     override val id = "recomp.${entry.id}"
     override val displayName = entry.title
     override val platformId = ""
@@ -34,7 +37,10 @@ class RecompPlayer(val entry: RecompCatalogEntry) : Player {
     override val requiresImportedGame = false
 
     override fun playsGame(game: Game, fileHashes: List<RomFileHashes>): Boolean =
-        game.platformId.recompPlatformId() == entry.platformId.recompPlatformId() && fileHashes.any(entry::matches)
+        entry.matches(game, fileHashes)
+
+    override fun playsGame(game: Game, fileHashes: List<RomFileHashes>, fileIdentities: List<RomFileIdentity>): Boolean =
+        entry.matches(game, fileHashes, fileIdentities)
 
     override fun saveDeclarations(game: Game): List<SaveDeclaration> = emptyList()
 
@@ -42,17 +48,19 @@ class RecompPlayer(val entry: RecompCatalogEntry) : Player {
         if (request.resolvedPackage != entry.packageId) {
             throw PluginException.NotFound("${entry.title} is not installed.")
         }
+        val uri = if (entry.id == "sonic3air") when (val target = request.target) {
+            is LaunchTarget.ContentUri -> target.uri
+            is LaunchTarget.SharedFile -> target.uri
+            else -> null
+        } else null
         return PlayerIntent(
             packageName = entry.packageId,
             componentClass = entry.mainActivity,
-            action = "android.intent.action.MAIN",
+            action = if (uri == null) "android.intent.action.MAIN" else "android.intent.action.VIEW",
+            dataUri = uri,
+            grantReadUri = uri != null,
+            mimeType = "application/octet-stream".takeIf { uri != null },
             flags = setOf(LaunchFlag.NewTask),
         )
     }
-}
-
-/** Local folders and RomM with platform alignment use the host's canonical N64 id. */
-private fun String.recompPlatformId(): String = when (val id = lowercase()) {
-    "nintendo-64" -> "n64"
-    else -> id
 }

@@ -3385,10 +3385,12 @@ class FoldcadeApp : Application() {
         if (ticket != libraryTicket.get()) return@withLock FolderRead(null)
         try {
             val forest = FolderForest(contentResolver, saved.map(Uri::parse))
-            val hashesNeeded = app.foldcade.plugins.recomp.RecompCatalog.entries.any { packageInstalled(it.packageId) }
+            val probePlatforms = app.foldcade.plugins.recomp.RecompCatalog.entries.asSequence()
+                .filter { packageInstalled(it.packageId) }.flatMap { it.localProbePlatforms }
+                .toSet()
             val openRom: ((String) -> java.io.InputStream?)? =
-                if (hashesNeeded) { uri -> contentResolver.openInputStream(Uri.parse(uri)) } else null
-            backend.bindTree(forest.root(), forest::children, openRom)
+                if (probePlatforms.isNotEmpty()) { uri -> contentResolver.openInputStream(Uri.parse(uri)) } else null
+            backend.bindTree(forest.root(), forest::children, openRom, probePlatforms)
             boundForest = forest
             perfMark("folder-walk reload")
             val loaded = loadPlatforms(

@@ -12,6 +12,11 @@ enum class StartDisplay {
     PickerChoice,
 }
 
+/** A player that can identify games without a file digest. Added in API minor 31. */
+interface GameIdentityPlayer : Player {
+    fun playsGame(game: Game, fileHashes: List<RomFileHashes>, fileIdentities: List<RomFileIdentity>): Boolean
+}
+
 /**
  * An installed app that runs games for [platformId] or claims individual
  * games through [playsGame]. First-party and community players share this type.
@@ -29,8 +34,8 @@ interface Player {
     val platformId: String
 
     /**
-     * Claims this game using known hashes of its files. Called with a nonempty
-     * list. This lookup must not do I/O. Players with no platform-wide support
+     * Claims this game using known hashes of its files. The host calls this
+     * when at least one digest is known. This lookup must not do I/O. Players with no platform-wide support
      * declare an empty [platformId] and are offered only for matching games.
      * Claims are explicit choices and do not change the platform default.
      * Added in API minor 30.

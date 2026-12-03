@@ -73,6 +73,9 @@ interface LibraryBackend {
      */
     fun romFileHashes(game: Game): List<RomFileHashes> = emptyList()
 
+    /** Cached IDs and file names. This lookup never performs I/O. Added in API minor 31. */
+    fun romFileIdentities(game: Game): List<RomFileIdentity> = emptyList()
+
     /**
      * The [LaunchTarget] for [game]. A file backend returns [LaunchTarget.ContentUri]
      * for a file it already has. A catalog backend returns [LaunchTarget.AppRef]

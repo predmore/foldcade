@@ -13,3 +13,6 @@ data class RomFileHashes(
     val md5: String?,
     val crc: String?,
 )
+
+/** A disc or title ID known for a file, including its name when the ID is unknown. Added in minor 31. */
+data class RomFileIdentity(val fileName: String, val gameId: String? = null, val titleId: String? = null)

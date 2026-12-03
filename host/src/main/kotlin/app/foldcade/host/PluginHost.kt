@@ -5,6 +5,7 @@ import app.foldcade.api.plugin.CredentialStore
 import app.foldcade.api.plugin.DeviceCodeChallenge
 import app.foldcade.api.plugin.DeviceCodePoll
 import app.foldcade.api.plugin.Game
+import app.foldcade.api.plugin.GameIdentityPlayer
 import app.foldcade.api.plugin.GameActivity
 import app.foldcade.api.plugin.GameAchievements
 import app.foldcade.api.plugin.GameDetails
@@ -290,8 +291,14 @@ class PluginHost(
         val candidates = current.players.values.filter(eligible)
         if (candidates.isEmpty()) return emptyList()
         val hashes = claimResult(library.instanceId) { library.romFileHashes(game) }.orEmpty()
-        if (hashes.none { it.sha1 != null || it.md5 != null || it.crc != null }) return emptyList()
-        return candidates.filter { player -> claimResult(player.id) { player.playsGame(game, hashes) } == true }
+        val hasDigest = hashes.any { it.sha1 != null || it.md5 != null || it.crc != null }
+        val identities by lazy { claimResult(library.instanceId) { library.romFileIdentities(game) }.orEmpty() }
+        return candidates.filter { player ->
+            claimResult(player.id) {
+                if (player is GameIdentityPlayer) player.playsGame(game, hashes, identities)
+                else hasDigest && player.playsGame(game, hashes)
+            } == true
+        }
     }
 
     /** Library ids stored at registration, from the published snapshot. This does not call a plugin. */
