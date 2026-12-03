@@ -283,6 +283,17 @@ class PluginHost(
         }
     }
 
+    /** Installed candidates outside a game's platform may claim it using its library's cached hashes. */
+    fun playersClaiming(game: Game, eligible: (Player) -> Boolean): List<Player> {
+        val current = catalog
+        val library = current.libraries[game.backendId] ?: return emptyList()
+        val candidates = current.players.values.filter(eligible)
+        if (candidates.isEmpty()) return emptyList()
+        val hashes = claimResult(library.instanceId) { library.romFileHashes(game) }.orEmpty()
+        if (hashes.none { it.sha1 != null || it.md5 != null || it.crc != null }) return emptyList()
+        return candidates.filter { player -> claimResult(player.id) { player.playsGame(game, hashes) } == true }
+    }
+
     /** Library ids stored at registration, from the published snapshot. This does not call a plugin. */
     fun libraryIds(): List<String> = catalog.libraries.keys.toList()
 
@@ -651,6 +662,16 @@ private inline fun <T> callPlugin(pluginId: String, block: () -> T): T =
     } catch (failure: Throwable) {
         rethrowVirtualMachineError(failure)
         throw PluginCallException(pluginId, failure)
+    }
+
+/** Optional claims cannot prevent a game from opening in its usual player. */
+private inline fun <T> claimResult(pluginId: String, block: () -> T): T? =
+    try {
+        callPlugin(pluginId, block)
+    } catch (_: PluginException) {
+        null
+    } catch (_: PluginCallException) {
+        null
     }
 
 private fun rethrowVirtualMachineError(failure: Throwable) {

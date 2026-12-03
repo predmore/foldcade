@@ -359,6 +359,8 @@ class HomeSession(
 
     fun game(id: String): Game? = games[id]
 
+    fun shelfGame(id: String): ShelfGame? = shelfById[id]
+
     /** The catalog's item for [id], or null for a folder, a setup tile, or a game no library has now. */
     fun item(id: String): HomeItem? = catalogById[id]
 

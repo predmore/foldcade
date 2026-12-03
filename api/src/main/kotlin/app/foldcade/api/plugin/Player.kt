@@ -13,8 +13,8 @@ enum class StartDisplay {
 }
 
 /**
- * An installed app that runs a game for [platformId].
- * Players hang off a platform. First-party and community players share this type.
+ * An installed app that runs games for [platformId] or claims individual
+ * games through [playsGame]. First-party and community players share this type.
  *
  * [launchIntent] and [saveDeclarations] return data the plugin already holds.
  * They stay synchronous. A player uses `suspend` only when that plugin itself does I/O.
@@ -27,6 +27,15 @@ interface Player {
     val id: String
     val displayName: String
     val platformId: String
+
+    /**
+     * Claims this game using known hashes of its files. Called with a nonempty
+     * list. This lookup must not do I/O. Players with no platform-wide support
+     * declare an empty [platformId] and are offered only for matching games.
+     * Claims are explicit choices and do not change the platform default.
+     * Added in API minor 30.
+     */
+    fun playsGame(game: Game, fileHashes: List<RomFileHashes>): Boolean = false
 
     /** Package ids this player can bind. Detection is a list, not one constant. */
     val packageNames: List<String>

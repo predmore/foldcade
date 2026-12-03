@@ -7,6 +7,7 @@ import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.Setup
 import app.foldcade.api.plugin.GameActivity
 import app.foldcade.api.plugin.GameQuery
+import app.foldcade.api.plugin.RomFileHashes
 import app.foldcade.api.plugin.ArtworkRole
 import app.foldcade.api.plugin.Artwork
 import app.foldcade.api.plugin.LaunchRequest
@@ -79,6 +80,37 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RommLibraryTest {
+    @Test fun remoteGameFileHashesComeFromTheListing() = runBlocking {
+        val ops = ScriptedOps()
+        ops.onPlatforms = { listOf(platform(3, "3ds")) }
+        val sha1 = "a".repeat(40)
+        val md5 = "b".repeat(32)
+        val crc = "c".repeat(8)
+        ops.onRoms = { page(rom("3ds", 3).copy(files = listOf(
+            RomFileSummary(1, "mario.cci", 10, md5Hash = md5, sha1Hash = sha1, crcHash = crc),
+            RomFileSummary(2, "readme.txt", 10),
+            RomFileSummary(3, "update.cia", 10, md5Hash = md5),
+        ))) }
+        val h = harness(ops)
+        try {
+            h.library.listPlatforms()
+            val game = h.library.listGames("3ds", GameQuery()).games.single()
+            assertEquals(Availability.RemoteOnly, game.availability)
+            val expected = listOf(
+                RomFileHashes("mario.cci", sha1, md5, crc),
+                RomFileHashes("update.cia", null, md5, null),
+            )
+            assertEquals(expected, h.library.romFileHashes(game))
+            assertTrue(h.library.romFileHashes(game.copy(remoteKey = "missing")).isEmpty())
+            val coldGate = RommGate { h.wiring }
+            coldGate.restoreCatalog()
+            assertEquals(expected, RommLibrary(coldGate).romFileHashes(game))
+        } finally {
+            h.wiring.cacheRoot.toFile().deleteRecursively()
+            h.wiring.dataRoot.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun storageEstimatesReadASidecarWithoutAConnectedLibrary() {
         val root = Files.createTempDirectory("romm-storage-estimate")
         writeRomSpec(root, 12, RomBytes("Game.chd", emptyList(), 200, addOns = listOf(AddOn(1, "update.cia", 23))))

@@ -69,6 +69,8 @@ data class RomFileSummary(
     val category: String? = null,
     /** `is_top_level`: the file sits in the ROM's folder itself, not a folder inside it. Null when not sent. */
     val isTopLevel: Boolean? = null,
+    val sha1Hash: String? = null,
+    val crcHash: String? = null,
 )
 
 /** One firmware file RomM keeps for a platform, such as a console's BIOS, from `GET /api/firmware`. */

@@ -853,7 +853,9 @@ internal fun MenuRow(
                         labelText(Modifier)
                         // A missing emulator's row says so in full; its name is what shortens.
                         ChoiceValue(control.value, focused, valueStyle.copy(color = ink), scale, short = control.short,
-                            keepEnd = PlayerChoiceCopy.notInstalledEnd.takeIf { control.attention })
+                            keepEnd = if (control.attention && control.value.endsWith(PlayerChoiceCopy.unavailableEnd)) {
+                                PlayerChoiceCopy.unavailableEnd
+                            } else PlayerChoiceCopy.notInstalledEnd.takeIf { control.attention })
                     }
                 }
                 // A choice offering fewer choices says why under the label and its value.

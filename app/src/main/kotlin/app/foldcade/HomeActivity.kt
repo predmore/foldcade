@@ -1419,11 +1419,13 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             if (currentIndex >= 0) launchGame(currentIndex, saveSyncDeclinedFor, foldersChecked, coresChecked)
         }) return
         if (game.emptyShelfHint) return
-        if (game.libraryId != null && game.remoteKey != null && resumeRunning(game.id, game.title, game.platformId) {
-                val route = foldcade.shell.shelfLaunchRoute(game.id, shelfGame(game))
+        val shelfCopy = shelfGame(game)
+        val route = if (game.libraryId != null && game.remoteKey != null) foldcade.shell.shelfLaunchRoute(game.id, shelfCopy) else null
+        val apiGame = route?.play ?: shelfCopy
+        if (route != null && resumeRunning(game.id, game.title, game.platformId) {
                 launchBackendGame(game.title, game.platformId, route, fresh = true)
             }) return
-        if (!coresChecked && game.platformId?.let { foldcade.mayOpenRetroArch(game.id, it) } == true) {
+        if (!coresChecked && game.platformId?.let { foldcade.mayOpenRetroArch(game.id, it, apiGame) } == true) {
             val generation = beginLaunch()
             foldcade.launchWork.job = foldcade.scope.launch {
                 foldcade.readRetroArchCores()
@@ -1435,7 +1437,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
             return
         }
-        val resolution = game.platformId?.let { foldcade.playerResolution(game.id, it) }
+        val resolution = game.platformId?.let { foldcade.playerResolution(game.id, it, game = apiGame) }
         val player = resolution?.player
         if (player == null) {
             if (game.platformId != null) {
@@ -1464,12 +1466,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         val libraryId = game.libraryId
         val remoteKey = game.remoteKey
-        if (libraryId != null && remoteKey != null) {
+        if (libraryId != null && remoteKey != null && route != null) {
             if (foldcade.launchWork.active) return
             val generation = beginLaunch()
             pendingLaunch = index
-            val route = foldcade.shell.shelfLaunchRoute(game.id, shelfGame(game))
-            val apiGame = route.play
             foldcade.launchWork.job = foldcade.scope.launch {
                 var notPlaced: SaveNotPlaced? = null
                 if (installedEdenPackage(player, ::packageInstalled) != null &&
@@ -1509,7 +1509,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             game,
             player,
             game.contentUri?.let { LaunchTarget.ContentUri(it) },
-            shelfGame(game),
+            apiGame,
             generation,
             saveSyncDeclinedFor = saveSyncDeclinedFor,
             coresRead = coresChecked,
@@ -1615,7 +1615,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         when (decision) {
             is PlayerLaunch.Blocked -> if (launchCurrent(generation)) when (decision.block) {
                 LaunchBlock.CloseFirst -> foldcade.shell.present(closeBothPanelDialog(hostScreen(), runningBothPanelTitle()))
-                LaunchBlock.MissingPlayer -> presentMissing(game.platformId?.let { foldcade.playerResolution(game.id, it).skipped.firstOrNull()?.label } ?: decision.playerName, generation)
+                LaunchBlock.MissingPlayer -> presentMissing(game.platformId?.let {
+                    foldcade.playerResolution(game.id, it, game = apiGame).skipped.firstOrNull()?.label
+                } ?: decision.playerName, generation)
                 LaunchBlock.NoLocalFile -> foldcade.shell.present(noFileDialog(hostScreen()))
                 LaunchBlock.SaveFolder -> foldcade.shell.present(
                     if (needsItsFolder(player)) {
@@ -1647,7 +1649,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                                 return@withContext
                             }
                             clearPendingLaunch()
-                            startPlayer(game, decision, saveOwner, player, generation, spots, saveSyncForLaunch(player, saveSyncDeclinedFor), baseline, target?.saveReadUri(), edenSession, storageRestoreSkipped)
+                            startPlayer(game, decision, apiGame, saveOwner, player, generation, spots, saveSyncForLaunch(player, saveSyncDeclinedFor), baseline, target?.saveReadUri(), edenSession, storageRestoreSkipped)
                         }
                     }
                 }
@@ -1950,8 +1952,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val libraryId = game.backendId
         val id = route.tileId
         // Refresh before resolving: both the choice and its save path depend on core visibility.
-        if (foldcade.mayOpenRetroArch(id, game.platformId)) foldcade.readRetroArchCores()
-        val resolution = foldcade.playerResolution(id, game.platformId)
+        if (foldcade.mayOpenRetroArch(id, game.platformId, game)) foldcade.readRetroArchCores()
+        val resolution = foldcade.playerResolution(id, game.platformId, game = game)
         val players = listOfNotNull(resolution.player)
         val installedPackage = { player: Player ->
             player.packageNames.firstOrNull { name ->
@@ -2166,7 +2168,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             noteStart = { playerIntent?.let { foldcade.noteStarted(plan.player, it) } == true },
                         )
                         if (started) {
-                            foldcade.notePlayerChoiceLaunch(id, game.platformId, resolution)
+                            foldcade.notePlayerChoiceLaunch(id, game.platformId, resolution, game)
                             val bypass = !saveSyncForLaunch(plan.player, saveSyncDeclinedFor)
                             val saves = if (storageRestoreSkipped) null else LibraryReturn(
                                 owner.backendId,
@@ -2921,6 +2923,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private suspend fun startPlayer(
         game: ShelfGame,
         ready: PlayerLaunch.Ready,
+        apiGame: Game,
         saveOwner: Game,
         player: Player,
         generation: Int,
@@ -2978,6 +2981,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
             foldcade.noteExternalPlayerOpened()
             foldcade.notePlayScreen()
+            game.platformId?.let { platform ->
+                val resolution = foldcade.playerResolution(game.id, platform, game = apiGame).copy(player = player)
+                foldcade.notePlayerChoiceLaunch(game.id, platform, resolution, apiGame)
+            }
             if (game.libraryId != null) {
                 val saves = if (storageRestoreSkipped) null else LibraryReturn(saveOwner.backendId, saveOwner, player, spots, saveReadUri, baseline, !syncing,
                     preserveAsBackup = !syncing && foldcade.saveIncidentCopies.beginUnprotected(saveOwner, player),
@@ -2986,7 +2993,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 if (saves != null) rememberReturn(saves)
                 noteRunning(game.id, game.title, game.platformId, player, intent, start, saves, activityGrant)
             }
-            game.platformId?.let { platform -> foldcade.notePlayerChoiceLaunch(game.id, platform, foldcade.playerResolution(game.id, platform).copy(player = player)) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: ActivityNotFoundException) {
@@ -5178,18 +5184,6 @@ class PendingRestart(val intent: Intent, val displayId: Int, val until: Long)
 
 /** How long after a start a return counts as the player quitting to switch games. */
 private const val RESTART_WINDOW_MS = 3_000L
-
-private fun shelfGame(game: ShelfGame): Game = Game(
-    backendId = game.libraryId ?: "shelf",
-    remoteKey = game.remoteKey ?: game.contentUri ?: game.id,
-    platformId = game.platformId.orEmpty(),
-    availability = if (game.libraryId != null || game.contentUri != null) {
-        Availability.LocalOnly
-    } else {
-        Availability.RemoteOnly
-    },
-    label = game.title,
-)
 
 /** The session's id for an app Foldcade did not open. */
 internal const val OTHER_APP_ID = "android:other"

@@ -252,11 +252,18 @@ internal fun JsonObject.optionalStringList(name: String): List<String> {
     return value.jsonArray.map { it.jsonPrimitive.content }
 }
 
+private fun JsonObject.optHash(name: String, length: Int): String? =
+    optString(name)?.lowercase()?.takeIf { hash ->
+        hash.length == length && hash.all { it in '0'..'9' || it in 'a'..'f' }
+    }
+
 internal fun parseRomFile(obj: JsonObject): RomFileSummary = RomFileSummary(
     id = obj.reqLong("id"),
     fileName = obj.reqString("file_name"),
     fileSizeBytes = obj.reqLong("file_size_bytes"),
-    md5Hash = obj.optString("md5_hash")?.lowercase()?.takeIf { it.length == 32 },
+    md5Hash = obj.optHash("md5_hash", 32),
+    sha1Hash = obj.optHash("sha1_hash", 40),
+    crcHash = obj.optHash("crc_hash", 8),
     category = obj.optString("category"),
     isTopLevel = obj.optBool("is_top_level"),
 )

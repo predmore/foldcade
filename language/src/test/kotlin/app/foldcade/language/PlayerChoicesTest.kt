@@ -35,15 +35,16 @@ class PlayerChoicesTest {
         assertEquals(generic, knownNow.values.last())
     }
 
-    @Test fun visibilityRequiresTwoOptionsOrASavedChoice() {
-        assertFalse(choice.copy(options = listOf(first)).visible)
+    @Test fun gameChoicesIncludeDefaultAndSystemsRequireTwoPlayers() {
+        assertTrue(choice.copy(options = listOf(first)).visible)
+        assertFalse(choice.copy(options = listOf(first), system = true).visible)
         assertFalse(choice.copy(options = emptyList()).visible)
         assertTrue(choice.visible)
         assertTrue(choice.copy(options = emptyList(), selected = gone).visible)
         val systems = listOf(
             SystemPlayerChoice("z", "Zed", choice),
             SystemPlayerChoice("a", "Alpha", choice),
-            SystemPlayerChoice("hidden", "Hidden", choice.copy(options = listOf(first))),
+            SystemPlayerChoice("hidden", "Hidden", choice.copy(options = listOf(first), system = true)),
         )
         val withSystems = model.copy(systemPlayers = systems)
         assertEquals(listOf(Row.SystemPlayer("a"), Row.SystemPlayer("z")), settingsInnerRows(SettingsInner.Systems, withSystems))
