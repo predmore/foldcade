@@ -252,7 +252,7 @@ fun recompListing(packageName: String, model: PickerModel, style: DateStyle): Pl
             PluginListing(setting.shortTitle, line, action.value, attention = true, verified = verified)
         action.fresh -> PluginListing(setting.shortTitle, line, ApkPluginCopy.updateAvailable, fresh = true, verified = verified)
         (catalog.busy && (catalog.recompInstalled || catalog.status != PluginCatalogStatus.Checking)) ||
-            catalog.status in setOf(PluginCatalogStatus.Failed, PluginCatalogStatus.NeedsPermission) ->
+            catalog.status in setOf(PluginCatalogStatus.Failed, PluginCatalogStatus.NeedsPermission, PluginCatalogStatus.ChecksPaused) ->
             PluginListing(setting.shortTitle, line, action.value ?: action.label, attention = action.attention, verified = verified)
         catalog.held -> PluginListing(setting.shortTitle, line, action.value, verified = verified)
         action.healthy -> PluginListing(setting.shortTitle, line, action.value, healthy = true, verified = verified)

@@ -752,7 +752,7 @@ internal class ApkPluginCatalog(
         val last = if (verifiedApp == null) checkedAt else verifiedAppCheckedAt
         val freshFor = if (verifiedApp == null) PLUGIN_CHECK_FRESH_MS else VERIFIED_APP_CHECK_FRESH_MS
         val now = SystemClock.elapsedRealtime()
-        if (onlyIfStale && last != null && now - last < freshFor) { reassess(); return }
+        if (onlyIfStale && state.status != PluginCatalogStatus.ChecksPaused && last != null && now - last < freshFor) { reassess(); return }
         if (verifiedApp != null) verifiedAppCheckedAt = now
         quietAttempt = false
         val checkingHeldRelease = !onlyIfStale && state.held
@@ -779,8 +779,11 @@ internal class ApkPluginCatalog(
             } catch (failure: Exception) {
                 release = null
                 checkedAt = null
-                if (failure is EmulatorReleaseValidationException) show(PluginCatalogStatus.Failed, detail = failure.detail)
-                else show(PluginCatalogStatus.Unavailable)
+                when (failure) {
+                    is GitHubChecksPaused -> showChecksPaused(failure)
+                    is EmulatorReleaseValidationException -> show(PluginCatalogStatus.Failed, detail = failure.detail)
+                    else -> show(PluginCatalogStatus.Unavailable)
+                }
             }
         }
     }
@@ -945,6 +948,8 @@ internal class ApkPluginCatalog(
                     return@launch
                 }
             } catch (cancelled: CancellationException) { throw cancelled
+            } catch (paused: GitHubChecksPaused) {
+                showChecksPaused(paused)
             } catch (_: SecurityException) {
                 if (automatic) attemptedAutomatically = true
                 show(PluginCatalogStatus.NeedsPermission)
@@ -1016,13 +1021,21 @@ internal class ApkPluginCatalog(
         session?.let(::deferConfirmation)
     }
 
+    private suspend fun showChecksPaused(paused: GitHubChecksPaused) {
+        val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(paused.untilMillis))
+        show(PluginCatalogStatus.ChecksPaused, detail = ApkPluginCopy.checksPausedUntil(time))
+    }
+
     private suspend fun fetchRelease(): PluginRelease? {
         val policy = verifiedApp
         if (policy?.emulator != null) {
-            val response = PublicHttps(setOf(policy.releaseSource.apiHost), followRedirects = false).use { http ->
-                http.get(policy.apiUrl(), headers = if (policy.releaseSource == VerifiedReleaseSource.Dolphin)
-                    mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android) Foldcade")
-                else mapOf("Accept" to "application/vnd.github+json"), maxBytes = 1024 * 1024)
+            val response = if (policy.releaseSource == VerifiedReleaseSource.Dolphin) {
+                PublicHttps(setOf(policy.releaseSource.apiHost), followRedirects = false).use { http ->
+                    http.get(policy.apiUrl(), headers = mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android) Foldcade"),
+                        maxBytes = 1024 * 1024)
+                }
+            } else {
+                githubReleaseResponse(policy.apiUrl(), maxBytes = 1024 * 1024, followRedirects = false)
             }
             if (response.status == 404) return null
             check(response.status == 200) { "Release unavailable" }
@@ -1034,9 +1047,9 @@ internal class ApkPluginCatalog(
         return fetchGitHubRelease()
     }
 
-    private suspend fun fetchGitHubRelease(): PluginRelease? = publicClient().use { http ->
+    private suspend fun fetchGitHubRelease(): PluginRelease? {
         suspend fun fetch(url: String, channel: ReleaseChannel): PluginRelease? {
-            val response = http.get(url, headers = mapOf("Accept" to "application/vnd.github+json"), maxBytes = 1024 * 1024)
+            val response = githubReleaseResponse(url, maxBytes = 1024 * 1024)
             if (response.status == 404) return null
             check(response.status == 200) { "Release unavailable" }
             return parsePluginRelease(response.body.decodeToString(), source, channel)
@@ -1044,26 +1057,27 @@ internal class ApkPluginCatalog(
         if (verifiedApp != null) {
             var page = 1
             while (true) {
-                val response = http.get("https://api.github.com/repos/${source.repository}/releases?per_page=30&page=$page",
-                    headers = mapOf("Accept" to "application/vnd.github+json"), maxBytes = 2 * 1024 * 1024)
-                if (response.status == 404) return@use null
+                val response = githubReleaseResponse("https://api.github.com/repos/${source.repository}/releases?per_page=30&page=$page",
+                    maxBytes = 2 * 1024 * 1024)
+                if (response.status == 404) return null
                 check(response.status == 200) { "Release unavailable" }
                 val releases = response.body.decodeToString()
                 parseRecompReleases(releases, source, checkNotNull(verifiedApp.recomp)) {
                     !verifiedApp.allowPrereleases || (refusalFor(it) != VerifiedAppRefusal.Signer &&
                         refusedPrereleases.none { refused -> mayReuseStagedRelease(refused, it) })
-                }?.let { return@use it }
-                if (JSONArray(releases).length() < 30) return@use null
+                }?.let { return it }
+                if (JSONArray(releases).length() < 30) return null
                 page++
             }
         }
         val stable = fetch(latestReleaseApi(source), ReleaseChannel.Stable)
-        if (source != PluginRegistry.foldcade || !includePrereleases()) return@use stable
+        if (source != PluginRegistry.foldcade || !includePrereleases()) return stable
         // The rolling pre-release failing to answer, or answering badly, must not cost the stable update already read.
         val prerelease = try { fetch(prereleaseApi(source), ReleaseChannel.Prerelease) }
             catch (cancelled: CancellationException) { throw cancelled }
+            catch (paused: GitHubChecksPaused) { if (stable == null) throw paused else null }
             catch (_: Exception) { null }
-        chooseRelease(stable, prerelease)
+        return chooseRelease(stable, prerelease)
     }
 
     private fun verifiedAppInstallAllowed(latest: PluginRelease, automatic: Boolean, requiresInstalledApp: Boolean): Boolean {

@@ -8,7 +8,6 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.compose.runtime.snapshotFlow
 import app.foldcade.language.*
-import app.foldcade.net.PublicHttps
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -307,19 +306,17 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
         val source = if (update.packageName == app.packageName) PluginRegistry.foldcade
             else catalog?.source ?: return UpdateNotes(emptyList())
         try {
-            PublicHttps(setOf("api.github.com")).use { http ->
-                val response = http.get("https://api.github.com/repos/${source.repository}/releases?per_page=30",
-                    headers = mapOf("Accept" to "application/vnd.github+json"), maxBytes = 2 * 1024 * 1024)
-                check(response.status == 200)
-                val releases = JSONArray(response.body.decodeToString()).objects().filterNot { it.optBoolean("draft") }.map { release ->
-                    val body = if (release.isNull("body")) "" else release.optString("body")
-                    val name = body.lineSequence().firstOrNull { it.startsWith("versionName:") }?.substringAfter(':')?.trim()
-                        ?: release.optString("tag_name").removePrefix("v")
-                    ReleaseNotes(releaseVersionCode(body), name, body, release.optBoolean("prerelease"), release.optString("tag_name"))
-                }
-                store.keepNotes(update.packageName, releases, rangeKey(update))
-                return UpdateNotes(withBundled(store.known(update)))
+            val response = githubReleaseResponse("https://api.github.com/repos/${source.repository}/releases?per_page=30&page=1",
+                maxBytes = 2 * 1024 * 1024)
+            check(response.status == 200)
+            val releases = JSONArray(response.body.decodeToString()).objects().filterNot { it.optBoolean("draft") }.map { release ->
+                val body = if (release.isNull("body")) "" else release.optString("body")
+                val name = body.lineSequence().firstOrNull { it.startsWith("versionName:") }?.substringAfter(':')?.trim()
+                    ?: release.optString("tag_name").removePrefix("v")
+                ReleaseNotes(releaseVersionCode(body), name, body, release.optBoolean("prerelease"), release.optString("tag_name"))
             }
+            store.keepNotes(update.packageName, releases, rangeKey(update))
+            return UpdateNotes(withBundled(store.known(update)))
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
         } catch (failure: Exception) {
             // A downloaded release still has its notes when GitHub is offline or its rolling tag moved.
