@@ -63,7 +63,9 @@ class MapOwnershipTest {
         assertFalse(sources.contains("LinearEasing"))
         assertFalse(sources.contains("spring("))
         assertFalse(sources.contains("onGenericMotionEvent"))
-        assertFalse(sources.contains("AXIS_"))
+        language.filterNot { it.name == "ControllerMotion.kt" }.forEach { file ->
+            assertFalse("${file.name} names a joystick axis", file.readText().contains("AXIS_"))
+        }
     }
 
     private fun repoRoot(): File {

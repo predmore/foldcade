@@ -506,6 +506,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     override fun capturingConfirm(): Boolean = foldcade.shell.model.capturingConfirm
 
     override fun onMeaningReleased(meaning: app.foldcade.language.Meaning, canceled: Boolean) {
+        if (meaning == app.foldcade.language.Meaning.MoveUp || meaning == app.foldcade.language.Meaning.MoveDown) {
+            (companionPageInputTarget() as? NoticeScrollActivity)?.releaseNoticeDirection(meaning, canceled)
+        }
         dispatch(foldcade.shell.releaseMeaning(meaning, inputWindow, canceled))
     }
 
@@ -523,12 +526,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.componentUpdates.playerInput()
         if (foldcade.shell.model.folderGuide != null) return
         // The companion's keys drive Themes or Licenses, keeping the parent Settings inactive.
-        val inputPanel = displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop)
-        val pageActivity = foldcade.settingsPageActivity
-        if (inputPanel != null && foldcade.store.session.pageKeyTarget(inputPanel) != null &&
-            pageActivity?.lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) == true
-        ) {
-            pageActivity.dispatchPanelMeaning(meaning, repeatCount)
+        companionPageInputTarget()?.let { page ->
+            page.dispatchPanelMeaning(meaning, repeatCount)
             return
         }
         if (foldcade.shell.swallowsHomeReturnRepeat(repeatCount)) return
@@ -1010,6 +1009,25 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     internal fun themeBackgroundArgb(): Int =
         foldcade.paintFor(foldcade.shell.model.themeIndex).theme.background.toArgb()
 
+    private fun companionPageInputTarget(): PanelKeyActivity? {
+        val panel = displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop) ?: return null
+        if (foldcade.store.session.pageKeyTarget(panel) == null) return null
+        return foldcade.settingsPageActivity?.takeIf {
+            it.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+    }
+
+    override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
+        if (event.isFromSource(android.view.InputDevice.SOURCE_JOYSTICK)) {
+            val target = companionPageInputTarget() as? NoticeScrollActivity
+            if (target?.dispatchNoticeStick(event) == true) {
+                foldcade.componentUpdates.playerInput()
+                return true
+            }
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
+
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
         if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) foldcade.componentUpdates.playerInput()
         return super.dispatchTouchEvent(event)
@@ -1180,6 +1198,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         foldcade.shell.inputFocus(inputWindow, hasFocus)
+        if (!hasFocus) {
+            (companionPageInputTarget() as? NoticeScrollActivity)?.stopNoticeInput()
+        }
         if (hasFocus) {
             hideSystemBars()
             app.foldcade.ui.noteWindowFocus()

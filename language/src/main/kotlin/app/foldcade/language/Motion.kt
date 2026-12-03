@@ -125,6 +125,10 @@ open class MotionStyle(private val style: ThemeStyle = ThemeStyle()) {
     fun arrive(base: Int, animatorScale: Float): FiniteAnimationSpec<Float> =
         spec(base, animatorScale, easingArrive)
 
+    /** Give the eye time to follow the text as a reading step starts and ends. */
+    fun readingStep(animatorScale: Float): FiniteAnimationSpec<Float> =
+        spec(165, animatorScale, CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f))
+
     fun leave(base: Int, animatorScale: Float): FiniteAnimationSpec<Float> =
         spec(base, animatorScale, easingLeave)
 
