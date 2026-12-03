@@ -1472,11 +1472,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val route = if (game.libraryId != null && game.remoteKey != null) foldcade.shell.shelfLaunchRoute(game.id, shelfCopy) else null
         val apiGame = route?.play ?: shelfCopy
         if (launchChosenApp(game.id, game.title, game.platformId, apiGame.takeIf { route != null },
-                game.contentUri?.let { LaunchTarget.ContentUri(it) }) {
+                game.contentUri?.let { LaunchTarget.ContentUri(it) }, shelfLaunch = true) {
                 val currentIndex = Shelf.games.indexOfFirst { it.id == game.id }
                 if (currentIndex >= 0) launchGame(currentIndex, saveSyncDeclinedFor, foldersChecked, coresChecked)
             }) return
-        if ((foldcade.shell.activity[game.id] as? app.foldcade.language.TileActivity.Downloading)?.core != null) return
+        if (coreDownloadInProgress(game.id)) return
         if (route != null && resumeRunning(game.id, game.title, game.platformId) {
                 launchBackendGame(game.title, game.platformId, route, fresh = true)
             }) return
@@ -1807,13 +1807,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         platformId: String?,
         game: Game? = null,
         target: LaunchTarget? = null,
+        shelfLaunch: Boolean = false,
         useDefault: () -> Unit,
     ): Boolean {
         val choice = foldcade.shell.gameAppChoice(id) ?: return false
         val pkg = choice.installedAppPackage() ?: return false
         val launcher = packageManager.getLaunchIntentForPackage(pkg)
         if (launcher == null) {
-            showMissingAppDefault(choice.label)
+            showMissingAppDefault(choice.label, waitingForCore = shelfLaunch && coreDownloadInProgress(id))
             return false
         }
         val fetching = game?.availability == Availability.RemoteOnly
@@ -1834,7 +1835,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     throw cancelled
                 } catch (failure: Exception) {
                     withContext(Dispatchers.Main.immediate) {
-                        if (launchCurrent(generation)) {
+                        if (launchCurrent(generation) && resumed && !isDestroyed && !isFinishing) {
                             if (fetching) showDownloadFailed(title, noSpace(failure))
                             else foldcade.shell.present(noFileDialog(hostScreen()))
                         }
@@ -1844,7 +1845,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 val view = romViewIntent(pkg, local, foldcade.rommFolderAuthority)
                 whenLit({ startPanels(false) }) {
                     withContext(Dispatchers.Main.immediate) {
-                        if (!launchCurrent(generation)) return@withContext
+                        if (!launchCurrent(generation) || !resumed || isDestroyed || isFinishing) return@withContext
                         val session = foldcade.store.session
                         val opensOn = session.singleScreenTarget(launchScreen)
                         var handedOff = view != null
@@ -1877,8 +1878,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 }
             }
             if (appRemoved) withContext(Dispatchers.Main.immediate) {
-                if (!launchCurrent(generation)) return@withContext
-                showMissingAppDefault(choice.label)
+                if (!launchCurrent(generation) || !resumed || isDestroyed || isFinishing) return@withContext
+                showMissingAppDefault(choice.label, waitingForCore = shelfLaunch && coreDownloadInProgress(id))
                 // Hand off only after this launch’s download state has settled.
                 foldcade.launchWork.job = null
                 useDefault()
@@ -1887,9 +1888,16 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         return true
     }
 
-    private fun showMissingAppDefault(label: String) {
-        val opensOn = foldcade.store.session.singleScreenTarget(launchScreen)
-        showAppLaunchNote("$label isn’t installed. Play uses the default app.", opensOn)
+    private fun coreDownloadInProgress(id: String): Boolean =
+        (foldcade.shell.activity[id] as? app.foldcade.language.TileActivity.Downloading)?.core != null
+
+    private fun showMissingAppDefault(label: String, waitingForCore: Boolean) {
+        if (waitingForCore) {
+            showAppLaunchNote("$label isn’t installed. Try Play after the core download.")
+        } else {
+            val opensOn = foldcade.store.session.singleScreenTarget(launchScreen)
+            showAppLaunchNote("$label isn’t installed. Play uses the default app.", opensOn)
+        }
     }
 
     private var appLaunchToast: Toast? = null
