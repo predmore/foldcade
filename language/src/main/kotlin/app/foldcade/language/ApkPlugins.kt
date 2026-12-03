@@ -264,7 +264,7 @@ object InstallAskCopy {
 }
 
 /** One of a page's facts under its rows, as a plugin's version or the device About describes: read, never changed. */
-data class PageFact(val label: String, val value: String, val verified: Boolean = false)
+data class PageFact(val label: String, val value: String, val verified: Boolean = false, val wrap: Boolean = false)
 
 /**
  * A plugin page's facts: the version installed, its package, and who signed it. Before it is

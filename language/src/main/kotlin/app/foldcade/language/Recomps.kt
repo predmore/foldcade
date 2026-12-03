@@ -73,6 +73,7 @@ private const val HOLD_WORDS = "2 days"
 object RecompCopy {
     const val title = "Recomps"
     const val notInstalled = "Not installed"
+    const val experimental = "Experimental"
     const val autoUpdate = "Update automatically"
     const val autoUpdateLine = "Updates automatically"
     const val saves = "Saves"
@@ -163,6 +164,7 @@ fun recompAction(catalog: PluginCatalogSetting): PluginAction {
 /** Under the release row: why it can't take the release, or what stopped it. */
 fun recompActionCaption(catalog: PluginCatalogSetting, setting: RecompSetting?): String? = when {
     catalog.differentKey -> RecompCopy.differentKeyCaption
+    catalog.status == PluginCatalogStatus.Unavailable -> "Couldn’t reach the project’s releases. Try again later."
     catalog.held -> RecompCopy.holdCaption(catalog.latest, recompReadyDay(catalog.holdUntilMillis!!))
     catalog.downloadBlocked && !catalog.busy -> RecompCopy.downloadBlockedCaption(setting?.title ?: "the port")
     else -> ApkPluginCopy.actionCaption(catalog)
@@ -196,36 +198,36 @@ fun recompPageRows(packageName: String, model: PickerModel): List<Row> {
 /** A port's card on Settings › Recomps, in the same frame as a plugin's. */
 fun recompListing(packageName: String, model: PickerModel): PluginListing? {
     val setting = model.recomp(packageName) ?: return null
-    if (setting.unavailableReason != null) return PluginListing(setting.shortTitle, "Unavailable", null)
+    if (setting.unavailableReason != null) return PluginListing(setting.shortTitle, if (setting.unavailableReason.startsWith("32-bit")) "32-bit only · Unavailable" else "Unavailable", null)
     val catalog = model.recompRelease(packageName)
     val verified = catalog.recompInstalled && catalog.installedSignerMatches == true
     val line = if (catalog.recompInstalled) {
         listOfNotNull(catalog.installedVersion, RecompCopy.autoUpdateLine.takeIf { catalog.autoUpdate && !catalog.differentKey })
             .joinToString(" · ").ifEmpty { null }
     } else RecompCopy.notInstalled
-    val taggedLine = if (setting.experimental) listOfNotNull("Experimental", line).joinToString(" · ") else line
     val action = recompAction(catalog)
     return when {
         catalog.differentKey || (catalog.downloadBlocked && !catalog.busy) ->
-            PluginListing(setting.shortTitle, taggedLine, action.value, attention = true, verified = verified)
-        action.fresh -> PluginListing(setting.shortTitle, taggedLine, ApkPluginCopy.updateAvailable, fresh = true, verified = verified)
+            PluginListing(setting.shortTitle, line, action.value, attention = true, verified = verified)
+        action.fresh -> PluginListing(setting.shortTitle, line, ApkPluginCopy.updateAvailable, fresh = true, verified = verified)
         (catalog.busy && (catalog.recompInstalled || catalog.status != PluginCatalogStatus.Checking)) ||
             catalog.status in setOf(PluginCatalogStatus.Failed, PluginCatalogStatus.NeedsPermission) ->
-            PluginListing(setting.shortTitle, taggedLine, action.value ?: action.label, attention = action.attention, verified = verified)
-        catalog.held -> PluginListing(setting.shortTitle, taggedLine, action.value, verified = verified)
-        action.healthy -> PluginListing(setting.shortTitle, taggedLine, action.value, healthy = true, verified = verified)
-        else -> PluginListing(setting.shortTitle, taggedLine, null, verified = verified)
+            PluginListing(setting.shortTitle, line, action.value ?: action.label, attention = action.attention, verified = verified)
+        catalog.held -> PluginListing(setting.shortTitle, line, action.value, verified = verified)
+        action.healthy -> PluginListing(setting.shortTitle, line, action.value, healthy = true, verified = verified)
+        else -> PluginListing(setting.shortTitle, line, null, verified = verified)
     }
 }
 
 /** A port's facts under its rows: the version here, the newest one, its package, and whether its key matches. */
 fun recompFacts(packageName: String, model: PickerModel): List<PageFact> {
-    if (model.recomp(packageName) == null) return emptyList()
+    val setting = model.recomp(packageName) ?: return emptyList()
     val catalog = model.recompRelease(packageName)
     return listOfNotNull(
         catalog.installedVersion?.let { PageFact(ApkPluginCopy.version, it) },
         catalog.latest?.takeIf { it != catalog.installedVersion }?.let { PageFact(RecompCopy.latest, it) },
-        PageFact(ApkPluginCopy.packageName, packageName),
+        setting.repository.takeIf(String::isNotBlank)?.let { PageFact("Downloaded from", "$it releases", wrap = true) }
+            ?: PageFact(ApkPluginCopy.packageName, packageName),
         when {
             !catalog.recompInstalled -> null
             catalog.installedSignerMatches == true -> PageFact(ApkPluginCopy.signer, ApkPluginCopy.verified, verified = true)
@@ -239,7 +241,7 @@ fun recompFacts(packageName: String, model: PickerModel): List<PageFact> {
 fun recompChips(packageName: String, model: PickerModel): List<PageChip> {
     val catalog = model.recompRelease(packageName)
     return listOfNotNull(
-        PageChip("Experimental").takeIf { model.recomp(packageName)?.experimental == true },
+        PageChip(RecompCopy.experimental).takeIf { model.recomp(packageName)?.experimental == true },
         PageChip(ApkPluginCopy.verified, verified = true).takeIf { catalog.installedSignerMatches == true },
         PageChip(RecompCopy.updateBlocked).takeIf { catalog.installedSignerMatches == false },
     )
@@ -271,8 +273,15 @@ fun recompKeyDialog(setting: RecompSetting, screen: HostScreen): DialogState {
 
 fun recompSetupNotes(setting: RecompSetting): List<String> =
     listOfNotNull(setting.unavailableReason, setting.rom.takeIf(String::isNotBlank)) +
-        setting.setupNotes.filterNot { setting.unavailableReason != null && it.startsWith("32-bit build") } +
-        listOfNotNull(setting.repository.takeIf(String::isNotBlank)?.let { "Downloaded from $it releases" })
+        setting.setupNotes.filterNot { setting.unavailableReason != null && it.startsWith("32-bit build") }
+
+fun recompSetupSummary(setting: RecompSetting): String =
+    setting.unavailableReason ?: when (setting.id) {
+        "totk-native" -> "Use your own extracted ExeFS and RomFS, or XCI/NSP, update and prod.keys. All-files access required."
+        "peanuts-native" -> "Add your own prod.keys, firmware dump and NSP/XCI game folder."
+        "gsrecomp" -> "Put your Golden Sun ROMs in the shared ROMs folder. All-files access required."
+        else -> setting.rom
+    }
 
 /** Where a port's saves live and how to keep them. Open <title> is there while it is installed, to back them up. */
 fun recompSavesDialog(setting: RecompSetting, installed: Boolean, screen: HostScreen): DialogState {

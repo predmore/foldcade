@@ -74,6 +74,18 @@ internal fun RecompCatalogEntry.setting(): RecompSetting {
             "gen1recomp" -> "Gen1Recomp"
             "gen2recomped" -> "Gen2Recomped"
             "pokeemerald-dualscreen" -> "Pokémon Emerald Dual Screen"
+            "snap64recomp" -> "Snap64Recomp (Pokémon Snap)"
+            "dk64-recomp-android" -> "Donkey Kong 64 Recompiled"
+            "cbfd-recompiled-android" -> "Conker’s Bad Fur Day"
+            "dusklight" -> "Dusklight (Twilight Princess)"
+            "mareshine" -> "Mareshine (Mario Sunshine)"
+            "las-recomp" -> "Link’s Awakening Recomp"
+            "botw-recomp-android" -> "Breath of the Wild Recomp"
+            "totk-native" -> "TotK Native"
+            "peanuts-native" -> "Peanuts Native"
+            "wwhd-recomp-android" -> "Wind Waker HD Recomp"
+            "unleashed-recomp-android" -> "Unleashed Recompiled"
+            "precursor" -> "Precursor (Jak and Daxter)"
             else -> title
         },
     )
