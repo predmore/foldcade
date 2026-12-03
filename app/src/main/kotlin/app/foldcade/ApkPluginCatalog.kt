@@ -761,7 +761,7 @@ internal class ApkPluginCatalog(
             // A fast result can otherwise replace Checking before the row has drawn.
             if (checkingHeldRelease) delay(500)
             try {
-                release = fetchRelease()?.let { latest ->
+                release = fetchRelease(revalidate = !onlyIfStale)?.let { latest ->
                     listOfNotNull(verifiedRelease, stagedRelease).firstOrNull { verifiedApp != null && mayReuseStagedRelease(it, latest) }
                         ?.let { latest.copy(versionCode = it.versionCode, versionName = it.versionName) } ?: latest
                 }
@@ -1026,7 +1026,7 @@ internal class ApkPluginCatalog(
         show(PluginCatalogStatus.ChecksPaused, detail = ApkPluginCopy.checksPausedUntil(time))
     }
 
-    private suspend fun fetchRelease(): PluginRelease? {
+    private suspend fun fetchRelease(revalidate: Boolean = true): PluginRelease? {
         val policy = verifiedApp
         if (policy?.emulator != null) {
             val response = if (policy.releaseSource == VerifiedReleaseSource.Dolphin) {
@@ -1035,7 +1035,7 @@ internal class ApkPluginCatalog(
                         maxBytes = 1024 * 1024)
                 }
             } else {
-                githubReleaseResponse(policy.apiUrl(), maxBytes = 1024 * 1024, followRedirects = false)
+                githubReleaseResponse(policy.apiUrl(), maxBytes = 1024 * 1024, revalidate = revalidate, followRedirects = false)
             }
             if (response.status == 404) return null
             check(response.status == 200) { "Release unavailable" }
@@ -1044,12 +1044,12 @@ internal class ApkPluginCatalog(
                 parseVerifiedAppReleases(json, policy)
             else parseSiteRelease(json, policy.releaseSource)
         }
-        return fetchGitHubRelease()
+        return fetchGitHubRelease(revalidate)
     }
 
-    private suspend fun fetchGitHubRelease(): PluginRelease? {
+    private suspend fun fetchGitHubRelease(revalidate: Boolean): PluginRelease? {
         suspend fun fetch(url: String, channel: ReleaseChannel): PluginRelease? {
-            val response = githubReleaseResponse(url, maxBytes = 1024 * 1024)
+            val response = githubReleaseResponse(url, maxBytes = 1024 * 1024, revalidate = revalidate)
             if (response.status == 404) return null
             check(response.status == 200) { "Release unavailable" }
             return parsePluginRelease(response.body.decodeToString(), source, channel)
@@ -1058,7 +1058,7 @@ internal class ApkPluginCatalog(
             var page = 1
             while (true) {
                 val response = githubReleaseResponse("https://api.github.com/repos/${source.repository}/releases?per_page=30&page=$page",
-                    maxBytes = 2 * 1024 * 1024)
+                    maxBytes = 2 * 1024 * 1024, revalidate = revalidate)
                 if (response.status == 404) return null
                 check(response.status == 200) { "Release unavailable" }
                 val releases = response.body.decodeToString()

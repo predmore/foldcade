@@ -32,10 +32,11 @@ internal class GitHubReleaseChecks(
 
     suspend fun get(
         url: String,
+        revalidate: Boolean = false,
         request: suspend (Map<String, String>) -> PublicResponse,
     ): PublicResponse = queue.withLock {
         val cached = cache[url]
-        if (cached != null && elapsed() - cached.checkedAt < FRESH_MS) return@withLock cached.response
+        if (!revalidate && cached != null && elapsed() - cached.checkedAt < FRESH_MS) return@withLock cached.response
         if (wallTime() < pausedUntil) throw GitHubChecksPaused(pausedUntil)
 
         val spacing = nextRequestAt - elapsed()
@@ -73,9 +74,10 @@ internal class GitHubReleaseChecks(
 internal suspend fun githubReleaseResponse(
     url: String,
     maxBytes: Int,
+    revalidate: Boolean,
     followRedirects: Boolean = true,
 ): PublicResponse =
-    GitHubReleaseChecks.shared.get(url) { headers ->
+    GitHubReleaseChecks.shared.get(url, revalidate) { headers ->
         PublicHttps(setOf("api.github.com"), followRedirects = followRedirects).use { http ->
             http.get(url, headers = headers, maxBytes = maxBytes)
         }

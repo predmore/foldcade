@@ -307,7 +307,7 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
             else catalog?.source ?: return UpdateNotes(emptyList())
         try {
             val response = githubReleaseResponse("https://api.github.com/repos/${source.repository}/releases?per_page=30&page=1",
-                maxBytes = 2 * 1024 * 1024)
+                maxBytes = 2 * 1024 * 1024, revalidate = true)
             check(response.status == 200)
             val releases = JSONArray(response.body.decodeToString()).objects().filterNot { it.optBoolean("draft") }.map { release ->
                 val body = if (release.isNull("body")) "" else release.optString("body")

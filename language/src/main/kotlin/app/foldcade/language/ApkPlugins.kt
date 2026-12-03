@@ -205,7 +205,6 @@ object ApkPluginCopy {
 
     /** Under the action row: why it stopped, or what Android needs first. */
     fun actionCaption(catalog: PluginCatalogSetting): String? = when (catalog.status) {
-        PluginCatalogStatus.ChecksPaused -> catalog.detail
         PluginCatalogStatus.NeedsPermission -> unknownSources
         PluginCatalogStatus.Failed -> catalog.detail ?: installFailed
         // A release still on offer says why the last press did not take it.

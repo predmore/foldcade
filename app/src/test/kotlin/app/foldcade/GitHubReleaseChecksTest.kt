@@ -31,6 +31,18 @@ class GitHubReleaseChecksTest {
     }
 
     @Test
+    fun explicitCheckRevalidatesEvenWhenBrowsingWouldUseCachedResponse() = runBlocking {
+        var elapsed = 0L
+        val checks = GitHubReleaseChecks({ elapsed }, { 0L }, wait = { elapsed += it })
+        checks.get("first") { response(200, "ETag" to "old-tag") }
+        val updated = checks.get("first", revalidate = true) { headers ->
+            assertEquals("old-tag", headers["If-None-Match"])
+            response(200, "ETag" to "new-tag")
+        }
+        assertSame(updated, checks.get("first") { error("Updated response should be reused") })
+    }
+
+    @Test
     fun simultaneousChecksShareOneRequestPerEndpointAndAreSpaced() = runBlocking {
         var elapsed = 0L
         val checks = GitHubReleaseChecks({ elapsed }, { 0L }, wait = { elapsed += it })
@@ -59,7 +71,7 @@ class GitHubReleaseChecksTest {
             assertEquals(42_000L, first.untilMillis)
 
             val second = runCatching {
-                checks.get("second") { error("Rate limit should pause other endpoints") }
+                checks.get("second", revalidate = true) { error("Rate limit should pause other endpoints") }
             }.exceptionOrNull() as GitHubChecksPaused
             assertEquals(first.untilMillis, second.untilMillis)
 
