@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import app.foldcade.host.play.PlaySignal
 import app.foldcade.api.isAndroidHomeRecall
 import app.foldcade.api.plugin.Availability
@@ -1834,18 +1835,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    withContext(Dispatchers.Main.immediate) {
-                        if (launchCurrent(generation) && resumed && !isDestroyed && !isFinishing) {
-                            if (fetching) showDownloadFailed(title, noSpace(failure))
-                            else foldcade.shell.present(noFileDialog(hostScreen()))
-                        }
+                    whenAppLaunchReady(generation) {
+                        if (fetching) showDownloadFailed(title, noSpace(failure))
+                        else foldcade.shell.present(noFileDialog(hostScreen()))
                     }
                     return@launch
                 }
                 val view = romViewIntent(pkg, local, foldcade.rommFolderAuthority)
                 whenLit({ startPanels(false) }) {
-                    withContext(Dispatchers.Main.immediate) {
-                        if (!launchCurrent(generation) || !resumed || isDestroyed || isFinishing) return@withContext
+                    whenAppLaunchReady(generation) {
                         val session = foldcade.store.session
                         val opensOn = session.singleScreenTarget(launchScreen)
                         var handedOff = view != null
@@ -1877,8 +1875,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     foldcade.shell.settleActivity(game.backendId, game.remoteKey)
                 }
             }
-            if (appRemoved) withContext(Dispatchers.Main.immediate) {
-                if (!launchCurrent(generation) || !resumed || isDestroyed || isFinishing) return@withContext
+            if (appRemoved) whenAppLaunchReady(generation) {
                 showMissingAppDefault(choice.label, waitingForCore = shelfLaunch && coreDownloadInProgress(id))
                 // Hand off only after this launch’s download state has settled.
                 foldcade.launchWork.job = null
@@ -1886,6 +1883,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
         }
         return true
+    }
+
+    private suspend fun whenAppLaunchReady(generation: Int, action: () -> Unit) {
+        lifecycle.withResumed {
+            if (launchCurrent(generation) && !isDestroyed && !isFinishing) action()
+        }
     }
 
     private fun coreDownloadInProgress(id: String): Boolean =
