@@ -546,6 +546,7 @@ fun gridHints(
     close: Boolean = play == PlayKey.Resume,
     /** The screen A opens a game on. X names the other one. */
     playOn: HostScreen = HostScreen.Top,
+    islandFocused: Boolean = false,
 ): List<HintKey> {
     val confirm = promptKeyOf(faceMap.confirmKey) ?: PromptKey.FaceA
     val back = promptKeyOf(faceMap.backKey) ?: PromptKey.FaceB
@@ -553,6 +554,7 @@ fun gridHints(
     // A one-screen game opens on the Play on screen with confirm and on the other with the free face button, X unless calibration took it.
     // A game that takes both screens says Play, so confirm is named on every game; one still open says Resume.
     val launch = when {
+        islandFocused -> listOf(HintKey(confirm, Copy.hintOpen))
         play == PlayKey.Resume -> listOfNotNull(HintKey(confirm, Copy.hintResume), HintKey(roles.bottomGlyph, Copy.hintClose).takeIf { close })
         screens -> screenHints(confirm, roles.bottomGlyph, playOn)
         play == PlayKey.Top -> listOf(HintKey(confirm, Copy.hintTop))
@@ -561,7 +563,7 @@ fun gridHints(
         else -> emptyList()
     }
     // The options button names its menu only when the focused tile has one.
-    val menu = if (options) listOf(HintKey(roles.optionsGlyph, Copy.hintOptions)) else emptyList()
+    val menu = if (options && !islandFocused) listOf(HintKey(roles.optionsGlyph, Copy.hintOptions)) else emptyList()
     return when (homeKeys) {
         // The options button drops too, unnamed: the thumb that lifted the tile is already on it.
         HomeKeys.Selecting -> listOf(HintKey(confirm, SelectionCopy.check), HintKey(roles.optionsGlyph, SelectionCopy.actions), HintKey(back, SelectionCopy.done))

@@ -557,6 +557,7 @@ internal fun PillCarousel(
                                     val rect = Rect(it.positionInParent(), it.size.toSize())
                                     if (spans[index] != rect) spans[index] = rect
                                 }
+                                .then(if (fills) Modifier.widthIn(max = this@BoxWithConstraints.maxWidth) else Modifier)
                                 .clip(theme.style.shape.control())
                                 .drawBehind { drawRoundRect(theme.onBackground.copy(alpha = find.filterAlpha), cornerRadius = CornerRadius(size.height * round)) }
                                 .padding(horizontal = PILL_PAD, vertical = 6.dp),
@@ -564,6 +565,7 @@ internal fun PillCarousel(
                             BasicText(
                                 text = label,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 style = style.copy(color = lerpInk(theme.muted, theme.onBackground, on)),
                             )
                         }
@@ -600,8 +602,8 @@ private fun Modifier.fadeEnds(
         val leftReach = pill?.let { min(fade, max(0f, it.left - shift)) } ?: fade
         val rightReach = pill?.let { min(fade, max(0f, width - (it.right - shift))) } ?: fade
         // How much lies past each edge, up to a fade's width, scaled down as the reach shrinks.
-        val left = (shift / fade).coerceIn(0f, 1f) * (leftReach / fade)
-        val right = ((end - shift - width) / fade).coerceIn(0f, 1f) * (rightReach / fade)
+        val left = if (leftReach > 0f) (shift / leftReach).coerceIn(0f, 1f) else 0f
+        val right = if (rightReach > 0f) ((end - shift - width) / rightReach).coerceIn(0f, 1f) else 0f
         if (left <= 0f && right <= 0f) return@drawWithContent
         val leftStop = max(leftReach, 1f) / width
         val rightStop = (1f - max(rightReach, 1f) / width).coerceAtLeast(leftStop)

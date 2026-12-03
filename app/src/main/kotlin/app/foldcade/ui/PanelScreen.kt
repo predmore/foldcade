@@ -1380,9 +1380,11 @@ private fun Hero(app: FoldcadeApp, screen: HostScreen, scale: Float, onEffect: (
     val named = rememberNamedSubject(subject, staged.subject)
     val artFade = remember { HeroFade(staged.takeIf { it.subject != null }) }
     val islandOver = model.panel?.let { it.side != Side.Tile && it.screen == screen } == true && model.dialog?.screen != screen
+    val islandFocused = model.focus.chrome != null && screen == model.layout.menuScreen &&
+        model.panel == null && model.dialog == null && !model.connectOpen && find == null
     val islandDim = motionState(
-        if (islandOver) 1f else 0f,
-        if (islandOver) motion.arrive(motion.durationIsland, scale) else motion.leave(motion.durationIsland, scale),
+        if (islandOver) 1f else if (islandFocused) 0.5f else 0f,
+        if (islandOver || islandFocused) motion.arrive(motion.durationIsland, scale) else motion.leave(motion.durationIsland, scale),
     )
     // A dialog on this screen puts the name card away, so nothing under its scrim reads as a second message (review-B S9).
     val dialogHere = model.dialog?.screen == screen
@@ -3673,10 +3675,13 @@ internal fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: Li
         ?: model.gameAbout?.takeIf { model.dialog == null }?.let { gameAboutHints(model) }
         ?: model.settings?.takeIf { model.dialog == null && !model.connectOpen }?.let { settingsHints(model) }
     val find = shell.findHints()
+    val homeKeys = if (model.connectOpen || model.panel != null) HomeKeys.Idle else shell.homeKeys()
+    val islandFocused = gridKeys && model.focus.chrome != null &&
+        (homeKeys == HomeKeys.Idle || homeKeys == HomeKeys.AllLibrary)
     val normalKeys = find ?: ((pageKeys ?: panelHints(model) ?: gridHints(
         actions,
         // A menu open over a selection names its own keys, not the selection's.
-        if (model.connectOpen || model.panel != null) HomeKeys.Idle else shell.homeKeys(),
+        homeKeys,
         model.faceMap,
         screens = gridKeys && shell.focusedLaunchesOnOneScreen(),
         options = gridKeys && !model.connectOpen && shell.hasOptions(),
@@ -3685,6 +3690,7 @@ internal fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: Li
         close = gridKeys && shell.focusedCanClose(),
         // The screen A really opens a game on: the lit one in a one-screen layout with its other panel off.
         playOn = model.playScreen(),
+        islandFocused = islandFocused,
     // All games' bar shows L2 and R2 beside its tabs, so only Hidden and Folders name them here.
     )) + if (gridKeys && model.settings == null && model.playActivity == null && model.gameAbout == null &&
         (model.homeGrid != HomeGrid.StandIns || shell.homeFoldersOpen())
@@ -3693,7 +3699,7 @@ internal fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: Li
         else triggerHints(model.gridLabels.isNotEmpty())
     } else emptyList())
     // An empty collection's or All games' one button, and Home's Add games tile, named on A.
-    val addGames = if (gridKeys && find == null && model.settings == null && model.playActivity == null && model.gameAbout == null &&
+    val addGames = if (gridKeys && !islandFocused && find == null && model.settings == null && model.playActivity == null && model.gameAbout == null &&
         (shell.emptyCollection() != null || shell.onAddGames())) {
         listOf(HintKey(promptKeyOf(model.faceMap.confirmKey) ?: PromptKey.FaceA, Copy.addGames))
     } else emptyList()
