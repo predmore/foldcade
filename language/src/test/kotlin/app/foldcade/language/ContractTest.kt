@@ -124,6 +124,18 @@ class ContractTest {
     }
 
     @Test
+    fun islandFocusNamesOpenAndKeepsFindOnHome() {
+        val map = FaceMap.standard()
+        val open = HintKey(PromptKey.FaceA, Copy.hintOpen)
+        val home = gridHints(null, HomeKeys.Idle, map, screens = true, options = true, islandFocused = true)
+        assertEquals(listOf(open, HintKey(PromptKey.Select, FindCopy.find)), withFindHint(home, atRoot = true))
+        assertEquals(
+            listOf(open, HintKey(PromptKey.FaceB, Copy.back)),
+            gridHints(null, HomeKeys.AllLibrary, map, play = PlayKey.Resume, islandFocused = true),
+        )
+    }
+
+    @Test
     fun focusWalksIntoEmptySlotsPastTheEndAndUpReachesThePillOnThatSide() {
         // Five columns of three: 0 1 2 down the first, 12 alone at the top of the last.
         val model = PickerModel(count = 13, rowsPerPage = 1)
