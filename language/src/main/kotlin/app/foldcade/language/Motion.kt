@@ -125,6 +125,10 @@ open class MotionStyle(private val style: ThemeStyle = ThemeStyle()) {
     fun arrive(base: Int, animatorScale: Float): FiniteAnimationSpec<Float> =
         spec(base, animatorScale, easingArrive)
 
+    /** A held direction advances by reading steps at a steady pace. */
+    fun readingRepeat(animatorScale: Float): FiniteAnimationSpec<Float> =
+        spec(205, animatorScale, Easing { it })
+
     fun leave(base: Int, animatorScale: Float): FiniteAnimationSpec<Float> =
         spec(base, animatorScale, easingLeave)
 

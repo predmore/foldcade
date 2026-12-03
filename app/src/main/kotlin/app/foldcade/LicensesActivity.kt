@@ -21,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -43,7 +42,6 @@ import app.foldcade.ui.control
 import app.foldcade.ui.SETTINGS_PAGE_H
 import app.foldcade.ui.SETTINGS_PAGE_V
 import app.foldcade.ui.settingsCard
-import kotlinx.coroutines.launch
 
 /** Asset names for the source notices packaged by packageLicenses. */
 internal const val FOLDCADE_LICENSE_ASSET = "Foldcade_LICENSE.txt"
@@ -53,8 +51,8 @@ internal const val MUSESCORE_LICENSE_ASSET = "MuseScore_General_License.md"
  * Foldcade and MuseScore General MIT notices. Back returns to the left panel.
  * Keys stay on [PanelKeyActivity], so this screen does not name key codes.
  */
-class LicensesActivity : PanelKeyActivity() {
-    private var handle: (Meaning) -> Unit = { meaning ->
+class LicensesActivity : NoticeScrollActivity() {
+    private var handle: (Meaning, Int) -> Unit = { meaning, _ ->
         if (meaning == Meaning.Back) finish()
     }
 
@@ -67,9 +65,8 @@ class LicensesActivity : PanelKeyActivity() {
 
     override fun companionHints(): List<app.foldcade.language.HintKey> = licensesHints(faceMap())
 
-    override fun onMeaning(meaning: Meaning) {
-        handle(meaning)
-    }
+    override fun onMeaning(meaning: Meaning) = handle(meaning, 0)
+    override fun onMeaningRepeated(meaning: Meaning, repeatCount: Int) = handle(meaning, repeatCount)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,14 +78,14 @@ class LicensesActivity : PanelKeyActivity() {
         val theme = paint.theme
         setContent {
             val scroll = rememberScrollState()
-            val scope = rememberCoroutineScope()
             val scale = theme.motion.animatorScale(LocalContext.current.contentResolver)
+            val step = controllerScroll(scroll, theme, scale)
             SideEffect {
-                handle = { meaning ->
+                handle = { meaning, repeatCount ->
                     when (meaning) {
                         Meaning.Back -> finish()
-                        Meaning.MoveDown -> scope.launch { scroll.page(1, theme, scale) }
-                        Meaning.MoveUp -> scope.launch { scroll.page(-1, theme, scale) }
+                        Meaning.MoveDown -> step(1, repeatCount)
+                        Meaning.MoveUp -> step(-1, repeatCount)
                         else -> Unit
                     }
                 }
@@ -127,7 +124,7 @@ class LicensesActivity : PanelKeyActivity() {
 }
 
 /**
- * Settings' shell: Back's pill over one card, as tall as the page, that the D-pad pages through.
+ * Settings' shell: Back's pill over one card, as tall as the page, that the controller can scroll.
  * The notices wrap to the card ([noticeBlocks]); a bar in the card's gutter shows how far down
  * the page is and that there is more.
  */
@@ -192,12 +189,3 @@ private fun ScrollBar(theme: Theme, scroll: ScrollState, modifier: Modifier) {
         )
     }
 }
-
-/** A page at a time, gliding, as the grid's strip does. */
-internal suspend fun ScrollState.page(direction: Int, theme: Theme, scale: Float) {
-    val step = (viewportSize * PAGE_SHARE).toInt().coerceAtLeast(240)
-    animateScrollTo((value + direction * step).coerceIn(0, maxValue), theme.motion.arrive(theme.motion.durationTravel, scale))
-}
-
-/** A page step leaves a line or two of the last page in view, so the reader keeps their place. */
-private const val PAGE_SHARE = 0.85f

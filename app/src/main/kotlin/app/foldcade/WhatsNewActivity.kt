@@ -9,18 +9,18 @@ import androidx.compose.ui.platform.LocalContext
 import app.foldcade.language.*
 import app.foldcade.ui.LocalFoldTheme
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The same native page and companion as Licenses, with cached release notes and an explicit retry. */
-class WhatsNewActivity : PanelKeyActivity() {
-    private var handle: (Meaning) -> Unit = { if (it == Meaning.Back) finish() }
+class WhatsNewActivity : NoticeScrollActivity() {
+    private var handle: (Meaning, Int) -> Unit = { meaning, _ -> if (meaning == Meaning.Back) finish() }
     private var failed by mutableStateOf(false)
     override fun pickerIsFocused(): Boolean = true
     override fun faceMap(): FaceMap = (application as FoldcadeApp).shell.model.faceMap
     override fun companionTitle(): String = UpdateCopy.title
     override fun companionHints(): List<HintKey> = updatesHints(faceMap(), failed)
-    override fun onMeaning(meaning: Meaning) { handle(meaning) }
+    override fun onMeaning(meaning: Meaning) = handle(meaning, 0)
+    override fun onMeaningRepeated(meaning: Meaning, repeatCount: Int) = handle(meaning, repeatCount)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -30,8 +30,8 @@ class WhatsNewActivity : PanelKeyActivity() {
         val theme = paint.theme
         setContent {
             val scroll = rememberScrollState()
-            val scope = rememberCoroutineScope()
             val scale = theme.motion.animatorScale(LocalContext.current.contentResolver)
+            val step = controllerScroll(scroll, theme, scale)
             var text by remember { mutableStateOf(UpdateCopy.loading) }
             var request by remember { mutableIntStateOf(0) }
             LaunchedEffect(request) {
@@ -44,10 +44,10 @@ class WhatsNewActivity : PanelKeyActivity() {
                 } catch (_: Exception) { failed = true; UpdateCopy.failed }
             }
             SideEffect {
-                handle = { meaning -> when (meaning) {
+                handle = { meaning, repeatCount -> when (meaning) {
                     Meaning.Back -> finish()
-                    Meaning.MoveDown -> scope.launch { scroll.page(1, theme, scale) }
-                    Meaning.MoveUp -> scope.launch { scroll.page(-1, theme, scale) }
+                    Meaning.MoveDown -> step(1, repeatCount)
+                    Meaning.MoveUp -> step(-1, repeatCount)
                     Meaning.Activate -> if (failed) request++ else Unit
                     else -> Unit
                 } }
