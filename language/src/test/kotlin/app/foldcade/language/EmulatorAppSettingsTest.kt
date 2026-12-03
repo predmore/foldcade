@@ -6,7 +6,7 @@ import org.junit.Test
 class EmulatorAppSettingsTest {
     private val azahar = EmulatorAppSetting("org.azahar_emu.azahar", "Azahar", systems = "Nintendo 3DS", repository = "azahar-emu/azahar")
     private val redream = EmulatorAppSetting("io.recompiled.redream", "Redream",
-        linkOutUrl = "https://play.google.com/store/apps/details?id=io.recompiled.redream")
+        linkOutUrl = "https://play.google.com/store/apps/details?id=io.recompiled.redream", storeListingAvailable = true)
     private val duck = EmulatorAppSetting("com.github.stenzek.duckstation", "DuckStation",
         linkOutUrl = "https://downloads.duckstation.org/android-testing/")
     private val page = SettingsInner.EmulatorApp(azahar.packageName)
@@ -139,19 +139,49 @@ class EmulatorAppSettingsTest {
         assertEquals(Effect.UninstallApp(azahar.packageName), uninstall)
     }
 
-    @Test fun aLinkedEmulatorOpensItsPageAndNeverInstalls() {
+    @Test fun aStoreListingWithACompatibleHandlerCanOpen() {
         val inner = SettingsInner.EmulatorApp(redream.packageName)
         val row = Row.EmulatorRelease(redream.packageName)
         val m = model()
         val (opened, check) = reduce(m.onSetting(Row.SettingsTile(inner)), Meaning.Activate)
         assertNull(check)
         assertEquals(listOf(row), settingsInnerRows(inner, opened))
-        assertEquals(RowText("Get it", "Google Play"), rowText(row, m))
-        assertEquals(RowControl.Value("Google Play", opens = true), rowControl(row, m))
+        assertEquals(RowText("Get it", "App store"), rowText(row, m))
+        assertEquals(RowControl.Value("App store", opens = true), rowControl(row, m))
         val (_, effect) = reduce(m.onSetting(row), Meaning.Activate)
         assertEquals(Effect.OpenEmulatorLink(redream.packageName), effect)
         assertEquals(PluginListing("Redream", "Not installed", "Get it"), pluginListing(inner, m))
         assertTrue(settingsInnerChips(inner, m).isEmpty())
+    }
+
+    @Test fun aPlayListingWithoutTheStoreShowsThePackageAndStaysInSettings() {
+        val app = redream.copy(storeListingAvailable = false)
+        val inner = SettingsInner.EmulatorApp(app.packageName)
+        val tile = Row.SettingsTile(inner)
+        val m = model().copy(emulatorApps = listOf(app)).onSetting(tile)
+        val (opened, effect) = reduce(m, Meaning.Activate)
+
+        assertNull(effect)
+        assertEquals(inner, opened.settings?.inner)
+        assertEquals(emptyList<Row>(), settingsShown(opened.settings!!, opened).second)
+        assertEquals(PluginListing("Redream", "Not installed", "Store needed"), pluginListing(inner, m))
+        assertEquals(
+            listOf(
+                PageFact("No compatible store", "Look up this package in another store.", wrap = true),
+                PageFact("Package", app.packageName, wrap = true),
+            ),
+            pluginFacts(inner, m),
+        )
+        assertEquals(1, settingsHints(opened).size)
+        assertEquals(opened to null, reduce(opened, Meaning.Activate))
+        assertEquals(tile, settingsFocus(reduce(opened, Meaning.Back).first))
+    }
+
+    @Test fun aProjectPageStillOpensWithoutGooglePlay() {
+        val row = Row.EmulatorRelease(duck.packageName)
+        val m = model().onSetting(row)
+        assertEquals(RowText("Get it", "Project page"), rowText(row, m))
+        assertEquals(Effect.OpenEmulatorLink(duck.packageName), reduce(m, Meaning.Activate).second)
     }
 
     @Test fun aLinkedEmulatorOnThisDeviceSaysWhereItUpdates() {
@@ -159,7 +189,7 @@ class EmulatorAppSettingsTest {
         val m = model().copy(emulatorApps = listOf(installed, azahar))
         val inner = SettingsInner.EmulatorApp(redream.packageName)
         val row = Row.EmulatorRelease(redream.packageName)
-        assertEquals(RowText("Get it", "Google Play"), rowText(row, m))
+        assertEquals(RowText("Get it", "App store"), rowText(row, m))
         assertEquals("Opens the store listing for updates.", settingsRowCaption(row, m))
         assertEquals(PluginListing("Redream", "1.5.0", null), pluginListing(inner, m))
         assertEquals(PageFact("Version", "1.5.0"), pluginFacts(inner, m).first())

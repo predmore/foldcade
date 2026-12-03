@@ -926,6 +926,7 @@ class FoldcadeApp : Application() {
             app.foldcade.language.EmulatorAppSetting(
                 packageName = entry.packageId, title = entry.title, systems = entry.systems,
                 linkOutUrl = entry.linkOutUrl,
+                storeListingAvailable = entry.linkOutUrl?.let(::emulatorStoreIntent)?.resolveActivity(packageManager) != null,
                 repository = entry.repository.orEmpty().takeIf { entry.source == "github-release" }.orEmpty(),
                 downloadHost = when {
                     entry.mode != "install" || entry.releaseSource == VerifiedReleaseSource.GitHub -> null
@@ -1228,9 +1229,8 @@ class FoldcadeApp : Application() {
                     app.foldcade.ui.LauncherIcons.clear()
                     reloadInstalledApps()
                     val changed = intent.data?.schemeSpecificPart
-                    if (VerifiedAppCatalog.emulators.any {
-                            it.linkOutUrl != null && (changed == it.packageId || changed in it.otherPackageIds)
-                        }) refreshEmulatorApps()
+                    // Any package can add or remove a handler for market listings.
+                    refreshEmulatorApps()
                     // Forget first, so the refresh below sees a removed plugin's route and repairs it.
                     if (intent.action == Intent.ACTION_PACKAGE_REMOVED && !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false) && changed != null) {
                         apkPluginGrants.forget(changed)

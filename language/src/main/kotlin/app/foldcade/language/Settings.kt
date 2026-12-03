@@ -518,8 +518,13 @@ fun settingsShown(page: SettingsPage, model: PickerModel): Pair<SettingsPage, Li
     val category = categories[page.category.coerceIn(0, categories.lastIndex)]
     page.inner?.let { inner ->
         val rows = settingsInnerRows(inner, model)
-        // An installed plugin with nothing to switch still has its page: its head and its facts.
-        if (rows.isNotEmpty() || (inner is SettingsInner.ApkPlugin && model.apkPlugins.any { it.packageName == inner.packageName })) return page to rows
+        // A page with facts can stay open even when there are no actions.
+        val hasFacts = when (inner) {
+            is SettingsInner.ApkPlugin -> model.apkPlugins.any { it.packageName == inner.packageName }
+            is SettingsInner.EmulatorApp -> model.emulatorApp(inner.packageName)?.storeListingUnavailable == true
+            else -> false
+        }
+        if (rows.isNotEmpty() || hasFacts) return page to rows
     }
     return page.copy(inner = null) to settingsRows(category, model)
 }

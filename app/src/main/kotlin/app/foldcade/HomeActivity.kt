@@ -3613,21 +3613,19 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         return foldcade.runningOn(app.id)?.title?.takeIf { it.isNotBlank() }
     }
 
-    /**
-     * A linked catalog emulator's page, on the screen Settings is open on: Google Play's own app
-     * for a Play listing where there is one, else the page in the browser.
-     */
+    /** Open the listing from the screen where Settings is active. */
     private fun openEmulatorLink(url: String) {
         val home = settingsHome()
+        val storeIntent = emulatorStoreIntent(url)
+        if (storeIntent != null && storeIntent.resolveActivity(home.packageManager) == null) return
+        val intent = (storeIntent ?: Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val panel = displays.panelFor(home, foldcade.store.session.defaultDisplayIsTop)
-        val attempts = listOfNotNull(marketLink(url), url)
         foldcade.store.handoffAndroidSetting(panel) {
-            attempts.any { link ->
-                try {
-                    home.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    true
-                } catch (_: ActivityNotFoundException) { false }
-            }
+            try {
+                home.startActivity(intent)
+                true
+            } catch (_: ActivityNotFoundException) { false }
         }
     }
 
@@ -5957,3 +5955,6 @@ internal fun LaunchTarget.saveReadUri(): String? = when (this) {
     is LaunchTarget.SharedFile -> uri
     else -> null
 }
+
+internal fun emulatorStoreIntent(url: String): Intent? =
+    marketLink(url)?.let { Intent(Intent.ACTION_VIEW, Uri.parse(it)) }

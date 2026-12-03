@@ -26,8 +26,11 @@ data class EmulatorAppSetting(
     /** A linked emulator's version here. Unused for an installable one. */
     val installedVersion: String? = null,
     val unavailableReason: String? = null,
+    val storeListingAvailable: Boolean = false,
 ) {
     val linked: Boolean get() = linkOutUrl != null
+    val storeListingUnavailable: Boolean
+        get() = !storeListingAvailable && linkOutUrl?.let(::marketLink) != null
 }
 
 /** The catalog emulator behind [packageName], or null for anything else. */
@@ -62,6 +65,8 @@ object EmulatorAppCopy {
     const val publisher = "Publisher"
     const val getItFrom = "Get it from"
     const val googlePlay = "Google Play"
+    const val appStore = "App store"
+    const val storeNeeded = "Store needed"
     const val projectPage = "Project page"
     const val holdCaption = "New releases wait 2 days in case a problem turns up."
 
@@ -105,7 +110,7 @@ fun emulatorStoreName(url: String): String {
 
 /**
  * A Google Play link as the store app opens it, `market://details?id=…`, or null for any other
- * page. The host tries this first and falls back to [url] in the browser.
+ * page.
  */
 fun marketLink(url: String): String? {
     val host = url.substringAfter("://", "").substringBefore('/').lowercase()
@@ -119,7 +124,7 @@ fun marketLink(url: String): String? {
 fun emulatorAction(app: EmulatorAppSetting, catalog: PluginCatalogSetting, style: DateStyle = DateStyle()): PluginAction {
     app.linkOutUrl?.let { url ->
         return PluginAction(EmulatorAppCopy.getIt,
-            if (marketLink(url) != null) EmulatorAppCopy.googlePlay else EmulatorAppCopy.projectPage)
+            if (marketLink(url) != null) EmulatorAppCopy.appStore else EmulatorAppCopy.projectPage)
     }
     val check = if (catalog.recompInstalled) ApkPluginCopy.check else ApkPluginCopy.checkAgain
     return when {
@@ -166,7 +171,7 @@ fun emulatorAppRows(model: PickerModel): List<Row> = model.emulatorApps
  */
 fun emulatorAppPageRows(packageName: String, model: PickerModel): List<Row> {
     val app = model.emulatorApp(packageName) ?: return emptyList()
-    if (app.unavailableReason != null) return emptyList()
+    if (app.unavailableReason != null || app.storeListingUnavailable) return emptyList()
     val catalog = model.emulatorRelease(packageName)
     return buildList {
         add(Row.EmulatorRelease(packageName))
@@ -182,7 +187,12 @@ fun emulatorAppListing(packageName: String, model: PickerModel, style: DateStyle
     val waiting = app.systems.ifBlank { EmulatorAppCopy.notInstalled }
     if (app.linked) {
         val line = if (app.installed) app.installedVersion ?: EmulatorAppCopy.installed else waiting
-        return PluginListing(name, line, EmulatorAppCopy.getIt.takeIf { !app.installed })
+        val status = when {
+            app.installed -> null
+            app.storeListingUnavailable -> EmulatorAppCopy.storeNeeded
+            else -> EmulatorAppCopy.getIt
+        }
+        return PluginListing(name, line, status)
     }
     val catalog = model.emulatorRelease(packageName)
     val verified = catalog.recompInstalled && catalog.installedSignerMatches == true
@@ -216,8 +226,16 @@ fun emulatorAppFacts(packageName: String, model: PickerModel): List<PageFact> {
     app.linkOutUrl?.let { url ->
         return listOfNotNull(
             app.installedVersion?.takeIf { app.installed }?.let { PageFact(ApkPluginCopy.version, it) },
-            PageFact(EmulatorAppCopy.getItFrom, emulatorStoreName(url)),
-            PageFact(ApkPluginCopy.packageName, packageName),
+            if (app.storeListingUnavailable) {
+                PageFact(
+                    "No compatible store",
+                    "Look up this package in another store.",
+                    wrap = true,
+                )
+            } else {
+                PageFact(EmulatorAppCopy.getItFrom, if (marketLink(url) != null) EmulatorAppCopy.appStore else emulatorStoreName(url))
+            },
+            PageFact(ApkPluginCopy.packageName, packageName, wrap = app.storeListingUnavailable),
         )
     }
     val catalog = model.emulatorRelease(packageName)
@@ -281,7 +299,7 @@ fun emulatorReplaceEffect(dialog: DialogState, choice: DialogButton, model: Pick
 /** A on an emulator's release row. */
 fun activateEmulatorRelease(packageName: String, model: PickerModel, screen: HostScreen): Pair<PickerModel, Effect?> {
     val app = model.emulatorApp(packageName) ?: return model to null
-    if (app.unavailableReason != null) return model to null
+    if (app.unavailableReason != null || app.storeListingUnavailable) return model to null
     if (app.linked) return model to Effect.OpenEmulatorLink(packageName)
     val catalog = model.emulatorRelease(packageName)
     return when {
