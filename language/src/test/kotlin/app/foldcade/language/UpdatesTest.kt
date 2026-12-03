@@ -111,6 +111,7 @@ class UpdatesTest {
         assertFalse(foldcade.contains("versionCode:"))
         assertFalse(foldcade.contains("commit:"))
         assertFalse(foldcade.contains("The release asset is"))
+        assertFalse(foldcade.contains("hardware checklist"))
         assertTrue(noticeBlocks(foldcade).any { it.heading && it.text == "Thor" })
         assertFalse(foldcade.contains("(#416)"))
         assertFalse(foldcade.contains("The major version stays 0."))
@@ -130,7 +131,7 @@ class UpdatesTest {
         val body = """
             ### Emulators
 
-            - New releases wait 48 hours before you can install them through Foldcade. (#462)
+            - New releases wait 2 days before you can install them through Foldcade. (#462)
             - Use `Open with` for an installed app (#463, #464).
             - Read [the guide](https://github.com/example/project/wiki).
             - A save fix. https://github.com/example/project/issues/43
@@ -145,6 +146,45 @@ class UpdatesTest {
             • A save fix.
         """.trimIndent()
         assertEquals(expected, cleanReleaseNotes(body))
+    }
+
+    @Test fun notesOmitInternalSectionsAndKeepOnlyTheNewestKnownIssues() {
+        val update = ComponentUpdate("app.foldcade", "Foldcade", 1, "one", 3, "three", 0)
+        val newest = ReleaseNotes(3, "three", """
+            ### Internal QA ###
+            - A private checklist
+            #### Nested QA
+            - Another private detail
+            ### Known issues
+            - The Thor hardware checklist is open. A green emulator run is not a Thor pass.
+            - Reads exported `.steam`, `.epic`, `.gog`, `.amazon`, and `.pcgame` files.
+        """.trimIndent())
+        val older = ReleaseNotes(2, "two", """
+            ### Known Issues
+            - An older issue
+            #### Details
+            - More older details
+            ### Fixes
+            - An earlier fix
+        """.trimIndent())
+        val rendered = updateNotesText(update, listOf(newest, older))
+        assertEquals(1, Regex("### Known issues", RegexOption.IGNORE_CASE).findAll(rendered).count())
+        assertTrue(rendered.contains("Reads exported Steam, Epic, GOG, Amazon, and PC game shortcut files."))
+        assertTrue(rendered.contains("An earlier fix"))
+        listOf("Internal QA", "private", "hardware checklist", "older issue", "older details").forEach {
+            assertFalse(rendered.contains(it))
+        }
+    }
+
+    @Test fun partialNotesAfterFetchFailureCarryTheWarningAndCachedCopy() {
+        val update = ComponentUpdate("app.foldcade", "Foldcade", 1, "one", 3, "three", 0)
+        val cached = listOf(ReleaseNotes(2, "two", "An older fix"))
+        val partial = updateNotesAfterFetchFailure(update, cached)
+        assertTrue(partial.latestUnavailable)
+        val text = updateNotesText(update, partial.releases, partial.latestUnavailable)
+        assertTrue(text.contains(UpdateCopy.latestUnavailable))
+        assertTrue(text.contains("An older fix"))
+        assertFalse(updateNotesAfterFetchFailure(update, cached + ReleaseNotes(3, "three", "A new fix")).latestUnavailable)
     }
 
     @Test fun notesCoverOnlyTheUpgradeRangeNewestFirstAndRollingOnlyAtTheInstalledCode() {

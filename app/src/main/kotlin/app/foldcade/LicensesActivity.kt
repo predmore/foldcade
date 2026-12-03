@@ -38,6 +38,7 @@ import app.foldcade.language.licensesHints
 import app.foldcade.language.noticeBlocks
 import app.foldcade.language.promptKeyOf
 import app.foldcade.ui.LocalFoldTheme
+import app.foldcade.ui.menuFade
 import app.foldcade.ui.PageHeader
 import app.foldcade.ui.control
 import app.foldcade.ui.SETTINGS_PAGE_H
@@ -159,6 +160,7 @@ internal fun NoticePage(
             Column(
                 Modifier.fillMaxSize()
                     .padding(top = topInset, end = 22.dp)
+                    .then(if (topInset > 0.dp) Modifier.menuFade(scroll, fade = topInset) else Modifier)
                     .verticalScroll(scroll)
                     .padding(top = 24.dp - topInset, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),

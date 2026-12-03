@@ -9,6 +9,7 @@ object UpdateCopy {
     const val prereleasesCaption = "Get Foldcade builds before they’re released."
     const val loading = "Loading…"
     const val failed = "Couldn’t load the notes. Check your connection and try again."
+    const val latestUnavailable = "Couldn’t load the latest notes. Showing saved notes."
     const val empty = "No notes for this version."
     const val retry = "Try again"
     const val updatedPrefix = "foldcade:updated:"
@@ -92,39 +93,69 @@ private val GITHUB_URL = Regex("""[ 	]*<?https?://github\.com/[^\s<>`)]*[^\s<>`)
 private val LEGACY_VERSION_INTRO = Regex("""Since \d+\.\d+\.\d+\. The major version stays 0\.""")
 private val NOTE_HEADING = Regex("""#{1,6}\s+\S.*""")
 
-/** Render both cached and newly fetched release notes as player-facing text. */
-fun cleanReleaseNotes(body: String): String = body.lineSequence().map(String::trimEnd).filterNot { raw ->
-    val line = raw.trim()
-    NOTE_HEADER.matches(line) || line.startsWith("Asset name:") || line.startsWith("The release asset is ") ||
-        LEGACY_VERSION_INTRO.matches(line) || line.startsWith("Complete source") || line.startsWith("**Full Changelog**:")
-}.map { raw ->
-    val line = MARKDOWN_LINK.replace(GITHUB_CREDIT.replace(raw, ""), "$1")
-        .replace(GITHUB_PR_REFERENCES, "")
-        .replace(GITHUB_URL, "")
-        .replace("`", "")
-        .replace("The major version stays 0.", "")
-        .replace("New releases wait 48 hours before you can install them through Foldcade.",
-            "New releases wait 2 days before you can install them through Foldcade.")
-        .trimEnd()
-    when {
-        line == "-" || line == "*" -> ""
-        line.startsWith("* ") || line.startsWith("- ") -> "• " + line.drop(2)
-        // A release's own sections sit under the page's version headings, whatever depth its author used.
-        NOTE_HEADING.matches(line) -> "### " + line.trimStart('#').trim()
-        else -> line
+/** Filter historical QA boilerplate and omit whole sections, including their subheadings. */
+private fun playerNoteLines(body: String, includeKnownIssues: Boolean): Sequence<String> = sequence {
+    var omittedLevel = Int.MAX_VALUE
+    for (raw in body.lineSequence()) {
+        val line = raw.trim()
+        if (NOTE_HEADING.matches(line)) {
+            val level = line.takeWhile { it == '#' }.length
+            if (level <= omittedLevel) {
+                val title = line.drop(level).trim().trimEnd('#').trim()
+                val omit = title.equals("Internal QA", ignoreCase = true) ||
+                    (!includeKnownIssues && title.equals("Known issues", ignoreCase = true))
+                omittedLevel = if (omit) level else Int.MAX_VALUE
+            }
+        }
+        if (omittedLevel != Int.MAX_VALUE) continue
+        val bullet = line.trimStart('-', '*', '•').trimStart()
+        if (bullet.startsWith("The Thor hardware checklist is ", ignoreCase = true)) continue
+        if (NOTE_HEADER.matches(line) || line.startsWith("Asset name:") || line.startsWith("The release asset is ") ||
+            LEGACY_VERSION_INTRO.matches(line) || line.startsWith("Complete source") || line.startsWith("**Full Changelog**:")
+        ) continue
+        yield(raw.trimEnd())
     }
-}.joinToString("\n").trim()
+}
+
+/** Render both cached and newly fetched release notes as player-facing text. */
+fun cleanReleaseNotes(body: String, includeKnownIssues: Boolean = true): String =
+    playerNoteLines(body, includeKnownIssues).joinToString("\n") { raw ->
+        val line = MARKDOWN_LINK.replace(GITHUB_CREDIT.replace(raw, ""), "$1")
+            .replace(GITHUB_PR_REFERENCES, "")
+            .replace(GITHUB_URL, "")
+            .replace("`", "")
+            .replace("The major version stays 0.", "")
+            .replace(".steam, .epic, .gog, .amazon, and .pcgame files", "Steam, Epic, GOG, Amazon, and PC game shortcut files")
+            .trimEnd()
+        when {
+            line == "-" || line == "*" -> ""
+            line.startsWith("* ") || line.startsWith("- ") -> "• " + line.drop(2)
+            // A release's own sections sit under the page's version headings, whatever depth its author used.
+            NOTE_HEADING.matches(line) -> "### " + line.trimStart('#').trim()
+            else -> line
+        }
+    }.trim()
 
 fun ComponentUpdate.updatedFromLine(): String? = fromName?.takeIf { it.isNotBlank() && it != toName }?.let(UpdateCopy::from)
 
-fun updateNotesText(update: ComponentUpdate, notes: List<ReleaseNotes>): String = buildString {
+data class UpdateNotes(val releases: List<ReleaseNotes>, val latestUnavailable: Boolean = false)
+
+fun updateNotesAfterFetchFailure(update: ComponentUpdate, releases: List<ReleaseNotes>): UpdateNotes =
+    UpdateNotes(releases, latestUnavailable = releases.none { it.code == update.toCode })
+
+fun updateNotesText(
+    update: ComponentUpdate,
+    notes: List<ReleaseNotes>,
+    latestUnavailable: Boolean = false,
+): String = buildString {
     appendLine("# ${update.label} ${update.toName}")
     update.updatedFromLine()?.let { appendLine(); appendLine(it) }
+    if (latestUnavailable) { appendLine(); appendLine(UpdateCopy.latestUnavailable) }
     if (notes.isEmpty()) { appendLine(); appendLine(UpdateCopy.empty) }
-    notes.forEach { release ->
+    notes.forEachIndexed { index, release ->
         appendLine()
         if (notes.size > 1) appendLine("## ${release.name}")
-        appendLine(cleanReleaseNotes(release.body).ifBlank { UpdateCopy.empty })
+        appendLine(cleanReleaseNotes(release.body, includeKnownIssues = index == 0).ifBlank { UpdateCopy.empty })
     }
 }.trim()
 

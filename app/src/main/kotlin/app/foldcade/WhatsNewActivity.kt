@@ -40,7 +40,8 @@ class WhatsNewActivity : NoticeScrollActivity() {
                 failed = false
                 text = try {
                     val notes = withContext(Dispatchers.IO) { app.componentUpdates.notes(update) }
-                    updateNotesText(update, notes)
+                    failed = notes.latestUnavailable
+                    updateNotesText(update, notes.releases, notes.latestUnavailable)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
                 } catch (_: Exception) { failed = true; UpdateCopy.failed }
             }
