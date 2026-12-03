@@ -13,6 +13,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -58,7 +59,7 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
 
     fun label(packageName: String): String = when (packageName) {
         app.packageName -> if (packageName.endsWith(".debug")) "Foldcade Debug" else "Foldcade"
-        else -> PluginRegistry.source(packageName)?.label ?: packageName
+        else -> app.apkPluginCatalogs[packageName]?.source?.label ?: packageName
     }
 
     /** Package broadcasts and startup use the same comparison, including updates installed outside Foldcade. */
@@ -73,7 +74,7 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
     }
 
     private fun observeVersions(loaded: UpdateStore) {
-        (listOf(app.packageName) + PluginRegistry.sources.map { it.packageName }).forEach { packageName ->
+        (setOf(app.packageName) + app.apkPluginCatalogs.keys).forEach { packageName ->
             try {
                 val info = app.packageManager.getPackageInfo(packageName, 0)
                 loaded.observe(packageName, label(packageName), info.longVersionCode, info.versionName.orEmpty(), System.currentTimeMillis())
@@ -102,7 +103,10 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
                 for (catalog in app.apkPluginCatalogs.values) {
                     val installed = try { app.packageManager.getPackageInfo(catalog.source.packageName, 0); true }
                         catch (_: PackageManager.NameNotFoundException) { false }
-                    if (installed) success = catalog.automaticCheck(enabled) && success
+                    if (installed) {
+                        val checked = catalog.automaticCheck(enabled)
+                        if (catalog.recomp == null) success = checked && success
+                    }
                 }
                 if (success) loaded.checked(System.currentTimeMillis())
                 withContext(Dispatchers.Main.immediate) { reevaluate() }
@@ -137,6 +141,18 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
                 app.shell.model.settings?.let { settingsCategories(app.shell.model).getOrNull(it.category) == SettingsCategory.About }
             }.collect { about ->
                 if (about == true && selfEligible) app.apkPluginCatalogs[PluginRegistry.foldcade.packageName]?.checkRelease(onlyIfStale = true)
+            }
+        }
+        app.scope.launch(Dispatchers.Main.immediate) {
+            snapshotFlow {
+                val model = app.shell.model
+                model.settings?.let { settingsCategories(model).getOrNull(it.category) == SettingsCategory.Recomps } == true
+            }.collectLatest { open ->
+                if (open) {
+                    for (catalog in app.apkPluginCatalogs.values) {
+                        if (catalog.recomp != null) catalog.checkOnBrowse()
+                    }
+                }
             }
         }
     }
@@ -194,7 +210,16 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
     /** A self update the player chose may commit now; see [maySelfUpdateNow]. */
     fun mayUpdateSelfNow(): Boolean = maySelfUpdateNow(gate())
 
-    fun mayInstall(packageName: String): Boolean = mayInstallUpdate(packageName, packageName == app.packageName, gate())
+    fun mayInstall(packageName: String): Boolean = mayInstall(packageName, gate())
+
+    private fun mayInstall(packageName: String, gate: UpdateGate): Boolean {
+        val recomp = app.apkPluginCatalogs[packageName]?.recomp
+        if (recomp == null) return mayInstallUpdate(packageName, packageName == app.packageName, gate)
+        // Recomp updates always need Android's prompt. Start one only while Home can show it.
+        return gate.homeShown && !gate.screenOff && app.packageManager.canRequestPackageInstalls() &&
+            app.apkPluginCatalogs.values.none { it.source.packageName != packageName && it.confirmationInFlight } &&
+            mayInstallUpdate(packageName, false, gate.copy(automatic = app.store.recompAutoUpdate(packageName)))
+    }
 
     /** Event driven: a gate change, Home return, screen-off or the idle deadline. */
     fun reevaluate() {
@@ -210,7 +235,7 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
         wasHomeReady = homeReady
         val catalogs = app.apkPluginCatalogs.values
         catalogs.filter { it.source != PluginRegistry.foldcade }.forEach { catalog ->
-            if (mayInstallUpdate(catalog.source.packageName, false, gate)) catalog.installAutomatically()
+            if (mayInstall(catalog.source.packageName, gate)) catalog.installAutomatically()
         }
         // Starting a plugin above makes its job active immediately. Self goes last and checks again at commit.
         catalogs.firstOrNull { it.source == PluginRegistry.foldcade }?.let { self ->
@@ -229,7 +254,8 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
         val notices = store.unread().map { it.notice() }.toMutableList()
         app.apkPluginCatalogs.values.forEach { catalog ->
             val code = catalog.stagedCode
-            if (catalog.needsConfirmation && code != null && !store.readyHidden(catalog.source.packageName, code)) {
+            val ready = if (catalog.recomp == null) catalog.needsConfirmation else catalog.canNotify()
+            if (code != null && ready && !store.readyHidden(catalog.source.packageName, code)) {
                 notices += readyUpdateNotice(catalog.source.packageName, catalog.source.label, catalog.stagedName.orEmpty(), catalog.stagedAt)
             }
         }
@@ -256,7 +282,7 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
     suspend fun notes(update: ComponentUpdate): List<ReleaseNotes> {
         val store = loading.await()
         store.cached(update)?.let { return it }
-        val source = if (update.packageName == app.packageName) PluginRegistry.foldcade else PluginRegistry.source(update.packageName)
+        val source = if (update.packageName == app.packageName) PluginRegistry.foldcade else app.apkPluginCatalogs[update.packageName]?.source
             ?: return emptyList()
         try {
             PublicHttps(setOf("api.github.com")).use { http ->

@@ -34,6 +34,9 @@ sealed interface SettingsInner {
     data class PluginCatalog(val packageName: String) : SettingsInner
     data class ApkPlugin(val packageName: String) : SettingsInner
 
+    /** One recomp port from the catalog, installed or not, by its package. Settings › Recomps lists them. */
+    data class Recomp(val packageName: String) : SettingsInner
+
     data object Systems : SettingsInner
 
     /** One emulator's rows. [key] is its [EmulatorShelfEntry.key]. */
@@ -57,6 +60,8 @@ enum class SettingsCategory {
     Sound,
     Library,
     Players,
+    /** Android ports of games, from the recomp catalog: install, update, and their saves. */
+    Recomps,
     Screens,
     /** The granted device plugin's controls, named for the device: Settings › Thor. */
     Device,
@@ -104,6 +109,8 @@ fun settingsHints(model: PickerModel): List<HintKey> {
     val action: HintKey? = when {
         row is Row.PluginInstall -> model.pluginCatalog(row.packageName).takeUnless { it.busy || it.arriving }
             ?.let { HintKey(confirm, ApkPluginCopy.action(it).label) }
+        row is Row.RecompRelease -> model.recompRelease(row.packageName).takeUnless { it.busy || it.arriving }
+            ?.let { HintKey(confirm, recompAction(it).label) }
         row.destructive() -> HintKey(confirm, Copy.hold)
         row == Row.Version -> HintKey(confirm, SettingsCopy.copy)
         row == Row.ButtonLabels -> HintKey(confirm, Copy.setUp)
@@ -159,6 +166,7 @@ fun settingsTitle(category: SettingsCategory): String = when (category) {
     SettingsCategory.Sound -> SettingsCopy.sound
     SettingsCategory.Library -> SettingsCopy.library
     SettingsCategory.Players -> SettingsCopy.players
+    SettingsCategory.Recomps -> RecompCopy.title
     SettingsCategory.Screens -> SettingsCopy.screens
     SettingsCategory.Device -> DeviceCopy.thor
     SettingsCategory.Plugins -> ApkPluginCopy.title
@@ -220,6 +228,8 @@ fun settingsRows(category: SettingsCategory, model: PickerModel): List<Row> = wh
             add(Row.SaveSetup)
         }
     }
+    // One card per port, as Plugins lists plugins. No catalog, no category.
+    SettingsCategory.Recomps -> recompRows(model)
     SettingsCategory.Screens -> buildList {
         // Which screen shows what, then where A opens a game.
         add(Row.ScreenLayout)
@@ -290,7 +300,7 @@ private fun needsYouFirst(tiles: List<Row>, model: PickerModel): List<Row> {
 fun Row.settingsTile(): Boolean = (this is Row.SettingsTile && !page.isPlugin()) || this is Row.RommConnection
 
 /** A plugin's page, installed or not. */
-fun SettingsInner.isPlugin(): Boolean = this is SettingsInner.ApkPlugin || this is SettingsInner.PluginCatalog
+fun SettingsInner.isPlugin(): Boolean = this is SettingsInner.ApkPlugin || this is SettingsInner.PluginCatalog || this is SettingsInner.Recomp
 
 /**
  * A category's shelf of tiles is one strip, as the grid is: tiles fill a column top to
@@ -416,6 +426,7 @@ fun settingsInnerRows(inner: SettingsInner, model: PickerModel): List<Row> = whe
             if (deviceRootPending(plugin, model)) add(Row.DeviceRoot(plugin.packageName))
         }
     }.orEmpty()
+    is SettingsInner.Recomp -> recompPageRows(inner.packageName, model)
     SettingsInner.Systems -> model.systemPlayers.filter { it.choice.visible }.sortedBy { it.label.lowercase() }.map { Row.SystemPlayer(it.platformId) }
     is SettingsInner.Emulator -> emulatorShelf(model).firstOrNull { it.key == inner.key }?.rows.orEmpty()
     is SettingsInner.Folder -> model.folders.firstOrNull { it.uri == inner.uri }?.let {
@@ -451,6 +462,8 @@ fun settingsRowCaption(row: Row, model: PickerModel): String? = when (row) {
     }
     is Row.PluginRouting -> ApkPluginCopy.officialMoonlight.takeIf { model.apkPlugins.any { it.packageName == row.packageName && !it.useForMoonlight } }
     is Row.PluginInstall -> ApkPluginCopy.actionCaption(model.pluginCatalog(row.packageName))
+    is Row.RecompRelease -> recompActionCaption(model.recompRelease(row.packageName), model.recomp(row.packageName))
+    is Row.RecompAutoUpdate -> RecompCopy.autoUpdateCaption(model.recompRelease(row.packageName).autoUpdate)
     else -> null
 }
 
@@ -461,6 +474,7 @@ fun settingsRowCaption(row: Row, model: PickerModel): String? = when (row) {
 fun settingsInnerTitle(inner: SettingsInner, model: PickerModel): String = when (inner) {
     SettingsInner.Romm -> model.signedIn.firstOrNull { it.pluginId == "romm" }?.label ?: "RomM"
     is SettingsInner.PluginCatalog -> PluginRegistry.source(inner.packageName)?.label.orEmpty()
+    is SettingsInner.Recomp -> model.recomp(inner.packageName)?.title.orEmpty()
     // A debug build is titled as its release is; its page wears Debug beside the name ([settingsInnerChips]).
     is SettingsInner.ApkPlugin -> PluginRegistry.sourceOrDebug(inner.packageName)?.label
         ?: model.apkPlugins.firstOrNull { it.packageName == inner.packageName }?.label.orEmpty()
@@ -740,6 +754,14 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
         action.value?.let { RowControl.Value(it, attention = action.attention, healthy = action.healthy, accent = action.fresh, strong = catalog.busy) }
             ?: RowControl.None
     }
+    is Row.RecompRelease -> model.recompRelease(row.packageName).let { catalog ->
+        val action = recompAction(catalog)
+        action.value?.let { RowControl.Value(it, attention = action.attention, healthy = action.healthy, accent = action.fresh, strong = catalog.busy) }
+            ?: RowControl.None
+    }
+    is Row.RecompAutoUpdate -> RowControl.Toggle(model.recompRelease(row.packageName).autoUpdate)
+    // Never syncing is no fault to fix here, so it reads plainly; A says where the saves are.
+    is Row.RecompSaves -> RowControl.Value(RecompCopy.savesNotSynced, opens = true)
     is Row.StreamHost -> if (model.streamHosts.any { it.key == row.key && it.paired }) RowControl.Toggle(true) else RowControl.Opens
     // RomM out of reach reads in the attention colour until a sync gets through.
     Row.SyncLibrary -> librarySyncValue(model)?.let { RowControl.Value(it, attention = it == Copy.rommUnreachable) } ?: RowControl.None
@@ -838,6 +860,7 @@ fun libraryFolderDetail(folder: LibraryFolder): String? = listOfNotNull(
 /** The line under an inner page's name, or null for a page that has none. */
 fun settingsInnerDetail(inner: SettingsInner, model: PickerModel): String? = when (inner) {
     is SettingsInner.PluginCatalog -> PluginRegistry.source(inner.packageName)?.detail
+    is SettingsInner.Recomp -> model.recomp(inner.packageName)?.platform?.let(RecompCopy::detail)
     is SettingsInner.ApkPlugin -> when {
         model.apkPlugins.any { it.packageName == inner.packageName && !it.supported } ->
             if (model.apkPlugins.any { it.packageName == inner.packageName && it.device != null }) DeviceCopy.unsupported else ApkPluginCopy.unsupported

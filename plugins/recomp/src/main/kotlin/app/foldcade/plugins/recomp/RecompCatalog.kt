@@ -54,6 +54,15 @@ class RecompCatalogEntry internal constructor(
     val id = entry.id
     val title = entry.title
     val platformId = entry.platform
+    val repository = entry.repository
+    val releaseTag = entry.release.tag
+    val releaseAsset = entry.release.asset
+    val releaseSha256 = entry.release.sha256
+    val assetGlob = entry.release.assetGlob
+    val signerSha256 = entry.release.signerSha256
+    val publisherChecksum = entry.release.publisherChecksum
+    val versionCode = entry.android.versionCode
+    val versionName = entry.android.versionName
     val packageId = entry.android.packageId
     val mainActivity = entry.android.mainActivity.substringAfter('/')
     val usesSecondaryDisplay = entry.android.usesSecondaryDisplay
@@ -62,6 +71,9 @@ class RecompCatalogEntry internal constructor(
     val romFileName = entry.rom.placementFileName
     val sha1 = entry.rom.hashes.sha1
     val md5 = entry.rom.hashes.md5
+    val saveRecovery = entry.guidance.saveRecovery
+    val saveRecoveryUnavailable = entry.guidance.saveRecoveryUnavailable
+    val openAppForSaves = entry.guidance.openAppForSaves
     private val copy = entry.guidance
 
     init {
@@ -118,14 +130,28 @@ internal data class CatalogEntry(
     val id: String,
     val title: String,
     val platform: String,
+    val repository: String,
+    val release: CatalogRelease,
     val android: CatalogAndroid,
     val rom: CatalogRom,
     val guidance: CatalogGuidance,
 )
 
 @Serializable
+internal data class CatalogRelease(
+    val tag: String,
+    val asset: String,
+    val sha256: String,
+    val assetGlob: String,
+    val signerSha256: String,
+    val publisherChecksum: Boolean,
+)
+
+@Serializable
 internal data class CatalogAndroid(
     val packageId: String,
+    val versionCode: Long,
+    val versionName: String,
     val mainActivity: String,
     val usesSecondaryDisplay: Boolean = false,
 )
@@ -153,4 +179,7 @@ internal data class CatalogGuidance(
     val folderAccess: String? = null,
     val placementFailure: String? = null,
     val signerWarning: String? = null,
+    val saveRecovery: String? = null,
+    val saveRecoveryUnavailable: Boolean = false,
+    val openAppForSaves: Boolean = false,
 )

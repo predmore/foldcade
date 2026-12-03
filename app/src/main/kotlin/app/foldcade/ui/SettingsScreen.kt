@@ -76,6 +76,21 @@ import app.foldcade.language.HostScreen
 import app.foldcade.language.PickerModel
 import app.foldcade.language.PluginRegistry
 import app.foldcade.language.pluginCatalog
+import app.foldcade.language.recomp
+import app.foldcade.language.Meaning
+import app.foldcade.language.RecompCopy
+import app.foldcade.language.RECOMP_GRID_COLUMNS
+import app.foldcade.language.panelHints
+import app.foldcade.language.recompChips
+import app.foldcade.language.recompFacts
+import app.foldcade.language.recompListing
+import app.foldcade.language.Side
+import app.foldcade.language.recompCanInstall
+import app.foldcade.language.recompInstalled
+import app.foldcade.language.recompRelease
+import app.foldcade.language.differentKey
+import app.foldcade.language.downloadBlocked
+import app.foldcade.language.held
 import app.foldcade.language.PromptKey
 import app.foldcade.language.Row
 import app.foldcade.language.SettingsCategory
@@ -256,6 +271,8 @@ private fun CardRows(
     hint: Boolean,
     scale: Float,
     onEffect: (Effect?) -> Unit,
+    /** The rows alone: a page split over two screens shows its head and facts on the other. */
+    bare: Boolean = false,
 ) {
     val model = app.shell.model
     val theme = LocalFoldTheme.current.theme
@@ -266,11 +283,12 @@ private fun CardRows(
     val reach = ringReach()
     // A page's head and its facts are pinned: only the rows between them scroll, so neither is ever cut off.
     // About wears the same frame as a plugin's page: what it is on top, the facts below, its actions between.
-    val facts = if (about) aboutFacts(android.os.Build.VERSION.RELEASE.orEmpty(), AboutCopy.device(android.os.Build.MANUFACTURER.orEmpty(), android.os.Build.MODEL.orEmpty()))
+    val facts = if (bare) emptyList() else if (about) aboutFacts(android.os.Build.VERSION.RELEASE.orEmpty(), AboutCopy.device(android.os.Build.MANUFACTURER.orEmpty(), android.os.Build.MODEL.orEmpty()))
         else inner?.let { pluginFacts(it, model) }.orEmpty()
     val headPad = Modifier.padding(start = reach + HEADER_INSET, end = reach, top = reach)
     Column(Modifier.fillMaxSize()) {
-    if (inner != null) InnerHeader(model, inner, headPad)
+    if (bare) Unit
+    else if (inner != null) InnerHeader(model, inner, headPad)
     else if (about) PageHead(ShelfArt.App(androidx.compose.ui.platform.LocalContext.current.packageName), AboutCopy.title, model.appVersion, emptyList(), off = false, modifier = headPad)
     BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
         val density = LocalDensity.current
@@ -341,9 +359,10 @@ private fun CardRows(
                     )
                 } else {
                     val release = (row as? Row.PluginInstall)?.let { model.pluginCatalog(it.packageName) }
+                        ?: (row as? Row.RecompRelease)?.let { model.recompRelease(it.packageName) }
                     MenuRow(
                         label = parts.label,
-                        icon = release?.let(::releaseIcon) ?: settingsRowIcon(row),
+                        icon = release?.let { if (row is Row.RecompRelease) recompReleaseIcon(it) else releaseIcon(it) } ?: settingsRowIcon(row),
                         // A check, download or install under way breathes the row's art, so the row never looks stuck.
                         iconBusy = release?.busy == true,
                         iconSlot = iconSlot,
@@ -472,33 +491,45 @@ private fun PluginListingRow(entry: PluginListing, art: ShelfArt, focused: Boole
                 }
             }
         }
-        entry.value?.let { value ->
-            when {
-                entry.fresh -> BasicText(
-                    value,
-                    modifier = Modifier.clip(theme.style.shape.control()).background(theme.focus).padding(horizontal = 14.dp, vertical = 6.dp),
-                    style = style(theme.background, theme.style.type.hint, theme, bold = true),
-                    maxLines = 1,
-                )
-                else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (entry.healthy) {
-                        val check = themeIcon("badge.check", R.drawable.ic_badge_check)
-                        Image(check.painter, contentDescription = null, colorFilter = check.tint(theme.focus), modifier = Modifier.size(22.dp))
-                    }
-                    // A release to install wears the cloud its page's Install row does, so it reads as an action.
-                    if (entry.offer) {
-                        val cloud = themeIcon(R.drawable.symbol_cloud)
-                        Image(cloud.painter, contentDescription = null, colorFilter = cloud.tint(theme.onBackground), modifier = Modifier.size(24.dp))
-                    }
-                    BasicText(value, style = style(when {
-                        entry.attention -> theme.style.colors.attention
-                        entry.offer -> theme.onBackground
-                        else -> theme.muted
-                    }, theme.style.type.menuRow, theme), maxLines = 1)
-                }
-            }
-        }
+        ListingValue(entry)
         OpensChevron(focused, style(theme.onBackground, theme.style.type.menuRow, theme, bold = true), scale)
+    }
+}
+
+/**
+ * What a plugin's or a port's card says needs doing, on its right: an update waiting in focus
+ * ink on a pill, so it reads first; a fault in the attention colour; a release to install
+ * with the cloud; all well with the check. [compact] sets it in the hint size, for a grid card.
+ */
+@Composable
+private fun ListingValue(entry: PluginListing, compact: Boolean = false) {
+    val theme = LocalFoldTheme.current.theme
+    val size = if (compact) theme.style.type.hint else theme.style.type.menuRow
+    val icon = if (compact) 18.dp else 22.dp
+    val value = entry.value ?: return
+    when {
+        entry.fresh -> BasicText(
+            value,
+            modifier = Modifier.clip(theme.style.shape.control()).background(theme.focus).padding(horizontal = if (compact) 10.dp else 14.dp, vertical = if (compact) 4.dp else 6.dp),
+            style = style(theme.background, theme.style.type.hint, theme, bold = true),
+            maxLines = 1,
+        )
+        else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)) {
+            if (entry.healthy) {
+                val check = themeIcon("badge.check", R.drawable.ic_badge_check)
+                Image(check.painter, contentDescription = null, colorFilter = check.tint(theme.focus), modifier = Modifier.size(icon))
+            }
+            // A release to install wears the cloud its page's Install row does, so it reads as an action.
+            if (entry.offer) {
+                val cloud = themeIcon(R.drawable.symbol_cloud)
+                Image(cloud.painter, contentDescription = null, colorFilter = cloud.tint(theme.onBackground), modifier = Modifier.size(icon + 2.dp))
+            }
+            BasicText(value, style = style(when {
+                entry.attention -> theme.style.colors.attention
+                entry.offer -> theme.onBackground
+                else -> theme.muted
+            }, size, theme, bold = compact && (entry.attention || entry.offer)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -814,6 +845,9 @@ private fun innerArt(inner: SettingsInner, model: PickerModel): ShelfArt = when 
     is SettingsInner.Emulator -> ShelfArt.App(emulatorShelf(model).firstOrNull { it.key == inner.key }?.packageName)
     is SettingsInner.Folder -> ShelfArt.Mark("folder")
     is SettingsInner.PluginCatalog -> ShelfArt.Mark(PluginRegistry.source(inner.packageName)?.mark ?: "cloud")
+    // An installed port wears its own launcher icon, as its tile on Home does; one not installed wears its platform's mark.
+    is SettingsInner.Recomp -> if (model.recompRelease(inner.packageName).recompInstalled) ShelfArt.App(inner.packageName)
+        else ShelfArt.Mark(recompMark(model.recomp(inner.packageName)?.platform))
     // A registry plugin, and its debug build, keep the mark its catalog card wore before it was installed.
     is SettingsInner.ApkPlugin -> PluginRegistry.sourceOrDebug(inner.packageName)?.let { ShelfArt.Mark(it.mark) }
         ?: ShelfArt.Plugin(inner.packageName, model.apkPlugins.firstOrNull { it.packageName == inner.packageName }?.activity)
@@ -928,11 +962,27 @@ private fun categoryIcon(category: SettingsCategory): Int = when (category) {
     SettingsCategory.Sound -> R.drawable.ic_status_volume_3
     SettingsCategory.Library -> R.drawable.symbol_library
     SettingsCategory.Players -> R.drawable.symbol_emulators
+    // Ports of console games, apart from the emulators that play them.
+    SettingsCategory.Recomps -> R.drawable.symbol_console
     SettingsCategory.Screens -> R.drawable.ic_status_settings
     // Named for the device, so it wears the device: the open clamshell.
     SettingsCategory.Device -> R.drawable.symbol_clamshell
     SettingsCategory.Plugins -> R.drawable.ic_status_plugins
     SettingsCategory.About -> R.drawable.ic_status_info
+}
+
+/** The platform mark a port not yet installed wears: its console's, as its games' folder does. */
+private fun recompMark(platform: String?): String = when (platform?.lowercase()) {
+    "n64", "nintendo-64" -> "nintendo-64"
+    else -> "console"
+}
+
+/** A port's release row: replacing a copy signed with another key wears the shield, as a permission does. */
+private fun recompReleaseIcon(catalog: app.foldcade.language.PluginCatalogSetting): Int = when {
+    catalog.differentKey || catalog.downloadBlocked && !catalog.busy -> R.drawable.symbol_shield
+    catalog.held -> R.drawable.symbol_hourglass
+    catalog.recompCanInstall && catalog.status != app.foldcade.language.PluginCatalogStatus.Unchecked -> R.drawable.symbol_cloud
+    else -> releaseIcon(catalog)
 }
 
 /** A plugin's release row says what A does with its art: take the release, check again, or ask Android. */
@@ -965,6 +1015,10 @@ private fun settingsRowIcon(row: Row): Int? = when (row) {
     is Row.StreamHost -> R.drawable.symbol_pc
     // A plugin's page: its release, the computers it may use, and the games it opens.
     is Row.PluginInstall -> R.drawable.symbol_restart
+    // A port's page: its release, its saves, and its own update switch.
+    is Row.RecompRelease -> R.drawable.symbol_restart
+    is Row.RecompSaves -> R.drawable.symbol_saves
+    is Row.RecompAutoUpdate -> R.drawable.symbol_restart
     is Row.PluginGrant -> if (row.scope == app.foldcade.language.DEVICE_SCOPE) R.drawable.symbol_clamshell else R.drawable.symbol_pc
     // Root is a permission the plugin holds, as Android's are.
     is Row.DeviceRoot -> R.drawable.symbol_shield
@@ -1101,9 +1155,12 @@ private fun Modifier.holdPress(app: FoldcadeApp, index: Int, screen: HostScreen,
  */
 @Composable
 private fun downloadFill(model: PickerModel, row: Row, scale: Float): Modifier {
-    val packageName = (row as? Row.PluginInstall)?.packageName ?: return Modifier
+    val catalog = when (row) {
+        is Row.PluginInstall -> model.pluginCatalog(row.packageName)
+        is Row.RecompRelease -> model.recompRelease(row.packageName)
+        else -> return Modifier
+    }
     val theme = LocalFoldTheme.current.theme
-    val catalog = model.pluginCatalog(packageName)
     val target = when (catalog.status) {
         app.foldcade.language.PluginCatalogStatus.Downloading -> (catalog.progress ?: 0) / 100f
         app.foldcade.language.PluginCatalogStatus.Installing -> 1f
@@ -1160,3 +1217,259 @@ private val COMPACT_BELOW = 640.dp
 
 /** The categories' column with art alone: the art and the row's padding on each side. */
 private val COMPACT_COLUMN = 66.dp
+
+/**
+ * Settings › Recomps, split over two screens: this is the showcase half, where Settings was.
+ * It shows the port in focus on the other screen, or the one opened there: its art, its name,
+ * what kind of port it is, where it stands, and its facts. L1 and R1 keep their islands here,
+ * as over the hero, and an open one dims the port under it.
+ */
+@Composable
+internal fun RecompShowcase(app: FoldcadeApp, screen: HostScreen, page: SettingsPage, scale: Float, onEffect: (Effect?) -> Unit) {
+    val model = app.shell.model
+    val theme = LocalFoldTheme.current.theme
+    val motion = theme.motion
+    val rows = settingsRows(SettingsCategory.Recomps, model)
+    val ports = rows.mapNotNull { ((it as? Row.SettingsTile)?.page as? SettingsInner.Recomp)?.packageName }
+    val packageName = (page.inner as? SettingsInner.Recomp)?.packageName ?: ports.getOrNull(page.row) ?: ports.firstOrNull()
+    BoxWithConstraints(Modifier.fillMaxSize().background(theme.background)) {
+        // Below the islands' pills, which rest at the screen's inset as they do over the hero.
+        val top = maxWidth * theme.style.metrics.insetFraction + SHOWCASE_PILL + 12.dp
+        Box(Modifier.fillMaxSize().padding(start = SETTINGS_PAGE_H, end = SETTINGS_PAGE_H, top = top, bottom = SETTINGS_PAGE_V)) {
+            // The next port rises from the way the focus went, as the hero's art does.
+            SlideSwap(
+                target = packageName,
+                scale = scale,
+                distance = 28.dp,
+                vertical = true,
+                direction = { from, to -> ports.indexOf(to).compareTo(ports.indexOf(from)) },
+            ) { shown ->
+                if (shown != null) PortShowcase(model, shown, opened = page.inner != null)
+            }
+        }
+        val islandHere = model.panel?.let { it.side != Side.Tile && it.screen == screen } == true
+        val dim = motionState(if (islandHere) 1f else 0f, motion.arrive(motion.durationIsland, scale))
+        val dimmed by remember { androidx.compose.runtime.derivedStateOf { dim.value > 0f } }
+        if (dimmed) {
+            val scrim = theme.style.colors.scrim
+            val alpha = theme.style.menu.scrimAlphaUnblurred
+            Box(Modifier.fillMaxSize().drawBehind { drawRect(scrim.copy(alpha = alpha * dim.value.coerceIn(0f, 1f))) })
+        }
+        TopIslands(app, screen, scale, home = screen) { panelState, progress, interactive ->
+            PanelRows(app, screen, panelState, progress, interactive, scale, onEffect)
+        }
+    }
+}
+
+/** One port, large: its art beside its name, its kind, and where it stands; its facts under them. */
+@Composable
+private fun PortShowcase(model: PickerModel, packageName: String, opened: Boolean) {
+    val theme = LocalFoldTheme.current.theme
+    val design = theme.style
+    val setting = model.recomp(packageName) ?: return
+    val inner = SettingsInner.Recomp(packageName)
+    val listing = recompListing(packageName, model)
+    val catalog = model.recompRelease(packageName)
+    // Why it can't be installed or updated, said before it is opened; once open, its release row says it.
+    val why = settingsRowCaption(Row.RecompRelease(packageName), model)
+        .takeIf { !opened && (catalog.differentKey || catalog.held || catalog.downloadBlocked || catalog.status == app.foldcade.language.PluginCatalogStatus.Failed) }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+            Box(
+                Modifier.size(SHOWCASE_ART).clip(RoundedCornerShape(design.shape.highlightCornerDp.dp))
+                    .background(theme.onBackground.copy(alpha = design.menu.quickTileAlpha)),
+                contentAlignment = Alignment.Center,
+            ) {
+                TileArt(innerArt(inner, model), lit = 1f, off = false)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BasicText(
+                    setting.title,
+                    style = style(theme.onBackground, design.type.heroTitle, theme, bold = true, display = true),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                BasicText(
+                    listOfNotNull(RecompCopy.detail(setting.platform), RecompCopy.notInstalled.takeUnless { catalog.recompInstalled })
+                        .joinToString(" · "),
+                    style = style(theme.muted, design.type.heroMeta, theme),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val chips = recompChips(packageName, model)
+                val status = listing?.takeIf { entry -> entry.value != null && chips.none { it.text == entry.value } }
+                if (status != null || chips.isNotEmpty()) Row(
+                    Modifier.padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    chips.forEach { Chip(it) }
+                    status?.let { ListingValue(it) }
+                }
+                why?.let {
+                    BasicText(it, style = style(theme.muted, design.type.hint, theme), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        val facts = recompFacts(packageName, model)
+        if (facts.isNotEmpty()) PluginFacts(facts, Modifier.padding(top = 28.dp))
+    }
+}
+
+/**
+ * Settings › Recomps, split over two screens: this is the controls half, on the other screen.
+ * Its ports are a grid of cards, [RECOMP_GRID_COLUMNS] to a line; A on one opens its rows here,
+ * and B goes back, to the grid and then to Settings' categories. Under them, only the keys
+ * that do something now. Its head is Back's key, to tap. While an island is open on the
+ * showcase, this screen dims, and a tap on it closes the island, as the grid does.
+ */
+@Composable
+internal fun RecompPorts(app: FoldcadeApp, page: SettingsPage, scale: Float, onEffect: (Effect?) -> Unit) {
+    val model = app.shell.model
+    val theme = LocalFoldTheme.current.theme
+    val motion = theme.motion
+    val back = if (model.capturingConfirm) PromptKey.Start else promptKeyOf(model.faceMap.backKey) ?: PromptKey.FaceB
+    val island = model.panel?.takeIf { it.side != Side.Tile }
+    val modal = model.dialog != null
+    val controlsActive = island == null && !modal
+    Box(Modifier.fillMaxSize().background(theme.background.copy(alpha = 1f))) {
+        Column(Modifier.fillMaxSize().padding(horizontal = PORTS_PAGE_H, vertical = SETTINGS_PAGE_V)) {
+            PageHeader(theme, back, RecompCopy.title) { onEffect(app.shell.onMeaning(Meaning.Back, page.screen)) }
+            Box(Modifier.weight(1f).fillMaxWidth().padding(top = 12.dp)) {
+                // A port's rows slide in from the right, as a page inside Settings does, and back out to its card.
+                SlideSwap(
+                    target = page.inner,
+                    scale = scale,
+                    distance = 40.dp,
+                    vertical = false,
+                    direction = { from, to -> (if (to != null) 1 else 0).compareTo(if (from != null) 1 else 0) },
+                ) { shown ->
+                    val live = shown == page.inner
+                    if (shown == null) {
+                        PortGrid(app, page, focus = page.row.takeIf { live && controlsActive }, interactive = live && controlsActive, scale = scale, onEffect = onEffect)
+                    } else {
+                        val rows = settingsInnerRows(shown, model)
+                        Box(Modifier.fillMaxSize().settingsCard(theme)) {
+                            CardRows(
+                                app = app,
+                                screen = page.screen,
+                                rows = rows,
+                                inner = shown,
+                                fitRows = false,
+                                about = false,
+                                focus = page.row.takeIf { live && controlsActive && it in rows.indices },
+                                shelfFirst = 0,
+                                interactive = live && controlsActive,
+                                hint = false,
+                                scale = scale,
+                                onEffect = onEffect,
+                                bare = true,
+                            )
+                        }
+                    }
+                }
+            }
+            // An open island names its own keys here, as the grid names them under one.
+            GridHints(app, Modifier.padding(top = 12.dp), page = island?.let { panelHints(model) })
+        }
+        val dim = motionState(if (island != null || modal) 1f else 0f, motion.arrive(motion.durationIsland, scale))
+        val dimmed by remember { androidx.compose.runtime.derivedStateOf { dim.value > 0f } }
+        if (dimmed) {
+            val scrim = theme.style.colors.scrim
+            val alpha = theme.style.menu.scrimAlphaUnblurred
+            Box(Modifier.fillMaxSize().drawBehind { drawRect(scrim.copy(alpha = alpha * dim.value.coerceIn(0f, 1f))) })
+        }
+        if (island != null) Box(Modifier.fillMaxSize().closesIsland(app))
+        if (modal) Box(Modifier.fillMaxSize().blocksTouch())
+    }
+}
+
+/** The ports as cards in lines of [RECOMP_GRID_COLUMNS], under one highlight that glides between them. A tap opens one. */
+@Composable
+private fun PortGrid(app: FoldcadeApp, page: SettingsPage, focus: Int?, interactive: Boolean, scale: Float, onEffect: (Effect?) -> Unit) {
+    val model = app.shell.model
+    val rows = settingsRows(SettingsCategory.Recomps, model)
+    val columns = RECOMP_GRID_COLUMNS
+    val slots = rememberSelectionSlots()
+    // Eight fit at rest; should more come, the grid scrolls with the focus and fades at the edge with more beyond it.
+    val scroll = rememberScrollState()
+    Column(
+        Modifier
+            .fillMaxSize()
+            .menuFade(scroll)
+            .ringScroll(state = scroll)
+            .selectionHighlight(slots, focus?.takeIf { it in rows.indices }, ring = true, scale = scale),
+        verticalArrangement = Arrangement.spacedBy(PORT_GAP),
+    ) {
+        rows.chunked(columns).forEachIndexed { line, ports ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PORT_GAP)) {
+                ports.forEachIndexed { column, row ->
+                    val index = line * columns + column
+                    val inner = (row as? Row.SettingsTile)?.page
+                    val entry = inner?.let { pluginListing(it, model) }
+                    val place = Modifier.weight(1f).selectionSlot(slots, index, depth = 2).keepInView(focus == index)
+                    if (inner == null || entry == null) Spacer(place)
+                    else PortCard(
+                        entry = entry,
+                        art = innerArt(inner, model),
+                        focused = focus == index,
+                        scale = scale,
+                        modifier = if (interactive) place.press { onEffect(app.shell.touchSettingsRow(index, page.screen)) } else place,
+                    )
+                }
+                // A short last line keeps its cards the width of the others.
+                repeat(columns - ports.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** A port's card: its art, its name, and the one thing to know about it now, as its row on one screen says. */
+@Composable
+private fun PortCard(entry: PluginListing, art: ShelfArt, focused: Boolean, scale: Float, modifier: Modifier) {
+    val theme = LocalFoldTheme.current.theme
+    val design = theme.style
+    val lit = eased(if (focused) 1f else 0f, theme.motion.durationFocus, scale)
+    val lift = bouncy(if (focused) 1f else 0f, scale)
+    Row(
+        modifier
+            .height(PORT_HEIGHT * LocalDensity.current.fontScale.coerceAtLeast(1f))
+            .clip(RoundedCornerShape(design.shape.highlightCornerDp.dp))
+            .background(theme.onBackground.copy(alpha = design.menu.quickTileAlpha))
+            .semantics { contentDescription = listOfNotNull(entry.name, entry.value ?: entry.line).joinToString(", ") }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(ENTRY_ART).lifted(lit, lift, grow = design.settings.artGrow, rest = design.settings.artRestAlpha), contentAlignment = Alignment.Center) {
+            TileArt(art, lit = 1f, off = false)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            BasicText(
+                entry.name,
+                modifier = Modifier.graphicsLayer { alpha = design.menu.labelRestAlpha.let { it + (1f - it) * lit.value } },
+                style = style(theme.onBackground, design.type.menuRow, theme, bold = true).let {
+                    it.copy(fontSize = it.fontSize * 0.92f)
+                },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            // What needs doing, or, with nothing to do, its version or that it isn't installed.
+            if (entry.value != null) ListingValue(entry, compact = true)
+            else entry.line?.let { BasicText(it, style = style(theme.muted, design.type.hint, theme), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+    }
+}
+
+/** The showcase's art: large enough to lead the screen, as the hero's does, and to leave room for the facts. */
+private val SHOWCASE_ART = 168.dp
+
+/** The islands' closed pills, which the showcase starts under. */
+private val SHOWCASE_PILL = 44.dp
+
+/** The ports' screen keeps the bottom screen's narrower margins. */
+private val PORTS_PAGE_H = 20.dp
+
+/** A port's card: a name over two lines and its state, with the art beside them. Four lines fit the Thor's bottom screen. */
+private val PORT_HEIGHT = 72.dp
+private val PORT_GAP = 10.dp

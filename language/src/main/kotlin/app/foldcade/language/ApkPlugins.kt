@@ -112,6 +112,11 @@ data class PluginCatalogSetting(
     val asking: HostScreen? = null,
     /** Which confirmation opened last: Android shows the newest in front of any older one. */
     val askOrder: Long = 0,
+    val installedVersion: String? = null,
+    val installedSignerMatches: Boolean? = null,
+    val releaseSignerMatches: Boolean? = null,
+    val holdUntilMillis: Long? = null,
+    val autoUpdate: Boolean = false,
 ) {
     // Current only holds while the package is there; after an uninstall, Install works again. Installed never
     // installs again: before Android reports the package it is still arriving, and a removal re-offers the release.
@@ -226,6 +231,8 @@ fun PickerModel.installAsk(): InstallAsk? = pluginCatalogs.entries
     .sortedByDescending { (_, catalog) -> catalog.askOrder }
     .firstNotNullOfOrNull { (packageName, catalog) ->
         val source = PluginRegistry.source(packageName) ?: PluginRegistry.foldcade.takeIf { it.packageName == packageName }
+            // A recomp port: Android's dialog names it by its title, as its page does.
+            ?: recomp(packageName)?.let { PluginSource(it.packageName, it.title, it.title, "", "", "", "", emptySet()) }
         source?.let { InstallAsk(it, catalog.installed, catalog.asking!!) }
     }
 
@@ -263,6 +270,7 @@ data class PageFact(val label: String, val value: String, val verified: Boolean 
  * installed, the release it would install and its package, so the page keeps its frame.
  */
 fun pluginFacts(inner: SettingsInner, model: PickerModel): List<PageFact> {
+    if (inner is SettingsInner.Recomp) return recompFacts(inner.packageName, model)
     if (inner is SettingsInner.PluginCatalog) {
         val source = PluginRegistry.source(inner.packageName) ?: return emptyList()
         return listOfNotNull(
@@ -284,6 +292,7 @@ data class PageChip(val text: String, val verified: Boolean = false)
 
 /** The chips beside [inner]'s title. Only plugins wear any. */
 fun settingsInnerChips(inner: SettingsInner, model: PickerModel): List<PageChip> {
+    if (inner is SettingsInner.Recomp) return recompChips(inner.packageName, model)
     val plugin = (inner as? SettingsInner.ApkPlugin)?.let { page -> model.apkPlugins.firstOrNull { it.packageName == page.packageName } } ?: return emptyList()
     return listOfNotNull(
         PageChip(ApkPluginCopy.verified, verified = true).takeIf { plugin.verified },
@@ -309,6 +318,7 @@ data class PluginListing(
 )
 
 fun pluginListing(inner: SettingsInner, model: PickerModel): PluginListing? = when (inner) {
+    is SettingsInner.Recomp -> recompListing(inner.packageName, model)
     is SettingsInner.PluginCatalog -> PluginRegistry.source(inner.packageName)?.let { source ->
         val catalog = model.pluginCatalog(inner.packageName)
         val action = ApkPluginCopy.action(catalog)
@@ -378,6 +388,7 @@ fun afterApkPluginInstall(previous: PickerModel, next: PickerModel): PickerModel
 /** Opening a registry plugin's page asks for its latest release, unless a check is already under way. */
 fun pluginPageCheck(inner: SettingsInner, model: PickerModel): Effect? {
     val packageName = when (inner) {
+        is SettingsInner.Recomp -> return recompPageCheck(inner.packageName, model)
         is SettingsInner.PluginCatalog -> inner.packageName
         is SettingsInner.ApkPlugin -> inner.packageName
         else -> return null

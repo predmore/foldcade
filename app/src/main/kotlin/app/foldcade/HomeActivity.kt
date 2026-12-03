@@ -656,7 +656,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
             is Effect.SetPluginGrant -> foldcade.setPluginGrant(effect.packageName, effect.scope, effect.on)
             is Effect.SetPluginRouting -> foldcade.setPluginRouting(effect.packageName, effect.on)
-            is Effect.CheckPluginRelease -> foldcade.apkPluginCatalogs[effect.packageName]?.checkRelease(effect.onlyIfStale)
+            is Effect.CheckPluginRelease -> foldcade.apkPluginCatalogs[effect.packageName]?.let { catalog ->
+                if (catalog.recomp == null) catalog.checkRelease(effect.onlyIfStale)
+                else foldcade.scope.launch { catalog.automaticCheck(automatic = false, onlyIfStale = effect.onlyIfStale) }
+            }
             is Effect.InstallPlugin -> {
                 // An update ready notice is the player asking to install now. Without install access the
                 // catalog could only say so on a page R1 isn't showing, so A goes to Android's switch at once
@@ -674,6 +677,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     }
                 } else foldcade.apkPluginCatalogs[effect.packageName]?.install(useStaged = effect.staged)
             }
+            is Effect.SetRecompAutoUpdate -> foldcade.setRecompAutoUpdate(effect.packageName, effect.on)
             Effect.OpenArtKey -> foldcade.shell.openArtKey()
             Effect.SaveArtKey -> foldcade.saveArtKey()
             is Effect.ForgetCredentials -> forget(effect.pluginId)
@@ -1384,6 +1388,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // The user left the game. Only a player quitting by itself is started again.
         foldcade.pendingRestart = null
         val panel = displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop) ?: return
+        foldcade.apkPluginCatalogs.values.forEach { it.leaveRecompPrompt(panel.screen()) }
         val surface = foldcade.store.session.surfaceOn(panel)
         val returnedId = foldcade.store.session.externalOn(panel)?.id
         if (surface == Surface.Picker || surface == Surface.Hero) foldcade.shell.goHome(fromRecall = true)
@@ -3487,6 +3492,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
         when (effect.kind) {
             DialogKind.RecompSetup -> foldcade.recompAsk?.takeIf { it.first == effect.subject }?.second?.complete(effect.button)
+            // The reducer answers a port's own dialogs itself ([app.foldcade.language.recompDialogEffect]).
+            DialogKind.RecompKey, DialogKind.RecompSaves -> Unit
             DialogKind.SaveFolderFine -> if (effect.button == DialogButton.KeepWatchingSaveFolder) {
                 val incident = foldcade.saveProtection.incidents().firstOrNull { it.id == effect.subject && canConfirmSaveLocation(it) }
                 if (incident != null) foldcade.scope.launch {

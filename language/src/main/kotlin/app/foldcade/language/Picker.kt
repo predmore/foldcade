@@ -99,6 +99,12 @@ enum class DialogKind {
     FirmwareFolder,
     RecompSetup,
 
+    /** A recomp port signed with another key: save recovery, then App info to uninstall it. Opens on Open <port>. */
+    RecompKey,
+
+    /** Where a recomp port's saves live. OK only closes it. */
+    RecompSaves,
+
     /** Restart a game still open in its player. Not now leaves it paused. */
     RestartGame,
 
@@ -178,6 +184,9 @@ enum class DialogButton {
     ChooseRomFolder,
     OpenRecomp,
     PlayRecomp,
+
+    /** Android's App info for the port [DialogState.subject] names, where it can be uninstalled. */
+    AppInfo,
     PlayWithoutSyncing,
     FixSaves,
     /** The first-link stop's way on: the two-saves choice (§7.1). */
@@ -251,6 +260,7 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.ChooseRomFolder -> "Choose folder"
     DialogButton.OpenRecomp -> "Set up in app"
     DialogButton.PlayRecomp -> Copy.hintPlay
+    DialogButton.AppInfo -> RecompCopy.openAppInfo
     DialogButton.PlayWithoutSyncing -> SaveProtectionCopy.playAnyway
     DialogButton.KeepWatchingSaveFolder -> SaveProtectionCopy.itsFine
     DialogButton.FixSaves -> SaveProtectionCopy.fix
@@ -997,6 +1007,15 @@ sealed interface Row {
     data class PluginGrant(val packageName: String, val scope: String) : Row
     data class PluginRouting(val packageName: String) : Row
     data class PluginInstall(val packageName: String) : Row
+
+    /** A recomp port's release: install, update, check, or replace a copy signed with another key. */
+    data class RecompRelease(val packageName: String) : Row
+
+    /** A recomp port's own switch: take its updates without asking, still after their hold. */
+    data class RecompAutoUpdate(val packageName: String) : Row
+
+    /** Where a recomp port's saves live. A says how to keep them. */
+    data class RecompSaves(val packageName: String) : Row
     data object IconTheme : Row
     data object Theme : Row
     data object Background : Row
@@ -1943,6 +1962,9 @@ fun rowText(row: Row, model: PickerModel): RowText = when (row) {
     is Row.PluginGrant -> RowText(if (row.scope == DEVICE_SCOPE) DeviceCopy.controlDevice else ApkPluginCopy.pairedComputers)
     is Row.PluginRouting -> RowText(ApkPluginCopy.useForMoonlight)
     is Row.PluginInstall -> ApkPluginCopy.action(model.pluginCatalog(row.packageName)).let { RowText(it.label, it.value) }
+    is Row.RecompRelease -> recompAction(model.recompRelease(row.packageName)).let { RowText(it.label, it.value) }
+    is Row.RecompAutoUpdate -> RowText(RecompCopy.autoUpdate, if (model.recompRelease(row.packageName).autoUpdate) Copy.on else Copy.off)
+    is Row.RecompSaves -> RowText(RecompCopy.saves, RecompCopy.savesNotSynced)
     Row.ArtKey -> RowText(Copy.steamGridDb, if (model.artKeySaved) Copy.keySaved else Copy.noKey)
     // Unpaired, the computer's one row pairs it; paired, it is the switch for its games.
     is Row.StreamHost -> model.streamHosts.firstOrNull { it.key == row.key }.let { host ->
@@ -2057,6 +2079,9 @@ sealed interface Effect {
     data class SetGameFan(val gameId: String, val tier: FanTier?) : Effect
     /** Ask [packageName]'s repository for its latest release. [onlyIfStale] skips it when a check just ran. */
     data class CheckPluginRelease(val packageName: String, val onlyIfStale: Boolean = false) : Effect
+
+    /** A recomp port's Update automatically switch. The model already shows it; the host stores it. */
+    data class SetRecompAutoUpdate(val packageName: String, val on: Boolean) : Effect
     data object OpenArtKey : Effect
     data object SaveArtKey : Effect
     data object RetryRommDeviceCode : Effect
@@ -2398,6 +2423,8 @@ data class PickerModel(
     val device: DeviceState? = null,
     /** Each [PluginRegistry] plugin's catalog state, by package. Read it with [pluginCatalog]. */
     val pluginCatalogs: Map<String, PluginCatalogSetting> = emptyMap(),
+    /** The recomp catalog's ports, for Settings › Recomps. Their release states are in [pluginCatalogs] by package. */
+    val recomps: List<RecompSetting> = emptyList(),
     val connectKind: ConnectKind = ConnectKind.Romm,
     /** Both screens' brightness as a slider position, 0 to 100. See [brightnessLevel]. */
     val brightness: Int = 50,
@@ -2460,11 +2487,16 @@ data class PickerModel(
     val versionCopied: Boolean = false,
 )
 
+/**
+ * [split] says both screens are Foldcade's, so a page that splits over them may: Settings ›
+ * Recomps then lays its ports out as a grid and takes L1 and R1 ([recompPageEntered]).
+ */
 fun reduce(
     model: PickerModel,
     meaning: Meaning,
     screen: HostScreen = HostScreen.Bottom,
     repeatCount: Int = 0,
+    split: Boolean = false,
 ): Pair<PickerModel, Effect?> {
     if (model.folderGuide != null) return model to null
     val coerced = model.copy(focus = coerce(model.focus, model))
@@ -2480,6 +2512,10 @@ fun reduce(
         val (next, choice) = applyDialog(dialog, meaning)
         if (dialog.kind == DialogKind.Backup && choice == DialogButton.PlayHistory) {
             return coerced.copy(dialog = playHistoryDialog(dialog.screen)) to null
+        }
+        // A port's dialogs answer here: their buttons open the port or its App info.
+        if (dialog.kind == DialogKind.RecompKey || dialog.kind == DialogKind.RecompSaves) {
+            return coerced.copy(dialog = if (choice != null) null else next) to choice?.let { recompDialogEffect(dialog, it, coerced) }
         }
         if (dialog.kind == DialogKind.RommSignOut) {
             return if (choice == DialogButton.SignOut) coerced.copy(dialog = null, panel = null, focus = coerced.panel?.grid ?: coerced.focus) to Effect.ForgetCredentials("romm")
@@ -2549,7 +2585,13 @@ fun reduce(
     }
     val settings = coerced.settings
     if (repeatCount > 0 && meaning in setOf(Meaning.Options, Meaning.Menu, Meaning.LeftPanel, Meaning.RightPanel)) return coerced to null
-    if (settings != null) return applySettings(coerced, settings, meaning, repeatCount).let { (next, effect) -> retainSettingsShelf(coerced, next).versionCopySettled() to effect }
+    if (settings != null) {
+        val entered = recompPageEntered(settings, coerced)
+        if (entered && split) recompIslands(coerced, settings, meaning, screen, repeatCount)?.let { return it }
+        // An island left open when the page stopped splitting has nowhere to show: the page takes the key.
+        val page = if (entered && !split && coerced.panel?.let { it.side != Side.Tile } == true) coerced.copy(panel = null) else coerced
+        return applySettings(page, settings, meaning, repeatCount, split).let { (next, effect) -> retainSettingsShelf(page, next).versionCopySettled() to effect }
+    }
     coerced.gameAbout?.let { return applyGameAbout(coerced, it, meaning, repeatCount) }
     val activity = coerced.playActivity
     if (activity != null) return applyPlayActivity(coerced, activity, meaning, repeatCount)
@@ -2607,6 +2649,32 @@ private fun presentPanel(model: PickerModel, meaning: Meaning, screen: HostScree
     }
     if (open.side == side) return model.copy(panel = null, focus = open.grid)
     return model.copy(panel = open.copy(retiring = true, pendingSide = side))
+}
+
+/**
+ * L1 and R1 over Settings › Recomps while it is split over two screens. Their islands open
+ * over its showcase, on the page's screen, as they open over the hero; closing one, with B or
+ * its shoulder, returns to the page as it was. A row that goes somewhere else leaves Settings
+ * too, as it leaves the grid. Null leaves the key to the page.
+ */
+private fun recompIslands(
+    model: PickerModel,
+    page: SettingsPage,
+    meaning: Meaning,
+    screen: HostScreen,
+    repeatCount: Int,
+): Pair<PickerModel, Effect?>? {
+    val onPage = { next: PickerModel -> next.copy(panel = next.panel?.let { if (it.side == Side.Tile) it else it.copy(screen = page.screen) }) }
+    if (meaning == Meaning.LeftPanel || meaning == Meaning.RightPanel) return onPage(presentPanel(model, meaning, screen)) to null
+    val panel = model.panel?.takeIf { it.side != Side.Tile } ?: return null
+    // The same holds as an island over the grid: a held key acts once.
+    if (repeatCount > 0 && (meaning == Meaning.ActivateBottom || meaning == Meaning.Dismiss)) return model to null
+    if (repeatCount > 0 && meaning == Meaning.Activate && panelRows(panel, model).getOrNull(panel.index)?.let {
+            it == Row.OpenWith || it == Row.Brightness || it == Row.BottomBrightness || rowControl(it, model) is RowControl.Toggle
+        } == true) return model to null
+    val (next, effect) = applyPanel(model, panel, meaning, screen)
+    val left = next.panel == null && meaning != Meaning.Back && next.settings == model.settings
+    return (if (left) next.copy(settings = null, focus = page.grid, capturingConfirm = false) else onPage(next)) to effect
 }
 
 /** An island's menu opens on the screen its island is on, [ScreenLayout.menuScreen]. */
@@ -3180,6 +3248,7 @@ private fun applySettings(
     page: SettingsPage,
     meaning: Meaning,
     repeatCount: Int,
+    split: Boolean = false,
 ): Pair<PickerModel, Effect?> {
     val categories = settingsCategories(model)
     if (categories.isEmpty()) return model.copy(settings = null, focus = page.grid) to null
@@ -3210,6 +3279,10 @@ private fun applySettings(
         Meaning.Back, Meaning.MoveLeft -> model.copy(settings = shelf) to null
         Meaning.LeftPanel, Meaning.RightPanel, Meaning.Menu -> close
         else -> model.copy(settings = current) to null
+    }
+    // Split over two screens, Recomps' ports are a grid on a screen of their own.
+    if (split && inner == null && category == SettingsCategory.Recomps) {
+        recompGridStep(rows.size, rowIndex, meaning)?.let { return model.copy(settings = current.copy(row = it)) to null }
     }
     return when (meaning) {
         Meaning.MoveUp, Meaning.MoveDown -> model.copy(
@@ -3465,6 +3538,11 @@ private fun activateRow(
                 else -> Effect.CheckPluginRelease(row.packageName)
             }
         }
+        is Row.RecompRelease -> activateRecompRelease(row.packageName, model, screen).let { (next, effect) -> next.copy(panel = panel) to effect }
+        is Row.RecompAutoUpdate -> toggleRecompAutoUpdate(row.packageName, model).let { (next, effect) -> next.copy(panel = panel) to effect }
+        is Row.RecompSaves -> model.recomp(row.packageName)?.let {
+            model.copy(panel = panel, dialog = recompSavesDialog(it, model.recompRelease(row.packageName).recompInstalled, screen)) to null
+        } ?: (model.copy(panel = panel) to null)
         is Row.StreamHost -> model.streamHosts.firstOrNull { it.key == row.key }?.let { host ->
             if (host.paired) model.copy(panel = panel, dialog = forgetHostDialog(host.name, host.key, screen)) to null
             else model.copy(panel = panel) to Effect.PairStreamHost(host.key)

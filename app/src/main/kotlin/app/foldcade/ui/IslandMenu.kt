@@ -98,6 +98,8 @@ internal fun TopIslands(
     scale: Float,
     /** Over a grid, whose hint row the open card must stay clear of. */
     overGrid: Boolean = false,
+    /** Where the closed pills rest, when a page that splits over two screens holds them rather than the layout's menu screen. */
+    home: HostScreen? = null,
     menuRows: @Composable (panel: SidePanel, progress: () -> Float, interactive: Boolean) -> Unit,
 ) {
     // The layout's menu screen only: over the hero, or over the grid with one screen. The other
@@ -107,7 +109,7 @@ internal fun TopIslands(
     val model = app.shell.model
     // Y's menu is by its tile on the grid's screen, so it never takes the islands with it.
     val island = model.panel?.takeIf { it.side != Side.Tile }
-    if (screen != (island?.screen ?: model.layout.menuScreen)) return
+    if (screen != (island?.screen ?: home ?: model.layout.menuScreen)) return
     val dialogCovers = model.dialog?.screen == screen
     // Y's card over this grid, as in Top only, quiets the closed pills with the tiles under it.
     val under = motionState(
