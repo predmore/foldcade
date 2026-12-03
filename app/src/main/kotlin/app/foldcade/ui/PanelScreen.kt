@@ -3780,30 +3780,23 @@ private fun FixedContextHints(
     val theme = foldTheme()
     val style = text(theme.muted, theme.style.type.hint, theme).copy(fontFeatureSettings = "tnum")
     val density = LocalDensity.current
-    val em = with(density) { style.fontSize.toDp() }
     val glyph = 24.dp * theme.style.metrics.glyphScale
     val line = rememberTextMeasurer().measure("Ag", style, maxLines = 1).size.height
     val height = maxOf(glyph, with(density) { line.toDp() })
     val gap = px(16f)
-    val actionWidth = glyph + px(8f) + em * 9f
-    val secondaryWidth = glyph + px(8f) + em * 5f
-    val secondary = hints.getOrNull(hints.lastIndex - 2)
-    // Keep the main action and Back centered as a pair. A third hint extends to the left.
-    val offset = if (secondary != null) -(secondaryWidth + gap) / 2 else 0.dp
     Row(
-        modifier.fillMaxWidth().height(height).offset(x = offset),
-        horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+        modifier.fillMaxWidth().height(height),
+        horizontalArrangement = Arrangement.spacedBy(gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (secondary != null) {
-            Box(Modifier.width(secondaryWidth), contentAlignment = Alignment.CenterEnd) {
-                HintWord(model, secondary, style)
-            }
+        Row(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(gap, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            hints.dropLast(1).forEach { HintWord(model, it, style) }
         }
-        Box(Modifier.width(actionWidth), contentAlignment = Alignment.CenterEnd) {
-            hints.getOrNull(hints.lastIndex - 1)?.let { HintWord(model, it, style) }
-        }
-        Box(Modifier.width(actionWidth)) {
+        Box(Modifier.weight(1f)) {
             hints.lastOrNull()?.let { HintWord(model, it, style) }
         }
     }
