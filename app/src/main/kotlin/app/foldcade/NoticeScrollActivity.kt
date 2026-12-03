@@ -101,23 +101,24 @@ private class NoticeControllerScroll(
         if (heldDirection == direction && repeatJob?.isActive == true) return
         if (scroll.isScrollInProgress && stepJob?.isActive != true) return
         stopRepeating()
-        stepJob?.cancel()
         heldDirection = direction
         repeatJob = scope.launch {
-            val step = noticeScrollStep(scroll.viewportSize).toFloat()
-            var remaining = step
+            // Finish the initial tap even on a controller with a short repeat delay.
+            stepJob?.join()
+            val pixelsPerSecond = noticeScrollStep(scroll.viewportSize) / 0.24f
+            var speed = 0f
             scrollFrames { seconds ->
-                if (scroll.isScrollInProgress) {
-                    heldDirection != 0
+                val nextSpeed = if (heldDirection == direction) {
+                    (speed + seconds / 0.08f).coerceAtMost(1f)
                 } else {
-                    val distance = step * seconds / 0.24f
-                    // Carry the current frame's motion across the step boundary.
-                    if (distance >= remaining && heldDirection == direction) remaining += step
-                    val requested = minOf(remaining, distance)
-                    val consumed = scroll.scrollBy(direction * requested)
-                    remaining -= requested
-                    remaining > 0f && abs(consumed) + 0.01f >= requested
+                    (speed - seconds / 0.10f).coerceAtLeast(0f)
                 }
+                if (!scroll.isScrollInProgress) {
+                    val frameSpeed = (speed + nextSpeed) / 2f
+                    scroll.scrollBy(direction * pixelsPerSecond * frameSpeed * seconds)
+                }
+                speed = nextSpeed
+                speed > 0f || heldDirection == direction
             }
         }
     }
