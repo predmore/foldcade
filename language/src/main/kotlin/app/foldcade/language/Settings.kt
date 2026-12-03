@@ -115,7 +115,7 @@ fun settingsHints(model: PickerModel): List<HintKey> {
         row is Row.RecompRelease -> model.recompRelease(row.packageName).takeUnless { it.busy || it.arriving }
             ?.let { HintKey(confirm, recompAction(it).label) }
         row is Row.EmulatorRelease -> model.emulatorApp(row.packageName)?.let { app ->
-            model.emulatorRelease(row.packageName).takeUnless { app.playListingUnavailable || !app.linked && (it.busy || it.arriving) }
+            model.emulatorRelease(row.packageName).takeUnless { !app.linked && (it.busy || it.arriving) }
                 ?.let { HintKey(confirm, emulatorAction(app, it).label) }
         }
         row.destructive() -> HintKey(confirm, Copy.hold)
@@ -518,8 +518,13 @@ fun settingsShown(page: SettingsPage, model: PickerModel): Pair<SettingsPage, Li
     val category = categories[page.category.coerceIn(0, categories.lastIndex)]
     page.inner?.let { inner ->
         val rows = settingsInnerRows(inner, model)
-        // An installed plugin with nothing to switch still has its page: its head and its facts.
-        if (rows.isNotEmpty() || (inner is SettingsInner.ApkPlugin && model.apkPlugins.any { it.packageName == inner.packageName })) return page to rows
+        // A page with facts can stay open even when there are no actions.
+        val hasFacts = when (inner) {
+            is SettingsInner.ApkPlugin -> model.apkPlugins.any { it.packageName == inner.packageName }
+            is SettingsInner.EmulatorApp -> model.emulatorApp(inner.packageName)?.storeListingUnavailable == true
+            else -> false
+        }
+        if (rows.isNotEmpty() || hasFacts) return page to rows
     }
     return page.copy(inner = null) to settingsRows(category, model)
 }
@@ -784,7 +789,7 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
         val catalog = model.emulatorRelease(row.packageName)
         val action = emulatorAction(app, catalog)
         action.value?.let { RowControl.Value(it, attention = action.attention, healthy = action.healthy, accent = action.fresh,
-            strong = !app.linked && catalog.busy, opens = app.linked && !app.playListingUnavailable) }
+            strong = !app.linked && catalog.busy, opens = app.linked) }
     } ?: RowControl.None
     is Row.EmulatorAutoUpdate -> RowControl.Toggle(model.emulatorRelease(row.packageName).autoUpdate)
     // Never syncing is no fault to fix here, so it reads plainly; A says where the saves are.

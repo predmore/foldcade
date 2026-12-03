@@ -3616,9 +3616,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     /** Open the listing from the screen where Settings is active. */
     private fun openEmulatorLink(url: String) {
         val home = settingsHome()
-        val playIntent = emulatorPlayIntent(url)
-        if (playIntent != null && playIntent.resolveActivity(home.packageManager) == null) return
-        val intent = (playIntent ?: Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        val storeIntent = emulatorStoreIntent(url)
+        if (storeIntent != null && storeIntent.resolveActivity(home.packageManager) == null) return
+        val intent = (storeIntent ?: Intent(Intent.ACTION_VIEW, Uri.parse(url)))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val panel = displays.panelFor(home, foldcade.store.session.defaultDisplayIsTop)
         foldcade.store.handoffAndroidSetting(panel) {
@@ -5956,7 +5956,5 @@ internal fun LaunchTarget.saveReadUri(): String? = when (this) {
     else -> null
 }
 
-internal const val GOOGLE_PLAY_PACKAGE = "com.android.vending"
-
-internal fun emulatorPlayIntent(url: String): Intent? =
-    marketLink(url)?.let { Intent(Intent.ACTION_VIEW, Uri.parse(it)).setPackage(GOOGLE_PLAY_PACKAGE) }
+internal fun emulatorStoreIntent(url: String): Intent? =
+    marketLink(url)?.let { Intent(Intent.ACTION_VIEW, Uri.parse(it)) }
