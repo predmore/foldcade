@@ -87,16 +87,26 @@ private val NOTE_HEADER = Regex("^(versionName|versionCode|commit):.*$")
 private val MARKDOWN_LINK = Regex("\\[([^]]+)]\\([^)]*\\)")
 private val GITHUB_CREDIT = Regex(" by @[A-Za-z0-9_-]+ in https://github\\.com/\\S+/pull/[0-9]+\\s*$")
 
-/** Remove build bookkeeping and generated attribution, leaving readable release prose. */
+private val GITHUB_PR_REFERENCES = Regex("""[ 	]*\(#\d+(?:,\s*#\d+)*\)""")
+private val GITHUB_URL = Regex("""[ 	]*<?https?://github\.com/[^\s<>`)]*[^\s<>`).,!?;:]>?""")
 private val NOTE_HEADING = Regex("""#{1,6}\s+\S.*""")
 
+/** Render both cached and newly fetched release notes as player-facing text. */
 fun cleanReleaseNotes(body: String): String = body.lineSequence().map(String::trimEnd).filterNot { raw ->
     val line = raw.trim()
     NOTE_HEADER.matches(line) || line.startsWith("Asset name:") || line.startsWith("The release asset is ") ||
         line.startsWith("Complete source") || line.startsWith("**Full Changelog**:")
 }.map { raw ->
     val line = MARKDOWN_LINK.replace(GITHUB_CREDIT.replace(raw, ""), "$1")
+        .replace(GITHUB_PR_REFERENCES, "")
+        .replace(GITHUB_URL, "")
+        .replace("`", "")
+        .replace("The major version stays 0.", "")
+        .replace("New releases wait 48 hours before you can install them through Foldcade.",
+            "New releases wait 2 days before you can install them through Foldcade.")
+        .trimEnd()
     when {
+        line == "-" || line == "*" -> ""
         line.startsWith("* ") || line.startsWith("- ") -> "• " + line.drop(2)
         // A release's own sections sit under the page's version headings, whatever depth its author used.
         NOTE_HEADING.matches(line) -> "### " + line.trimStart('#').trim()

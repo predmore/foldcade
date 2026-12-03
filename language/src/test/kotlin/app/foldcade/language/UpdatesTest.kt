@@ -112,7 +112,8 @@ class UpdatesTest {
         assertFalse(foldcade.contains("commit:"))
         assertFalse(foldcade.contains("The release asset is"))
         assertTrue(noticeBlocks(foldcade).any { it.heading && it.text == "Thor" })
-        assertTrue(foldcade.contains("(#416)"))
+        assertFalse(foldcade.contains("(#416)"))
+        assertFalse(foldcade.contains("The major version stays 0."))
         val moonlight = cleanReleaseNotes(fixture("moonlight"))
         assertTrue(moonlight.contains("• Play the stream at the top screen's volume"))
         assertFalse(moonlight.contains(" by @"))
@@ -122,6 +123,27 @@ class UpdatesTest {
         assertEquals("Foldcade Thor 0.1.0", cleanReleaseNotes(fixture("thor")))
         assertEquals("• A change\n\nSee the guide", cleanReleaseNotes("versionName: 1\nversionCode: 1\ncommit: a\n\n- A change\n\nSee [the guide](https://example.com)\nAsset name: foldcade.apk"))
         assertEquals("", cleanReleaseNotes("versionCode: 1\n\nAsset name: foldcade.apk"))
+    }
+
+    @Test fun publishedNotesKeepPlayerCopyAndDropGithubReferences() {
+        val body = """
+            ### Emulators
+
+            - New releases wait 48 hours before you can install them through Foldcade. (#462)
+            - Use `Open with` for an installed app (#463, #464).
+            - Read [the guide](https://github.com/example/project/wiki).
+            - A save fix. https://github.com/example/project/issues/43
+            - <https://github.com/example/project/issues/99>
+        """.trimIndent()
+        val expected = """
+            ### Emulators
+
+            • New releases wait 2 days before you can install them through Foldcade.
+            • Use Open with for an installed app.
+            • Read the guide.
+            • A save fix.
+        """.trimIndent()
+        assertEquals(expected, cleanReleaseNotes(body))
     }
 
     @Test fun notesCoverOnlyTheUpgradeRangeNewestFirstAndRollingOnlyAtTheInstalledCode() {
