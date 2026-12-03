@@ -1,0 +1,464 @@
+{
+  "schemaVersion": 1,
+  "verifiedOn": "2026-12-02",
+  "entries": [
+    {
+      "id": "zelda64-recompiled",
+      "title": "Zelda64 Recompiled",
+      "platform": "n64",
+      "repository": "linkzenic/Zelda64Recomp-Android",
+      "release": {
+        "tag": "1.0",
+        "asset": "Zelda64-Recompiled-Android-1.0.apk",
+        "sha256": "9ad1ac5b16fc50f89434520a66d4611db75601b025c2305ca5dbcd86b55e5b78",
+        "signerSha256": "f608b8ed8a09fd6c8890dee105f3268ad5577638ec3aa2544ff4618f399efd3e",
+        "assetGlob": "Zelda64-Recompiled-Android-*.apk",
+        "publisherChecksum": false,
+        "previous": {
+          "tag": "0.6.10",
+          "asset": "Zelda64-Recompiled-Android-App-0.6.10.apk",
+          "sha256": "ba7c8f838eb7d2e598db2241fc2c0cf5361a8fe1de3e275dbd623541d1d8c57b",
+          "signerSha256": "f608b8ed8a09fd6c8890dee105f3268ad5577638ec3aa2544ff4618f399efd3e"
+        },
+        "sameSignerAsPrevious": true
+      },
+      "android": {
+        "packageId": "io.github.zelda64recomp",
+        "versionName": "1.0",
+        "versionCode": 100,
+        "minSdk": 24,
+        "targetSdk": 36,
+        "mainActivity": "io.github.zelda64recomp/io.github.zelda64recomp.cleanboot.CleanBootActivity",
+        "orientation": "sensorLandscape",
+        "romIntent": false
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {
+          "sha1": [
+            "d6133ace5afaa0882cf214cf88daba39e266c078"
+          ]
+        },
+        "details": "Choose your US Majora’s Mask 1.0 ROM in Zelda64 Recompiled. The picker stages a private copy for the native validator."
+      },
+      "saves": {
+        "rating": "UNREACHABLE",
+        "details": "Private files/data/saves/mm.n64.us.1.0.bin. The save editor and legacy-data migration operate inside the app. Config is stored under files/data and mods under files/data/mods."
+      },
+      "launchNotes": "SDL physical and touch controls. No secondary display path identified. No ROM extras.",
+      "upstreamAsk": "Accept a read-granted ACTION_VIEW content URI in CleanBootActivity and pass it to the ROM picker’s copy and validation path.",
+      "maintainerActivity": "Recent release and push in November 2026.",
+      "confidence": "high",
+      "thorTested": false,
+      "guidance": {
+        "rom": "Pick your US Majora’s Mask 1.0 ROM in Zelda64 Recompiled.",
+        "saves": "Keep your saves in Zelda64 Recompiled.",
+        "saveWarning": "Foldcade can’t sync this app’s saves."
+      }
+    },
+    {
+      "id": "ship-of-harkinian",
+      "title": "Ship of Harkinian",
+      "platform": "n64",
+      "repository": "linkzenic/Shipwright-Ports",
+      "release": {
+        "tag": "v9.3.1-ports.2",
+        "asset": "soh_release_v9.3.1-android.4.apk",
+        "sha256": "99f215007984b06adf0758256d044599f2079825af5e142b1c967215bd6bd267",
+        "signerSha256": "f608b8ed8a09fd6c8890dee105f3268ad5577638ec3aa2544ff4618f399efd3e",
+        "assetGlob": "soh_release_v*-android.*.apk",
+        "publisherChecksum": false,
+        "previous": {
+          "tag": "v9.3.1-ports.1",
+          "asset": "soh_release_v9.3.1-android.3.apk",
+          "sha256": "233696f4644b96826408341188555515dbf04324481b0a9882f6be9f98fed7c1",
+          "signerSha256": "f608b8ed8a09fd6c8890dee105f3268ad5577638ec3aa2544ff4618f399efd3e"
+        },
+        "sameSignerAsPrevious": true
+      },
+      "android": {
+        "packageId": "com.linkzenic.soh",
+        "versionName": "9.3.1-android.4",
+        "versionCode": 21,
+        "minSdk": 24,
+        "targetSdk": 33,
+        "mainActivity": "com.linkzenic.soh/com.dishii.soh.MainActivity",
+        "orientation": "landscape",
+        "romIntent": false
+      },
+      "rom": {
+        "rating": "FOLDER",
+        "hashes": {
+          "sha1": [
+            "328a1f1beba30ce5e178f031662019eb32c5f3b5",
+            "cfbb98d392e4a9d39da8285d10cbef3974c2f012",
+            "0227d7c0074f2d0ac935631990da8ec5914597b4",
+            "f46239439f59a2a594ef83cf68ef65043b1bffe2",
+            "cee6bc3c2a634b41728f2af8da54d9bf8cc14099",
+            "079b855b943d6ad8bd1eb026c0ed169ecbdac7da",
+            "50bebedad9e0f10746a52b07239e47fa6c284d03",
+            "cfecfdc58d650e71a200c81f033de4e6d617a9f6",
+            "ad69c91157f6705e8ab06c79fe08aad47bb57ba7",
+            "d3ecb253776cd847a5aa63d859d8c89a2f37b364",
+            "41b3bdc48d98c48529219919015a1af22f5057c2",
+            "c892bbda3993e66bd0d56a10ecd30b1ee612210f",
+            "dbfc81f655187dc6fefd93fa6798face770d579d",
+            "fa5f5942b27480d60243c2d52c0e93e26b9e6b86",
+            "b82710ba2bd3b4c6ee8aa1a7e9acf787dfc72e9b",
+            "8b5d13aac69bfbf989861cfdc50b1d840945fc1d",
+            "0769c84615422d60f16925cd859593cdfa597f84",
+            "2ce2d1a9f0534c9cd9fa04ea5317b80da21e5e73",
+            "dd14e143c4275861fe93ea79d0c02e36ae8c6c2f"
+          ]
+        },
+        "details": "Use the app-selected SOH data root (default /storage/emulated/0/SOH, removable /storage/<volume>/SOH). It finds compatible .z64, .n64 or .v64 files at the root and asks to extract them. Existing compatible oot.o2r and oot-mq.o2r also work."
+      },
+      "saves": {
+        "rating": "SYNC",
+        "details": "SOH/Save/file1.sav through file3.sav and global.sav. The root contains shipofharkinian.json and mods/."
+      },
+      "launchNotes": "SDL controllers and USB attachment filter. No secondary display path or ROM extras identified.",
+      "upstreamAsk": "Expose ACTION_VIEW and route its read-granted content URI through the document-picker copy callback.",
+      "maintainerActivity": "Latest repository push and release in October 2026.",
+      "confidence": "high",
+      "thorTested": false,
+      "guidance": {
+        "rom": "Put your supported Ocarina of Time ROM in SOH, or pick it inside the app.",
+        "saves": "Grant access to SOH to sync saves.",
+        "saveWarning": null
+      }
+    },
+    {
+      "id": "2ship2harkinian",
+      "title": "2 Ship 2 Harkinian",
+      "platform": "n64",
+      "repository": "linkzenic/2ship2harkinian-Ports",
+      "release": {
+        "tag": "v5.0.1.ports.5",
+        "asset": "2Ship-Android-v5.0.1.ports.5.apk",
+        "sha256": "4b5943cf400147a46b1f14f5c246c570bc58ac0644de906f0895ccd6a2abce5c",
+        "signerSha256": "f608b8ed8a09fd6c8890dee105f3268ad5577638ec3aa2544ff4618f399efd3e",
+        "assetGlob": "2Ship-Android-v*.apk",
+        "publisherChecksum": false,
+        "previous": {
+          "tag": "v5.0.1-android.4",
+          "asset": "2Ship-Android-v5.0.1-android.4.apk",
+          "sha256": "9878a9bd0f609a747e2451b8f1e9359c9b24cd04860776d557d945f25c91b2fa",
+          "signerSha256": "f608b8ed8a09fd6c8890dee105f3268ad5577638ec3aa2544ff4618f399efd3e"
+        },
+        "sameSignerAsPrevious": true
+      },
+      "android": {
+        "packageId": "com.twoshipfork.mm",
+        "versionName": "5.0.1.ports.5",
+        "versionCode": 5001050,
+        "minSdk": 24,
+        "targetSdk": 33,
+        "mainActivity": "com.twoshipfork.mm/com.twoshipfork.mm.MainActivity",
+        "orientation": "landscape",
+        "romIntent": false
+      },
+      "rom": {
+        "rating": "FOLDER",
+        "hashes": {
+          "sha1": [
+            "d6133ace5afaa0882cf214cf88daba39e266c078",
+            "9743aa026e9269b339eb0e3044cd5830a440c1fd"
+          ]
+        },
+        "details": "Use the app-selected 2S2H data root (default /storage/emulated/0/2S2H, removable /storage/<volume>/2S2H). It finds compatible .z64, .n64 or .v64 files at the root and asks to extract. A compatible mm.o2r also works."
+      },
+      "saves": {
+        "rating": "SYNC",
+        "details": "2S2H/saves/file1.json through file3.json, file1backup.json through file3backup.json and global.json. The root contains 2ship2harkinian.json and mods/."
+      },
+      "launchNotes": "SDL controllers and USB attachment filter. No secondary display path identified. Crash-test extras are debug-only.",
+      "upstreamAsk": "Expose ACTION_VIEW and route its read-granted content URI through the document-picker copy callback.",
+      "maintainerActivity": "Latest repository push and release in November 2026.",
+      "confidence": "high",
+      "thorTested": false,
+      "guidance": {
+        "rom": "Put your supported Majora’s Mask ROM in 2S2H, or pick it inside the app.",
+        "saves": "Grant access to 2S2H to sync saves.",
+        "saveWarning": null
+      }
+    },
+    {
+      "id": "starship",
+      "title": "Starship",
+      "platform": "n64",
+      "repository": "izzy2lost/Starship",
+      "release": {
+        "tag": "v2.0.0",
+        "asset": "starship-v2.0.0.apk",
+        "sha256": "092818cc7f3a6bef4207f1403db601b6ebd875a6e775b0f6a657df364fc985df",
+        "signerSha256": "2c4df788694d3b60b078e6b87e459ed6a0322a8c05638d3eddd34531bea57fc7",
+        "assetGlob": "starship-v*.apk",
+        "publisherChecksum": true,
+        "previous": {
+          "tag": "v1.0.0",
+          "asset": "starship-v1.0.0.apk",
+          "sha256": "2c25be0af5e6ab78e8d8d8ce53220007568431ce6564c52c5ec0bbb3453f3167",
+          "signerSha256": "2c4df788694d3b60b078e6b87e459ed6a0322a8c05638d3eddd34531bea57fc7"
+        },
+        "sameSignerAsPrevious": true
+      },
+      "android": {
+        "packageId": "com.starship.android",
+        "versionName": "2.0.0",
+        "versionCode": 8,
+        "minSdk": 24,
+        "targetSdk": 36,
+        "mainActivity": "com.starship.android/com.starship.android.LauncherActivity",
+        "orientation": "sensorLandscape",
+        "romIntent": false
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {
+          "sha1": [
+            "09f0d105f476b00efa5303a3ebc42e60a7753b7a",
+            "f7475fb11e7e6830f82883412638e8390791ab87",
+            "d8b1088520f7c5f81433292a9258c1184afa1457",
+            "63b69f0ef36306257481afc250f9bc304c7162b2"
+          ]
+        },
+        "details": "Pick a supported US 1.0 or 1.1 .z64. The launcher validates SHA-1 and generates sf64.o2r in Android/data/com.starship.android/files (private files fallback)."
+      },
+      "saves": {
+        "rating": "BACKUP-ONLY",
+        "details": "Use the in-app saves manager for default.sav, other .sav files, or a ZIP backup. Mods live in mods/ alongside extraction assets and config.yml."
+      },
+      "launchNotes": "SDL with bundled controller database. No secondary display path or ROM extras identified.",
+      "upstreamAsk": "Accept a read-granted ACTION_VIEW content URI in LauncherActivity and reuse its picker import coroutine.",
+      "maintainerActivity": "Published 2.0.0 and pushed code in August 2026.",
+      "confidence": "high",
+      "thorTested": false,
+      "guidance": {
+        "rom": "Pick your US Star Fox 64 ROM in Starship.",
+        "saves": "Use Starship’s saves manager to export or restore a backup.",
+        "saveWarning": "Foldcade can’t sync these saves. Export a backup in the app."
+      }
+    },
+    {
+      "id": "goemon64-recompiled",
+      "title": "Goemon 64 Recompiled",
+      "platform": "n64",
+      "repository": "ogdanimal/Goemon64Recomp-Android",
+      "release": {
+        "tag": "v1.0.8",
+        "asset": "Goemon64Recomp-1.0.8-arm64-v8a.apk",
+        "sha256": "0c7a6490e0c9d22cd51aac217461bd8aee6e6bd23540a052430e325d34d3e559",
+        "signerSha256": "47323a0bb17e0b28a459d4aedd1bcf5b8f3587d2c38cd8fa2260df576cfcba61",
+        "assetGlob": "Goemon64Recomp-*-arm64-v8a.apk",
+        "publisherChecksum": false,
+        "previous": {
+          "tag": "v1.0.7",
+          "asset": "Goemon64Recomp-1.0.7-arm64-v8a.apk",
+          "sha256": "6b39f5f331b4a32e7923b5e99a7239f31ba38ed083b5611d0e099b8388e30681",
+          "signerSha256": "47323a0bb17e0b28a459d4aedd1bcf5b8f3587d2c38cd8fa2260df576cfcba61"
+        },
+        "sameSignerAsPrevious": true
+      },
+      "android": {
+        "packageId": "com.goemon64.recomp",
+        "versionName": "1.0.8",
+        "versionCode": 10008,
+        "minSdk": 28,
+        "targetSdk": 34,
+        "mainActivity": "com.goemon64.recomp/com.goemon64.recomp.LauncherActivity",
+        "orientation": "landscape",
+        "romIntent": false
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {
+          "sha1": [
+            "df8083a54296b8c151917c5333e1c85f014a2a66"
+          ]
+        },
+        "details": "Pick the NTSC-U ROM. Launcher validates SHA-1 and copies it to data/mnsg.z64 in the app-specific external files directory on chosen internal shared storage or SD card."
+      },
+      "saves": {
+        "rating": "UNREACHABLE",
+        "details": "Saves live under data/saves/ in the app-specific Android/data directory, alongside configs and mods. The save UI offers import, with a local pre-import backup."
+      },
+      "launchNotes": "SDL controller path. No secondary display path identified. AUTOSTART is an internal game-activity extra.",
+      "upstreamAsk": "Accept ACTION_VIEW in LauncherActivity and pass its read-granted content URI to the existing prepare pipeline after choosing storage.",
+      "maintainerActivity": "Latest release in October 2026, with a later repository push that month.",
+      "confidence": "high",
+      "thorTested": false,
+      "guidance": {
+        "rom": "Pick your US Goemon ROM in Goemon 64 Recompiled.",
+        "saves": "Keep your saves in Goemon 64 Recompiled.",
+        "saveWarning": "Foldcade can’t sync this app’s saves."
+      }
+    },
+    {
+      "id": "banjo-recompiled",
+      "title": "Banjo: Recompiled",
+      "platform": "n64",
+      "repository": "dmillerzx/BanjoRecomp-Android",
+      "release": {
+        "tag": "android-v0.1.8",
+        "asset": "BanjoRecompiled-v0.1.8-Android-ARM64.apk",
+        "sha256": "337f9b49000dec5dd5234b5ecb48ccc41f96057e895eea369ceee90bd916f119",
+        "signerSha256": "47d14a20ead1348d8e000c15bdf7aa294f1d0b8a6cca1496466c71c0d4ca4ef8",
+        "assetGlob": "BanjoRecompiled-v*-Android-ARM64.apk",
+        "publisherChecksum": true,
+        "previous": {
+          "tag": "android-v0.1.7",
+          "asset": "BanjoRecompiled-v0.1.7-Android-ARM64.apk",
+          "sha256": "43bd2572922967fe2917a48fe8f7798f67d8402fd60727eb125dee66921d6978",
+          "signerSha256": "47d14a20ead1348d8e000c15bdf7aa294f1d0b8a6cca1496466c71c0d4ca4ef8"
+        },
+        "sameSignerAsPrevious": true
+      },
+      "android": {
+        "packageId": "com.aure.banjorecomp",
+        "versionName": "0.1.8",
+        "versionCode": 108,
+        "minSdk": 24,
+        "targetSdk": 36,
+        "mainActivity": "com.aure.banjorecomp/io.github.banjorecomp.BanjoSDLActivity",
+        "orientation": "sensorLandscape",
+        "romIntent": false
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {
+          "sha1": [
+            "1fe1632098865f639e22c11b9a81ee8f29c75d7a"
+          ]
+        },
+        "details": "On Android 17 use the picker. Startup also probes /storage/<removable-volume>/ROMs/n64 and /storage/emulated/0/Download for Banjo-Kazooie (USA).z64 or banjo.z64, and its own external files for those names, baserom.us.z64 or other .z64 files. Candidates must be at least 16 MiB with NBKE revision 0 header, then the native runtime checks its 64-bit hash. The shipping manifest requests no shared-storage permission for loose ROMs."
+      },
+      "saves": {
+        "rating": "SYNC",
+        "details": "Grant the same SAF folder to Banjo and Foldcade. Banjo mirrors banjo-kazooie.bin there and keeps the runtime file files/data/saves/bk.n64.us.1.0.bin. It also has manual import and export. Private config and mods use files/data."
+      },
+      "launchNotes": "SDL controller path and a real secondary-display Presentation. Preview extras are debug-gated. No release ROM extras.",
+      "upstreamAsk": "Accept ACTION_VIEW in BanjoSDLActivity at creation and on relaunch, and reuse the picker’s read-granted URI import.",
+      "maintainerActivity": "Latest release and push in November 2026.",
+      "confidence": "medium",
+      "thorTested": false,
+      "guidance": {
+        "rom": "Pick your US Banjo-Kazooie 1.0 ROM in Banjo: Recompiled.",
+        "saves": "Choose a save folder in Banjo, then grant Foldcade access to that folder.",
+        "saveWarning": null
+      }
+    },
+    {
+      "id": "sm64coopdx",
+      "title": "sm64coopdx",
+      "platform": "n64",
+      "repository": "ManIsCat2/sm64coopdx",
+      "release": {
+        "tag": "Av1.5.1",
+        "asset": "sm64coopdx.apk",
+        "sha256": "5ab94f400893657588d45a9941666a7ede869f538123f719ebb6d640de3f36d8",
+        "signerSha256": "bed31c3f1591322059422343d7b7e8c9a52e052c3fb67821a0eb7e1302f05636",
+        "assetGlob": "sm64coopdx.apk",
+        "publisherChecksum": false,
+        "previous": {
+          "tag": "Av1.5",
+          "asset": "sm64coopdx.apk",
+          "sha256": "e0b4658a7d0a0a3f3ef5775efbc6a6f1bdeb5d82ad0589528aaa1713a95ae7ce",
+          "signerSha256": "bed31c3f1591322059422343d7b7e8c9a52e052c3fb67821a0eb7e1302f05636"
+        },
+        "sameSignerAsPrevious": true
+      },
+      "android": {
+        "packageId": "com.maniscat2.sm64coopdx",
+        "versionName": "1.5.1",
+        "versionCode": 42,
+        "minSdk": 24,
+        "targetSdk": 33,
+        "mainActivity": "com.maniscat2.sm64coopdx/com.maniscat2.sm64coopdx.sm64coopdxActivity",
+        "orientation": "userLandscape",
+        "romIntent": false
+      },
+      "rom": {
+        "rating": "AUTO",
+        "hashes": {
+          "md5": [
+            "20b854b239203baf6c961b850a4a51a2"
+          ],
+          "sha1": [
+            "9bef1128717f958171a4afac3ed78ee2bb4e86ce"
+          ]
+        },
+        "details": "With the port’s all-files access grant, startup scans /storage/emulated/0/com.maniscat2.sm64coopdx/user for any .z64 matching the vanilla US MD5 and uses baserom.us.z64. Foldcade can write this folder through a tree grant. Without the port grant it uses Android/data/com.maniscat2.sm64coopdx/files/user and its picker."
+      },
+      "saves": {
+        "rating": "SYNC",
+        "details": "With all-files access, com.maniscat2.sm64coopdx/user/sm64_save_file.bin and sm64config.txt are public. Without it they are under Android/data. Mods and DynOS data are maintained by the port."
+      },
+      "launchNotes": "SDL controller and Leanback launch support. No secondary display path identified. SDL forwards URI paths as drop events, which only open filesystem paths.",
+      "upstreamAsk": "Add ACTION_VIEW handling that streams content URIs to a temporary file and calls the existing native picker callback.",
+      "maintainerActivity": "Last Android release in June 2026, with a repository push in September.",
+      "confidence": "medium",
+      "thorTested": false,
+      "guidance": {
+        "rom": "Grant sm64coopdx file access and put your US .z64 in its user folder, or use its picker.",
+        "saves": "Grant access to the public sm64coopdx user folder to sync saves.",
+        "saveWarning": null
+      }
+    },
+    {
+      "id": "perfect-dark",
+      "title": "Perfect Dark",
+      "platform": "n64",
+      "repository": "izzy2lost/perfect_dark",
+      "release": {
+        "tag": "2.0.0",
+        "asset": "app-release.apk",
+        "sha256": "7b782d785d4f3fd012da94157aec61379cbb295e525777adb27128c6235d19cb",
+        "signerSha256": "3a5dc98bd5770b62ae5dfb73bed395665e3ac943e417304dc8496a1c0c7f719e",
+        "assetGlob": "app-release.apk",
+        "publisherChecksum": false,
+        "previous": {
+          "tag": "1.0",
+          "asset": "perfectdark.apk",
+          "sha256": "387ffbb505c53a48ab7566426edb711cac626786ae9f0ed7c24f1418360e61e3",
+          "signerSha256": "f5d3c6e640a78bda354bbaa8007e06cd0c8bf053ac8b65bfeac02c656e59bcff"
+        },
+        "sameSignerAsPrevious": false
+      },
+      "android": {
+        "packageId": "com.perfectdark.port",
+        "versionName": "2.0.0",
+        "versionCode": 2,
+        "minSdk": 21,
+        "targetSdk": 36,
+        "mainActivity": "com.perfectdark.port/com.perfectdark.port.LauncherActivity",
+        "orientation": "landscape",
+        "romIntent": false
+      },
+      "rom": {
+        "rating": "PICKER",
+        "hashes": {
+          "md5": [
+            "e03b088b6ac9e0080440efed07c1e40f",
+            "7f4171b0c8d17815be37913f535e4e93"
+          ]
+        },
+        "details": "Pick a US .z64, preferably Rev 1. The launcher copies it to Android/data/com.perfectdark.port/files/data/pd.ntsc-final.z64 and validates MD5 on Play. Rev 0 is offered with a warning."
+      },
+      "saves": {
+        "rating": "UNREACHABLE",
+        "details": "The 2.0.0 release notes locate eeprom.bin in Android/data/com.perfectdark.port/files. The engine uses pd.ini and the launcher stores imported mods in Android/data/com.perfectdark.port/files/mods/. The maintainer documents manual recovery before changing APK signers."
+      },
+      "launchNotes": "SDL physical controllers plus touch controls in 2.0.0. No secondary display path or ROM extras identified.",
+      "upstreamAsk": "Accept a read-granted ACTION_VIEW content URI in LauncherActivity and feed it to onRomPicked, then reuse normal hash validation.",
+      "maintainerActivity": "Last Android release and relevant source push in August 2026.",
+      "confidence": "medium",
+      "thorTested": false,
+      "guidance": {
+        "rom": "Pick your US Perfect Dark ROM in the launcher, then tap Play.",
+        "saves": "Keep your saves in Perfect Dark.",
+        "saveWarning": "Foldcade can’t sync this app’s saves."
+      }
+    }
+  ]
+}
