@@ -794,8 +794,13 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
     // RomM out of reach reads in the attention colour until a sync gets through.
     Row.SyncLibrary -> librarySyncValue(model)?.let { RowControl.Value(it, attention = it == Copy.rommUnreachable) } ?: RowControl.None
     // An emulator choice that is not installed reads in the attention colour, as Not syncing does.
-    Row.OpenWith -> RowControl.Choice(value.orEmpty(), attention = model.tileActions?.openWith?.missing == true,
-        short = model.tileActions?.openWith?.shortValue())
+    Row.OpenWith -> RowControl.Value(value.orEmpty(), attention = model.tileActions?.openWith?.missing == true, opens = true)
+    is Row.LaunchChoice -> RowControl.Value(
+        value.orEmpty(),
+        healthy = model.tileActions?.openWith?.selected.let { selected ->
+            if (selected == null) row.choice == null else row.choice?.samePlayer(selected) == true
+        },
+    )
     is Row.SystemPlayer -> model.systemPlayers.firstOrNull { it.platformId == row.platformId }?.choice.let { choice ->
         RowControl.Choice(value.orEmpty(), attention = choice?.missing == true, short = choice?.shortValue())
     }

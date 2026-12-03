@@ -42,6 +42,7 @@ enum class PanelLevel(val depth: Int) {
 
     /** Add to: Home, then the collections the focused game can join, each checked while it is in it. */
     Collections(2),
+    OpenWith(2),
 
     /** L1's Edit home: the settings for the whole board. The focused tile's actions are Y's. */
     EditHome(1),
@@ -1132,6 +1133,7 @@ sealed interface Row {
     data object Tidy : Row
 
     data object OpenWith : Row
+    data class LaunchChoice(val choice: PlayerChoice?, val label: String, val detail: String? = null) : Row
     data object Systems : Row
     data class SystemPlayer(val platformId: String) : Row
 
@@ -1581,6 +1583,7 @@ data class TileActions(
     val moveGame: HostScreen? = null,
     val saves: Boolean = false,
     val openWith: PlayerChoiceRow? = null,
+    val installedAppChoices: List<Row.LaunchChoice> = emptyList(),
     /** The game's own fan tier, while the device plugin can set one for a game. Null leaves the row out. */
     val gameFan: GameFanSetting? = null,
     /** The game's play time, for its Play time row. Null or 0 with nothing [playFound] leaves the row out: not a game, or never played. */
@@ -1638,12 +1641,15 @@ fun actionRows(tile: TileActions?): List<Row> = buildList {
     if (tile.rename) add(Row.RenameFolder)
     if (tile.icon) add(Row.FolderIcon)
     if (tile.newCollection && tile.collections == null) add(Row.NewCollection)
-    if (tile.openWith != null) add(Row.OpenWith)
+    if (tile.openWith != null && tile.showOnHome == null) add(Row.OpenWith)
     if (tile.gameFan != null) add(Row.GameFan)
     // A game never played says nothing with "0m", so the row waits for real time or time found to move.
     if (tile.playTime != null && (tile.playTime > 0L || tile.playFound != null)) add(Row.PlayTime)
     if (tile.show) add(Row.ShowHidden)
-    if (tile.showOnHome != null) add(Row.ShowOnHome)
+    if (tile.showOnHome != null) {
+        add(Row.ShowOnHome)
+        if (tile.openWith != null) add(Row.OpenWith)
+    }
     // After Show on Home, so Find's Select keeps showing where a game lives.
     if (tile.about) add(Row.About)
     if (tile.folderOnHome != null) add(Row.FolderOnHome)
@@ -1712,6 +1718,7 @@ fun menuVerb(row: Row, model: PickerModel): String = when (val control = rowCont
     is RowControl.Toggle -> if (control.on) Copy.hintTurnOff else Copy.hintTurnOn
     is RowControl.Check -> if (control.on) Copy.hintTakeOut else Copy.hintAdd
     RowControl.Opens -> Copy.hintOpen
+    is RowControl.Value -> if (control.opens) Copy.hintOpen else Copy.hintChoose
     else -> when (row) {
         Row.PlayActivity, Row.Home, Row.AllLibrary, Row.Apps, Row.Settings, is Row.QuickTile -> Copy.hintOpen
         else -> Copy.hintChoose
@@ -1778,6 +1785,11 @@ private fun livePanelRows(panel: SidePanel, model: PickerModel): List<Row> = whe
         if (model.tileActions?.undo == true) listOf(Row.Undo) else emptyList()
     } else actionRows(model.tileActions)
     PanelLevel.Collections -> collectionRows(model.tileActions)
+    PanelLevel.OpenWith -> model.tileActions?.let { tile ->
+        val choice = tile.openWith ?: return@let emptyList()
+        listOf(Row.LaunchChoice(null, PlayerChoiceCopy.default, choice.inherited?.label)) +
+            choice.options.map { Row.LaunchChoice(it, it.label) } + tile.installedAppChoices
+    }.orEmpty()
     PanelLevel.RommConnection -> panel.connection?.let {
         listOf(Row.EditRomm(it.pluginId), Row.SignOut(it.pluginId, it.label))
     }.orEmpty()
@@ -1857,6 +1869,7 @@ fun rowText(row: Row, model: PickerModel): RowText = when (row) {
         ?: model.savesOnlyHere.takeIf { it > 0 }?.let(SaveSetupCopy::onlyOnThisDevice))
     Row.ScreenLayout -> RowText(ScreenCopy.layout, layoutLabel(model.layout))
     Row.PlayOn -> RowText(ScreenCopy.playOn, screenLabel(model.playOn))
+    is Row.LaunchChoice -> RowText(row.label, row.detail)
     Row.OpenWith -> RowText(PlayerChoiceCopy.openWith, model.tileActions?.openWith?.value())
     Row.Systems -> RowText(PlayerChoiceCopy.systems)
     is Row.SystemPlayer -> model.systemPlayers.firstOrNull { it.platformId == row.platformId }.let {
@@ -2634,7 +2647,7 @@ fun reduce(
         if (repeatCount > 0 && (meaning == Meaning.ActivateBottom || meaning == Meaning.Dismiss)) return coerced to null
         // A held A flips a switch once. The menu stays open under it, so each repeat would flip it back.
         if (repeatCount > 0 && meaning == Meaning.Activate &&
-            panelRows(panel, coerced).getOrNull(panel.index) == Row.OpenWith) return coerced to null
+            (panel.level == PanelLevel.OpenWith || panelRows(panel, coerced).getOrNull(panel.index) == Row.OpenWith)) return coerced to null
         // Split and Link flip the sliders once, as a switch does.
         if (repeatCount > 0 && meaning == Meaning.Activate &&
             panelRows(panel, coerced).getOrNull(panel.index).let { it == Row.Brightness || it == Row.BottomBrightness }) return coerced to null
@@ -3116,7 +3129,7 @@ private fun applyPanel(
  * The Settings page draws them as ‹ value ›.
  */
 internal val choiceRows: Set<Row> = setOf(
-    Row.Theme, Row.IconTheme, Row.Background, Row.MotionSpeed, Row.MusicTrack, Row.ScreenLayout, Row.PlayOn, Row.SortFolder, Row.OpenWith,
+    Row.Theme, Row.IconTheme, Row.Background, Row.MotionSpeed, Row.MusicTrack, Row.ScreenLayout, Row.PlayOn, Row.SortFolder,
     Row.Fan, Row.FanNow, Row.StickLights, Row.GameFan,
 )
 
@@ -3159,9 +3172,6 @@ private fun deviceStep(model: PickerModel, row: Row, direction: Int): Pair<Picke
 
 /** The shell persists choices; effects always carry the menu's game, never the grid focus. */
 private fun playerChoiceStep(model: PickerModel, row: Row, direction: Int): Effect? = when (row) {
-    Row.OpenWith -> model.tileActions?.let { tile -> tile.game?.let { id ->
-        tile.openWith?.let { Effect.SetGamePlayerChoice(id, it.step(direction)) }
-    } }
     is Row.SystemPlayer -> model.systemPlayers.firstOrNull { it.platformId == row.platformId }?.let {
         Effect.SetSystemPlayerChoice(row.platformId, it.choice.step(direction))
     }
@@ -3359,6 +3369,11 @@ private fun backPanel(model: PickerModel, panel: SidePanel): Pair<PickerModel, E
             val row = panelRows(parent, model).indexOf(Row.AddToCollection).coerceAtLeast(0)
             model.copy(panel = parent.copy(index = row)) to null
         }
+        PanelLevel.OpenWith -> {
+            val parent = panel.copy(level = PanelLevel.Actions)
+            val row = panelRows(parent, model).indexOf(Row.OpenWith).coerceAtLeast(0)
+            model.copy(panel = parent.copy(index = row)) to null
+        }
         PanelLevel.Root, PanelLevel.Actions -> model.copy(panel = null, focus = panel.grid) to null
     }
 }
@@ -3377,7 +3392,19 @@ private fun activateRow(
         // Left and right step the pack. A opens every pack, Add a theme, and what was found in each.
         Row.Theme -> model.copy(panel = panel) to Effect.OpenThemes
         // A choice row too, whose value is the board's: the shell steps it.
-        Row.OpenWith, is Row.SystemPlayer -> model.copy(panel = panel) to playerChoiceStep(model, row, 1)
+        Row.OpenWith -> {
+            val picker = panel.copy(level = PanelLevel.OpenWith, index = 0)
+            val selected = model.tileActions?.openWith?.selected
+            val index = panelRows(picker, model).indexOfFirst {
+                it is Row.LaunchChoice && it.choice?.let { choice -> selected?.samePlayer(choice) } == true
+            }.coerceAtLeast(0)
+            model.copy(panel = picker.copy(index = index)) to null
+        }
+        is Row.LaunchChoice -> {
+            val (next, _) = backPanel(model, panel)
+            next to model.tileActions?.game?.let { Effect.SetGamePlayerChoice(it, row.choice) }
+        }
+        is Row.SystemPlayer -> model.copy(panel = panel) to playerChoiceStep(model, row, 1)
         // The device's choices step forward on A; its slider moves only with left and right.
         Row.Fan, Row.FanNow, Row.StickLights, Row.GameFan ->
             // Lights without a colour: A goes where the colour is set, as the caption says.

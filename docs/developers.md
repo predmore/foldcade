@@ -15,3 +15,10 @@
 - [Save protection design](save-protection-design.md) and [save safety audit](save-safety-audit.md)
 - [Storage hub design](storage-hub-design.md)
 - [Local media and game details](local-media.md)
+
+## Open with
+
+A game’s Open with menu can save an installed Android app as its launcher. This
+choice stays on the device and creates no catalog or update entry. A future
+extension could let players supply their own catalog URL or plugin APK. None
+would be bundled or recommended by Foldcade.

@@ -380,6 +380,7 @@ class ShellController(
     }
 
     private var installed: List<LaunchableApp> = emptyList()
+    private var installedAppChoices: List<app.foldcade.language.Row.LaunchChoice> = emptyList()
     /**
      * The emulators on the device, so the hero can tell which one a game opens in without
      * asking Android while it draws. State, so a hero already drawn follows an install.
@@ -836,7 +837,13 @@ class ShellController(
      * folded into that tile. Read per game on every refresh, so only the tile's own copies are
      * looked at, never the whole same-games catalog.
      */
-    internal fun gamePlayerChoice(gameId: String): PlayerChoice? {
+    internal fun gamePlayerChoice(gameId: String): PlayerChoice? =
+        savedLaunchChoice(gameId)?.takeIf { it.installedAppPackage() == null }
+
+    internal fun gameAppChoice(gameId: String): PlayerChoice? =
+        savedLaunchChoice(gameId)?.takeIf { it.installedAppPackage() != null }
+
+    private fun savedLaunchChoice(gameId: String): PlayerChoice? {
         val tile = tileOf(gameId)
         store.gamePlayerChoice(tile)?.let { return it }
         return (home.copies(tile).map { homeGameId(it.backendId, it.remoteKey) } + gameId)
@@ -904,12 +911,19 @@ class ShellController(
     /** The label uses the same ROM copy and running player as the launch from this grid. */
     internal fun effectiveGamePlayerLabel(game: ShelfGame, pressed: Game? = null): String? {
         val id = if (pressed != null) homeGameId(pressed.backendId, pressed.remoteKey) else game.id
+        installedGameApp(id)?.let { return it.label }
         val record = pressed ?: gameOnShelf(id) ?: launchRoute(tileOf(id))?.play ?: return null
         val player = effectivePlayerResolution(tileOf(id), record.platformId, game = record).player
         return playerChoiceLabel(player?.takeIf { it.packageNames.any(installedPlayers::contains) })
     }
 
+    internal fun installedGameApp(id: String): LaunchableApp? {
+        val packageName = gameAppChoice(id)?.installedAppPackage() ?: return null
+        return installed.firstOrNull { it.packageName == packageName }
+    }
+
     private fun alternateRecompLabel(game: ShelfGame, pressed: Game?, playerLabel: String?): String? {
+        if (installedGameApp(game.id) != null) return null
         val record = pressed ?: gameOnShelf(game.id) ?: launchRoute(tileOf(game.id))?.play ?: return null
         val ports = plugins.playersClaiming(record) {
             it is RecompPlayer && it.entry.packageId in installedPlayers
@@ -959,18 +973,32 @@ class ShellController(
     private fun openWith(gameId: String, platformId: String, pressed: Game? = null): PlayerChoiceRow? {
         val game = pressed ?: gameOnShelf(gameId) ?: launchRoute(tileOf(gameId))?.play
         val platform = game?.platformId ?: platformId
-        val selected = gamePlayerChoice(gameId)
-        val usable = selected == null || playerResolution(gameId, platform, game = game).source == PlayerChoiceSource.Game
+        val selected = savedLaunchChoice(gameId)
+        val appPackage = selected?.installedAppPackage()
+        val usable = when {
+            appPackage != null -> installed.any { it.packageName == appPackage }
+            selected == null -> true
+            else -> playerResolution(gameId, platform, game = game).source == PlayerChoiceSource.Game
+        }
         val options = playerOptionsForGame(gameId, platform, game)
         return PlayerChoiceRow(
             options = options,
-            selected = selected,
+            selected = installedGameApp(gameId)?.let { selected?.copy(label = it.label) } ?: selected,
             selectedUsable = usable,
             inherited = playerResolution(gameId, platform, game = game, gameChoice = null).player
                 ?.takeIf { it.packageNames.any(installedPlayers::contains) }?.asPlayerChoice(),
             selectedIncompatible = selected?.let { !usable && gameChoiceIncompatible(it, platform) } == true,
             showSingleChoice = options.singleOrNull()?.let { plugins.player(it.playerId) is RecompPlayer } == true,
-        ).takeIf { it.visible }
+        ).takeIf { it.visible || installedAppChoices.isNotEmpty() }
+    }
+
+    private fun appsForOpenWith(choice: PlayerChoiceRow?): List<app.foldcade.language.Row.LaunchChoice> {
+        val playerPackages = choice?.options.orEmpty().mapNotNull { option ->
+            plugins.player(option.playerId)?.packageNames?.firstOrNull(installedPlayers::contains)
+        }.toSet()
+        return installedAppChoices.filter {
+            it.choice?.playerId == choice?.selected?.playerId || it.choice?.installedAppPackage() !in playerPackages
+        }
     }
 
     /** An installed hash claimant may be unavailable when a different copy is pressed. */
@@ -2926,6 +2954,7 @@ class ShellController(
         installedPlayers: Set<String> = apps.mapTo(HashSet()) { it.packageName },
     ) {
         installed = apps.distinctBy { it.packageName }
+        installedAppChoices = appLaunchChoices(installed, VerifiedAppCatalog.packageIds)
         this.installedPlayers = installedPlayers
         onPlayerAvailabilityChanged()
         installedAppsSettled = true
@@ -4754,11 +4783,13 @@ class ShellController(
             (launchRoute(targetGame.id) != null || partnerSaves(targetGame.id))) (withArt ?: TileActions()).copy(saves = true, game = tile?.game ?: targetGame.id) else withArt
         // Only a game opens with an emulator. A platform folder has a system too, but no game to open.
         val choiceGame = (tile?.game ?: targetGame?.id)?.takeIf { id ->
-            tile?.bulk == null && home.selection == null && targetGame?.platformId != null &&
+            tile?.bulk == null && home.selection == null && targetGame != null &&
                 home.item(id)?.let { item -> app.foldcade.language.listedInLibrary(item) } == true
         }
-        val withChoice = if (choiceGame != null && targetGame?.platformId != null) {
-            (withSaves ?: TileActions()).copy(game = choiceGame, openWith = openWith(choiceGame, targetGame.platformId))
+        val withChoice = if (choiceGame != null && targetGame != null) {
+            val choice = openWith(choiceGame, targetGame.platformId.orEmpty())
+            (withSaves ?: TileActions()).copy(game = choiceGame, openWith = choice,
+                installedAppChoices = appsForOpenWith(choice))
         } else withSaves
         // A game's own play, and where more of it can come from, once anything has been played.
         val playGame = (tile?.game ?: targetGame?.id)?.takeIf {
@@ -5008,8 +5039,9 @@ class ShellController(
             val game = if (ready.panel != null) librarySavesMenuGame ?: libraryEntry(ready)?.game else libraryEntry(ready)?.game
             val id = game?.let { homeGameId(it.backendId, it.remoteKey) }
             val canChoose = game != null && id != null && launchRoute(tileOf(id), game) != null
+            val choice = if (game != null && id != null) openWith(tileOf(id), game.platformId, pressed = game) else null
             ready.copy(tileActions = if (game != null && id != null) TileActions(saves = canChoose, game = id,
-                openWith = openWith(tileOf(id), game.platformId, pressed = game), gameFan = gameFanSetting(tileOf(id), ready.device)) else null,
+                openWith = choice, installedAppChoices = appsForOpenWith(choice), gameFan = gameFanSetting(tileOf(id), ready.device)) else null,
                 playerSaves = playerSaveSettings(), systemPlayers = settingsPlayerChoices(ready))
         } else {
             withShelf(ready.copy(libraryGrid = false))

@@ -26,6 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import app.foldcade.language.PanelLevel
+import app.foldcade.language.PlayerChoiceCopy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
@@ -303,36 +305,41 @@ internal fun TileMenuLayer(
                     layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(dx, dy) }
                 },
             ) {
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(TileMenuSize.padDp.dp)
-                        .onSizeChanged { viewport = it.height }
-                        .menuFade(scroll)
-                        .verticalScroll(scroll)
-                        .padding(reach),
-                ) {
-                    // The tile says what the menu acts on. Only what it cannot show heads the card: how many
-                    // are selected, or what a gap a restore left is waiting for.
-                    val heading = model.tileActions?.bulk?.let { SelectionCopy.count(it.size) } ?: app.shell.restoredGapTitle()
+                Column(Modifier.fillMaxSize().padding(TileMenuSize.padDp.dp)) {
+                    val heading = if (shownPanel.level == PanelLevel.OpenWith) {
+                        PlayerChoiceCopy.openWith
+                    } else model.tileActions?.bulk?.let { SelectionCopy.count(it.size) } ?: app.shell.restoredGapTitle()
                     var headingHeight by remember { mutableStateOf(Dp.Hairline) }
-                    Column(Modifier.fillMaxWidth().onSizeChanged { rowsHeight = with(density) { it.height.toDp() } }) {
-                        if (heading != null) {
-                            TileMenuHeading(heading, Modifier.onSizeChanged { headingHeight = with(density) { it.height.toDp() } }.graphicsLayer { alpha = rowsIn() })
+                    if (heading != null) {
+                        Box(Modifier.fillMaxWidth()
+                            .onSizeChanged { headingHeight = with(density) { it.height.toDp() } }
+                            .padding(start = reach, end = reach, top = reach)
+                            .graphicsLayer { alpha = rowsIn() },
+                        ) {
+                            TileMenuHeading(heading, Modifier)
                         }
+                    }
+                    val fixedHeading = if (heading != null) headingHeight else Dp.Hairline
+                    Column(
+                        Modifier.fillMaxSize()
+                            .onSizeChanged { viewport = it.height }
+                            .menuFade(scroll, fade = if (shownPanel.level == PanelLevel.OpenWith) 22.dp else 12.dp)
+                            .verticalScroll(scroll)
+                            .padding(reach),
+                    ) {
                         SlideSwap(
                             target = shownPanel,
                             scale = scale,
                             distance = 40.dp,
                             vertical = false,
                             direction = { from, to -> to.level.depth.compareTo(from.level.depth) },
-                            front = Modifier.fillMaxWidth(),
+                            front = Modifier.fillMaxWidth().onSizeChanged {
+                                rowsHeight = with(density) { it.height.toDp() } + fixedHeading
+                            },
                             key = { it.level },
                         ) { panel ->
-                            // Rows on their way out take no taps: their indices belong to the old level.
                             val arriving = panel.level == shownPanel.level
-                            val rowsRoom = room - frame - if (heading != null) headingHeight else Dp.Hairline
-                            CompositionLocalProvider(LocalIslandScroll provides IslandScroll(rowsRoom, scroll, viewport)) {
+                            CompositionLocalProvider(LocalIslandScroll provides IslandScroll(room - frame - fixedHeading, scroll, viewport)) {
                                 menuRows(panel, rowsIn, interactive && arriving)
                             }
                         }

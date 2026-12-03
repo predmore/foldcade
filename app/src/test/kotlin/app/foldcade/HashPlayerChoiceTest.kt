@@ -100,7 +100,11 @@ class HashPlayerChoiceTest {
         val row = panelRows(panel, shell.model).indexOf(Row.OpenWith)
         assertTrue(row >= 0)
         walkPanelTo(shell, row, panel.screen)
-        shell.onMeaning(Meaning.MoveLeft, panel.screen)
+        shell.onMeaning(Meaning.Activate, panel.screen)
+        val picker = shell.model.panel!!
+        val claimantRow = panelRows(picker, shell.model).indexOfFirst { it is Row.LaunchChoice && it.choice == choice }
+        walkPanelTo(shell, claimantRow, picker.screen)
+        shell.onMeaning(Meaning.Activate, picker.screen)
         assertEquals(choice, SessionStore(prefs).gamePlayerChoice(id))
 
         val restarted = shell(SessionStore(prefs))
@@ -126,7 +130,7 @@ class HashPlayerChoiceTest {
         shell.setInstalledApps(emptyList(), host.playerPackageNames(), claimant.packageNames.toSet())
         shell.showPlatforms(library.id, emptyList())
         shell.showGames(listOf(cell(matching)))
-        assertNull(shell.model.tileActions?.openWith)
+        assertNull(shell.model.tileActions?.openWith?.selected)
         assertSame(claimant, shell.effectivePlayerResolution(id, matching.platformId, game = matching).player)
         assertEquals(choice.label, shell.effectiveGamePlayerLabel(shell.focusedGame()!!, pressed = matching))
         assertNull(shell.effectiveGamePlayerLabel(shell.focusedGame()!!, pressed = different))
@@ -142,7 +146,7 @@ class HashPlayerChoiceTest {
         assertEquals("RetroArch", shell.playerOptionsForGame(homeGameId(library.id, different.remoteKey),
             different.platformId, different).single().label)
         assertTrue(shell.effectiveGamePlayerLabel(shell.focusedGame()!!, pressed = different).orEmpty().endsWith("(RetroArch)"))
-        assertNull(shell.model.tileActions?.openWith)
+        assertNull(shell.model.tileActions?.openWith?.selected)
     }
 
     @Test fun labelTracksThePressedCopyAndThenTheRunningPlayer() {

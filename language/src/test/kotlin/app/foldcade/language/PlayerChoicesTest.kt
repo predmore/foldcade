@@ -76,15 +76,16 @@ class PlayerChoicesTest {
         val rows = actionRows(tile)
         assertEquals(listOf(Row.ChooseArt, Row.Saves, Row.OpenWith, Row.PlayTime), rows)
         val shown = model.copy(tileActions = tile)
-        assertEquals(RowControl.Choice("Default · Pizza Boy GBA", short = "Default"), rowControl(Row.OpenWith, shown))
-        val panel = SidePanel(Side.Left, HostScreen.Top, PanelLevel.Actions, rows.indexOf(Row.OpenWith), GridFocus(cellIndex = 2))
+        assertEquals(RowControl.Value(choice.value(), opens = true), rowControl(Row.OpenWith, shown))
+        val panel = SidePanel(Side.Tile, HostScreen.Top, PanelLevel.Actions, rows.indexOf(Row.OpenWith), GridFocus(cellIndex = 2))
         val menu = shown.copy(panel = panel)
-        assertEquals(Effect.SetGamePlayerChoice("menu-target", first), reduce(menu, Meaning.Activate).second)
-        assertEquals(Effect.SetGamePlayerChoice("menu-target", second), reduce(menu, Meaning.MoveLeft).second)
-        assertEquals(Effect.SetGamePlayerChoice("menu-target", first), reduce(menu, Meaning.MoveRight).second)
-        assertNull(reduce(menu, Meaning.Activate, repeatCount = 1).second)
-        val kept = menu.copy(tileActions = tile.copy(kept = true), focus = GridFocus(cellIndex = 0))
-        assertEquals(Effect.SetGamePlayerChoice("menu-target", first), reduce(kept, Meaning.Activate).second)
+        val picker = reduce(menu, Meaning.Activate).first
+        assertEquals(PanelLevel.OpenWith, picker.panel!!.level)
+        assertEquals(panel, reduce(picker, Meaning.Back).first.panel)
+        assertNull(reduce(picker, Meaning.Activate, repeatCount = 1).second)
+        val next = reduce(picker, Meaning.MoveDown).first
+        assertEquals(Effect.SetGamePlayerChoice("menu-target", first), reduce(next, Meaning.Activate).second)
+        assertEquals(Effect.SetGamePlayerChoice("menu-target", null), reduce(picker, Meaning.Activate).second)
     }
 
     @Test fun systemsOpensAsARowAndHeldADoesNotChangeItsFirstSystem() {
@@ -120,7 +121,7 @@ class PlayerChoicesTest {
         assertEquals(RowControl.Choice("My Boy! · not installed", attention = true), rowControl(Row.SystemPlayer("gba"), next))
         assertEquals(RowControl.Choice("Auto · Pizza Boy GBA", short = "Pizza Boy GBA"), rowControl(Row.SystemPlayer("a"), next))
         val missingGame = model.copy(tileActions = TileActions(game = "g", openWith = choice.copy(selected = gone, selectedUsable = false)))
-        assertEquals(RowControl.Choice("My Boy! · not installed", attention = true), rowControl(Row.OpenWith, missingGame))
+        assertEquals(RowControl.Value(gone.label + PlayerChoiceCopy.notInstalledEnd, attention = true, opens = true), rowControl(Row.OpenWith, missingGame))
         assertEquals("RetroArch’s mGBA core isn’t installed.", PlayerChoiceCopy.unavailable(second))
     }
 }
