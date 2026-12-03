@@ -60,7 +60,7 @@ object PlayerChoiceCopy {
     const val otherEmulators = "Other emulators"
     const val otherApps = "Other apps"
     const val unverified = "Unverified"
-    const val directLaunch = "Opens directly with its own saves"
+    const val otherEmulatorsCaption = "Opens the emulator only. Games started there don’t use Foldcade save sync."
     const val sectionHint = "Jump sections"
     fun syncWarning(app: String) = "Saves for this game won’t sync while it opens in $app."
     const val noCompatiblePlayer = "No compatible player"

@@ -78,6 +78,7 @@ import kotlinx.coroutines.withContext
 internal class TileAnchor {
     private var coordinates: LayoutCoordinates? = null
     private var owner: Any? = null
+    private var focusedScale = 1f
 
     /** Its corners' radius, in px, so the card starts with the tile's own shape. */
     var cornerPx = 0f
@@ -103,14 +104,22 @@ internal class TileAnchor {
         val tile = coordinates?.takeIf { it.isAttached } ?: return null
         val root = generateSequence(tile) { it.parentLayoutCoordinates }.last()
         val bounds = root.localBoundingBoxOf(tile, clipBounds = false)
-        return bounds.translate(-appliedSlidePx, 0f).takeIf { it.width > 0f && it.height > 0f }
+        if (bounds.width <= 0f || bounds.height <= 0f) return null
+        // The tile can still be growing into focus on the first open. Use its final footprint
+        // around the measured center so the opening frame does not choose the card's X position.
+        val center = bounds.center
+        val halfWidth = tile.size.width * focusedScale / 2f
+        val halfHeight = tile.size.height * focusedScale / 2f
+        return Rect(center.x - appliedSlidePx - halfWidth, center.y - halfHeight,
+            center.x - appliedSlidePx + halfWidth, center.y + halfHeight)
     }
 
-    fun place(owner: Any, coordinates: LayoutCoordinates, cornerPx: Float) {
+    fun place(owner: Any, coordinates: LayoutCoordinates, cornerPx: Float, focusedScale: Float) {
         val fresh = this.owner !== owner
         this.owner = owner
         this.coordinates = coordinates
         this.cornerPx = cornerPx
+        this.focusedScale = focusedScale
         if (fresh) revision++
     }
 
@@ -127,11 +136,11 @@ internal val LocalTileAnchor = staticCompositionLocalOf<TileAnchor?> { null }
 
 /** The focused tile, placing itself in this window's [TileAnchor]. */
 @Composable
-internal fun Modifier.tileAnchor(cornerPx: Float): Modifier {
+internal fun Modifier.tileAnchor(cornerPx: Float, focusedScale: Float = 1f): Modifier {
     val anchor = LocalTileAnchor.current ?: return this
     val owner = remember { Any() }
     DisposableEffect(anchor, owner) { onDispose { anchor.clear(owner) } }
-    return onPlaced { anchor.place(owner, it, cornerPx) }
+    return onPlaced { anchor.place(owner, it, cornerPx, focusedScale) }
 }
 
 /** True while Y's menu is open on [screen]: the grid there keeps its ring on the tile and dims around it. */

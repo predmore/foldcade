@@ -2983,7 +2983,7 @@ class ShellController(
     ) {
         installed = apps.distinctBy { it.packageName }
         installedAppChoices = appLaunchChoices(installed, VerifiedAppCatalog.packageIds,
-            players + EMULATOR_APPS + VerifiedAppCatalog.emulatorPackageIds)
+            VerifiedAppCatalog.emulatorPackageIds)
         this.installedPlayers = installedPlayers
         onPlayerAvailabilityChanged()
         installedAppsSettled = true

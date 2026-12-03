@@ -20,14 +20,14 @@ internal fun PlayerChoice.installedAppPackage(): String? =
 internal fun appLaunchChoices(
     apps: List<LaunchableApp>,
     catalogPackages: Set<String>,
-    emulatorPackages: Set<String>,
+    catalogEmulatorPackages: Set<String>,
 ): List<Row.LaunchChoice> =
     apps.sortedWith(compareBy<LaunchableApp> { it.label.lowercase() }.thenBy { it.packageName }).map { app ->
         val choice = PlayerChoice(INSTALLED_APP_CHOICE + app.packageName, label = app.label)
         Row.LaunchChoice(
             choice, app.label,
-            if (app.packageName in catalogPackages) PlayerChoiceCopy.directLaunch else PlayerChoiceCopy.unverified,
-            otherEmulator = app.packageName in emulatorPackages && app.packageName !in VerifiedAppCatalog.recompPackageIds,
+            PlayerChoiceCopy.unverified.takeIf { app.packageName !in catalogPackages },
+            otherEmulator = app.packageName in catalogEmulatorPackages,
         )
     }
 

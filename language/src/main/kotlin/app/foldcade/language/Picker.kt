@@ -1137,7 +1137,7 @@ sealed interface Row {
     data object Tidy : Row
 
     data object OpenWith : Row
-    data class LaunchSection(val label: String) : Row
+    data class LaunchSection(val label: String, val caption: String? = null) : Row
     data class LaunchChoice(
         val choice: PlayerChoice?,
         val label: String,
@@ -1808,7 +1808,7 @@ private fun livePanelRows(panel: SidePanel, model: PickerModel): List<Row> = whe
             }
             val (emulators, apps) = tile.installedAppChoices.partition { it.otherEmulator }
             if (emulators.isNotEmpty()) {
-                add(Row.LaunchSection(PlayerChoiceCopy.otherEmulators))
+                add(Row.LaunchSection(PlayerChoiceCopy.otherEmulators, PlayerChoiceCopy.otherEmulatorsCaption))
                 addAll(emulators)
             }
             if (apps.isNotEmpty()) {
@@ -1896,7 +1896,7 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
         ?: model.savesOnlyHere.takeIf { it > 0 }?.let(SaveSetupCopy::onlyOnThisDevice))
     Row.ScreenLayout -> RowText(ScreenCopy.layout, layoutLabel(model.layout))
     Row.PlayOn -> RowText(ScreenCopy.playOn, screenLabel(model.playOn))
-    is Row.LaunchSection -> RowText(row.label)
+    is Row.LaunchSection -> RowText(row.label, row.caption)
     is Row.LaunchChoice -> RowText(row.label, row.detail)
     Row.OpenWith -> RowText(PlayerChoiceCopy.openWith, model.tileActions?.openWith?.value())
     Row.Systems -> RowText(PlayerChoiceCopy.systems)

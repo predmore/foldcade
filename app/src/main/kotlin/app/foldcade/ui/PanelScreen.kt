@@ -3253,17 +3253,14 @@ internal fun PanelRows(
                 .then(if (island == null) Modifier.keepInView(focused) else Modifier)
                 .then(if (row is Row.LaunchChoice || row is Row.LaunchSection) Modifier else Modifier.cascade(index + 1, progress))
             val parts = rowText(row, model)
-            val caption = parts.value.takeIf {
-                row == Row.OpenWith || (row is Row.LaunchChoice && it == PlayerChoiceCopy.directLaunch)
-            }
+            val caption = parts.value.takeIf { row == Row.OpenWith }
             val notice = (row as? Row.Notice)?.let { item -> model.notices.firstOrNull { it.id == item.id } }
             when {
-                row is Row.LaunchSection -> BasicText(
-                    parts.label,
-                    modifier = place.padding(start = 14.dp, top = 8.dp, bottom = 2.dp),
-                    style = rowStyle.copy(color = theme.muted, fontSize = theme.style.type.hint,
-                        fontWeight = theme.style.type.strongWeight),
-                )
+                row is Row.LaunchSection -> Column(place.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 2.dp)) {
+                    val style = rowStyle.copy(color = theme.muted, fontSize = theme.style.type.hint)
+                    BasicText(parts.label, style = style.copy(fontWeight = theme.style.type.strongWeight))
+                    parts.value?.let { BasicText(it, style = style) }
+                }
                 row is Row.PlayActivity -> PlayStrip(
                     app = app,
                     focused = focused,
@@ -3316,7 +3313,7 @@ internal fun PanelRows(
                         ?.let { app.shell.homeFolder(it.folderId) }?.let { placeSymbol(it) },
                     iconSlot = iconSlot,
                     focused = focused,
-                    control = if (row == Row.OpenWith) RowControl.Opens else rowControl(row, model, parts.value.takeIf { caption == null }),
+                    control = if (row == Row.OpenWith) RowControl.Opens else rowControl(row, model, parts.value),
                     caption = caption,
                     compactValue = row is Row.LaunchChoice,
                     chord = keys[index],
@@ -4279,7 +4276,7 @@ private fun StripColumn(
                 settledAt = if (face?.folder == true) shell.settledAt(face.id) else 0L,
                 // The focused tile is where a launch grows its art from, and Y's menu its card.
                 bloom = if (focused) {
-                    Modifier.bloomSource(app, screen, BloomFrom.Tile, radiusPx * motion.scaleFocus).tileAnchor(radiusPx * motion.scaleFocus)
+                    Modifier.bloomSource(app, screen, BloomFrom.Tile, radiusPx * motion.scaleFocus).tileAnchor(radiusPx * motion.scaleFocus, motion.scaleFocus)
                 } else Modifier,
                 onClick = { tap() },
                 onDrag = if (editing) {
@@ -4713,7 +4710,7 @@ private fun FoundTile(app: FoldcadeApp, screen: HostScreen, entry: FindEntry, fo
         // The focused result is where a launch from Find grows its art from.
         bloom = if (focused) {
             Modifier.bloomSource(app, screen, BloomFrom.Tile, cornerPx * foldTheme().motion.scaleFocus, find = true)
-                .tileAnchor(cornerPx * foldTheme().motion.scaleFocus)
+                .tileAnchor(cornerPx * foldTheme().motion.scaleFocus, foldTheme().motion.scaleFocus)
         } else Modifier,
         title = entry.title,
         shortTitle = appShortName(game?.androidPackage),

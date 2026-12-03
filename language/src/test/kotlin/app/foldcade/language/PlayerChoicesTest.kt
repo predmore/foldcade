@@ -125,14 +125,14 @@ class PlayerChoicesTest {
     @Test fun otherEmulatorsComeBeforeUtilitiesAndHaveTheirOwnJump() {
         val utility = Row.LaunchChoice(PlayerChoice("installed-app:settings", label = "Settings"), "Settings")
         val emulator = Row.LaunchChoice(PlayerChoice("installed-app:other-player", label = "Another player"),
-            "Another player", PlayerChoiceCopy.directLaunch, otherEmulator = true)
+            "Another player", otherEmulator = true)
         val tile = TileActions(game = "game", openWith = choice.copy(options = emptyList()),
             installedAppChoices = listOf(utility, emulator))
         val panel = SidePanel(Side.Tile, HostScreen.Top, PanelLevel.OpenWith, 0, GridFocus())
         val picker = model.copy(tileActions = tile, panel = panel)
         assertEquals(listOf(
             Row.LaunchChoice(null, "Default", first.label),
-            Row.LaunchSection("Other emulators"), emulator,
+            Row.LaunchSection("Other emulators", PlayerChoiceCopy.otherEmulatorsCaption), emulator,
             Row.LaunchSection("Other apps"), utility,
         ), panelRows(panel, picker))
         val firstJump = reduce(picker, Meaning.LetterForward).first
