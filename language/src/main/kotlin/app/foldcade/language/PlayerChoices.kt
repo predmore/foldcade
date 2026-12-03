@@ -13,9 +13,11 @@ data class PlayerChoiceRow(
     val system: Boolean = false,
     val selectedUsable: Boolean = selected == null || options.any { it.samePlayer(selected) },
     val selectedIncompatible: Boolean = false,
+    /** A hash-specific player can be pinned even when it is the only installed option. */
+    val showSingleChoice: Boolean = false,
 ) {
     val visible: Boolean get() = selected != null || options.size >= 2 ||
-        (!system && options.singleOrNull()?.let { it.playerId != inherited?.playerId ||
+        (showSingleChoice && options.size == 1) || (!system && options.singleOrNull()?.let { it.playerId != inherited?.playerId ||
             (it.core != null && it.core != inherited.core) } == true)
     val missing: Boolean get() = selected != null && !selectedUsable
     val values: List<PlayerChoice?> get() = listOf(null) + options + listOfNotNull(selected?.takeIf { choice -> options.none { it.samePlayer(choice) } })

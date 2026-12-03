@@ -954,13 +954,15 @@ class ShellController(
         val platform = game?.platformId ?: platformId
         val selected = gamePlayerChoice(gameId)
         val usable = selected == null || playerResolution(gameId, platform, game = game).source == PlayerChoiceSource.Game
+        val options = playerOptionsForGame(gameId, platform, game)
         return PlayerChoiceRow(
-            options = playerOptionsForGame(gameId, platform, game),
+            options = options,
             selected = selected,
             selectedUsable = usable,
             inherited = playerResolution(gameId, platform, game = game, gameChoice = null).player
                 ?.takeIf { it.packageNames.any(installedPlayers::contains) }?.asPlayerChoice(),
             selectedIncompatible = selected?.let { !usable && gameChoiceIncompatible(it, platform) } == true,
+            showSingleChoice = options.singleOrNull()?.let { plugins.player(it.playerId) is RecompPlayer } == true,
         ).takeIf { it.visible }
     }
 
