@@ -1,6 +1,6 @@
 # Android recomps and decomp ports
 
-A recomp is a player bound to a ROM hash. Keep the base game in its original library platform, such as N64. With a supported Android port installed, select the game and use **Y → Open with** to choose the port. **Default** still follows the system’s player setting. Foldcade matches the file digests supplied by RomM or calculated for loose N64 files in local folders. When a game represents the installed port, Foldcade hides its duplicate Android tile. Otherwise the port is available in **Android Games**.
+A recomp is a player bound to a ROM hash. Keep the base game in its original library platform, such as N64. With a supported Android port installed, select the game and use **Y → Open with** to choose the port. **Default** prefers the system’s installed player and can use a matching port if no system player is installed. Foldcade matches the file digests supplied by RomM or calculated for loose N64 files in local folders. When a game represents the installed port, Foldcade hides its duplicate Android tile. Otherwise the port is available in **Android Games**.
 
 Foldcade opens the port's own Android activity on the top screen. The bottom screen keeps ROM setup and save instructions visible during play. When the bottom display is unavailable, Foldcade shows the instructions before opening the port. Banjo: Recompiled always shows its instructions before launch so its own secondary-display presentation can use the bottom screen.
 

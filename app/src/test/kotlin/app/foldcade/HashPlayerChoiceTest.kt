@@ -21,6 +21,7 @@ import app.foldcade.localfolder.LocalFolderBackend
 import app.foldcade.localfolder.LocalFolderEntry
 import app.foldcade.plugins.melonds.MelonDsEntry
 import app.foldcade.plugins.melonds.MelonDsPlayer
+import app.foldcade.plugins.retroarch.RetroArchEntry
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.*
 import org.junit.Test
@@ -121,14 +122,27 @@ class HashPlayerChoiceTest {
         assertEquals(emulator.id, restarted.effectivePlayerResolution(id, matching.platformId, game = matching).player?.id)
     }
 
-    @Test fun aLoneClaimantCanBeChosenWithoutChangingDefault() {
+    @Test fun defaultUsesALoneClaimantOnlyForAMatchingCopy() {
         shell.setInstalledApps(emptyList(), host.playerPackageNames(), claimant.packageNames.toSet())
         shell.showPlatforms(library.id, emptyList())
         shell.showGames(listOf(cell(matching)))
-        assertEquals(listOf(choice), shell.model.tileActions?.openWith?.options)
-        assertNull(shell.effectiveGamePlayerLabel(shell.focusedGame()!!, pressed = matching))
-        shell.setGamePlayerChoice(id, choice)
+        assertNull(shell.model.tileActions?.openWith)
+        assertSame(claimant, shell.effectivePlayerResolution(id, matching.platformId, game = matching).player)
         assertEquals(choice.label, shell.effectiveGamePlayerLabel(shell.focusedGame()!!, pressed = matching))
+        assertNull(shell.effectiveGamePlayerLabel(shell.focusedGame()!!, pressed = different))
+        assertNull(shell.effectiveGamePlayerLabel(shell.focusedGame()!!, pressed = unknown))
+    }
+
+    @Test fun soleRetroArchPlayerWithoutAKnownCoreListDoesNotOfferARedundantChoice() {
+        val retroArch = RetroArchEntry()
+        host.register(retroArch)
+        shell.setInstalledApps(emptyList(), host.playerPackageNames(), retroArch.players.flatMap { it.packageNames }.toSet())
+        shell.showPlatforms(library.id, emptyList())
+        shell.showGames(listOf(cell(different)))
+        assertEquals("RetroArch", shell.playerOptionsForGame(homeGameId(library.id, different.remoteKey),
+            different.platformId, different).single().label)
+        assertTrue(shell.effectiveGamePlayerLabel(shell.focusedGame()!!, pressed = different).orEmpty().endsWith("(RetroArch)"))
+        assertNull(shell.model.tileActions?.openWith)
     }
 
     @Test fun labelTracksThePressedCopyAndThenTheRunningPlayer() {

@@ -66,6 +66,7 @@ import app.foldcade.FindSession
 import app.foldcade.language.FindCopy
 import app.foldcade.language.FindEntry
 import app.foldcade.language.KeyFocus
+import app.foldcade.language.PlayerChoiceCopy
 import app.foldcade.language.PromptKey
 import app.foldcade.language.TypingFaces
 import kotlin.math.floor
@@ -374,14 +375,12 @@ internal fun FindCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    shown.playerLabel?.let { name ->
-                        BasicText(
-                            text = "Opens in $name",
-                            style = factStyle.copy(textAlign = TextAlign.Center),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    BasicText(
+                        text = shown.playerLabel?.let(PlayerChoiceCopy::opensWith).orEmpty(),
+                        style = factStyle.copy(textAlign = TextAlign.Center),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
