@@ -21,6 +21,14 @@ class RecompSettingsTest {
     private val verified = PluginCatalogSetting(PluginCatalogStatus.Current, installed = true, latest = "2.0.0",
         installedVersion = "2.0.0", installedSignerMatches = true)
 
+    @Test fun numberedSingleWordTitlesKeepTheirDigitsInTheirMonograms() {
+        assertEquals("G1", recompMonogram("Game1Demo"))
+        assertEquals("G2", recompMonogram("Game2Demo"))
+        assertEquals("TD", recompMonogram("Two Doors (Android)"))
+        assertEquals("SO", recompMonogram("Solo"))
+        assertEquals("", recompMonogram(" "))
+    }
+
     @Test fun recompsIsACategoryOnlyWhileTheCatalogHasPorts() {
         assertFalse(SettingsCategory.Recomps in settingsCategories(PickerModel(count = 4, rowsPerPage = 1)))
         val installedFirst = model(dark.packageName to verified)

@@ -209,7 +209,7 @@ fun emulatorAppListing(packageName: String, model: PickerModel, style: DateStyle
             catalog.status in setOf(PluginCatalogStatus.Failed, PluginCatalogStatus.NeedsPermission) ->
             PluginListing(name, line, action.value ?: action.label, attention = action.attention, verified = verified)
         catalog.held -> PluginListing(name, line, action.value, verified = verified)
-        action.healthy -> PluginListing(name, line, action.value.takeUnless { verified }, healthy = !verified, verified = verified)
+        action.healthy -> PluginListing(name, line, action.value, healthy = !verified, verified = verified)
         // A release it can take now: the card offers it, as a plugin's catalog card does.
         !catalog.recompInstalled && catalog.recompCanInstall && catalog.status != PluginCatalogStatus.Unchecked ->
             PluginListing(name, line, ApkPluginCopy.install, offer = true)

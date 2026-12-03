@@ -226,6 +226,16 @@ fun recompPageRows(packageName: String, model: PickerModel): List<Row> {
     }
 }
 
+/** Initials for a catalog entry before its launcher icon is available. */
+fun recompMonogram(title: String): String {
+    val words = title.substringBefore('(').split(' ').map { it.filter(Char::isLetterOrDigit) }
+        .filter(String::isNotEmpty)
+    val first = words.firstOrNull() ?: return ""
+    val second = if (words.size > 1) words[1].first() else
+        first.drop(1).firstOrNull(Char::isDigit) ?: first.getOrNull(1)
+    return first.first().uppercase() + second?.uppercase().orEmpty()
+}
+
 /** A port's card on Settings › Recomps, in the same frame as a plugin's. */
 fun recompListing(packageName: String, model: PickerModel, style: DateStyle): PluginListing? {
     val setting = model.recomp(packageName) ?: return null

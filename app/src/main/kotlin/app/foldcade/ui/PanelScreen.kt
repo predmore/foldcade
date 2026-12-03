@@ -1056,6 +1056,7 @@ private fun CommandCenterScreen(
             return@BoxWithConstraints
         }
         val titleMax = maxWidth * 0.5f
+        val companionWidth = maxWidth * 0.4f
         Row(
             Modifier
                 .align(Alignment.Center)
@@ -1085,7 +1086,7 @@ private fun CommandCenterScreen(
             }
             val settingsCompanion = (subject as? CenterSubject.Page)?.settings == true
             Column(
-                modifier = if (settingsCompanion) Modifier.width(titleMax) else Modifier,
+                modifier = if (settingsCompanion) Modifier.width(companionWidth) else Modifier,
                 verticalArrangement = Arrangement.spacedBy(px(8f)),
             ) {
                 BasicText(text = status.time, style = text(theme.onBackground, LocalFoldTheme.current.theme.style.type.clock, theme, display = true), maxLines = 1)
@@ -1137,7 +1138,7 @@ private fun CommandCenterScreen(
                         BasicText(
                             Copy.openAnApp,
                             modifier = Modifier.hostPress(onOpen).padding(vertical = px(12f)),
-                            style = text(theme.focus, theme.style.type.dialogBody, theme)
+                            style = text(theme.onBackground, theme.style.type.dialogBody, theme)
                                 .copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline),
                             maxLines = 1,
                         )
@@ -3783,18 +3784,26 @@ private fun FixedContextHints(
     val glyph = 24.dp * theme.style.metrics.glyphScale
     val line = rememberTextMeasurer().measure("Ag", style, maxLines = 1).size.height
     val height = maxOf(glyph, with(density) { line.toDp() })
+    val gap = px(16f)
+    val actionWidth = glyph + px(8f) + em * 9f
+    val secondaryWidth = glyph + px(8f) + em * 5f
+    val secondary = hints.getOrNull(hints.lastIndex - 2)
+    // Keep the main action and Back centered as a pair. A third hint extends to the left.
+    val offset = if (secondary != null) -(secondaryWidth + gap) / 2 else 0.dp
     Row(
-        modifier.fillMaxWidth().height(height),
-        horizontalArrangement = Arrangement.spacedBy(px(16f), Alignment.CenterHorizontally),
+        modifier.fillMaxWidth().height(height).offset(x = offset),
+        horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(glyph + px(8f) + em * 5f)) {
-            hints.getOrNull(hints.lastIndex - 2)?.let { HintWord(model, it, style) }
+        if (secondary != null) {
+            Box(Modifier.width(secondaryWidth), contentAlignment = Alignment.CenterEnd) {
+                HintWord(model, secondary, style)
+            }
         }
-        Box(Modifier.width(glyph + px(8f) + em * 9f)) {
+        Box(Modifier.width(actionWidth), contentAlignment = Alignment.CenterEnd) {
             hints.getOrNull(hints.lastIndex - 1)?.let { HintWord(model, it, style) }
         }
-        Box(Modifier.width(glyph + px(8f) + em * 3f)) {
+        Box(Modifier.width(actionWidth)) {
             hints.lastOrNull()?.let { HintWord(model, it, style) }
         }
     }

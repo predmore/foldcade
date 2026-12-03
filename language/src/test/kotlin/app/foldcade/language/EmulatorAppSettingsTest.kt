@@ -18,15 +18,18 @@ class EmulatorAppSettingsTest {
     private val verified = PluginCatalogSetting(PluginCatalogStatus.Current, installed = true, latest = "2125.1",
         installedVersion = "2125.1", installedSignerMatches = true)
 
-    @Test fun verifiedEmulatorKeepsItsBadgeAndShowsOnlyActionableReleaseStates() {
+    @Test fun verifiedEmulatorKeepsItsBadgeAndReleaseState() {
         fun listing(catalog: PluginCatalogSetting): PluginListing =
-            emulatorAppListing(azahar.packageName, model(azahar.packageName to catalog))!!
+            pluginListing(page, model(azahar.packageName to catalog))!!
 
-        for (status in listOf(PluginCatalogStatus.Unchecked, PluginCatalogStatus.Current)) {
-            val row = listing(verified.copy(status = status))
-            assertTrue(row.verified)
-            assertNull(row.value)
-        }
+        val verifiedUnchecked = listing(verified.copy(status = PluginCatalogStatus.Unchecked))
+        assertTrue(verifiedUnchecked.verified)
+        assertNull(verifiedUnchecked.value)
+
+        val verifiedCurrent = listing(verified)
+        assertTrue(verifiedCurrent.verified)
+        assertEquals("Up to date", verifiedCurrent.value)
+
         val update = listing(verified.copy(status = PluginCatalogStatus.UpdateAvailable))
         assertTrue(update.verified)
         assertEquals(ApkPluginCopy.updateAvailable, update.value)

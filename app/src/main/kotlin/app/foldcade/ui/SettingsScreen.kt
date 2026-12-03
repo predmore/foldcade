@@ -82,6 +82,7 @@ import app.foldcade.language.Meaning
 import app.foldcade.language.recompCanInstall
 import app.foldcade.language.recompInstalled
 import app.foldcade.language.RecompCopy
+import app.foldcade.language.recompMonogram
 import app.foldcade.language.recompRelease
 import app.foldcade.language.EmulatorAppCopy
 import app.foldcade.language.emulatorApp
@@ -963,11 +964,7 @@ private fun TileArt(art: ShelfArt, lit: Float, off: Boolean) {
                 .background(theme.onBackground.copy(alpha = theme.style.menu.quickTileAlpha * alpha)),
             contentAlignment = Alignment.Center,
         ) {
-            val words = art.title.substringBefore('(').split(' ').map { it.filter(Char::isLetterOrDigit) }
-                .filter(String::isNotEmpty)
-            val initials = (if (words.size == 1) words.first().take(2) else
-                words.take(2).joinToString("") { it.first().toString() }).uppercase()
-            BasicText(initials, style = style(theme.onBackground.copy(alpha = alpha), theme.style.type.menuRow, theme, bold = true), maxLines = 1)
+            BasicText(recompMonogram(art.title), style = style(theme.onBackground.copy(alpha = alpha), theme.style.type.menuRow, theme, bold = true), maxLines = 1)
         }
         is ShelfArt.App -> {
             val themed = appGlyph(art.packageName)
