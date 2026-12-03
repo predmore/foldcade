@@ -999,10 +999,11 @@ class ShellController(
         val offered = tile.copy(openWith = choice, installedAppChoices = apps)
         val route = launchRoute(tileOf(gameId), pressed) ?: return offered
         if (installedGameApp(gameId) != null || route.servers.isEmpty() || store.storageSaveSyncPaused(route)) return offered
-        val player = savePlayer(route) ?: return offered
+        val player = playerResolution(route.tileId, route.play.platformId, game = route.play).player
+            ?.takeIf { it.packageNames.any(installedPlayers::contains) } ?: return offered
         if (!saveSupport.getOrPut(player.id to route.saves) { readGameSaveSupport(route.saves, player) }.supportsSync) return offered
         // An unchecked save or an active repair can still use sync once the check or repair completes.
-        val health = saveHealthOf(gameId, pressed)
+        val health = saveHealthOf(route, player)
         if (health is SaveStatus.NotSyncing || health is SaveStatus.DeviceOnly) return offered
         fun stopsSync(option: PlayerChoice): Boolean {
             val candidate = plugins.player(option.playerId) ?: return false
@@ -1010,9 +1011,9 @@ class ShellController(
                 readGameSaveSupport(route.saves, candidate)
             }.supportsSync
         }
-        val stopsSync = choice.options.filterTo(mutableSetOf<PlayerChoice?>(), ::stopsSync)
-        if (choice.inherited?.let(::stopsSync) == true) stopsSync.add(null)
-        return offered.copy(openWithStopsSaveSync = stopsSync, installedAppsStopSaveSync = true)
+        val choicesWithoutSync = choice.options.filterTo(mutableSetOf<PlayerChoice?>(), ::stopsSync)
+        if (choice.inherited?.let(::stopsSync) == true) choicesWithoutSync.add(null)
+        return offered.copy(openWithStopsSaveSync = choicesWithoutSync, installedAppsStopSaveSync = true)
     }
 
     private fun appsForOpenWith(choice: PlayerChoiceRow?): List<app.foldcade.language.Row.LaunchChoice> {
@@ -1174,7 +1175,6 @@ class ShellController(
     }
 
     internal fun saveHealthOf(id: String, pressed: Game? = null): SaveStatus {
-        saveHealthEpoch // Folder checks, player installs, and catalog changes invalidate this read.
         val homeId = pressed?.let { homeGameId(it.backendId, it.remoteKey) } ?: id
         val route = launchRoute(tileOf(homeId), pressed) ?: return when (home.item(tileOf(homeId))?.kind) {
             HomeKind.AndroidApp, HomeKind.AndroidGame, HomeKind.Emulator -> SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves)
@@ -1183,9 +1183,14 @@ class ShellController(
             HomeKind.DroidDeck -> SaveStatus.Unconfirmed(UnconfirmedWhy.PartnerCloud, keeper = SaveKeeper.Partner("DroidDeck", "Steam Cloud"))
             else -> SaveStatus.Unconfirmed(UnconfirmedWhy.NoPlayer)
         }
+        return saveHealthOf(route, savePlayer(route))
+    }
+
+    private fun saveHealthOf(route: GameRoute, player: Player?): SaveStatus {
+        saveHealthEpoch // Folder checks, player installs, and catalog changes invalidate this read.
         val waiting = route.servers.any { it.remoteKey in unsyncedSaves[it.backendId].orEmpty() }
         // A save still waiting for the server says so even after its emulator is gone.
-        val player = savePlayer(route) ?: return storageSyncHealth(route,
+        if (player == null) return storageSyncHealth(route,
             if (waiting) SaveStatus.Waiting(0) else SaveStatus.Unconfirmed(UnconfirmedWhy.NoPlayer))
         val saves = saveSupport.getOrPut(player.id to route.saves) { readGameSaveSupport(route.saves, player) }
         val reachability = reachableSaves[homeGameId(route.saves.backendId, route.saves.remoteKey) to player.id]

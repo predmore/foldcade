@@ -3,6 +3,7 @@ package app.foldcade
 import app.foldcade.api.plugin.Availability
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.MemoryCredentialStore
+import app.foldcade.api.plugin.Player
 import app.foldcade.host.PluginHost
 import app.foldcade.language.*
 import app.foldcade.localfolder.LocalFolderEntry
@@ -124,7 +125,11 @@ class ShellPlayerChoiceTest {
         assertNull(SessionStore(prefs).gamePlayerChoice(id))
     }
 
-    @Test fun switchingFromASyncingGameToAnInstalledAppRequiresConfirmation() {
+    @Test fun switchingFromASyncingGameToAnInstalledAppRequiresConfirmation() = assertSaveSyncWarning()
+
+    @Test fun warningUsesTheNextLaunchPlayerWhileANonSyncingPlayerIsRunning() = assertSaveSyncWarning(running = true)
+
+    private fun assertSaveSyncWarning(running: Boolean = false) {
         val app = LaunchableApp("com.example.viewer", "ROM Viewer", false)
         val player = host.player(MelonDsPlayer.ID) as MelonDsPlayer
         player.bindSaveFolder("content://example/saves")
@@ -134,6 +139,14 @@ class ShellPlayerChoiceTest {
         shell.showGames(listOf(cell(game), cell(other)))
         // Sync is configured even before the first save check confirms a receipt.
         assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.FolderNotChecked), shell.saveHealthOf(id, game))
+        if (running) {
+            val runningPlayer = object : Player by player {
+                override val id = "launch-only"
+                override fun supportsSaveSync(game: Game) = false
+            }
+            shell.runningPlayer = { tile -> runningPlayer.takeIf { tile == id } }
+            assertSame(runningPlayer, shell.savePlayer(GameRoute(id, game, game)))
+        }
         openWithRow()
         val screen = shell.model.panel!!.screen
         shell.onMeaning(Meaning.Activate, screen)
