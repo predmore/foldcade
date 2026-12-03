@@ -211,19 +211,29 @@ fun recompRows(model: PickerModel): List<Row> = model.recomps
     .map { Row.SettingsTile(SettingsInner.Recomp(it.packageName)) }
 
 /**
- * A port's page: its release first, as a plugin's page leads with its own; then its saves,
- * which every port has; then its update switch while there is a verified copy to update. The
+ * An available port's page: release, setup when needed, saves, then its update switch. The
  * switch comes and goes last, so an install finishing never slides a row under the focus.
  */
 fun recompPageRows(packageName: String, model: PickerModel): List<Row> {
     val setting = model.recomp(packageName) ?: return emptyList()
+    if (setting.unavailableReason != null) return emptyList()
     val catalog = model.recompRelease(packageName)
     return buildList {
-        if (setting.unavailableReason == null) add(Row.RecompRelease(packageName))
-        if (setting.unavailableReason == null && setting.rom.isNotBlank()) add(Row.RecompSetup(packageName))
+        add(Row.RecompRelease(packageName))
+        if (setting.rom.isNotBlank()) add(Row.RecompSetup(packageName))
         add(Row.RecompSaves(packageName))
-        if (setting.unavailableReason == null && catalog.recompInstalled && !catalog.differentKey) add(Row.RecompAutoUpdate(packageName))
+        if (catalog.recompInstalled && !catalog.differentKey) add(Row.RecompAutoUpdate(packageName))
     }
+}
+
+/** Initials for a catalog entry before its launcher icon is available. */
+fun recompMonogram(title: String): String {
+    val words = title.substringBefore('(').split(' ').map { it.filter(Char::isLetterOrDigit) }
+        .filter(String::isNotEmpty)
+    val first = words.firstOrNull() ?: return ""
+    val second = if (words.size > 1) words[1].first() else
+        first.drop(1).firstOrNull(Char::isDigit) ?: first.getOrNull(1)
+    return first.first().uppercase() + second?.uppercase().orEmpty()
 }
 
 /** A port's card on Settings › Recomps, in the same frame as a plugin's. */
@@ -257,7 +267,7 @@ fun recompFacts(packageName: String, model: PickerModel): List<PageFact> {
     return listOfNotNull(
         catalog.installedVersion?.let { PageFact(ApkPluginCopy.version, it) },
         catalog.latest?.takeIf { it != catalog.installedVersion }?.let { PageFact(RecompCopy.latest, it) },
-        setting.repository.takeIf(String::isNotBlank)?.let { PageFact("Downloaded from", "$it releases", wrap = true) }
+        setting.repository.takeIf(String::isNotBlank)?.let { PageFact("Source", "$it releases", wrap = true) }
             ?: PageFact(ApkPluginCopy.packageName, packageName),
         when {
             !catalog.recompInstalled -> null

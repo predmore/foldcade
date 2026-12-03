@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.foldcade.language.LicenseCopy
 import app.foldcade.language.Meaning
@@ -37,6 +38,7 @@ import app.foldcade.language.licensesHints
 import app.foldcade.language.noticeBlocks
 import app.foldcade.language.promptKeyOf
 import app.foldcade.ui.LocalFoldTheme
+import app.foldcade.ui.menuFade
 import app.foldcade.ui.PageHeader
 import app.foldcade.ui.control
 import app.foldcade.ui.SETTINGS_PAGE_H
@@ -129,7 +131,16 @@ class LicensesActivity : NoticeScrollActivity() {
  * the page is and that there is more.
  */
 @Composable
-internal fun NoticePage(theme: Theme, title: String, notice: String, scroll: ScrollState, back: PromptKey, onBack: () -> Unit, smallLine: String? = null) {
+internal fun NoticePage(
+    theme: Theme,
+    title: String,
+    notice: String,
+    scroll: ScrollState,
+    back: PromptKey,
+    onBack: () -> Unit,
+    smallLine: String? = null,
+    topInset: Dp = 0.dp,
+) {
     val blocks = remember(notice) { noticeBlocks(notice) }
     Column(
         Modifier
@@ -147,7 +158,11 @@ internal fun NoticePage(theme: Theme, title: String, notice: String, scroll: Scr
                 .padding(start = 28.dp, end = 14.dp),
         ) {
             Column(
-                Modifier.fillMaxSize().padding(end = 22.dp).verticalScroll(scroll).padding(vertical = 24.dp),
+                Modifier.fillMaxSize()
+                    .padding(top = topInset, end = 22.dp)
+                    .then(if (topInset > 0.dp) Modifier.menuFade(scroll, fade = topInset) else Modifier)
+                    .verticalScroll(scroll)
+                    .padding(top = 24.dp - topInset, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 blocks.forEachIndexed { index, block ->

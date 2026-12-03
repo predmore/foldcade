@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import app.foldcade.language.*
 import app.foldcade.ui.LocalFoldTheme
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +40,8 @@ class WhatsNewActivity : NoticeScrollActivity() {
                 failed = false
                 text = try {
                     val notes = withContext(Dispatchers.IO) { app.componentUpdates.notes(update) }
-                    updateNotesText(update, notes)
+                    failed = notes.latestUnavailable
+                    updateNotesText(update, notes.releases, notes.latestUnavailable)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
                 } catch (_: Exception) { failed = true; UpdateCopy.failed }
             }
@@ -54,7 +56,11 @@ class WhatsNewActivity : NoticeScrollActivity() {
             }
             val back = promptKeyOf(faceMap().backKey) ?: PromptKey.FaceB
             CompositionLocalProvider(LocalFoldTheme provides paint) {
-                NoticePage(theme, UpdateCopy.title, text, scroll, back, ::finish, smallLine = update.updatedFromLine())
+                NoticePage(
+                    theme, UpdateCopy.title, text, scroll, back, ::finish,
+                    smallLine = update.updatedFromLine(),
+                    topInset = 12.dp,
+                )
             }
         }
         hideSystemBars()
