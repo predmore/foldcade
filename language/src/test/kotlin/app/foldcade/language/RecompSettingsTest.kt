@@ -1,5 +1,6 @@
 package app.foldcade.language
 
+import java.time.Duration
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -99,14 +100,17 @@ class RecompSettingsTest {
     }
 
     @Test fun aNewReleaseWaitsOutItsHoldButAnInstalledOneNeverShowsIt() {
+        val deadline = System.currentTimeMillis() + Duration.ofDays(1).toMillis()
         val held = PluginCatalogSetting(PluginCatalogStatus.UpdateAvailable, installed = true, latest = "2.0.1",
-            installedVersion = "2.0.0", installedSignerMatches = true, holdUntilMillis = 1_800_000_000_000)
+            installedVersion = "2.0.0", installedSignerMatches = true, holdUntilMillis = deadline)
         val m = model(dark.packageName to held)
-        assertTrue(rowText(release, m).value!!.startsWith("Ready "))
+        val value = rowText(release, m).value!!
+        assertTrue(value.startsWith("Ready "))
+        assertNotEquals("Ready now", value)
         assertEquals(Effect.CheckPluginRelease(dark.packageName), reduce(m.onSetting(release), Meaning.Activate).second)
         assertTrue(settingsRowCaption(release, m)!!.contains("2.0.1 is ready on"))
         assertFalse(pluginListing(page, m)!!.fresh)
-        val current = model(dark.packageName to verified.copy(holdUntilMillis = 1_800_000_000_000))
+        val current = model(dark.packageName to verified.copy(holdUntilMillis = deadline))
         assertEquals(RowText("Check for updates", "Up to date"), rowText(release, current))
     }
 
