@@ -90,6 +90,9 @@ class ApkPluginCatalogTest {
         ).joinToString(",") + "]"
         assertEquals(20L, parseFoldcadeReleaseList(releases, foldcade, includePrereleases = false)?.versionCode)
         assertEquals(22L, parseFoldcadeReleaseList(releases, foldcade, includePrereleases = true)?.versionCode)
+        val brokenPrerelease = "[" + entry("pre-release", 22, prerelease = true).replace("\"size\":100", "\"size\":0") +
+            "," + entry("v2", 20) + "]"
+        assertEquals(20L, parseFoldcadeReleaseList(brokenPrerelease, foldcade, includePrereleases = true)?.versionCode)
     }
 
     @Test fun theHintIsOneWholeVersionCodeLine() {

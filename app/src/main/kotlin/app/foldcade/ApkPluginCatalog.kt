@@ -99,7 +99,11 @@ internal fun parseFoldcadeReleaseList(json: String, source: PluginSource, includ
     val releases = JSONArray(json).objects().filterNot { it.optBoolean("draft") }
     val stable = releases.firstNotNullOfOrNull { parseCatalogRelease(it, source, ReleaseChannel.Stable, null) }
     if (!includePrereleases) return stable
-    val prerelease = releases.firstNotNullOfOrNull { parseCatalogRelease(it, source, ReleaseChannel.Prerelease, null) }
+    val prerelease = try {
+        releases.firstNotNullOfOrNull { parseCatalogRelease(it, source, ReleaseChannel.Prerelease, null) }
+    } catch (_: Exception) {
+        null
+    }
     return chooseRelease(stable, prerelease)
 }
 

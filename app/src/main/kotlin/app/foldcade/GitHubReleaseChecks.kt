@@ -74,6 +74,11 @@ internal class GitHubReleaseChecks(
         }
     }
 
+    fun clearExpiredPause() {
+        val deadline = pause.value
+        if (deadline != 0L && deadline <= wallTime()) pause.compareAndSet(deadline, 0L)
+    }
+
     suspend fun get(
         url: String,
         revalidate: Boolean = false,

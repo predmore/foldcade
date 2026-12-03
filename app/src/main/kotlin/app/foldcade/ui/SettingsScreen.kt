@@ -294,8 +294,9 @@ private fun CardRows(
     Column(Modifier.fillMaxSize()) {
     if (inner != null) InnerHeader(model, inner, headPad)
     else if (about) PageHead(ShelfArt.App(androidx.compose.ui.platform.LocalContext.current.packageName), AboutCopy.title, model.appVersion, emptyList(), off = false, modifier = headPad)
-    if (pauseTime != null && inner == null && rows.any { row ->
-        row is Row.SettingsTile && row.releasePackage()?.let { app.apkPluginCatalogs[it]?.usesGitHubReleaseChecks } == true
+    if (pauseTime != null && rows.any { row ->
+        row.releasePackage()?.let { app.apkPluginCatalogs[it]?.usesGitHubReleaseChecks } == true &&
+            (row is Row.SettingsTile || settingsRowCaption(row, model) != null)
     }) {
         BasicText(
             "GitHub is limiting checks. Foldcade will check again at $pauseTime.",
@@ -423,9 +424,10 @@ private fun CardRows(
                             .then(downloadFill(model, row, scale)),
                         labelStyle = labelStyle,
                         height = fit?.rowHeights?.getOrNull(index)?.let { with(density) { it.toDp() } } ?: ROW_HEIGHT,
-                        caption = if (pauseTime != null && catalog?.usesGitHubReleaseChecks == true)
-                            "GitHub limits how often Foldcade can check. Checks resume at $pauseTime."
-                        else settingsRowCaption(row, model),
+                        caption = settingsRowCaption(row, model)
+                            ?: pauseTime?.takeIf { catalog?.usesGitHubReleaseChecks == true }?.let {
+                                "GitHub limits how often Foldcade can check. Checks resume at $it."
+                            },
                     )
                 }
             }
