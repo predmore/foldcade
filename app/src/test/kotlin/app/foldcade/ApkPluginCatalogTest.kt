@@ -3,6 +3,7 @@ package app.foldcade
 import app.foldcade.language.PluginCatalogSetting
 import app.foldcade.language.PluginCatalogStatus
 import app.foldcade.language.PluginRegistry
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -72,6 +73,44 @@ class ApkPluginCatalogTest {
         assertNull(parsePluginRelease("""{"prerelease":true,"assets":[]}""", source))
         assertNull(parsePluginRelease("""{"assets":[{"name":"other.apk"}]}""", source))
         assertNull(parsePluginRelease("""{"assets":[$sourceTarball]}""", source))
+    }
+
+    @Test fun aFullPageWithoutAnEligibleReleaseContinuesToTheNextPage() = runBlocking {
+        val fullPage = List(RELEASE_LIST_PAGE_SIZE) { "{}" }.joinToString(",", "[", "]")
+        val secondPage = "[{}]"
+        val match = PluginRelease("older", "https://example", 10)
+        val visited = mutableListOf<Int>()
+        val release = findReleaseInPages(read = { page ->
+            visited += page
+            if (page == 1) fullPage else secondPage
+        }) { json -> match.takeIf { json == secondPage } }
+        assertEquals(match, release)
+        assertEquals(listOf(1, 2), visited)
+        assertNull(findReleaseInPages(read = { page ->
+            assertEquals(1, page)
+            secondPage
+        }, select = { null }))
+    }
+
+    @Test fun oneReleaseListCanResolveBothFoldcadeChannels() {
+        val foldcade = PluginRegistry.foldcade
+        fun entry(tag: String, code: Int, prerelease: Boolean = false, draft: Boolean = false) = """
+            {"tag_name":"$tag","body":"versionCode: $code","prerelease":$prerelease,"draft":$draft,
+             "assets":[{"name":"${foldcade.asset}","size":100,
+                        "browser_download_url":"https://github.com/${foldcade.repository}/releases/download/$tag/${foldcade.asset}"}]}
+        """.trimIndent()
+
+        val releases = "[" + listOf(
+            entry("v3", 30, draft = true),
+            entry("pre-release", 22, prerelease = true),
+            entry("v2", 20),
+            entry("v1", 10),
+        ).joinToString(",") + "]"
+        assertEquals(20L, parseFoldcadeReleaseList(releases, foldcade, includePrereleases = false)?.versionCode)
+        assertEquals(22L, parseFoldcadeReleaseList(releases, foldcade, includePrereleases = true)?.versionCode)
+        val brokenPrerelease = "[" + entry("pre-release", 22, prerelease = true).replace("\"size\":100", "\"size\":0") +
+            "," + entry("v2", 20) + "]"
+        assertEquals(20L, parseFoldcadeReleaseList(brokenPrerelease, foldcade, includePrereleases = true)?.versionCode)
     }
 
     @Test fun theHintIsOneWholeVersionCodeLine() {

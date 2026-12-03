@@ -9,6 +9,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SessionTest {
+    @Test fun appLaunchNoteKeepsTheSettingsPanelClear() {
+        val both = Session()
+        assertEquals(Panel.Bottom, both.appLaunchNotePanel(avoiding = Panel.Top))
+        assertEquals(Panel.Top, both.appLaunchNotePanel(avoiding = Panel.Bottom))
+        assertEquals(Panel.Bottom, both.appLaunchNotePanel(avoiding = null))
+        assertNull(Session(layout = ScreenLayout.TopOnly).appLaunchNotePanel(avoiding = Panel.Top))
+    }
+
     @Test fun aStoppedSettingsPageDoesNotClearAReplacementOrPretendHomeResumed() {
         val page = Session().place(Panel.Top, ExternalApp("themes", foldcadePage = true))
         val covered = page.settingsPageCovered(Panel.Top)

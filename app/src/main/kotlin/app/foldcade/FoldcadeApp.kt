@@ -836,12 +836,7 @@ class FoldcadeApp : Application() {
     private var appLaunchNoteTimeout: Job? = null
 
     internal fun showAppLaunchNote(message: String, opensOn: Panel?): Boolean {
-        val session = store.session
-        val panel = when {
-            session.draws(Panel.Bottom) && opensOn != Panel.Bottom -> Panel.Bottom
-            session.draws(Panel.Top) && opensOn != Panel.Top -> Panel.Top
-            else -> return false
-        }
+        val panel = store.session.appLaunchNotePanel(avoiding = opensOn) ?: return false
         appLaunchNote = panel to message
         appLaunchNoteTimeout?.cancel()
         appLaunchNoteTimeout = scope.launch(Dispatchers.Main.immediate) {
@@ -870,6 +865,13 @@ class FoldcadeApp : Application() {
         private set
     internal val updateHomeShown: Boolean get() = homeShownNow
 
+    internal val githubReleaseChecks by lazy {
+        GitHubReleaseChecks(cacheDir = File(noBackupFilesDir, "github-release-checks"), scope = scope)
+    }
+
+    internal fun githubPauseTime(untilMillis: Long): String =
+        formatGitHubPauseUntil(untilMillis, android.text.format.DateFormat.getTimeFormat(this))
+
     internal val apkPluginGrants by lazy { ApkPluginGrants.open(this) }
     /** APK plugins, verified apps and an eligible CI Foldcade share one installer, by package. */
     internal val apkPluginCatalogs: Map<String, ApkPluginCatalog> by lazy {
@@ -880,7 +882,7 @@ class FoldcadeApp : Application() {
         app.foldcade.language.requireValidRegistry(sources)
         sources.associate { source ->
             val verifiedApp = verifiedApps[source.packageName]
-            source.packageName to ApkPluginCatalog(this, scope, source,
+            source.packageName to ApkPluginCatalog(this, scope, source, githubReleaseChecks,
                 verifiedApp = verifiedApp,
                 autoUpdateEnabled = { store.recompAutoUpdate(source.packageName) },
                 includePrereleases = { store.includePrereleases() },

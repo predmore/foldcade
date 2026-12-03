@@ -8,13 +8,11 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.compose.runtime.snapshotFlow
 import app.foldcade.language.*
-import app.foldcade.net.PublicHttps
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -90,7 +88,17 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
         app.scope.launch {
             val loaded = loading.await()
             app.awaitPlugins()
-            var nextCheck = SystemClock.elapsedRealtime() + automaticStartupDelay(System.currentTimeMillis(), loaded.lastAutomaticCheck)
+            val startedAt = SystemClock.elapsedRealtime()
+            val allowColdChecksAt = startedAt + GitHubReleaseChecks.FRESH_MS
+            var nextCheck = startedAt + automaticStartupDelay(System.currentTimeMillis(), loaded.lastAutomaticCheck)
+            // Restore installed rows immediately. An expired disk entry can revalidate on the
+            // usual schedule, while an empty cache waits until the first browsing window ends.
+            val restored = mutableSetOf<ApkPluginCatalog>()
+            for (catalog in installedCatalogs()) {
+                if (catalog.automaticCheck(automatic = false, onlyIfStale = true, cacheOnly = true)) {
+                    restored += catalog
+                }
+            }
             while (true) {
                 if (checkSoon) { checkSoon = false; nextCheck = SystemClock.elapsedRealtime() }
                 val remaining = nextCheck - SystemClock.elapsedRealtime()
@@ -100,18 +108,29 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
                     continue
                 }
                 var success = true
+                var deferred = false
+                val allowColdChecks = SystemClock.elapsedRealtime() >= allowColdChecksAt
                 val enabled = withContext(Dispatchers.Main.immediate) { app.shell.model.automaticUpdates }
-                for (catalog in app.apkPluginCatalogs.values) {
-                    val installed = try { app.packageManager.getPackageInfo(catalog.source.packageName, 0); true }
-                        catch (_: PackageManager.NameNotFoundException) { false }
-                    if (installed) {
-                        val checked = catalog.automaticCheck(enabled)
-                        if (catalog.verifiedApp == null) success = checked && success
+                for (catalog in installedCatalogs()) {
+                    if (!allowColdChecks && catalog.usesGitHubReleaseChecks &&
+                        catalog !in restored && !catalog.hasReadRecompReleaseList) {
+                        deferred = true
+                        continue
                     }
+                    val checked = catalog.automaticCheck(enabled, onlyIfStale = true, searchOlderReleases = true)
+                    if (catalog.verifiedApp == null) success = checked && success
                 }
-                if (success) loaded.checked(System.currentTimeMillis())
+                val now = System.currentTimeMillis()
+                val pause = app.githubReleaseChecks.pausedUntil.value
+                if (success && !deferred && pause <= now) loaded.checked(now)
                 withContext(Dispatchers.Main.immediate) { reevaluate() }
-                nextCheck = SystemClock.elapsedRealtime() + if (success) AUTO_UPDATE_INTERVAL_MS else AUTO_UPDATE_RETRY_MS
+                val delay = when {
+                    pause > now -> pause - now
+                    success -> AUTO_UPDATE_INTERVAL_MS
+                    else -> AUTO_UPDATE_RETRY_MS
+                }
+                nextCheck = SystemClock.elapsedRealtime() + delay
+                if (deferred) nextCheck = minOf(nextCheck, allowColdChecksAt)
             }
         }
         app.scope.launch(Dispatchers.Main.immediate) {
@@ -136,28 +155,14 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
                 previous = on
             }
         }
-        // About opens directly from the category list, unlike a plugin's inner page.
-        app.scope.launch(Dispatchers.Main.immediate) {
-            snapshotFlow {
-                app.shell.model.settings?.let { settingsCategories(app.shell.model).getOrNull(it.category) == SettingsCategory.About }
-            }.collect { about ->
-                if (about == true && selfEligible) app.apkPluginCatalogs[PluginRegistry.foldcade.packageName]?.checkRelease(onlyIfStale = true)
-            }
-        }
-        app.scope.launch(Dispatchers.Main.immediate) {
-            snapshotFlow {
-                val model = app.shell.model
-                model.settings?.let { settingsCategories(model).getOrNull(it.category) }
-            }.collectLatest { category ->
-                when (category) {
-                    SettingsCategory.Recomps -> app.apkPluginCatalogs.values
-                        .filter { it.verifiedApp?.recomp != null }.forEach { it.checkOnBrowse() }
-                    SettingsCategory.Players -> app.apkPluginCatalogs.values
-                        .filter { it.verifiedApp?.emulator != null }
-                        .forEach { it.checkOnBrowse() }
-                    else -> Unit
-                }
-            }
+    }
+
+    private fun installedCatalogs(): List<ApkPluginCatalog> = app.apkPluginCatalogs.values.filter { catalog ->
+        try {
+            app.packageManager.getPackageInfo(catalog.source.packageName, 0)
+            true
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
         }
     }
 
@@ -185,6 +190,8 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
         } else {
             screenOffAt = null
             alarms?.cancel(screenOffAlarm)
+            app.githubReleaseChecks.clearExpiredPause()
+            checkWake.trySend(Unit)
         }
         reevaluate()
     }
@@ -307,19 +314,24 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
         val source = if (update.packageName == app.packageName) PluginRegistry.foldcade
             else catalog?.source ?: return UpdateNotes(emptyList())
         try {
-            PublicHttps(setOf("api.github.com")).use { http ->
-                val response = http.get("https://api.github.com/repos/${source.repository}/releases?per_page=30",
-                    headers = mapOf("Accept" to "application/vnd.github+json"), maxBytes = 2 * 1024 * 1024)
+            suspend fun read(cacheOnly: Boolean): List<ReleaseNotes> {
+                val response = app.githubReleaseChecks.githubReleaseResponse(releaseListApi(source),
+                    maxBytes = RELEASE_LIST_MAX_BYTES, revalidate = !cacheOnly, cacheOnly = cacheOnly)
+                if (cacheOnly && response.status == 404) return emptyList()
                 check(response.status == 200)
-                val releases = JSONArray(response.body.decodeToString()).objects().filterNot { it.optBoolean("draft") }.map { release ->
+                return JSONArray(response.body.decodeToString()).objects().filterNot { it.optBoolean("draft") }.map { release ->
                     val body = if (release.isNull("body")) "" else release.optString("body")
                     val name = body.lineSequence().firstOrNull { it.startsWith("versionName:") }?.substringAfter(':')?.trim()
                         ?: release.optString("tag_name").removePrefix("v")
                     ReleaseNotes(releaseVersionCode(body), name, body, release.optBoolean("prerelease"), release.optString("tag_name"))
                 }
-                store.keepNotes(update.packageName, releases, rangeKey(update))
-                return UpdateNotes(withBundled(store.known(update)))
             }
+
+            val cached = try { read(cacheOnly = true) } catch (_: GitHubReleaseNotCached) { emptyList() }
+            val releases = if (cached.any { it.code == update.toCode }) cached else read(cacheOnly = false)
+            val complete = releases.any { it.code == update.toCode }
+            store.keepNotes(update.packageName, releases, rangeKey(update).takeIf { complete })
+            return UpdateNotes(withBundled(store.known(update)))
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
         } catch (failure: Exception) {
             // A downloaded release still has its notes when GitHub is offline or its rolling tag moved.

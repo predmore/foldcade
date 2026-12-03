@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -35,6 +36,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +56,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Constraints
@@ -69,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.foldcade.ApkPluginCatalog
 import app.foldcade.FoldcadeApp
 import app.foldcade.R
 import app.foldcade.language.Copy
@@ -76,6 +81,7 @@ import app.foldcade.language.Effect
 import app.foldcade.language.HostScreen
 import app.foldcade.language.PickerModel
 import app.foldcade.language.PluginRegistry
+import app.foldcade.language.PluginCatalogStatus
 import app.foldcade.language.pluginCatalog
 import app.foldcade.language.recomp
 import app.foldcade.language.Meaning
@@ -127,6 +133,9 @@ import app.foldcade.language.settingsTileStatus
 import app.foldcade.language.settingsTitle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 
 /**
  * Full-screen settings, laid out like Cocoon's: the header over the categories on the left,
@@ -275,6 +284,8 @@ private fun CardRows(
     val model = app.shell.model
     val theme = LocalFoldTheme.current.theme
     val dateStyle = app.deviceStatus.status.collectAsStateWithLifecycle().value.dateStyle
+    val pausedUntil by app.githubReleaseChecks.pausedUntil.collectAsStateWithLifecycle()
+    val pauseTime = pausedUntil.takeIf { it > 0 }?.let(app::githubPauseTime)
     val slots = rememberSelectionSlots()
     val iconSlot = rows.any { !it.settingsTile() && settingsRowIcon(it) != null }
     val labelStyle = style(theme.onBackground, theme.style.type.menuRow, theme, bold = true)
@@ -288,7 +299,20 @@ private fun CardRows(
     Column(Modifier.fillMaxSize()) {
     if (inner != null) InnerHeader(model, inner, headPad)
     else if (about) PageHead(ShelfArt.App(androidx.compose.ui.platform.LocalContext.current.packageName), AboutCopy.title, model.appVersion, emptyList(), off = false, modifier = headPad)
-    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+    if (pauseTime != null && rows.any { row ->
+        row.releasePackage()?.let { app.apkPluginCatalogs[it]?.usesGitHubReleaseChecks } == true &&
+            (row is Row.SettingsTile || settingsRowCaption(row, model) != null)
+    }) {
+        BasicText(
+            "GitHub is limiting checks. Foldcade will check again at $pauseTime.",
+            modifier = Modifier.padding(start = reach + HEADER_INSET, end = reach, top = reach),
+            style = style(theme.muted, theme.style.type.hint, theme),
+        )
+    }
+    var viewport by remember { mutableStateOf(Rect.Zero) }
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().weight(1f).onGloballyPositioned { viewport = it.boundsInWindow(clipBounds = true) },
+    ) {
         val density = LocalDensity.current
         // System contracts row padding like the island menus, keeping Layout, Play on and
         // every pending Android permission visible without consuming the focus ring's room.
@@ -343,15 +367,25 @@ private fun CardRows(
                 }
                 val focused = focus == index
                 val parts = rowText(row, model, dateStyle)
+                val packageName = row.releasePackage()
+                val catalog = packageName?.let { app.apkPluginCatalogs[it] }
+                val visibility = watchVisibleRelease(catalog.takeIf { interactive }, pausedUntil, viewport, cardScroll, focus)
                 val place = Modifier
                     .fillMaxWidth()
+                    .then(visibility)
                     .selectionSlot(slots, index)
                     .keepInView(focused)
                 val tap = { onEffect(app.shell.touchSettingsRow(index, screen)) }
                 val entry = (row as? Row.SettingsTile)?.page?.let { pluginListing(it, model, dateStyle) }
                 if (entry != null) {
+                    val status = packageName?.let { model.pluginCatalog(it).status }
+                    val missingReleaseStatus = status == PluginCatalogStatus.Unchecked || status == PluginCatalogStatus.Checking ||
+                        status == PluginCatalogStatus.Unavailable
+                    val quietEntry = if (pauseTime != null && catalog?.usesGitHubReleaseChecks == true && missingReleaseStatus)
+                        entry.copy(value = null)
+                    else entry
                     PluginListingRow(
-                        entry = entry,
+                        entry = quietEntry,
                         art = innerArt(row.page, model),
                         experimental = recomp?.experimental == true,
                         reserveValue = recomp != null,
@@ -398,7 +432,10 @@ private fun CardRows(
                             .then(downloadFill(model, row, scale)),
                         labelStyle = labelStyle,
                         height = fit?.rowHeights?.getOrNull(index)?.let { with(density) { it.toDp() } } ?: ROW_HEIGHT,
-                        caption = settingsRowCaption(row, model),
+                        caption = settingsRowCaption(row, model)
+                            ?: pauseTime?.takeIf { catalog?.usesGitHubReleaseChecks == true }?.let {
+                                "GitHub limits how often Foldcade can check. Checks resume at $it."
+                            },
                     )
                 }
             }
@@ -517,6 +554,62 @@ private fun Chip(chip: PageChip) {
  * A plugin's card on Settings › Plugins: its art, its name over its version, and on the right
  * what needs doing. An update waiting is the one value in focus ink, on a pill, so it reads first.
  */
+private fun Row.releasePackage(): String? = when (this) {
+    is Row.SettingsTile -> when (val target = page) {
+        is SettingsInner.Recomp -> target.packageName
+        is SettingsInner.EmulatorApp -> target.packageName
+        else -> null
+    }
+    is Row.PluginInstall -> packageName
+    is Row.RecompRelease -> packageName
+    is Row.EmulatorRelease -> packageName
+    else -> null
+}
+
+/** The settings column composes every row. Check only after navigation and scrolling settle. */
+@Composable
+private fun watchVisibleRelease(
+    catalog: ApkPluginCatalog?,
+    pausedUntil: Long,
+    viewport: Rect,
+    scroll: ScrollState,
+    focusedRow: Int?,
+): Modifier {
+    var bounds by remember(catalog) { mutableStateOf(Rect.Zero) }
+    val currentViewport by rememberUpdatedState(viewport)
+    val currentFocus by rememberUpdatedState(focusedRow)
+    val currentCatalog by rememberUpdatedState(catalog)
+    val pause = pausedUntil.takeIf { catalog?.usesGitHubReleaseChecks == true } ?: 0L
+
+    fun position(): CatalogBrowsePosition? {
+        if (catalog == null || catalog !== currentCatalog || scroll.isScrollInProgress ||
+            !releaseRowIntersectsViewport(bounds, currentViewport)) return null
+        return CatalogBrowsePosition(scroll.value, currentFocus)
+    }
+
+    LaunchedEffect(catalog, pause, scroll) {
+        if (catalog == null) return@LaunchedEffect
+        snapshotFlow { position() }.checkAfterCatalogSettles { settled ->
+            catalog.checkVisibleRelease(cacheOnly = pause > 0, canSend = { position() == settled })
+        }
+    }
+    if (catalog == null) return Modifier
+    return Modifier.onGloballyPositioned { bounds = it.boundsInWindow(clipBounds = true) }
+}
+
+internal data class CatalogBrowsePosition(val scrollOffset: Int, val focusedRow: Int?)
+
+internal suspend fun Flow<CatalogBrowsePosition?>.checkAfterCatalogSettles(
+    check: suspend (CatalogBrowsePosition) -> Unit,
+) = collectLatest { position ->
+    if (position == null) return@collectLatest
+    delay(700)
+    check(position)
+}
+
+internal fun releaseRowIntersectsViewport(row: Rect, viewport: Rect): Boolean =
+    !row.isEmpty && !viewport.isEmpty && row.overlaps(viewport)
+
 @Composable
 private fun PluginListingRow(
     entry: PluginListing, art: ShelfArt, focused: Boolean, scale: Float, modifier: Modifier,

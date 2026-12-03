@@ -57,7 +57,8 @@ class PublicHttps(
         maxBytes: Int = MAX_BODY_BYTES,
     ): PublicResponse = withContext(Dispatchers.IO) {
         call(url, "GET", headers) { open ->
-            val body = open.body ?: return@call PublicResponse(open.code, ByteArray(0))
+            val response = { bytes: ByteArray -> PublicResponse(open.code, bytes, open.headers::get) }
+            val body = open.body ?: return@call response(ByteArray(0))
             val declared = body.contentLength()
             if (declared > maxBytes) throw PublicHttpsException("Body is over $maxBytes bytes")
             val bytes = body.byteStream().use { stream ->
@@ -65,7 +66,7 @@ class PublicHttps(
                 if (read.size > maxBytes) throw PublicHttpsException("Body is over $maxBytes bytes")
                 read
             }
-            PublicResponse(open.code, bytes)
+            response(bytes)
         }
     }
 
@@ -110,7 +111,11 @@ class PublicHttps(
     }
 }
 
-class PublicResponse(val status: Int, val body: ByteArray)
+class PublicResponse(
+    val status: Int,
+    val body: ByteArray,
+    val header: (String) -> String? = { null },
+)
 
 class PublicHttpsException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
