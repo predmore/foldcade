@@ -370,16 +370,20 @@ private fun CardRows(
                         icon = settingsRowIcon(row),
                     )
                 } else {
-                    val linked = (row as? Row.EmulatorRelease)?.let { model.emulatorApp(it.packageName)?.linked } == true
+                    val emulator = (row as? Row.EmulatorRelease)?.let { model.emulatorApp(it.packageName) }
+                    val linked = emulator?.linked == true
                     val release = (row as? Row.PluginInstall)?.let { model.pluginCatalog(it.packageName) }
                         ?: (row as? Row.RecompRelease)?.let { model.recompRelease(it.packageName) }
                         ?: (row as? Row.EmulatorRelease)?.takeIf { !linked }?.let { model.emulatorRelease(it.packageName) }
                     MenuRow(
                         label = parts.label,
-                        icon = if (linked) R.drawable.symbol_external_link
-                            else release?.let {
+                        icon = when {
+                            emulator?.playListingUnavailable == true -> null
+                            linked -> R.drawable.symbol_external_link
+                            else -> release?.let {
                                 if (row is Row.RecompRelease || row is Row.EmulatorRelease) recompReleaseIcon(it) else releaseIcon(it)
-                            } ?: settingsRowIcon(row),
+                            } ?: settingsRowIcon(row)
+                        },
                         // A check, download or install under way breathes the row's art, so the row never looks stuck.
                         iconBusy = release?.busy == true,
                         iconSlot = iconSlot,
