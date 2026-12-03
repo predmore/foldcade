@@ -9,6 +9,7 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 import app.foldcade.api.plugin.LaunchTarget
 import app.foldcade.language.LaunchableApp
+import app.foldcade.language.PlayerChoiceCopy
 import app.foldcade.language.Row
 
 private const val INSTALLED_APP_CHOICE = "installed-app:"
@@ -19,7 +20,7 @@ internal fun PlayerChoice.installedAppPackage(): String? =
 internal fun appLaunchChoices(apps: List<LaunchableApp>, catalogPackages: Set<String>): List<Row.LaunchChoice> =
     apps.sortedWith(compareBy<LaunchableApp> { it.label.lowercase() }.thenBy { it.packageName }).map { app ->
         val choice = PlayerChoice(INSTALLED_APP_CHOICE + app.packageName, label = app.label)
-        Row.LaunchChoice(choice, app.label, if (app.packageName in catalogPackages) "App only" else "Unverified")
+        Row.LaunchChoice(choice, app.label, if (app.packageName in catalogPackages) "App only" else PlayerChoiceCopy.unverified)
     }
 
 internal fun Context.romViewIntent(packageName: String, target: LaunchTarget?, downloadAuthority: String): Intent? {

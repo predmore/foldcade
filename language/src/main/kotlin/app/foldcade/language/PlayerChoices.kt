@@ -15,6 +15,7 @@ data class PlayerChoiceRow(
     val selectedIncompatible: Boolean = false,
     /** A hash-specific player can be pinned even when it is the only installed option. */
     val showSingleChoice: Boolean = false,
+    val selectedUnverified: Boolean = false,
 ) {
     val visible: Boolean get() = selected != null || options.size >= 2 ||
         (showSingleChoice && options.size == 1) || (!system && options.singleOrNull()?.let { it.playerId != inherited?.playerId ||
@@ -26,6 +27,7 @@ data class PlayerChoiceRow(
         options.firstOrNull { it.samePlayer(choice) }?.label ?: when {
             missing && selectedIncompatible -> choice.label + PlayerChoiceCopy.unavailableEnd
             missing -> PlayerChoiceCopy.notInstalled(choice.label)
+            selectedUnverified -> "${choice.label} · ${PlayerChoiceCopy.unverified}"
             else -> choice.label
         }
     } ?: PlayerChoiceCopy.inherited(system, inherited?.label)
@@ -54,6 +56,11 @@ data class SystemPlayerChoice(val platformId: String, val label: String, val cho
 object PlayerChoiceCopy {
     const val systems = "Systems"
     const val openWith = "Open with"
+    const val playsThisGame = "Plays this game"
+    const val otherApps = "Other apps"
+    const val unverified = "Unverified"
+    const val sectionHint = "L2 / R2 · Jump sections"
+    fun syncWarning(app: String) = "Saves for this game won't sync while it opens in $app."
     const val noCompatiblePlayer = "No compatible player"
     const val noCompatiblePlayerBody = "Install a player that supports this game, then try again."
     const val automatic = "Automatic"

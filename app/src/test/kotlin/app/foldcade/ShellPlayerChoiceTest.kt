@@ -124,6 +124,36 @@ class ShellPlayerChoiceTest {
         assertNull(SessionStore(prefs).gamePlayerChoice(id))
     }
 
+    @Test fun switchingFromASyncingGameToAnInstalledAppRequiresConfirmation() {
+        val app = LaunchableApp("com.example.viewer", "ROM Viewer", false)
+        val player = host.player(MelonDsPlayer.ID) as MelonDsPlayer
+        player.bindSaveFolder("content://example/saves")
+        store.setGamePlayerChoice(id, PlayerChoice(player.id, label = player.displayName))
+        shell.setInstalledApps(listOf(app), host.playerPackageNames(), setOf(MelonDsPlayer.STABLE_PACKAGE))
+        shell.showPlatforms("romm", emptyList())
+        shell.showGames(listOf(cell(game), cell(other)))
+        // Sync is configured even before the first save check confirms a receipt.
+        assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.FolderNotChecked), shell.saveHealthOf(id, game))
+        openWithRow()
+        val screen = shell.model.panel!!.screen
+        shell.onMeaning(Meaning.Activate, screen)
+        val picker = shell.model.panel!!
+        val viewer = panelRows(picker, shell.model).indexOfFirst { it is Row.LaunchChoice && it.label == app.label }
+        walkPanelTo(shell, viewer, screen)
+        shell.onMeaning(Meaning.Activate, screen)
+        assertEquals(DialogKind.OpenWithWithoutSync, shell.model.dialog?.kind)
+        assertEquals(player.id, store.gamePlayerChoice(id)?.playerId)
+        shell.onMeaning(Meaning.Back, screen)
+        assertNull(shell.model.dialog)
+        assertEquals(player.id, store.gamePlayerChoice(id)?.playerId)
+        assertEquals(viewer, shell.model.panel?.index)
+
+        shell.onMeaning(Meaning.Activate, screen)
+        shell.touchDialog(0, shell.model.dialog!!.screen)
+        assertEquals(app.packageName, SessionStore(prefs).gamePlayerChoice(id)?.installedAppPackage())
+        assertEquals("ROM Viewer · Unverified", rowText(Row.OpenWith, shell.model).value)
+    }
+
     @Test fun runningGameKeepsItsSavePlayerAfterThePreferenceChanges() {
         val launched = ra.withCore("melonds")
         shell.runningPlayer = { tile -> launched.takeIf { tile == id } }

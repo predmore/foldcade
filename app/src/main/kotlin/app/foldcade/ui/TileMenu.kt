@@ -203,6 +203,9 @@ internal fun TileMenuLayer(
         val heading = if (shownPanel.level == PanelLevel.OpenWith) {
             PlayerChoiceCopy.openWith
         } else model.tileActions?.bulk?.let { SelectionCopy.count(it.size) } ?: app.shell.restoredGapTitle()
+        val showSectionHint = shownPanel.level == PanelLevel.OpenWith && model.tileActions?.let {
+            it.openWith?.options.orEmpty().isNotEmpty() || it.installedAppChoices.isNotEmpty()
+        } == true
         var headingHeight by remember { mutableStateOf(Dp.Hairline) }
         val fixedHeading = if (heading != null) headingHeight else Dp.Hairline
         var rowsHeight by remember { mutableStateOf(Dp.Hairline) }
@@ -317,7 +320,7 @@ internal fun TileMenuLayer(
                             .padding(start = reach, end = reach, top = reach)
                             .graphicsLayer { alpha = rowsIn() },
                         ) {
-                            TileMenuHeading(heading, Modifier)
+                            TileMenuHeading(heading, Modifier, showSectionHint = showSectionHint)
                         }
                     }
                     Column(
@@ -352,7 +355,7 @@ internal fun TileMenuLayer(
 
 /** What the card acts on, when the tile cannot say it. The key that opened it is never shown. */
 @Composable
-private fun TileMenuHeading(text: String, modifier: Modifier) {
+private fun TileMenuHeading(text: String, modifier: Modifier, showSectionHint: Boolean) {
     val theme = LocalFoldTheme.current.theme
     Row(
         modifier.fillMaxWidth().height(HEADING_DP.dp).padding(horizontal = 14.dp),
@@ -361,10 +364,18 @@ private fun TileMenuHeading(text: String, modifier: Modifier) {
     ) {
         BasicText(
             text = text,
+            modifier = Modifier.weight(1f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             style = TextStyle(color = theme.onBackground, fontSize = theme.style.type.sideRow, fontFamily = theme.font, fontWeight = theme.style.type.strongWeight),
         )
+        if (showSectionHint) {
+            BasicText(
+                text = PlayerChoiceCopy.sectionHint,
+                maxLines = 1,
+                style = TextStyle(color = theme.muted, fontSize = theme.style.type.hint, fontFamily = theme.font),
+            )
+        }
     }
 }
 

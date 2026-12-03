@@ -3873,7 +3873,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 else foldcade.scope.launch { foldcade.setupBackups.discard(backup) }
             }
             // The shell answers it itself: Sign out forgets RomM, Not now only closes.
-            DialogKind.RommSignOut -> Unit
+            DialogKind.RommSignOut, DialogKind.OpenWithWithoutSync -> Unit
             DialogKind.BackupDone -> when (effect.subject) {
                 "restored" -> foldcade.scope.launch { foldcade.setupBackups.result.delete() }
                 "restore-failed" -> foldcade.scope.launch { foldcade.setupBackups.acknowledgeFailure() }

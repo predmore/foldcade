@@ -3141,7 +3141,7 @@ internal fun PanelRows(
     val fixedHeights = remember(panel.level, rows) { mutableStateMapOf<Int, Int>() }
     val block = remember(rows) { tileBlock(rows) }
     val fixedRows = rows.indices.filter { it in block || rows[it] is Row.PlayActivity ||
-        rows[it] == Row.OpenWith || rows[it] is Row.Notice || rows[it] is Row.Brightness || rows[it] is Row.BottomBrightness || rows[it] is Row.MusicVolume }
+        rows[it] == Row.OpenWith || rows[it] is Row.LaunchSection || rows[it] is Row.Notice || rows[it] is Row.Brightness || rows[it] is Row.BottomBrightness || rows[it] is Row.MusicVolume }
     val regularRows = rows.size - fixedRows.size
     val tiled = block.count()
     val blocks = rows.size - tiled + if (tiled > 0) 1 else 0
@@ -3246,10 +3246,16 @@ internal fun PanelRows(
                 .selectionSlot(slots, index)
                 .onSizeChanged { if (index in fixedRows) fixedHeights[index] = it.height }
                 .then(if (island == null) Modifier.keepInView(focused) else Modifier)
-                .then(if (row is Row.LaunchChoice) Modifier else Modifier.cascade(index + 1, progress))
+                .then(if (row is Row.LaunchChoice || row is Row.LaunchSection) Modifier else Modifier.cascade(index + 1, progress))
             val parts = rowText(row, model)
             val notice = (row as? Row.Notice)?.let { item -> model.notices.firstOrNull { it.id == item.id } }
             when {
+                row is Row.LaunchSection -> BasicText(
+                    parts.label,
+                    modifier = place.padding(start = 14.dp, top = 8.dp, bottom = 2.dp),
+                    style = rowStyle.copy(color = theme.muted, fontSize = theme.style.type.hint,
+                        fontWeight = theme.style.type.strongWeight),
+                )
                 row is Row.PlayActivity -> PlayStrip(
                     app = app,
                     focused = focused,
