@@ -907,6 +907,7 @@ class FoldcadeApp : Application() {
                     else -> entry.releaseSource.downloadHosts.single()
                 },
                 installed = installed != null, installedVersion = installed?.versionName,
+                unavailableReason = entry.unavailableReason().takeIf { entry.mode == "install" },
             )
         })
     }

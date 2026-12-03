@@ -25,6 +25,7 @@ data class EmulatorAppSetting(
     val installed: Boolean = false,
     /** A linked emulator's version here. Unused for an installable one. */
     val installedVersion: String? = null,
+    val unavailableReason: String? = null,
 ) {
     val linked: Boolean get() = linkOutUrl != null
 }
@@ -152,6 +153,7 @@ fun emulatorAppRows(model: PickerModel): List<Row> = model.emulatorApps
  */
 fun emulatorAppPageRows(packageName: String, model: PickerModel): List<Row> {
     val app = model.emulatorApp(packageName) ?: return emptyList()
+    if (app.unavailableReason != null) return emptyList()
     val catalog = model.emulatorRelease(packageName)
     return buildList {
         add(Row.EmulatorRelease(packageName))
@@ -163,6 +165,7 @@ fun emulatorAppPageRows(packageName: String, model: PickerModel): List<Row> {
 fun emulatorAppListing(packageName: String, model: PickerModel): PluginListing? {
     val app = model.emulatorApp(packageName) ?: return null
     val name = app.shortTitle
+    if (app.unavailableReason != null) return PluginListing(name, "Unavailable", null)
     val waiting = app.systems.ifBlank { EmulatorAppCopy.notInstalled }
     if (app.linked) {
         val line = if (app.installed) app.installedVersion ?: EmulatorAppCopy.installed else waiting
@@ -230,7 +233,7 @@ fun emulatorAppChips(packageName: String, model: PickerModel): List<PageChip> {
 /** Opening an installable emulator's page asks for its latest release, unless a check is under way or just ran. */
 fun emulatorAppPageCheck(packageName: String, model: PickerModel): Effect? {
     val app = model.emulatorApp(packageName) ?: return null
-    if (app.linked) return null
+    if (app.linked || app.unavailableReason != null) return null
     val catalog = model.emulatorRelease(packageName)
     if (catalog.busy || catalog.arriving) return null
     return Effect.CheckPluginRelease(packageName, onlyIfStale = true)
@@ -263,6 +266,7 @@ fun emulatorReplaceEffect(dialog: DialogState, choice: DialogButton, model: Pick
 /** A on an emulator's release row. */
 fun activateEmulatorRelease(packageName: String, model: PickerModel, screen: HostScreen): Pair<PickerModel, Effect?> {
     val app = model.emulatorApp(packageName) ?: return model to null
+    if (app.unavailableReason != null) return model to null
     if (app.linked) return model to Effect.OpenEmulatorLink(packageName)
     val catalog = model.emulatorRelease(packageName)
     return when {

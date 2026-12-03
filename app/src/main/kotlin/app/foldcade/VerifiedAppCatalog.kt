@@ -81,14 +81,7 @@ internal class VerifiedApp(
     fun matchesAsset(name: String, sdk: Int): Boolean =
         recomp?.let { verifiedAssetPattern(it.assetGlob).matches(name) } ?: checkNotNull(emulator).matchesAsset(name, sdk)
 
-    fun unavailableReason(): String? = recomp?.unavailableReason() ?: emulator?.let {
-        when {
-            Build.VERSION.SDK_INT < it.minSdk -> "This build needs a newer version of Android."
-            it.abis.isNotEmpty() && it.abis.none(Build.SUPPORTED_ABIS::contains) ->
-                "This build doesn’t support this device’s processor."
-            else -> null
-        }
-    }
+    fun unavailableReason(): String? = recomp?.unavailableReason() ?: emulator?.unavailableReason()
 
     fun installedSignerWarning(): String = recomp?.installedSignerWarning() ?:
         "Installed from another source. Back up your saves and settings before replacing this copy."
@@ -121,6 +114,13 @@ internal data class EmulatorCatalogEntry(
         "ppsspp-site" -> VerifiedReleaseSource.Ppsspp
         "libretro-buildbot" -> VerifiedReleaseSource.Libretro
         else -> error("Unknown release source for $id")
+    }
+
+    fun unavailableReason(): String? = when {
+        Build.VERSION.SDK_INT < minSdk -> "This build needs a newer version of Android."
+        abis.isNotEmpty() && abis.none(Build.SUPPORTED_ABIS::contains) ->
+            "This build doesn’t support this device’s processor."
+        else -> null
     }
 
     fun updateSource() = PluginSource(

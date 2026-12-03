@@ -38,6 +38,15 @@ class EmulatorAppSettingsTest {
         assertEquals("Nintendo 3DS", settingsInnerDetail(page, opened))
     }
 
+    @Test fun anIncompatibleBuildExplainsWhyThereIsNoInstallAction() {
+        val reason = "This build doesn’t support this device’s processor."
+        val m = model().copy(emulatorApps = listOf(azahar.copy(unavailableReason = reason)))
+        assertEquals(reason, settingsInnerDetail(page, m))
+        assertTrue(settingsInnerRows(page, m).isEmpty())
+        assertNull(emulatorAppPageCheck(azahar.packageName, m))
+        assertNull(activateEmulatorRelease(azahar.packageName, m, HostScreen.Bottom).second)
+    }
+
     @Test fun aReleaseToTakeInstallsOnAAndShowsItsVersion() {
         val m = model(azahar.packageName to PluginCatalogSetting(PluginCatalogStatus.Ready, latest = "2125.1"))
         assertEquals(RowText("Install", "2125.1"), rowText(release, m))

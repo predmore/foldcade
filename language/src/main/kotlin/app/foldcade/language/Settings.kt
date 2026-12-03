@@ -895,7 +895,9 @@ fun settingsInnerDetail(inner: SettingsInner, model: PickerModel): String? = whe
             else -> it.system
         }
     }
-    is SettingsInner.EmulatorApp -> model.emulatorApp(inner.packageName)?.systems?.ifBlank { null }
+    is SettingsInner.EmulatorApp -> model.emulatorApp(inner.packageName)?.let {
+        it.unavailableReason ?: it.systems.ifBlank { null }
+    }
     is SettingsInner.ApkPlugin -> when {
         model.apkPlugins.any { it.packageName == inner.packageName && !it.supported } ->
             if (model.apkPlugins.any { it.packageName == inner.packageName && it.device != null }) DeviceCopy.unsupported else ApkPluginCopy.unsupported
