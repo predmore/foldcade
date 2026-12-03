@@ -8,7 +8,7 @@ For PICKER ports, choose the matching file in the port’s own picker. Foldcade 
 
 The save rating describes what the port exposes to Android. Recomp saves are managed manually in this release, including those with a SYNC rating. The included guidance describes where to keep or back them up, and warns when a port’s saves are private or accessible only through backups. Perfect Dark also displays the signing-key change between releases 1.0 and 2.0.0.
 
-The ROM-loading and save ratings come from source inspection. We inspected current and previous APK manifests with `aapt2` and verified both APK signatures with `apksigner verify --print-certs`. APK file hashes matched the GitHub release asset digests. Starship and Banjo additionally publish their own checksum files. No APKs were installed or run. **Every title is not yet tested on Thor.**
+The ROM-loading and save ratings come from source inspection. We inspected current and previous APK manifests with `aapt2` and verified both APK signatures with `apksigner verify --print-certs`. APK file hashes matched the GitHub release asset digests. Starship and Banjo additionally publish their own checksum files. Foldcade’s handoff and folder workflow were tested in a dual-display Android emulator with synthetic files and mock apps. The shipping ports still need validation on Thor.
 
 ## Ratings
 
