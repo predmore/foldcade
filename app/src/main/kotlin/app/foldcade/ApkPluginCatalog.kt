@@ -373,6 +373,10 @@ internal class ApkPluginCatalog(
 ) {
     val usesGitHubReleaseChecks = verifiedApp?.releaseSource != VerifiedReleaseSource.Dolphin
 
+    /** A cached first page is enough to let the scheduler continue an incomplete search. */
+    @Volatile var hasReadRecompReleaseList = false
+        private set
+
     @Volatile private var work: Job? = null
     /**
      * Self-update waits for plugin downloads, staging, automatic commits and their Android results. A manual
@@ -621,7 +625,7 @@ internal class ApkPluginCatalog(
                 val staged = verifiedApp != null && mayReuseStagedRelease(stagedRelease, latest)
                 if (!staged && state.status in setOf(PluginCatalogStatus.Ready, PluginCatalogStatus.UpdateAvailable) &&
                     state.holdUntilMillis == null && state.installedSignerMatches != false && state.releaseSignerMatches != false) {
-                    install(automatic = true, stageOnly = true)
+                    install(automatic = true, stageOnly = true, searchOlderReleases = searchOlderReleases)
                 }
             }
             work?.join()
@@ -870,7 +874,12 @@ internal class ApkPluginCatalog(
         }
     }
 
-    fun install(automatic: Boolean = false, stageOnly: Boolean = false, useStaged: Boolean = false) {
+    fun install(
+        automatic: Boolean = false,
+        stageOnly: Boolean = false,
+        useStaged: Boolean = false,
+        searchOlderReleases: Boolean = false,
+    ) {
         if (storageClearing || work?.isActive == true || (session != null && state.status == PluginCatalogStatus.Installing)) return
         quietAttempt = false
         val previous = state
@@ -968,8 +977,11 @@ internal class ApkPluginCatalog(
                         PluginVerification.WrongSigner -> {
                             refuse(latest, VerifiedAppRefusal.Signer)
                             if (verifiedApp?.allowPrereleases == true) {
+                                // A manual Check can stage from existing metadata within its one-request budget.
+                                // A user-initiated Install or a scheduled pass can continue searching older pages.
+                                val canFetchOlder = !automatic || searchOlderReleases
                                 candidate = try {
-                                    fetchRelease(revalidate = false, cacheOnly = true)
+                                    fetchRelease(revalidate = false, cacheOnly = !canFetchOlder, searchOlderReleases = canFetchOlder)
                                 } catch (_: GitHubReleaseNotCached) {
                                     null
                                 } ?: return@launch
@@ -1130,7 +1142,9 @@ internal class ApkPluginCatalog(
             // installed-app scheduler can fill several older pages in one pass. A browse
             // can continue an incomplete search once the preceding pages are cached.
             return findReleaseInPages(read = { page ->
-                read(releaseListApi(source, page), RELEASE_LIST_MAX_BYTES, first = page == 1)
+                read(releaseListApi(source, page), RELEASE_LIST_MAX_BYTES, first = page == 1)?.also {
+                    if (page == 1) hasReadRecompReleaseList = true
+                }
             }) { json ->
                 parseRecompReleases(json, source, checkNotNull(app.recomp)) {
                     !app.allowPrereleases || (refusalFor(it) != VerifiedAppRefusal.Signer &&

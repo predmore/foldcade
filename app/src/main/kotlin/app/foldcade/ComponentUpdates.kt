@@ -112,7 +112,8 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
                 val allowColdChecks = SystemClock.elapsedRealtime() >= allowColdChecksAt
                 val enabled = withContext(Dispatchers.Main.immediate) { app.shell.model.automaticUpdates }
                 for (catalog in installedCatalogs()) {
-                    if (!allowColdChecks && catalog.usesGitHubReleaseChecks && catalog !in restored) {
+                    if (!allowColdChecks && catalog.usesGitHubReleaseChecks &&
+                        catalog !in restored && !catalog.hasReadRecompReleaseList) {
                         deferred = true
                         continue
                     }
