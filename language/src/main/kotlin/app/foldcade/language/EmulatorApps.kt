@@ -71,8 +71,12 @@ object EmulatorAppCopy {
     /** A held release's value: the day Foldcade offers it. */
     fun heldUntil(day: String) = "Held until $day"
 
-    fun linkedCaption(installed: Boolean) =
-        if (installed) "Use this page to get updates." else "Install from this page."
+    fun linkedCaption(playStore: Boolean, installed: Boolean): String = when {
+        playStore && installed -> "Opens the store listing for updates."
+        playStore -> "Opens the store listing."
+        installed -> "Opens the project’s page for updates."
+        else -> "Opens the project’s page in your browser."
+    }
 
     const val otherSourceCaption = "Installed from another source, so Foldcade can’t update it."
 
@@ -85,7 +89,7 @@ object EmulatorAppCopy {
      */
     fun replaceBody(title: String): String = listOf(
         "Android has to uninstall this copy of $title before Foldcade can install its own. Uninstalling may erase saves, save states, and settings stored in the app.",
-        "Back up first. Choose Uninstall to open Android’s confirmation. After uninstalling, return here to install Foldcade’s copy.",
+        "Back up first. Choose Uninstall to open Android’s confirmation. Press Down, Right, then A for OK, or B to cancel.",
     ).joinToString("\n\n")
 }
 
@@ -119,19 +123,25 @@ fun emulatorAction(app: EmulatorAppSetting, catalog: PluginCatalogSetting): Plug
     }
     val check = if (catalog.recompInstalled) ApkPluginCopy.check else ApkPluginCopy.checkAgain
     return when {
-        catalog.differentKey -> PluginAction(EmulatorAppCopy.replace, EmulatorAppCopy.otherSource, attention = true)
+        catalog.differentKey -> PluginAction(EmulatorAppCopy.replace, null, attention = true)
         catalog.held -> PluginAction(check, EmulatorAppCopy.heldUntil(recompReadyDay(catalog.holdUntilMillis!!)))
         catalog.downloadBlocked && !catalog.busy -> PluginAction(ApkPluginCopy.checkAgain, RecompCopy.downloadBlocked, attention = true)
         // Not yet asked: nothing is offered before its release is read, so A checks first.
         catalog.status == PluginCatalogStatus.Unchecked -> PluginAction(check, null)
         catalog.recompInstalled && !catalog.releaseVersionKnown && catalog.status == PluginCatalogStatus.Ready -> PluginAction(check, null)
-        else -> ApkPluginCopy.action(catalog.copy(installed = catalog.recompInstalled))
+        else -> ApkPluginCopy.action(catalog.copy(installed = catalog.recompInstalled)).let { action ->
+            when {
+                catalog.asking != null -> action.copy(value = if (catalog.asking == HostScreen.Top) "Confirm on top screen" else "Confirm on bottom screen")
+                action.label == ApkPluginCopy.install && catalog.latest != null -> action.copy(value = "Version ${catalog.latest}")
+                else -> action
+            }
+        }
     }
 }
 
 /** Under the release row: where a linked one comes from, why A can't take the release, or what stopped it. */
 fun emulatorActionCaption(app: EmulatorAppSetting, catalog: PluginCatalogSetting): String? {
-    if (app.linked) return EmulatorAppCopy.linkedCaption(app.installed)
+    app.linkOutUrl?.let { return EmulatorAppCopy.linkedCaption(marketLink(it) != null, app.installed) }
     return when {
         catalog.differentKey -> EmulatorAppCopy.otherSourceCaption
         catalog.status == PluginCatalogStatus.Unavailable -> "Couldn’t reach its releases. Try again later."
@@ -169,17 +179,17 @@ fun emulatorAppListing(packageName: String, model: PickerModel): PluginListing? 
     val waiting = app.systems.ifBlank { EmulatorAppCopy.notInstalled }
     if (app.linked) {
         val line = if (app.installed) app.installedVersion ?: EmulatorAppCopy.installed else waiting
-        return PluginListing(name, line, EmulatorAppCopy.getIt.takeIf { !app.installed }, offer = !app.installed)
+        return PluginListing(name, line, EmulatorAppCopy.getIt.takeIf { !app.installed })
     }
     val catalog = model.emulatorRelease(packageName)
     val verified = catalog.recompInstalled && catalog.installedSignerMatches == true
     val line = if (catalog.recompInstalled) {
-        listOfNotNull(catalog.installedVersion, RecompCopy.autoUpdateLine.takeIf { catalog.autoUpdate && !catalog.differentKey })
-            .joinToString(" · ").ifEmpty { EmulatorAppCopy.installed }
+        catalog.installedVersion ?: EmulatorAppCopy.installed
     } else waiting
     val action = emulatorAction(app, catalog)
     return when {
-        catalog.differentKey || (catalog.downloadBlocked && !catalog.busy) ->
+        catalog.differentKey -> PluginListing(name, line, EmulatorAppCopy.otherSource, attention = true)
+        catalog.downloadBlocked && !catalog.busy ->
             PluginListing(name, line, action.value, attention = true, verified = verified)
         action.fresh -> PluginListing(name, line, ApkPluginCopy.updateAvailable, fresh = true, verified = verified)
         (catalog.busy && (catalog.recompInstalled || catalog.status != PluginCatalogStatus.Checking)) ||
@@ -190,6 +200,9 @@ fun emulatorAppListing(packageName: String, model: PickerModel): PluginListing? 
         // A release it can take now: the card offers it, as a plugin's catalog card does.
         !catalog.recompInstalled && catalog.recompCanInstall && catalog.status != PluginCatalogStatus.Unchecked ->
             PluginListing(name, line, ApkPluginCopy.install, offer = true)
+        catalog.status == PluginCatalogStatus.Unchecked -> PluginListing(name, line, "Check for release", verified = verified)
+        catalog.status in setOf(PluginCatalogStatus.Checking, PluginCatalogStatus.NotPublished, PluginCatalogStatus.Unavailable) ->
+            PluginListing(name, line, action.value, attention = action.attention, verified = verified)
         else -> PluginListing(name, line, null, verified = verified)
     }
 }
@@ -214,7 +227,6 @@ fun emulatorAppFacts(packageName: String, model: PickerModel): List<PageFact> {
         when {
             !catalog.recompInstalled -> null
             catalog.installedSignerMatches == true -> PageFact(ApkPluginCopy.signer, ApkPluginCopy.verified, verified = true)
-            catalog.installedSignerMatches == false -> PageFact(ApkPluginCopy.signer, EmulatorAppCopy.otherSource)
             else -> null
         },
     )

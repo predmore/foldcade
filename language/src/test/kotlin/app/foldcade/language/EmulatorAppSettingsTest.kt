@@ -49,7 +49,7 @@ class EmulatorAppSettingsTest {
 
     @Test fun aReleaseToTakeInstallsOnAAndShowsItsVersion() {
         val m = model(azahar.packageName to PluginCatalogSetting(PluginCatalogStatus.Ready, latest = "2125.1"))
-        assertEquals(RowText("Install", "2125.1"), rowText(release, m))
+        assertEquals(RowText("Install", "Version 2125.1"), rowText(release, m))
         val (_, effect) = reduce(m.onSetting(release), Meaning.Activate)
         assertEquals(Effect.InstallPlugin(azahar.packageName), effect)
         assertEquals(PluginListing("Azahar", "Nintendo 3DS", "Install", offer = true), pluginListing(page, m))
@@ -104,7 +104,7 @@ class EmulatorAppSettingsTest {
         val m = model(azahar.packageName to other)
         // No update switch: Foldcade can't update it.
         assertEquals(listOf(release), settingsInnerRows(page, m))
-        assertEquals(RowText("Replace", "Other source"), rowText(release, m))
+        assertEquals(RowText("Replace", null), rowText(release, m))
         assertEquals(EmulatorAppCopy.otherSourceCaption, settingsRowCaption(release, m))
         assertTrue(pluginListing(page, m)!!.attention)
         val (warned, none) = reduce(m.onSetting(release), Meaning.Activate)
@@ -138,7 +138,7 @@ class EmulatorAppSettingsTest {
         assertEquals(RowControl.Value("Google Play", opens = true), rowControl(row, m))
         val (_, effect) = reduce(m.onSetting(row), Meaning.Activate)
         assertEquals(Effect.OpenEmulatorLink(redream.packageName), effect)
-        assertEquals(PluginListing("Redream", "Not installed", "Get it", offer = true), pluginListing(inner, m))
+        assertEquals(PluginListing("Redream", "Not installed", "Get it"), pluginListing(inner, m))
         assertTrue(settingsInnerChips(inner, m).isEmpty())
     }
 
@@ -148,9 +148,20 @@ class EmulatorAppSettingsTest {
         val inner = SettingsInner.EmulatorApp(redream.packageName)
         val row = Row.EmulatorRelease(redream.packageName)
         assertEquals(RowText("Get it", "Google Play"), rowText(row, m))
-        assertEquals("Use this page to get updates.", settingsRowCaption(row, m))
+        assertEquals("Opens the store listing for updates.", settingsRowCaption(row, m))
         assertEquals(PluginListing("Redream", "1.5.0", null), pluginListing(inner, m))
         assertEquals(PageFact("Version", "1.5.0"), pluginFacts(inner, m).first())
+    }
+
+    @Test fun theUninstallGuideNamesTheSystemButtonAndDisplay() {
+        val ask = InstallAsk(
+            PluginSource(azahar.packageName, azahar.title, azahar.title, "", "", "", "", emptySet()),
+            update = false, screen = HostScreen.Bottom, uninstall = true,
+        )
+        assertEquals(ask, model().copy(uninstallAsk = ask).installAsk())
+        assertEquals("Uninstall Azahar?", InstallAskCopy.title(ask))
+        assertEquals("OK", InstallAskCopy.confirm(ask))
+        assertTrue(InstallAskCopy.where(ask.screen).contains("bottom screen"))
     }
 
     @Test fun playLinksOpenTheStoreAppFirst() {

@@ -376,8 +376,10 @@ private fun CardRows(
                         ?: (row as? Row.EmulatorRelease)?.takeIf { !linked }?.let { model.emulatorRelease(it.packageName) }
                     MenuRow(
                         label = parts.label,
-                        icon = release?.let { if (row is Row.RecompRelease || row is Row.EmulatorRelease) recompReleaseIcon(it) else releaseIcon(it) }
-                            ?: settingsRowIcon(row).takeUnless { linked },
+                        icon = if (linked) R.drawable.symbol_external_link
+                            else release?.let {
+                                if (row is Row.RecompRelease || row is Row.EmulatorRelease) recompReleaseIcon(it) else releaseIcon(it)
+                            } ?: settingsRowIcon(row),
                         // A check, download or install under way breathes the row's art, so the row never looks stuck.
                         iconBusy = release?.busy == true,
                         iconSlot = iconSlot,

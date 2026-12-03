@@ -3159,6 +3159,10 @@ class ShellController(
         if (model.emulatorApps != apps) publish(model.copy(emulatorApps = apps))
     }
 
+    internal fun setUninstallAsk(ask: app.foldcade.language.InstallAsk?) {
+        if (model.uninstallAsk != ask) publish(model.copy(uninstallAsk = ask))
+    }
+
     internal fun setPluginCatalog(packageName: String, catalog: app.foldcade.language.PluginCatalogSetting) {
         publish(app.foldcade.language.afterApkPluginInstall(model, model.copy(pluginCatalogs = model.pluginCatalogs + (packageName to catalog))))
     }

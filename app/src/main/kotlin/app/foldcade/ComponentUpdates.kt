@@ -219,7 +219,8 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
         val verifiedApp = app.apkPluginCatalogs[packageName]?.verifiedApp
         if (verifiedApp == null) return mayInstallUpdate(packageName, packageName == app.packageName, gate)
         // Verified app updates always need Android's prompt. Start one only while Home can show it.
-        return gate.homeShown && !gate.screenOff && app.packageManager.canRequestPackageInstalls() &&
+        return gate.homeShown && !gate.screenOff && app.shell.model.uninstallAsk == null &&
+            app.packageManager.canRequestPackageInstalls() &&
             app.apkPluginCatalogs.values.none { it.source.packageName != packageName && it.confirmationInFlight } &&
             mayInstallUpdate(packageName, false, gate.copy(automatic = app.store.recompAutoUpdate(packageName)))
     }

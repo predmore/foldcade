@@ -2454,6 +2454,7 @@ data class PickerModel(
     val device: DeviceState? = null,
     /** Each [PluginRegistry] plugin's catalog state, by package. Read it with [pluginCatalog]. */
     val pluginCatalogs: Map<String, PluginCatalogSetting> = emptyMap(),
+    val uninstallAsk: InstallAsk? = null,
     /** The recomp catalog's ports, for Settings › Recomps. Their release states are in [pluginCatalogs] by package. */
     val recomps: List<RecompSetting> = emptyList(),
     /** The emulator catalog, for Settings › Emulators › Get emulators. Installable ones' release states are in [pluginCatalogs] by package. */

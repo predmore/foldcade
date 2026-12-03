@@ -224,10 +224,10 @@ data class PluginAction(
  * or "Update this app?" once the package is there ([update]), and shows no controller focus on its
  * buttons, so the other screen shows how to answer it.
  */
-data class InstallAsk(val source: PluginSource, val update: Boolean, val screen: HostScreen)
+data class InstallAsk(val source: PluginSource, val update: Boolean, val screen: HostScreen, val uninstall: Boolean = false)
 
 /** The confirmation Android has open, if any. Foldcade's own catalog is keyed by its package, as a plugin's is. */
-fun PickerModel.installAsk(): InstallAsk? = pluginCatalogs.entries
+fun PickerModel.installAsk(): InstallAsk? = uninstallAsk ?: pluginCatalogs.entries
     .filter { (_, catalog) -> catalog.asking != null && catalog.status == PluginCatalogStatus.Installing }
     .sortedByDescending { (_, catalog) -> catalog.askOrder }
     .firstNotNullOfOrNull { (packageName, catalog) ->
@@ -245,16 +245,22 @@ fun PickerModel.installAsk(): InstallAsk? = pluginCatalogs.entries
  */
 object InstallAskCopy {
     /** Android's question, naming the app as its dialog does under it. */
-    fun title(ask: InstallAsk): String = "${confirm(ask)} ${ask.source.label}?"
+    fun title(ask: InstallAsk): String =
+        "${if (ask.uninstall) EmulatorAppCopy.uninstall else confirm(ask)} ${ask.source.label}?"
 
     fun where(screen: HostScreen): String = if (screen == HostScreen.Top) "Android is asking on the top screen." else "Android is asking on the bottom screen."
 
     /** The word on Android's own button. */
-    fun confirm(ask: InstallAsk): String = if (ask.update) ApkPluginCopy.update else ApkPluginCopy.install
+    fun confirm(ask: InstallAsk): String = when {
+        ask.uninstall -> "OK"
+        ask.update -> ApkPluginCopy.update
+        else -> ApkPluginCopy.install
+    }
     const val cancel = "Cancel"
 
     /** What a screen reader says for the key row, whose glyphs carry no words of their own. */
-    fun keysSpoken(ask: InstallAsk): String = "Press D-pad down, then D-pad right, then A to ${confirm(ask).lowercase()}."
+    fun keysSpoken(ask: InstallAsk): String =
+        "Press D-pad down, then D-pad right, then A to ${if (ask.uninstall) "uninstall" else confirm(ask).lowercase()}."
     const val cancelSpoken = "Press B to cancel."
 
     /**

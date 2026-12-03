@@ -1068,6 +1068,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // In front again here, so Android's install confirmation on this screen has gone, answered or not.
         displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop)?.screen()?.let { screen ->
             foldcade.apkPluginCatalogs.values.forEach { it.closeAsk(screen) }
+            if (foldcade.shell.model.uninstallAsk?.screen == screen) foldcade.shell.setUninstallAsk(null)
         }
         // Android's install-unknown-apps page may have been answered, or a plugin installed meanwhile.
         foldcade.apkPluginCatalogs.values.forEach { it.reassess() }
@@ -3490,12 +3491,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * erases. Android asks again before it removes anything; Foldcade never removes it itself.
      */
     private fun uninstallApp(packageName: String) {
-        if (foldcade.apkPluginCatalogs[packageName]?.canReplaceEmulator() != true) return
+        val catalog = foldcade.apkPluginCatalogs[packageName]?.takeIf { it.canReplaceEmulator() } ?: return
         val home = settingsHome()
         val panel = displays.panelFor(home, foldcade.store.session.defaultDisplayIsTop)
         foldcade.store.handoffAndroidSetting(panel) {
             try {
                 home.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName")))
+                foldcade.shell.setUninstallAsk(app.foldcade.language.InstallAsk(
+                    catalog.source, update = false, screen = home.hostScreen(), uninstall = true,
+                ))
                 true
             } catch (_: ActivityNotFoundException) { false }
         }
