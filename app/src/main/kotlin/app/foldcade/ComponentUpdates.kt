@@ -105,7 +105,7 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
                         catch (_: PackageManager.NameNotFoundException) { false }
                     if (installed) {
                         val checked = catalog.automaticCheck(enabled)
-                        if (catalog.recomp == null) success = checked && success
+                        if (catalog.verifiedApp == null) success = checked && success
                     }
                 }
                 if (success) loaded.checked(System.currentTimeMillis())
@@ -146,12 +146,15 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
         app.scope.launch(Dispatchers.Main.immediate) {
             snapshotFlow {
                 val model = app.shell.model
-                model.settings?.let { settingsCategories(model).getOrNull(it.category) == SettingsCategory.Recomps } == true
-            }.collectLatest { open ->
-                if (open) {
-                    for (catalog in app.apkPluginCatalogs.values) {
-                        if (catalog.recomp != null) catalog.checkOnBrowse()
-                    }
+                model.settings?.let { settingsCategories(model).getOrNull(it.category) }
+            }.collectLatest { category ->
+                when (category) {
+                    SettingsCategory.Recomps -> app.apkPluginCatalogs.values
+                        .filter { it.verifiedApp?.recomp != null }.forEach { it.checkOnBrowse() }
+                    SettingsCategory.Players -> app.apkPluginCatalogs.values
+                        .filter { it.verifiedApp?.emulator != null }
+                        .forEach { it.checkOnBrowse() }
+                    else -> Unit
                 }
             }
         }
@@ -213,10 +216,11 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
     fun mayInstall(packageName: String): Boolean = mayInstall(packageName, gate())
 
     private fun mayInstall(packageName: String, gate: UpdateGate): Boolean {
-        val recomp = app.apkPluginCatalogs[packageName]?.recomp
-        if (recomp == null) return mayInstallUpdate(packageName, packageName == app.packageName, gate)
-        // Recomp updates always need Android's prompt. Start one only while Home can show it.
-        return gate.homeShown && !gate.screenOff && app.packageManager.canRequestPackageInstalls() &&
+        val verifiedApp = app.apkPluginCatalogs[packageName]?.verifiedApp
+        if (verifiedApp == null) return mayInstallUpdate(packageName, packageName == app.packageName, gate)
+        // Verified app updates always need Android's prompt. Start one only while Home can show it.
+        return gate.homeShown && !gate.screenOff && app.shell.model.uninstallAsk == null &&
+            app.packageManager.canRequestPackageInstalls() &&
             app.apkPluginCatalogs.values.none { it.source.packageName != packageName && it.confirmationInFlight } &&
             mayInstallUpdate(packageName, false, gate.copy(automatic = app.store.recompAutoUpdate(packageName)))
     }
@@ -250,14 +254,14 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
     }
 
     private fun ApkPluginCatalog.readyVersion(): ReadyUpdateVersion? =
-        stagedCode?.let { ReadyUpdateVersion(it, stagedName.takeIf { recomp?.sameCodeRelease == true }) }
+        stagedCode?.let { ReadyUpdateVersion(it, stagedName.takeIf { verifiedApp?.sameCodeRelease == true }) }
 
     fun publishNotices() {
         val store = store ?: return // Loaded history is observed before any update notice is published.
         val notices = store.unread().map { it.notice() }.toMutableList()
         app.apkPluginCatalogs.values.forEach { catalog ->
             val version = catalog.readyVersion()
-            val ready = if (catalog.recomp == null) catalog.needsConfirmation else catalog.canNotify()
+            val ready = if (catalog.verifiedApp == null) catalog.needsConfirmation else catalog.canNotify()
             if (version != null && ready && !store.readyHidden(catalog.source.packageName, version)) {
                 notices += readyUpdateNotice(catalog.source.packageName, catalog.source.label, catalog.stagedName.orEmpty(), catalog.stagedAt)
             }
@@ -285,8 +289,10 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
     suspend fun notes(update: ComponentUpdate): List<ReleaseNotes> {
         val store = loading.await()
         store.cached(update)?.let { return it }
-        val source = if (update.packageName == app.packageName) PluginRegistry.foldcade else app.apkPluginCatalogs[update.packageName]?.source
-            ?: return emptyList()
+        val catalog = app.apkPluginCatalogs[update.packageName]
+        if (catalog?.verifiedApp?.emulator != null) return store.known(update)
+        val source = if (update.packageName == app.packageName) PluginRegistry.foldcade
+            else catalog?.source ?: return emptyList()
         try {
             PublicHttps(setOf("api.github.com")).use { http ->
                 val response = http.get("https://api.github.com/repos/${source.repository}/releases?per_page=30",

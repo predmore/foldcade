@@ -37,6 +37,9 @@ sealed interface SettingsInner {
     /** One recomp port from the catalog, installed or not, by its package. Settings › Recomps lists them. */
     data class Recomp(val packageName: String) : SettingsInner
 
+    /** One emulator from the emulator catalog, installed or not, by its package. Settings › Emulators lists them under Get emulators. */
+    data class EmulatorApp(val packageName: String) : SettingsInner
+
     data object Systems : SettingsInner
 
     /** One emulator's rows. [key] is its [EmulatorShelfEntry.key]. */
@@ -111,6 +114,10 @@ fun settingsHints(model: PickerModel): List<HintKey> {
             ?.let { HintKey(confirm, ApkPluginCopy.action(it).label) }
         row is Row.RecompRelease -> model.recompRelease(row.packageName).takeUnless { it.busy || it.arriving }
             ?.let { HintKey(confirm, recompAction(it).label) }
+        row is Row.EmulatorRelease -> model.emulatorApp(row.packageName)?.let { app ->
+            model.emulatorRelease(row.packageName).takeUnless { !app.linked && (it.busy || it.arriving) }
+                ?.let { HintKey(confirm, emulatorAction(app, it).label) }
+        }
         row.destructive() -> HintKey(confirm, Copy.hold)
         row == Row.Version -> HintKey(confirm, SettingsCopy.copy)
         row == Row.ButtonLabels -> HintKey(confirm, Copy.setUp)
@@ -175,7 +182,8 @@ fun settingsTitle(category: SettingsCategory): String = when (category) {
 
 /**
  * Categories with at least one row. Emulators appears once an emulator is installed whose saves,
- * cores, or keys Foldcade can set up, or once a system has an emulator to choose.
+ * cores, or keys Foldcade can set up, once a system has an emulator to choose, or while the
+ * emulator catalog has one to get.
  */
 fun settingsCategories(model: PickerModel): List<SettingsCategory> =
     SettingsCategory.entries.filter { settingsRows(it, model).isNotEmpty() }
@@ -227,6 +235,8 @@ fun settingsRows(category: SettingsCategory, model: PickerModel): List<Row> = wh
             // Only launch-only emulators here: the row still says how many played games keep saves only on this device.
             add(Row.SaveSetup)
         }
+        // Under what is set up here: the catalog's cards, to install, update, or get each emulator.
+        addAll(emulatorAppRows(model))
     }
     // One card per port, as Plugins lists plugins. No catalog, no category.
     SettingsCategory.Recomps -> recompRows(model)
@@ -300,7 +310,8 @@ private fun needsYouFirst(tiles: List<Row>, model: PickerModel): List<Row> {
 fun Row.settingsTile(): Boolean = (this is Row.SettingsTile && !page.isPlugin()) || this is Row.RommConnection
 
 /** A plugin's page, installed or not. */
-fun SettingsInner.isPlugin(): Boolean = this is SettingsInner.ApkPlugin || this is SettingsInner.PluginCatalog || this is SettingsInner.Recomp
+fun SettingsInner.isPlugin(): Boolean = this is SettingsInner.ApkPlugin || this is SettingsInner.PluginCatalog || this is SettingsInner.Recomp ||
+    this is SettingsInner.EmulatorApp
 
 /**
  * A category's shelf of tiles is one strip, as the grid is: tiles fill a column top to
@@ -427,6 +438,7 @@ fun settingsInnerRows(inner: SettingsInner, model: PickerModel): List<Row> = whe
         }
     }.orEmpty()
     is SettingsInner.Recomp -> recompPageRows(inner.packageName, model)
+    is SettingsInner.EmulatorApp -> emulatorAppPageRows(inner.packageName, model)
     SettingsInner.Systems -> model.systemPlayers.filter { it.choice.visible }.sortedBy { it.label.lowercase() }.map { Row.SystemPlayer(it.platformId) }
     is SettingsInner.Emulator -> emulatorShelf(model).firstOrNull { it.key == inner.key }?.rows.orEmpty()
     is SettingsInner.Folder -> model.folders.firstOrNull { it.uri == inner.uri }?.let {
@@ -468,6 +480,8 @@ fun settingsRowCaption(row: Row, model: PickerModel): String? = when (row) {
         if ("erase your saves" in warning) "Uninstalling or clearing app data can erase saves." else null
     }
     is Row.RecompAutoUpdate -> RecompCopy.autoUpdateCaption(model.recompRelease(row.packageName).autoUpdate)
+    is Row.EmulatorRelease -> model.emulatorApp(row.packageName)?.let { emulatorActionCaption(it, model.emulatorRelease(row.packageName)) }
+    is Row.EmulatorAutoUpdate -> RecompCopy.autoUpdateCaption(model.emulatorRelease(row.packageName).autoUpdate)
     else -> null
 }
 
@@ -479,6 +493,7 @@ fun settingsInnerTitle(inner: SettingsInner, model: PickerModel): String = when 
     SettingsInner.Romm -> model.signedIn.firstOrNull { it.pluginId == "romm" }?.label ?: "RomM"
     is SettingsInner.PluginCatalog -> PluginRegistry.source(inner.packageName)?.label.orEmpty()
     is SettingsInner.Recomp -> model.recomp(inner.packageName)?.shortTitle.orEmpty()
+    is SettingsInner.EmulatorApp -> model.emulatorApp(inner.packageName)?.shortTitle.orEmpty()
     // A debug build is titled as its release is; its page wears Debug beside the name ([settingsInnerChips]).
     is SettingsInner.ApkPlugin -> PluginRegistry.sourceOrDebug(inner.packageName)?.label
         ?: model.apkPlugins.firstOrNull { it.packageName == inner.packageName }?.label.orEmpty()
@@ -764,6 +779,14 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
             ?: RowControl.None
     }
     is Row.RecompAutoUpdate -> RowControl.Toggle(model.recompRelease(row.packageName).autoUpdate)
+    // A linked emulator's row leads out to its store or site, so it wears the way-in mark.
+    is Row.EmulatorRelease -> model.emulatorApp(row.packageName)?.let { app ->
+        val catalog = model.emulatorRelease(row.packageName)
+        val action = emulatorAction(app, catalog)
+        action.value?.let { RowControl.Value(it, attention = action.attention, healthy = action.healthy, accent = action.fresh,
+            strong = !app.linked && catalog.busy, opens = app.linked) }
+    } ?: RowControl.None
+    is Row.EmulatorAutoUpdate -> RowControl.Toggle(model.emulatorRelease(row.packageName).autoUpdate)
     // Never syncing is no fault to fix here, so it reads plainly; A says where the saves are.
     is Row.RecompSetup -> RowControl.Value("", opens = true)
     is Row.RecompSaves -> RowControl.Value(RecompCopy.savesNotSynced, opens = true)
@@ -871,6 +894,9 @@ fun settingsInnerDetail(inner: SettingsInner, model: PickerModel): String? = whe
             it.experimental -> "Expect bugs. Keep a save backup."
             else -> it.system
         }
+    }
+    is SettingsInner.EmulatorApp -> model.emulatorApp(inner.packageName)?.let {
+        it.unavailableReason ?: it.systems.ifBlank { null }
     }
     is SettingsInner.ApkPlugin -> when {
         model.apkPlugins.any { it.packageName == inner.packageName && !it.supported } ->

@@ -1022,7 +1022,7 @@ PR11 silent-session caution: only after QA data from PR1–PR6
 - Use an in-tree `MemoryCards` path for placement. Treat an outside path as a read-only candidate. A game write there with a readable, unchanged watched copy opens a game-scoped `WrongFolder` incident. A confirmed move to another ARMSX2 data root applies to every game. An unchanged mirror and a session without a write leave the folder unconfirmed. A known save with no matching spot still uses the existing launch gate.
 - Keep suspect folder-card bytes as verified, unslotted RomM Backups, or durably on the device for a local-only game. Guide the user back to a card folder inside the data root. Raw cards are left with the emulator.
 - API minor 27 adds a default `SaveFolderAccess.storageDocumentId` so the plugin can compare an absolute path with a held shared-storage tree. Older plugins retain the same defaults.
-- Thor QA uses `com.armsx2`, a disposable slot 1 folder card and a serial-bearing test disc. Check default, in-tree and outside paths, the per-game override, a run without saving, and the same outside path without a readable grant. The `xyz.aethersx2.android` and `xyz.aethersx2.tturnip` routes are NetherSX2 launch-only players.
+- Thor QA uses `com.armsx2`, a disposable slot 1 folder card and a serial-bearing test disc. Check default, in-tree and outside paths, the per-game override, a run without saving, and the same outside path without a readable grant. The `xyz.aethersx2.android` and `xyz.aethersx2.tturnip` routes are launch-only players.
 
 **PR 8: aPS3e + Dolphin, OwnProvider and config.**
 

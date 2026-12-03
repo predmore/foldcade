@@ -105,6 +105,12 @@ enum class DialogKind {
     /** Where a recomp port's saves live. OK only closes it. */
     RecompSaves,
 
+    /**
+     * A catalog emulator installed from another source: uninstalling erases its data, so back up
+     * first. Uninstall opens Android's own; it opens on Not now.
+     */
+    EmulatorReplace,
+
     /** Restart a game still open in its player. Not now leaves it paused. */
     RestartGame,
 
@@ -187,6 +193,9 @@ enum class DialogButton {
 
     /** Android's App info for the port [DialogState.subject] names, where it can be uninstalled. */
     AppInfo,
+
+    /** Android's own uninstall for the package [DialogState.subject] names. Android asks again. */
+    Uninstall,
     PlayWithoutSyncing,
     FixSaves,
     /** The first-link stop's way on: the two-saves choice (§7.1). */
@@ -261,6 +270,7 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.OpenRecomp -> "Set up in app"
     DialogButton.PlayRecomp -> Copy.hintPlay
     DialogButton.AppInfo -> RecompCopy.openAppInfo
+    DialogButton.Uninstall -> EmulatorAppCopy.uninstall
     DialogButton.PlayWithoutSyncing -> SaveProtectionCopy.playAnyway
     DialogButton.KeepWatchingSaveFolder -> SaveProtectionCopy.itsFine
     DialogButton.FixSaves -> SaveProtectionCopy.fix
@@ -1017,6 +1027,12 @@ sealed interface Row {
     /** Where a recomp port's saves live. A says how to keep them. */
     data class RecompSaves(val packageName: String) : Row
     data class RecompSetup(val packageName: String) : Row
+
+    /** A catalog emulator's release: install, update, check, Get it for a linked one, or replace a copy from another source. */
+    data class EmulatorRelease(val packageName: String) : Row
+
+    /** A catalog emulator's own switch: take its updates without asking, still after their hold. Off until turned on. */
+    data class EmulatorAutoUpdate(val packageName: String) : Row
     data object IconTheme : Row
     data object Theme : Row
     data object Background : Row
@@ -1967,6 +1983,10 @@ fun rowText(row: Row, model: PickerModel): RowText = when (row) {
     is Row.RecompAutoUpdate -> RowText(RecompCopy.autoUpdate, if (model.recompRelease(row.packageName).autoUpdate) Copy.on else Copy.off)
     is Row.RecompSetup -> RowText("Game setup", null)
     is Row.RecompSaves -> RowText(RecompCopy.saves, RecompCopy.savesNotSynced)
+    is Row.EmulatorRelease -> model.emulatorApp(row.packageName)?.let { app ->
+        emulatorAction(app, model.emulatorRelease(row.packageName)).let { RowText(it.label, it.value) }
+    } ?: RowText(ApkPluginCopy.checkAgain)
+    is Row.EmulatorAutoUpdate -> RowText(RecompCopy.autoUpdate, if (model.emulatorRelease(row.packageName).autoUpdate) Copy.on else Copy.off)
     Row.ArtKey -> RowText(Copy.steamGridDb, if (model.artKeySaved) Copy.keySaved else Copy.noKey)
     // Unpaired, the computer's one row pairs it; paired, it is the switch for its games.
     is Row.StreamHost -> model.streamHosts.firstOrNull { it.key == row.key }.let { host ->
@@ -2084,6 +2104,15 @@ sealed interface Effect {
 
     /** A recomp port's Update automatically switch. The model already shows it; the host stores it. */
     data class SetRecompAutoUpdate(val packageName: String, val on: Boolean) : Effect
+
+    /** A catalog emulator's Update automatically switch. The model already shows it; the host stores it. */
+    data class SetEmulatorAutoUpdate(val packageName: String, val on: Boolean) : Effect
+
+    /** A linked catalog emulator's page: Google Play's app where it is one, else the browser. */
+    data class OpenEmulatorLink(val packageName: String) : Effect
+
+    /** Android's own uninstall for [packageName], which asks before it removes anything. */
+    data class UninstallApp(val packageName: String) : Effect
     data object OpenArtKey : Effect
     data object SaveArtKey : Effect
     data object RetryRommDeviceCode : Effect
@@ -2425,8 +2454,11 @@ data class PickerModel(
     val device: DeviceState? = null,
     /** Each [PluginRegistry] plugin's catalog state, by package. Read it with [pluginCatalog]. */
     val pluginCatalogs: Map<String, PluginCatalogSetting> = emptyMap(),
+    val uninstallAsk: InstallAsk? = null,
     /** The recomp catalog's ports, for Settings › Recomps. Their release states are in [pluginCatalogs] by package. */
     val recomps: List<RecompSetting> = emptyList(),
+    /** The emulator catalog, for Settings › Emulators › Get emulators. Installable ones' release states are in [pluginCatalogs] by package. */
+    val emulatorApps: List<EmulatorAppSetting> = emptyList(),
     val connectKind: ConnectKind = ConnectKind.Romm,
     /** Both screens' brightness as a slider position, 0 to 100. See [brightnessLevel]. */
     val brightness: Int = 50,
@@ -2501,7 +2533,7 @@ fun reduce(
     if (dialog != null) {
         // Asks that open by themselves, or under a held press, take only a fresh one.
         if (dialog.kind in setOf(DialogKind.Backup, DialogKind.RestoreBackup, DialogKind.BackupDone, DialogKind.PlayHistory, DialogKind.RommSignOut,
-                DialogKind.SaveFolderFine, DialogKind.SaveProtection, DialogKind.StorageSaveRestore, DialogKind.AddGames, DialogKind.FindGames, DialogKind.RetroArchCores, DialogKind.ThorSetup, DialogKind.RestoreThorSetup, DialogKind.RecompSetup) && repeatCount > 0 &&
+                DialogKind.SaveFolderFine, DialogKind.SaveProtection, DialogKind.StorageSaveRestore, DialogKind.AddGames, DialogKind.FindGames, DialogKind.RetroArchCores, DialogKind.ThorSetup, DialogKind.RestoreThorSetup, DialogKind.RecompSetup, DialogKind.EmulatorReplace) && repeatCount > 0 &&
             meaning in setOf(Meaning.Activate, Meaning.ActivateBottom, Meaning.Back, Meaning.Dismiss)) return coerced to null
         if (dialog.kind == DialogKind.CloseGame && repeatCount > 0 &&
             (meaning == Meaning.Activate || meaning == Meaning.ActivateBottom)) return coerced to null
@@ -2513,6 +2545,9 @@ fun reduce(
         // A port's dialogs answer here: their buttons open the port or its App info.
         if (dialog.kind == DialogKind.RecompKey || dialog.kind == DialogKind.RecompSaves) {
             return coerced.copy(dialog = if (choice != null) null else next) to choice?.let { recompDialogEffect(dialog, it, coerced) }
+        }
+        if (dialog.kind == DialogKind.EmulatorReplace) {
+            return coerced.copy(dialog = if (choice != null) null else next) to choice?.let { emulatorReplaceEffect(dialog, it, coerced) }
         }
         if (dialog.kind == DialogKind.RommSignOut) {
             return if (choice == DialogButton.SignOut) coerced.copy(dialog = null, panel = null, focus = coerced.panel?.grid ?: coerced.focus) to Effect.ForgetCredentials("romm")
@@ -3503,6 +3538,8 @@ private fun activateRow(
         }
         is Row.RecompRelease -> activateRecompRelease(row.packageName, model, screen).let { (next, effect) -> next.copy(panel = panel) to effect }
         is Row.RecompAutoUpdate -> toggleRecompAutoUpdate(row.packageName, model).let { (next, effect) -> next.copy(panel = panel) to effect }
+        is Row.EmulatorRelease -> activateEmulatorRelease(row.packageName, model, screen).let { (next, effect) -> next.copy(panel = panel) to effect }
+        is Row.EmulatorAutoUpdate -> toggleEmulatorAutoUpdate(row.packageName, model).let { (next, effect) -> next.copy(panel = panel) to effect }
         is Row.RecompSetup -> model.recomp(row.packageName)?.let {
             model.copy(panel = panel, dialog = playerNotice("Game setup", recompSetupNotes(it).joinToString("\n\n"), screen)) to null
         } ?: (model.copy(panel = panel) to null)

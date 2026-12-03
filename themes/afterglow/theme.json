@@ -1625,6 +1625,10 @@
       "file": "icons/symbol_emulators.xml",
       "tint": true
     },
+    "symbol.external-link": {
+      "file": "icons/symbol_external_link.xml",
+      "tint": true
+    },
     "symbol.flame": {
       "file": "icons/symbol_flame.xml",
       "tint": true

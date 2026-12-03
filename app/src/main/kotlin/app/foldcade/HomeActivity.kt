@@ -656,7 +656,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is Effect.SetPluginGrant -> foldcade.setPluginGrant(effect.packageName, effect.scope, effect.on)
             is Effect.SetPluginRouting -> foldcade.setPluginRouting(effect.packageName, effect.on)
             is Effect.CheckPluginRelease -> foldcade.apkPluginCatalogs[effect.packageName]?.let { catalog ->
-                if (catalog.recomp == null) catalog.checkRelease(effect.onlyIfStale)
+                if (catalog.verifiedApp == null) catalog.checkRelease(effect.onlyIfStale)
                 else foldcade.scope.launch { catalog.automaticCheck(automatic = false, onlyIfStale = effect.onlyIfStale) }
             }
             is Effect.InstallPlugin -> {
@@ -667,13 +667,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 if (fromNotice) foldcade.installAfterAccess = effect.packageName
                 if (fromNotice || foldcade.shell.model.pluginCatalog(effect.packageName).status == app.foldcade.language.PluginCatalogStatus.NeedsPermission &&
                     !packageManager.canRequestPackageInstalls()) {
-                    val defaultDisplayIsTop = foldcade.store.session.defaultDisplayIsTop
-                    val home = foldcade.shell.model.settings?.let { page ->
-                        val assignment = displays.assignment(defaultDisplayIsTop)
-                        val displayId = if (page.screen == HostScreen.Top) assignment.topDisplayId else assignment.bottomDisplayId
-                        displayId?.let(foldcade::homeOnDisplay)
-                    } ?: this
-                    val panel = displays.panelFor(home, defaultDisplayIsTop)
+                    val home = settingsHome()
+                    val panel = displays.panelFor(home, foldcade.store.session.defaultDisplayIsTop)
                     foldcade.store.handoffAndroidSetting(panel) {
                         try {
                             home.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
@@ -683,6 +678,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 } else foldcade.apkPluginCatalogs[effect.packageName]?.install(useStaged = effect.staged)
             }
             is Effect.SetRecompAutoUpdate -> foldcade.setRecompAutoUpdate(effect.packageName, effect.on)
+            is Effect.SetEmulatorAutoUpdate -> foldcade.setEmulatorAutoUpdate(effect.packageName, effect.on)
+            // Only a web page: the catalog names https links, and nothing else is opened from here.
+            is Effect.OpenEmulatorLink -> foldcade.shell.model.emulatorApp(effect.packageName)?.linkOutUrl?.takeIf { it.startsWith("https://") }?.let(::openEmulatorLink)
+            is Effect.UninstallApp -> uninstallApp(effect.packageName)
             Effect.OpenArtKey -> foldcade.shell.openArtKey()
             Effect.SaveArtKey -> foldcade.saveArtKey()
             is Effect.ForgetCredentials -> forget(effect.pluginId)
@@ -1069,6 +1068,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // In front again here, so Android's install confirmation on this screen has gone, answered or not.
         displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop)?.screen()?.let { screen ->
             foldcade.apkPluginCatalogs.values.forEach { it.closeAsk(screen) }
+            if (foldcade.shell.model.uninstallAsk?.screen == screen) foldcade.shell.setUninstallAsk(null)
         }
         // Android's install-unknown-apps page may have been answered, or a plugin installed meanwhile.
         foldcade.apkPluginCatalogs.values.forEach { it.reassess() }
@@ -1415,7 +1415,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // The user left the game. Only a player quitting by itself is started again.
         foldcade.pendingRestart = null
         val panel = displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop) ?: return
-        foldcade.apkPluginCatalogs.values.forEach { it.leaveRecompPrompt(panel.screen()) }
+        foldcade.apkPluginCatalogs.values.forEach { it.leaveVerifiedAppPrompt(panel.screen()) }
         val surface = foldcade.store.session.surfaceOn(panel)
         val returnedId = foldcade.store.session.externalOn(panel)?.id
         if (surface == Surface.Picker || surface == Surface.Hero) foldcade.shell.goHome(fromRecall = true)
@@ -3468,6 +3468,53 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         return foldcade.runningOn(app.id)?.title?.takeIf { it.isNotBlank() }
     }
 
+    /**
+     * A linked catalog emulator's page, on the screen Settings is open on: Google Play's own app
+     * for a Play listing where there is one, else the page in the browser.
+     */
+    private fun openEmulatorLink(url: String) {
+        val home = settingsHome()
+        val panel = displays.panelFor(home, foldcade.store.session.defaultDisplayIsTop)
+        val attempts = listOfNotNull(marketLink(url), url)
+        foldcade.store.handoffAndroidSetting(panel) {
+            attempts.any { link ->
+                try {
+                    home.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    true
+                } catch (_: ActivityNotFoundException) { false }
+            }
+        }
+    }
+
+    /**
+     * Android's own uninstall for a catalog emulator, after its replace dialog warned what it
+     * erases. Android asks again before it removes anything; Foldcade never removes it itself.
+     */
+    private fun uninstallApp(packageName: String) {
+        val catalog = foldcade.apkPluginCatalogs[packageName]?.takeIf { it.canReplaceEmulator() } ?: return
+        val home = settingsHome()
+        val panel = displays.panelFor(home, foldcade.store.session.defaultDisplayIsTop)
+        foldcade.store.handoffAndroidSetting(panel) {
+            try {
+                home.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName")))
+                foldcade.shell.setUninstallAsk(app.foldcade.language.InstallAsk(
+                    catalog.source, update = false, screen = home.hostScreen(), uninstall = true,
+                ))
+                true
+            } catch (_: ActivityNotFoundException) { false }
+        }
+    }
+
+    /** The Home on the screen Settings is open on, so what it opens lands where the player is looking. */
+    private fun settingsHome(): FoldcadeHomeActivity {
+        val defaultDisplayIsTop = foldcade.store.session.defaultDisplayIsTop
+        return foldcade.shell.model.settings?.let { page ->
+            val assignment = displays.assignment(defaultDisplayIsTop)
+            val displayId = if (page.screen == HostScreen.Top) assignment.topDisplayId else assignment.bottomDisplayId
+            displayId?.let(foldcade::homeOnDisplay)
+        } ?: this
+    }
+
     /** A missing player's own download page, in the browser. */
     private fun openPlayerPage(playerName: String?) {
         val page = playerName?.let(PlayerPages::of) ?: return
@@ -3526,7 +3573,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         when (effect.kind) {
             DialogKind.RecompSetup -> foldcade.recompAsk?.takeIf { it.first == effect.subject }?.second?.complete(effect.button)
             // The reducer answers a port's own dialogs itself ([app.foldcade.language.recompDialogEffect]).
-            DialogKind.RecompKey, DialogKind.RecompSaves -> Unit
+            DialogKind.RecompKey, DialogKind.RecompSaves, DialogKind.EmulatorReplace -> Unit
             DialogKind.SaveFolderFine -> if (effect.button == DialogButton.KeepWatchingSaveFolder) {
                 val incident = foldcade.saveProtection.incidents().firstOrNull { it.id == effect.subject && canConfirmSaveLocation(it) }
                 if (incident != null) foldcade.scope.launch {

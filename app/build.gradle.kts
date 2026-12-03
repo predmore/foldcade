@@ -20,6 +20,7 @@ import org.gradle.process.ExecOperations
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 val releaseKeystore = providers.environmentVariable("FOLDCADE_RELEASE_KEYSTORE")
@@ -175,6 +176,7 @@ tasks.register("printFoldcadeIdentity") {
 }
 
 dependencies {
+    implementation(libs.kotlinx.serialization.json)
     implementation(project(":api"))
     implementation(project(":language"))
     implementation(project(":host"))

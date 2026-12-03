@@ -1,0 +1,185 @@
+package app.foldcade.language
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class EmulatorAppSettingsTest {
+    private val azahar = EmulatorAppSetting("org.azahar_emu.azahar", "Azahar", systems = "Nintendo 3DS", repository = "azahar-emu/azahar")
+    private val redream = EmulatorAppSetting("io.recompiled.redream", "Redream",
+        linkOutUrl = "https://play.google.com/store/apps/details?id=io.recompiled.redream")
+    private val duck = EmulatorAppSetting("com.github.stenzek.duckstation", "DuckStation",
+        linkOutUrl = "https://downloads.duckstation.org/android-testing/")
+    private val page = SettingsInner.EmulatorApp(azahar.packageName)
+    private val release = Row.EmulatorRelease(azahar.packageName)
+
+    private fun model(vararg states: Pair<String, PluginCatalogSetting>) =
+        PickerModel(count = 4, rowsPerPage = 1, emulatorApps = listOf(redream, azahar, duck), pluginCatalogs = states.toMap())
+
+    private val verified = PluginCatalogSetting(PluginCatalogStatus.Current, installed = true, latest = "2125.1",
+        installedVersion = "2125.1", installedSignerMatches = true)
+
+    @Test fun theCatalogBringsEmulatorsAndListsCardsUnderTheShelf() {
+        assertFalse(SettingsCategory.Players in settingsCategories(PickerModel(count = 4, rowsPerPage = 1)))
+        val m = model()
+        assertTrue(SettingsCategory.Players in settingsCategories(m))
+        // A to Z, as cards, never shelf tiles.
+        assertEquals(listOf(azahar, duck, redream).map { Row.SettingsTile(SettingsInner.EmulatorApp(it.packageName)) },
+            settingsRows(SettingsCategory.Players, m))
+        assertFalse(Row.SettingsTile(page).settingsTile())
+        assertEquals("Azahar", settingsInnerTitle(page, m))
+    }
+
+    @Test fun openingAnInstallableEmulatorChecksItsReleaseAndLeadsWithIt() {
+        val (opened, effect) = reduce(model().onSetting(Row.SettingsTile(page)), Meaning.Activate)
+        assertEquals(Effect.CheckPluginRelease(azahar.packageName, onlyIfStale = true), effect)
+        assertEquals(release, settingsFocus(opened))
+        // Not installed: no update switch.
+        assertEquals(listOf(release), settingsInnerRows(page, opened))
+        assertEquals("Nintendo 3DS", settingsInnerDetail(page, opened))
+    }
+
+    @Test fun anIncompatibleBuildExplainsWhyThereIsNoInstallAction() {
+        val reason = "This build doesn’t support this device’s processor."
+        val m = model().copy(emulatorApps = listOf(azahar.copy(unavailableReason = reason)))
+        assertEquals(reason, settingsInnerDetail(page, m))
+        assertTrue(settingsInnerRows(page, m).isEmpty())
+        assertNull(emulatorAppPageCheck(azahar.packageName, m))
+        assertNull(activateEmulatorRelease(azahar.packageName, m, HostScreen.Bottom).second)
+    }
+
+    @Test fun aReleaseToTakeInstallsOnAAndShowsItsVersion() {
+        val m = model(azahar.packageName to PluginCatalogSetting(PluginCatalogStatus.Ready, latest = "2125.1"))
+        assertEquals(RowText("Install", "Version 2125.1"), rowText(release, m))
+        val (_, effect) = reduce(m.onSetting(release), Meaning.Activate)
+        assertEquals(Effect.InstallPlugin(azahar.packageName), effect)
+        assertEquals(PluginListing("Azahar", "Nintendo 3DS", "Install", offer = true), pluginListing(page, m))
+        assertEquals(listOf(HintKey(PromptKey.FaceA, "Install"), HintKey(PromptKey.FaceB, Copy.back)), settingsHints(m.onSetting(release)))
+    }
+
+    @Test fun aVerifiedInstallShowsItsVersionAndItsUpdateSwitchStartsOff() {
+        val m = model(azahar.packageName to verified)
+        assertEquals(listOf(release, Row.EmulatorAutoUpdate(azahar.packageName)), settingsInnerRows(page, m))
+        assertEquals(RowControl.Toggle(false), rowControl(Row.EmulatorAutoUpdate(azahar.packageName), m))
+        assertEquals(listOf(PageChip("Verified", verified = true)), settingsInnerChips(page, m))
+        assertEquals(PageFact("Version", "2125.1"), pluginFacts(page, m).first())
+        val (on, effect) = reduce(m.onSetting(Row.EmulatorAutoUpdate(azahar.packageName)), Meaning.Activate)
+        assertEquals(Effect.SetEmulatorAutoUpdate(azahar.packageName, true), effect)
+        assertEquals(RowControl.Toggle(true), rowControl(Row.EmulatorAutoUpdate(azahar.packageName), on))
+    }
+
+    @Test fun anUpdateShowsBothVersions() {
+        val m = model(azahar.packageName to verified.copy(status = PluginCatalogStatus.UpdateAvailable, latest = "2126.0"))
+        assertEquals(RowText("Update", "2126.0"), rowText(release, m))
+        val facts = pluginFacts(page, m)
+        assertEquals(PageFact("Version", "2125.1"), facts[0])
+        assertEquals(PageFact("Latest", "2126.0"), facts[1])
+        assertTrue(pluginListing(page, m)!!.fresh)
+    }
+
+    @Test fun officialSiteReleaseShowsTheTagAndSignerWithoutClaimingAChecksum() {
+        val m = model(azahar.packageName to verified.copy(
+            status = PluginCatalogStatus.Ready, latest = "2609b", releaseVersionKnown = false,
+        )).copy(emulatorApps = listOf(azahar.copy(repository = "", downloadHost = "dl.dolphin-emu.org")))
+        val facts = pluginFacts(page, m)
+        assertTrue(facts.contains(PageFact("Latest", "2609b")))
+        assertTrue(facts.contains(PageFact("Publisher", "dl.dolphin-emu.org")))
+        assertTrue(facts.contains(PageFact("Signer", "Verified", verified = true)))
+        assertFalse(facts.any { it.label.contains("checksum", ignoreCase = true) })
+        assertEquals(RowText("Check for updates", null), rowText(release, m))
+        assertEquals(Effect.CheckPluginRelease(azahar.packageName), reduce(m.onSetting(release), Meaning.Activate).second)
+    }
+
+    @Test fun aHeldReleaseSaysHeldUntilAndOffersOnlyACheck() {
+        val until = java.time.ZonedDateTime.of(2026, 12, 5, 12, 0, 0, 0, java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val m = model(azahar.packageName to verified.copy(status = PluginCatalogStatus.UpdateAvailable, latest = "2126.0", holdUntilMillis = until))
+        val text = rowText(release, m)
+        assertEquals("Check for updates", text.label)
+        assertTrue(text.value!!.startsWith("Held until "))
+        val (_, effect) = reduce(m.onSetting(release), Meaning.Activate)
+        assertEquals(Effect.CheckPluginRelease(azahar.packageName), effect)
+    }
+
+    @Test fun aCopyFromAnotherSourceWarnsBeforeAndroidUninstallsIt() {
+        val other = verified.copy(installedSignerMatches = false)
+        val m = model(azahar.packageName to other)
+        // No update switch: Foldcade can't update it.
+        assertEquals(listOf(release), settingsInnerRows(page, m))
+        assertEquals(RowText("Replace", null), rowText(release, m))
+        assertEquals(EmulatorAppCopy.otherSourceCaption, settingsRowCaption(release, m))
+        assertTrue(pluginListing(page, m)!!.attention)
+        val (warned, none) = reduce(m.onSetting(release), Meaning.Activate)
+        assertNull(none)
+        val dialog = warned.dialog!!
+        assertEquals(DialogKind.EmulatorReplace, dialog.kind)
+        assertEquals(listOf(DialogButton.Uninstall, DialogButton.NotNow), dialog.buttons)
+        // It opens on Not now, which Back presses too.
+        assertEquals(1, dialog.index)
+        assertEquals(1, dialog.safeIndex)
+        assertTrue("uninstall" in dialog.body)
+        assertTrue("Back up first" in dialog.body)
+        assertTrue("may erase saves" in dialog.body)
+        // Back only closes it.
+        val (backed, backEffect) = reduce(warned, Meaning.Back)
+        assertNull(backed.dialog)
+        assertNull(backEffect)
+        // Uninstall opens Android's own, and nothing else.
+        val (_, uninstall) = reduce(warned.copy(dialog = dialog.copy(index = 0)), Meaning.Activate)
+        assertEquals(Effect.UninstallApp(azahar.packageName), uninstall)
+    }
+
+    @Test fun aLinkedEmulatorOpensItsPageAndNeverInstalls() {
+        val inner = SettingsInner.EmulatorApp(redream.packageName)
+        val row = Row.EmulatorRelease(redream.packageName)
+        val m = model()
+        val (opened, check) = reduce(m.onSetting(Row.SettingsTile(inner)), Meaning.Activate)
+        assertNull(check)
+        assertEquals(listOf(row), settingsInnerRows(inner, opened))
+        assertEquals(RowText("Get it", "Google Play"), rowText(row, m))
+        assertEquals(RowControl.Value("Google Play", opens = true), rowControl(row, m))
+        val (_, effect) = reduce(m.onSetting(row), Meaning.Activate)
+        assertEquals(Effect.OpenEmulatorLink(redream.packageName), effect)
+        assertEquals(PluginListing("Redream", "Not installed", "Get it"), pluginListing(inner, m))
+        assertTrue(settingsInnerChips(inner, m).isEmpty())
+    }
+
+    @Test fun aLinkedEmulatorOnThisDeviceSaysWhereItUpdates() {
+        val installed = redream.copy(installed = true, installedVersion = "1.5.0")
+        val m = model().copy(emulatorApps = listOf(installed, azahar))
+        val inner = SettingsInner.EmulatorApp(redream.packageName)
+        val row = Row.EmulatorRelease(redream.packageName)
+        assertEquals(RowText("Get it", "Google Play"), rowText(row, m))
+        assertEquals("Opens the store listing for updates.", settingsRowCaption(row, m))
+        assertEquals(PluginListing("Redream", "1.5.0", null), pluginListing(inner, m))
+        assertEquals(PageFact("Version", "1.5.0"), pluginFacts(inner, m).first())
+    }
+
+    @Test fun theUninstallGuideNamesTheSystemButtonAndDisplay() {
+        val ask = InstallAsk(
+            PluginSource(azahar.packageName, azahar.title, azahar.title, "", "", "", "", emptySet()),
+            update = false, screen = HostScreen.Bottom, uninstall = true,
+        )
+        assertEquals(ask, model().copy(uninstallAsk = ask).installAsk())
+        assertEquals("Uninstall Azahar?", InstallAskCopy.title(ask))
+        assertEquals("OK", InstallAskCopy.confirm(ask))
+        assertTrue(InstallAskCopy.where(ask.screen).contains("bottom screen"))
+    }
+
+    @Test fun playLinksOpenTheStoreAppFirst() {
+        assertEquals("market://details?id=io.recompiled.redream", marketLink(redream.linkOutUrl!!))
+        assertNull(marketLink(duck.linkOutUrl!!))
+        assertEquals("downloads.duckstation.org", emulatorStoreName(duck.linkOutUrl!!))
+    }
+
+    @Test fun androidsInstallAskNamesACatalogEmulator() {
+        val m = model(azahar.packageName to PluginCatalogSetting(PluginCatalogStatus.Installing, asking = HostScreen.Top))
+        assertEquals("Azahar", m.installAsk()!!.source.label)
+    }
+
+    @Test fun theSetUpShelfStillLeadsAndTheCardsFollowItsRows() {
+        val player = PlayerSaveSetting(playerId = "azahar", label = "Azahar", chosen = false, packages = listOf(azahar.packageName), installed = true)
+        val m = model(azahar.packageName to verified).copy(playerSaves = listOf(player))
+        val rows = settingsRows(SettingsCategory.Players, m)
+        assertEquals(Row.SettingsTile(SettingsInner.Emulator("azahar")), rows.first())
+        assertTrue(rows.indexOf(Row.SaveSetup) < rows.indexOf(Row.SettingsTile(page)))
+    }
+}

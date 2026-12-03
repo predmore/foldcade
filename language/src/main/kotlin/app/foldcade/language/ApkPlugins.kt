@@ -224,16 +224,17 @@ data class PluginAction(
  * or "Update this app?" once the package is there ([update]), and shows no controller focus on its
  * buttons, so the other screen shows how to answer it.
  */
-data class InstallAsk(val source: PluginSource, val update: Boolean, val screen: HostScreen)
+data class InstallAsk(val source: PluginSource, val update: Boolean, val screen: HostScreen, val uninstall: Boolean = false)
 
 /** The confirmation Android has open, if any. Foldcade's own catalog is keyed by its package, as a plugin's is. */
-fun PickerModel.installAsk(): InstallAsk? = pluginCatalogs.entries
+fun PickerModel.installAsk(): InstallAsk? = uninstallAsk ?: pluginCatalogs.entries
     .filter { (_, catalog) -> catalog.asking != null && catalog.status == PluginCatalogStatus.Installing }
     .sortedByDescending { (_, catalog) -> catalog.askOrder }
     .firstNotNullOfOrNull { (packageName, catalog) ->
         val source = PluginRegistry.source(packageName) ?: PluginRegistry.foldcade.takeIf { it.packageName == packageName }
             // A recomp port: Android's dialog names it by its title, as its page does.
             ?: recomp(packageName)?.let { PluginSource(it.packageName, it.title, it.title, "", "", "", "", emptySet()) }
+            ?: emulatorApp(packageName)?.let { PluginSource(it.packageName, it.title, it.title, "", "", "", "", emptySet()) }
         source?.let { InstallAsk(it, catalog.installed, catalog.asking!!) }
     }
 
@@ -244,16 +245,22 @@ fun PickerModel.installAsk(): InstallAsk? = pluginCatalogs.entries
  */
 object InstallAskCopy {
     /** Android's question, naming the app as its dialog does under it. */
-    fun title(ask: InstallAsk): String = "${confirm(ask)} ${ask.source.label}?"
+    fun title(ask: InstallAsk): String =
+        "${if (ask.uninstall) EmulatorAppCopy.uninstall else confirm(ask)} ${ask.source.label}?"
 
     fun where(screen: HostScreen): String = if (screen == HostScreen.Top) "Android is asking on the top screen." else "Android is asking on the bottom screen."
 
     /** The word on Android's own button. */
-    fun confirm(ask: InstallAsk): String = if (ask.update) ApkPluginCopy.update else ApkPluginCopy.install
+    fun confirm(ask: InstallAsk): String = when {
+        ask.uninstall -> "OK"
+        ask.update -> ApkPluginCopy.update
+        else -> ApkPluginCopy.install
+    }
     const val cancel = "Cancel"
 
     /** What a screen reader says for the key row, whose glyphs carry no words of their own. */
-    fun keysSpoken(ask: InstallAsk): String = "Press D-pad down, then D-pad right, then A to ${confirm(ask).lowercase()}."
+    fun keysSpoken(ask: InstallAsk): String =
+        "Press D-pad down, then D-pad right, then A to ${if (ask.uninstall) "uninstall" else confirm(ask).lowercase()}."
     const val cancelSpoken = "Press B to cancel."
 
     /**
@@ -272,6 +279,7 @@ data class PageFact(val label: String, val value: String, val verified: Boolean 
  */
 fun pluginFacts(inner: SettingsInner, model: PickerModel): List<PageFact> {
     if (inner is SettingsInner.Recomp) return recompFacts(inner.packageName, model)
+    if (inner is SettingsInner.EmulatorApp) return emulatorAppFacts(inner.packageName, model)
     if (inner is SettingsInner.PluginCatalog) {
         val source = PluginRegistry.source(inner.packageName) ?: return emptyList()
         return listOfNotNull(
@@ -294,6 +302,7 @@ data class PageChip(val text: String, val verified: Boolean = false, val attenti
 /** The chips beside [inner]'s title. Only plugins wear any. */
 fun settingsInnerChips(inner: SettingsInner, model: PickerModel): List<PageChip> {
     if (inner is SettingsInner.Recomp) return recompChips(inner.packageName, model)
+    if (inner is SettingsInner.EmulatorApp) return emulatorAppChips(inner.packageName, model)
     val plugin = (inner as? SettingsInner.ApkPlugin)?.let { page -> model.apkPlugins.firstOrNull { it.packageName == page.packageName } } ?: return emptyList()
     return listOfNotNull(
         PageChip(ApkPluginCopy.verified, verified = true).takeIf { plugin.verified },
@@ -320,6 +329,7 @@ data class PluginListing(
 
 fun pluginListing(inner: SettingsInner, model: PickerModel): PluginListing? = when (inner) {
     is SettingsInner.Recomp -> recompListing(inner.packageName, model)
+    is SettingsInner.EmulatorApp -> emulatorAppListing(inner.packageName, model)
     is SettingsInner.PluginCatalog -> PluginRegistry.source(inner.packageName)?.let { source ->
         val catalog = model.pluginCatalog(inner.packageName)
         val action = ApkPluginCopy.action(catalog)
@@ -390,6 +400,7 @@ fun afterApkPluginInstall(previous: PickerModel, next: PickerModel): PickerModel
 fun pluginPageCheck(inner: SettingsInner, model: PickerModel): Effect? {
     val packageName = when (inner) {
         is SettingsInner.Recomp -> return recompPageCheck(inner.packageName, model)
+        is SettingsInner.EmulatorApp -> return emulatorAppPageCheck(inner.packageName, model)
         is SettingsInner.PluginCatalog -> inner.packageName
         is SettingsInner.ApkPlugin -> inner.packageName
         else -> return null

@@ -2,6 +2,14 @@
 
 An emulator is an app that plays games from older systems. Install it and open it once to finish setup. If you have a game on the Thor already, try opening it there. Add your games to Foldcade through [local folders](local-games.md) or [RomM](romm.md).
 
+## Install and update emulators
+
+Open **Settings › Emulators** and choose an emulator. **Install** gets the app from its publisher. **Update** installs a newer verified build. New releases wait two days, and Foldcade shows when a held build will be ready. Press **R1** for update notices, or turn on **Update automatically** for an emulator. Android still asks before installing.
+
+**Get it** opens Google Play or the project’s page. Some apps are sold through a store, and some publishers ask people to use their own downloads page.
+
+**Installed from another source** means your copy uses a different signing key. Android requires you to uninstall it before you can install Foldcade’s copy. Uninstalling may erase saves and settings. Back them up before choosing **Replace**.
+
 ## Choose which app opens a game
 
 1. Highlight the game and press **Y**.
@@ -22,13 +30,13 @@ A file ending helps Foldcade identify the game. Some endings, like `.iso`, need 
 | NES / Famicom | `nes` | `.nes`, `.fds` | NES.emu |
 | Super Nintendo | `snes` | `.sfc`, `.smc` | Snes9x EX+ |
 | Nintendo 64 | `n64` | `.n64`, `.z64`, `.v64` | M64Plus FZ, Mupen64Plus AE |
-| GameCube | `gamecube` | `.gcm`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/), Dolphin MMJR |
-| Wii | `wii` | `.wbfs`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/), Dolphin MMJR |
+| GameCube | `gamecube` | `.gcm`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/) |
+| Wii | `wii` | `.wbfs`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/) |
 | Nintendo Switch | `switch` | `.nsp`, `.xci` | Eden |
 | Nintendo DS / DSi | `ds` | `.nds`, `.dsi` | [melonDS](https://github.com/rafaelvcaetano/melonDS-android/releases/latest) |
 | Nintendo 3DS | `3ds` | `.cci`, `.zcci`, `.3ds` | [Azahar](https://github.com/azahar-emu/azahar/releases/latest) |
 | PlayStation | `ps1` | `.cue`, `.chd`, `.pbp`, `.img`, `.iso`, `.m3u` | [DuckStation](https://downloads.duckstation.org/android-testing/) |
-| PlayStation 2 | `ps2` | `.iso`, `.chd`, `.m3u` | [ARMSX2](https://github.com/ARMSX2/ARMSX2/releases/latest), NetherSX2 / AetherSX2, EmuCoreX |
+| PlayStation 2 | `ps2` | `.iso`, `.chd`, `.m3u` | [ARMSX2](https://github.com/ARMSX2/ARMSX2/releases/latest), EmuCoreX |
 | PlayStation 3 | `ps3` | `.iso` (decrypted) | [aPS3e](https://github.com/aenu1/aps3e/releases/latest) |
 | PSP | `psp` | `.cso`, `.iso`, `.pbp` | [PPSSPP](https://www.ppsspp.org/download/) |
 | Sega CD | `segacd` | `.cue`, `.chd`, `.iso`, `.m3u` | MD.emu |

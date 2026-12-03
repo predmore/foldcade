@@ -1,0 +1,89 @@
+{
+  "melonds": {
+    "tag_name": "2.0.1",
+    "published_at": "2026-05-06T00:03:15Z",
+    "assets": [
+      {
+        "name": "app-gitHub-prod-release.apk",
+        "size": 21061910,
+        "digest": "sha256:646eb4564c71b0817ace6474e92c169da16630d58826c43e0fe648896311ec94",
+        "browser_download_url": "https://github.com/rafaelvcaetano/melonDS-android/releases/download/2.0.1/app-gitHub-prod-release.apk"
+      },
+      {
+        "name": "app-gitHub-nightly-release.apk"
+      }
+    ]
+  },
+  "flycast": {
+    "tag_name": "v2.7",
+    "published_at": "2026-08-19T11:47:09Z",
+    "assets": [
+      {
+        "name": "flycast-2.7.apk",
+        "size": 36280670,
+        "digest": "sha256:1ac54d77b8283f6d58d077396d0916ec12c15b7e4ada9d957836a64590756c00",
+        "browser_download_url": "https://github.com/flyinghead/flycast/releases/download/v2.7/flycast-2.7.apk"
+      }
+    ]
+  },
+  "armsx2": {
+    "tag_name": "3.0.1",
+    "published_at": "2026-12-02T04:42:22Z",
+    "assets": [
+      {
+        "name": "ARMSX2-3.0.1-a15-armv8.2-sdk35.apk",
+        "size": 71305712,
+        "digest": "sha256:d512d08aaa4d36fd2a08c2b3e5acbbe31ced8f77119ef09f3a258850420fd2ed",
+        "browser_download_url": "https://github.com/ARMSX2/ARMSX2/releases/download/3.0.1/ARMSX2-3.0.1-a15-armv8.2-sdk35.apk"
+      },
+      {
+        "name": "ARMSX2-3.0.1-a13-armv8.2-sdk33.apk",
+        "size": 71305712,
+        "digest": "sha256:fbce262249a2b4b8973c406df05b856b27e5f3263776d4b1261f9a51f4b6bbf1",
+        "browser_download_url": "https://github.com/ARMSX2/ARMSX2/releases/download/3.0.1/ARMSX2-3.0.1-a13-armv8.2-sdk33.apk"
+      },
+      {
+        "name": "ARMSX2-3.0.1-a11-armv8.2-sdk30.apk",
+        "size": 71305712,
+        "digest": "sha256:f09e306da0d97054568a4092a2568aac489e6e7e19213a566cd714026c5f7960",
+        "browser_download_url": "https://github.com/ARMSX2/ARMSX2/releases/download/3.0.1/ARMSX2-3.0.1-a11-armv8.2-sdk30.apk"
+      },
+      {
+        "name": "ARMSX2-3.0.1-legacy-armv8.0-sdk26.apk",
+        "size": 71305712,
+        "digest": "sha256:5f2d2522c760694e90f342d9274a177a8a918ca79d1887629ded94f35186b4ac",
+        "browser_download_url": "https://github.com/ARMSX2/ARMSX2/releases/download/3.0.1/ARMSX2-3.0.1-legacy-armv8.0-sdk26.apk"
+      }
+    ]
+  },
+  "aps3e": {
+    "tag_name": "2.43",
+    "published_at": "2026-10-05T09:08:05Z",
+    "assets": [
+      {
+        "name": "2.43.apk",
+        "size": 40122859,
+        "digest": "sha256:c5a58fb056ae333b8bd6ed69e6bfacdd1e5bf7e0ac2134456a0622bd94a3e466",
+        "browser_download_url": "https://github.com/aenu1/aps3e/releases/download/2.43/2.43.apk"
+      },
+      {
+        "name": "2.43-premium.apk"
+      }
+    ]
+  },
+  "emucorex": {
+    "tag_name": "v0.6.3",
+    "published_at": "2026-11-26T21:53:27Z",
+    "assets": [
+      {
+        "name": "EmuCoreX.v0.6.3.apk",
+        "size": 79888543,
+        "digest": "sha256:23642909c8fc61aa4d4c7c1cae5891f22da59549cc2ada462f28e61e1cee9293",
+        "browser_download_url": "https://github.com/sashkinbro/EmuCoreX/releases/download/v0.6.3/EmuCoreX.v0.6.3.apk"
+      },
+      {
+        "name": "EmuCoreX.v0.6.3-parallel-v063.apk"
+      }
+    ]
+  }
+}

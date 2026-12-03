@@ -25,6 +25,11 @@ def move():
         pts += [(32 + x * ca - y * sa, 32 + x * sa + y * ca) for x, y in _arm_points(3.6, 14, 10, 25)]
     return [outline(rpoly(pts, 1.2))]
 
+def external_link():
+    """Open elsewhere: an arrow leaving a window through its top corner."""
+    return [line("M30,13 H15 Q12,13 12,16 V49 Q12,52 15,52 H48 Q51,52 51,49 V35", 5.5),
+            line("M39,12 H52 V25 M52,12 L31,33", 5.5)]
+
 def add_to():
     """Add to: a tile with a plus, in front of the edge of the shelf it joins."""
     return [outline("M8,20 Q8,15 13,15 V45 Q13,50 18,50 H48 Q48,55 43,55 H13 Q8,55 8,50 Z"),
@@ -145,6 +150,7 @@ def tidy():
 
 VERBS = {
     "move": (move, "Move: four arrows out from the middle"),
+    "external_link": (external_link, "Open elsewhere: an arrow leaving a window"),
     "add_to": (add_to, "Add to: a tile with a plus, joining a shelf"),
     "art": (art, "Art: a picture with hills and a sun"),
     "saves": (saves, "Saves: a floppy disk"),
