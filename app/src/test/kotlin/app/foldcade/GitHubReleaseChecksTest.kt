@@ -90,6 +90,58 @@ class GitHubReleaseChecksTest {
     }
 
     @Test
+    fun startupCanReadTheFirstPageAndScheduledSearchCanFetchTheMissingPage() = runTest {
+        val directory = temp.newFolder()
+        val initial = GitHubReleaseChecks(directory, backgroundScope, { 0L }, { 0L })
+        val fullPage = List(RELEASE_LIST_PAGE_SIZE) { "{}" }.joinToString(",", "[", "]")
+        initial.get("page-1") { PublicResponse(200, fullPage.encodeToByteArray()) }
+
+        val restarted = GitHubReleaseChecks(directory, backgroundScope, { 0L }, { 0L })
+        val restoredPages = mutableListOf<Int>()
+        val restore = runCatching {
+            findReleaseInPages(read = { page ->
+                restarted.get("page-$page", cacheOnly = true) { error("Startup restore must use disk") }
+                    .also { restoredPages += page }.body.decodeToString()
+            }, select = { null })
+        }
+        assertTrue(restore.exceptionOrNull() is GitHubReleaseNotCached)
+        assertEquals(listOf(1), restoredPages)
+
+        val older = PluginRelease("older", "https://example.com/release", 1)
+        val fetchedPages = mutableListOf<Int>()
+        val scheduled = findReleaseInPages(read = { page ->
+            restarted.get("page-$page") {
+                fetchedPages += page
+                PublicResponse(200, "[{}]".encodeToByteArray())
+            }.body.decodeToString()
+        }) { json -> older.takeUnless { json == fullPage } }
+        assertEquals(older, scheduled)
+        assertEquals(listOf(2), fetchedPages)
+    }
+
+    @Test
+    fun installRetryCanSkipARefusedReleaseAndReadAnUncachedOlderPage() = runTest {
+        val checks = GitHubReleaseChecks(temp.newFolder(), backgroundScope, { 0L }, { 0L }, wait = {})
+        val fullPage = List(RELEASE_LIST_PAGE_SIZE) { "{}" }.joinToString(",", "[", "]")
+        val refused = PluginRelease("refused", "https://example.com/refused", 1)
+        val older = PluginRelease("older", "https://example.com/older", 1)
+        val fetchedPages = mutableListOf<Int>()
+        suspend fun read(page: Int) = checks.get("page-$page") {
+            fetchedPages += page
+            PublicResponse(200, (if (page == 1) fullPage else "[{}]").encodeToByteArray())
+        }.body.decodeToString()
+
+        val first = findReleaseInPages(read = ::read) { refused }
+        val retry = findReleaseInPages(read = ::read) { json ->
+            val candidate = if (json == fullPage) refused else older
+            candidate.takeUnless { it == first }
+        }
+        assertEquals(refused, first)
+        assertEquals(older, retry)
+        assertEquals(listOf(1, 2), fetchedPages)
+    }
+
+    @Test
     fun aFreshCachedPageDoesNotSpendTheNextPagesRequestAllowance() = runTest {
         val checks = GitHubReleaseChecks(temp.newFolder(), backgroundScope, { 0L }, { 0L }, wait = {})
         var requests = 0
