@@ -1,5 +1,6 @@
 package app.foldcade.language
 
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 
@@ -60,12 +61,36 @@ val PluginCatalogSetting.downloadBlocked: Boolean get() = releaseSignerMatches =
 val PluginCatalogSetting.held: Boolean get() = holdUntilMillis != null && !busy && !arriving &&
     status in setOf(PluginCatalogStatus.Ready, PluginCatalogStatus.UpdateAvailable, PluginCatalogStatus.NotPublished, PluginCatalogStatus.Unchecked)
 
+/** Keep the held release presentation while a check refreshes its answer. */
+val PluginCatalogSetting.showReleaseHold: Boolean get() =
+    held || status == PluginCatalogStatus.Checking && holdUntilMillis != null
+
 /** A on the release row takes the release: the key matches, nothing holds it, and nothing is under way. */
 val PluginCatalogSetting.recompCanInstall: Boolean get() = canInstall && !differentKey && !held && !downloadBlocked
 
 /** The day a held release is offered, as "Dec 5" in this device's zone. */
 fun recompReadyDay(millis: Long, style: DateStyle = DateStyle(), zone: ZoneId = ZoneId.systemDefault()): String =
     style.monthDay(Instant.ofEpochMilli(millis).atZone(zone))
+
+/** A hold ending within two days includes the local time. An elapsed hold has no deadline to show. */
+internal fun releaseHoldTime(
+    millis: Long,
+    style: DateStyle,
+    now: Instant = Instant.now(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): String? {
+    val end = Instant.ofEpochMilli(millis)
+    if (end <= now) return null
+    val localEnd = end.atZone(zone)
+    if (end > now.plus(Duration.ofDays(2))) return style.monthDay(localEnd)
+    val time = style.time(localEnd)
+    val today = now.atZone(zone).toLocalDate()
+    return when (localEnd.toLocalDate()) {
+        today -> time
+        today.plusDays(1) -> "tomorrow $time"
+        else -> "${style.monthDay(localEnd)} $time"
+    }
+}
 
 /** How long a new release waits before Foldcade offers it, in words. */
 private const val HOLD_WORDS = "2 days"
@@ -93,12 +118,15 @@ object RecompCopy {
     }
 
     /** A held release's value: when it will be offered. */
-    fun ready(day: String) = "Ready $day"
+    fun ready(time: String?) = "Ready ${time ?: "now"}"
 
     /** Under the release row while a release waits out its first two days. */
-    fun holdCaption(version: String?, day: String): String =
-        "New releases wait $HOLD_WORDS here in case a problem turns up. " +
-            (if (version != null) "$version is ready on $day." else "It’s ready on $day.")
+    fun holdCaption(version: String?, day: String?): String =
+        "New releases wait $HOLD_WORDS here in case a problem turns up. " + when {
+            day == null -> "Check for the latest release."
+            version != null -> "$version is ready on $day."
+            else -> "It’s ready on $day."
+        }
 
     /** Under the release row when the download's key didn't match: the copy on this device is untouched. */
     fun downloadBlockedCaption(title: String): String =
@@ -147,11 +175,11 @@ object RecompCopy {
 }
 
 /** The release row: what A does, and the state on its right. */
-fun recompAction(catalog: PluginCatalogSetting): PluginAction {
+fun recompAction(catalog: PluginCatalogSetting, style: DateStyle = DateStyle()): PluginAction {
     val check = if (catalog.recompInstalled) ApkPluginCopy.check else ApkPluginCopy.checkAgain
     return when {
         catalog.differentKey -> PluginAction(RecompCopy.replace, RecompCopy.updateBlocked, attention = true)
-        catalog.held -> PluginAction(check, RecompCopy.ready(recompReadyDay(catalog.holdUntilMillis!!)))
+        catalog.held -> PluginAction(check, RecompCopy.ready(releaseHoldTime(catalog.holdUntilMillis!!, style)))
         catalog.downloadBlocked && !catalog.busy -> PluginAction(ApkPluginCopy.checkAgain, RecompCopy.downloadBlocked, attention = true)
         // Not yet asked: a port isn't offered before its release is read, so A checks first.
         catalog.status == PluginCatalogStatus.Unchecked -> PluginAction(check, null)
@@ -165,7 +193,10 @@ fun recompAction(catalog: PluginCatalogSetting): PluginAction {
 fun recompActionCaption(catalog: PluginCatalogSetting, setting: RecompSetting?): String? = when {
     catalog.differentKey -> RecompCopy.differentKeyCaption
     catalog.status == PluginCatalogStatus.Unavailable -> "Couldn’t reach the project’s releases. Try again later."
-    catalog.held -> RecompCopy.holdCaption(catalog.latest, recompReadyDay(catalog.holdUntilMillis!!))
+    catalog.showReleaseHold -> {
+        val deadline = catalog.holdUntilMillis!!
+        RecompCopy.holdCaption(catalog.latest, recompReadyDay(deadline).takeIf { deadline > System.currentTimeMillis() })
+    }
     catalog.downloadBlocked && !catalog.busy -> RecompCopy.downloadBlockedCaption(setting?.title ?: "the port")
     else -> ApkPluginCopy.actionCaption(catalog)
 }
@@ -196,7 +227,7 @@ fun recompPageRows(packageName: String, model: PickerModel): List<Row> {
 }
 
 /** A port's card on Settings › Recomps, in the same frame as a plugin's. */
-fun recompListing(packageName: String, model: PickerModel): PluginListing? {
+fun recompListing(packageName: String, model: PickerModel, style: DateStyle): PluginListing? {
     val setting = model.recomp(packageName) ?: return null
     if (setting.unavailableReason != null) return PluginListing(setting.shortTitle, if (setting.unavailableReason.contains("32-bit")) "32-bit only · Unavailable" else "Unavailable", null)
     val catalog = model.recompRelease(packageName)
@@ -205,7 +236,7 @@ fun recompListing(packageName: String, model: PickerModel): PluginListing? {
         listOfNotNull(catalog.installedVersion, RecompCopy.autoUpdateLine.takeIf { catalog.autoUpdate && !catalog.differentKey })
             .joinToString(" · ").ifEmpty { null }
     } else RecompCopy.notInstalled
-    val action = recompAction(catalog)
+    val action = recompAction(catalog, style)
     return when {
         catalog.differentKey || (catalog.downloadBlocked && !catalog.busy) ->
             PluginListing(setting.shortTitle, line, action.value, attention = true, verified = verified)

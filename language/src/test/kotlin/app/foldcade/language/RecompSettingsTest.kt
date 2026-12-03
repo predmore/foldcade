@@ -1,5 +1,6 @@
 package app.foldcade.language
 
+import java.time.Duration
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -99,15 +100,30 @@ class RecompSettingsTest {
     }
 
     @Test fun aNewReleaseWaitsOutItsHoldButAnInstalledOneNeverShowsIt() {
+        val deadline = System.currentTimeMillis() + Duration.ofDays(1).toMillis()
         val held = PluginCatalogSetting(PluginCatalogStatus.UpdateAvailable, installed = true, latest = "2.0.1",
-            installedVersion = "2.0.0", installedSignerMatches = true, holdUntilMillis = 1_800_000_000_000)
+            installedVersion = "2.0.0", installedSignerMatches = true, holdUntilMillis = deadline)
         val m = model(dark.packageName to held)
-        assertTrue(rowText(release, m).value!!.startsWith("Ready "))
+        val value = rowText(release, m).value!!
+        assertTrue(value.startsWith("Ready "))
+        assertNotEquals("Ready now", value)
         assertEquals(Effect.CheckPluginRelease(dark.packageName), reduce(m.onSetting(release), Meaning.Activate).second)
         assertTrue(settingsRowCaption(release, m)!!.contains("2.0.1 is ready on"))
         assertFalse(pluginListing(page, m)!!.fresh)
-        val current = model(dark.packageName to verified.copy(holdUntilMillis = 1_800_000_000_000))
+        val current = model(dark.packageName to verified.copy(holdUntilMillis = deadline))
         assertEquals(RowText("Check for updates", "Up to date"), rowText(release, current))
+    }
+
+    @Test fun aHeldReleaseKeepsItsCaptionWhileChecking() {
+        val held = verified.copy(status = PluginCatalogStatus.UpdateAvailable, holdUntilMillis = 1L)
+        val before = model(dark.packageName to held)
+        val checking = held.copy(status = PluginCatalogStatus.Checking)
+        val during = model(dark.packageName to checking)
+        assertEquals(RowText("Check for updates", "Ready now"), rowText(release, before))
+        assertEquals(RowText("Check for updates", "Checking…"), rowText(release, during))
+        assertTrue(checking.showReleaseHold)
+        assertEquals(settingsRowCaption(release, before), settingsRowCaption(release, during))
+        assertEquals(Effect.CheckPluginRelease(dark.packageName), reduce(before.onSetting(release), Meaning.Activate).second)
     }
 
     @Test fun aBlockedDownloadIsToldApartFromTheVerifiedApp() {

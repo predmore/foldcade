@@ -17,6 +17,8 @@ import app.foldcade.language.ApkPluginCopy
 import app.foldcade.language.HostScreen
 import app.foldcade.language.PluginCatalogSetting
 import app.foldcade.language.PluginCatalogStatus
+import app.foldcade.language.held
+import app.foldcade.language.showReleaseHold
 import app.foldcade.language.PluginSource
 import app.foldcade.language.PluginRegistry
 import app.foldcade.net.PublicHttps
@@ -32,6 +34,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -729,7 +732,9 @@ internal class ApkPluginCatalog(
             installedVersion = info?.let { it.versionName ?: it.longVersionCode.toString() },
             installedSignerMatches = signerMatches,
             releaseSignerMatches = releaseSignerMatches,
-            holdUntilMillis = latest?.holdUntil(),
+            // Keep the previous deadline while Checking owns the row, even if it just elapsed.
+            holdUntilMillis = if (status == PluginCatalogStatus.Checking) state.holdUntilMillis.takeIf { state.showReleaseHold }
+                else latest?.holdUntil(),
             autoUpdate = verifiedApp != null && autoUpdateEnabled(),
             releaseVersionKnown = verifiedApp == null || latest?.versionCode != null || verifiedApp.sameCodeRelease,
         )
@@ -750,8 +755,11 @@ internal class ApkPluginCatalog(
         if (onlyIfStale && last != null && now - last < freshFor) { reassess(); return }
         if (verifiedApp != null) verifiedAppCheckedAt = now
         quietAttempt = false
+        val checkingHeldRelease = !onlyIfStale && state.held
         work = scope.launch {
             show(PluginCatalogStatus.Checking)
+            // A fast result can otherwise replace Checking before the row has drawn.
+            if (checkingHeldRelease) delay(500)
             try {
                 release = fetchRelease()?.let { latest ->
                     listOfNotNull(verifiedRelease, stagedRelease).firstOrNull { verifiedApp != null && mayReuseStagedRelease(it, latest) }

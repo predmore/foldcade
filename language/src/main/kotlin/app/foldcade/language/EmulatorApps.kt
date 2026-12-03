@@ -116,7 +116,7 @@ fun marketLink(url: String): String? {
 }
 
 /** The release row: what A does, and the state on its right. */
-fun emulatorAction(app: EmulatorAppSetting, catalog: PluginCatalogSetting): PluginAction {
+fun emulatorAction(app: EmulatorAppSetting, catalog: PluginCatalogSetting, style: DateStyle = DateStyle()): PluginAction {
     app.linkOutUrl?.let { url ->
         return PluginAction(EmulatorAppCopy.getIt,
             if (marketLink(url) != null) EmulatorAppCopy.googlePlay else EmulatorAppCopy.projectPage)
@@ -124,7 +124,10 @@ fun emulatorAction(app: EmulatorAppSetting, catalog: PluginCatalogSetting): Plug
     val check = if (catalog.recompInstalled) ApkPluginCopy.check else ApkPluginCopy.checkAgain
     return when {
         catalog.differentKey -> PluginAction(EmulatorAppCopy.replace, null, attention = true)
-        catalog.held -> PluginAction(check, EmulatorAppCopy.heldUntil(recompReadyDay(catalog.holdUntilMillis!!)))
+        catalog.held -> {
+            val time = releaseHoldTime(catalog.holdUntilMillis!!, style)
+            PluginAction(check, time?.let(EmulatorAppCopy::heldUntil) ?: RecompCopy.ready(null))
+        }
         catalog.downloadBlocked && !catalog.busy -> PluginAction(ApkPluginCopy.checkAgain, RecompCopy.downloadBlocked, attention = true)
         // Not yet asked: nothing is offered before its release is read, so A checks first.
         catalog.status == PluginCatalogStatus.Unchecked -> PluginAction(check, null)
@@ -145,7 +148,7 @@ fun emulatorActionCaption(app: EmulatorAppSetting, catalog: PluginCatalogSetting
     return when {
         catalog.differentKey -> EmulatorAppCopy.otherSourceCaption
         catalog.status == PluginCatalogStatus.Unavailable -> "Couldn’t reach its releases. Try again later."
-        catalog.held -> EmulatorAppCopy.holdCaption
+        catalog.showReleaseHold -> EmulatorAppCopy.holdCaption
         catalog.downloadBlocked && !catalog.busy -> RecompCopy.downloadBlockedCaption(app.shortTitle)
         else -> ApkPluginCopy.actionCaption(catalog)
     }
@@ -172,7 +175,7 @@ fun emulatorAppPageRows(packageName: String, model: PickerModel): List<Row> {
 }
 
 /** An emulator's card under Get emulators, in the same frame as a plugin's. */
-fun emulatorAppListing(packageName: String, model: PickerModel): PluginListing? {
+fun emulatorAppListing(packageName: String, model: PickerModel, style: DateStyle): PluginListing? {
     val app = model.emulatorApp(packageName) ?: return null
     val name = app.shortTitle
     if (app.unavailableReason != null) return PluginListing(name, "Unavailable", null)
@@ -186,7 +189,7 @@ fun emulatorAppListing(packageName: String, model: PickerModel): PluginListing? 
     val line = if (catalog.recompInstalled) {
         catalog.installedVersion ?: EmulatorAppCopy.installed
     } else waiting
-    val action = emulatorAction(app, catalog)
+    val action = emulatorAction(app, catalog, style)
     return when {
         catalog.differentKey -> PluginListing(name, line, EmulatorAppCopy.otherSource, attention = true)
         catalog.downloadBlocked && !catalog.busy ->
