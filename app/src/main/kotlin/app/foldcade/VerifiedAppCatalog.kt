@@ -42,6 +42,8 @@ internal fun publisherDigest(checksums: String, asset: String, allowBare: Boolea
     }.single()
 }
 
+internal const val EMULATOR_RELEASE_PAGE_SIZE = 10
+
 internal enum class VerifiedReleaseSource(val downloadHosts: Set<String>) {
     GitHub(setOf("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")),
     Dolphin(setOf("dl.dolphin-emu.org")),
@@ -91,7 +93,7 @@ internal class VerifiedApp(
         // Its development builds use /dev. The API has no /stable channel.
         VerifiedReleaseSource.Dolphin -> "https://dolphin-emu.org/update/latest/beta"
         // One bounded request per emulator check, including when the newest tag has no APK.
-        VerifiedReleaseSource.GitHub -> "https://api.github.com/repos/${source.repository}/releases?per_page=10"
+        VerifiedReleaseSource.GitHub -> "https://api.github.com/repos/${source.repository}/releases?per_page=$EMULATOR_RELEASE_PAGE_SIZE"
         VerifiedReleaseSource.Ppsspp, VerifiedReleaseSource.Libretro -> latestReleaseApi(source)
     }
 }

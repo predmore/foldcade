@@ -24,6 +24,7 @@ import app.foldcade.romm.writeDurably
 import java.io.File
 import java.io.IOException
 import java.net.URI
+import java.net.URISyntaxException
 import java.security.MessageDigest
 import java.time.Instant
 import app.foldcade.plugins.recomp.RecompCatalogEntry
@@ -34,6 +35,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 internal const val MAX_PLUGIN_APK_BYTES = 128L * 1024 * 1024
@@ -124,7 +126,7 @@ internal fun parseCatalogRelease(
     require(bytes in 1..(if (verifiedApp == null) MAX_PLUGIN_APK_BYTES else MAX_VERIFIED_APP_APK_BYTES)) { "Invalid asset size" }
     val url = releaseAssetUrl(asset, source, tag, verifiedApp != null)
     val digest = asset.optString("digest").takeIf { verifiedApp != null && it.startsWith("sha256:") }
-        ?.removePrefix("sha256:")?.also { require(Regex("[a-f0-9]{64}").matches(it)) }
+        ?.removePrefix("sha256:")?.also { require(Regex("[a-f0-9]{64}").matches(it)) { "Invalid release digest" } }
     val checksum = if (recomp?.publisherChecksum == true) {
         requireNotNull(assets.singleOrNull {
             it.optString("name") in recomp.publisherChecksumNames(assetName)
@@ -135,7 +137,7 @@ internal fun parseCatalogRelease(
         }
     } else null
     val checksumUrl = checksum?.let {
-        require(it.getLong("size") in 1..MAX_CHECKSUM_BYTES)
+        require(it.getLong("size") in 1..MAX_CHECKSUM_BYTES) { "Invalid checksum file size" }
         releaseAssetUrl(it, source, tag, exactTag = true)
     }
     val snapshot = recomp?.takeIf { tag == it.releaseTag && assetName == it.releaseAsset }
@@ -184,11 +186,35 @@ internal fun parseVerifiedAppReleases(
     app: VerifiedApp,
     sdk: Int = android.os.Build.VERSION.SDK_INT,
     eligible: (PluginRelease) -> Boolean = { true },
-): PluginRelease? =
-    JSONArray(json).objects()
+): PluginRelease? {
+    val page = JSONArray(json).objects()
+    val candidates = if (app.emulator == null) page else page.take(EMULATOR_RELEASE_PAGE_SIZE)
+    val releases = candidates
         .filter { !it.optBoolean("draft") && app.acceptsRelease(it.optString("tag_name"), it.optBoolean("prerelease")) }
         .sortedByDescending { Instant.parse(it.getString("published_at")) }
-        .firstNotNullOfOrNull { parseCatalogRelease(it, app.source, ReleaseChannel.Stable, app, sdk)?.takeIf(eligible) }
+    var firstFailure: EmulatorReleaseValidationException? = null
+    for (release in releases) {
+        val parsed = try {
+            parseCatalogRelease(release, app.source, ReleaseChannel.Stable, app, sdk)
+        } catch (failure: Exception) {
+            if (app.emulator == null) throw failure
+            val detail = when (failure) {
+                is IllegalArgumentException -> failure.message ?: ApkPluginCopy.verificationFailed
+                is URISyntaxException -> "Unexpected release URL"
+                is JSONException -> ApkPluginCopy.verificationFailed
+                else -> throw failure
+            }
+            if (firstFailure == null) firstFailure = EmulatorReleaseValidationException(detail, failure)
+            continue
+        }
+        if (parsed != null && eligible(parsed)) return parsed
+    }
+    firstFailure?.let { throw it }
+    return null
+}
+
+internal class EmulatorReleaseValidationException(val detail: String, cause: Exception) :
+    IllegalArgumentException(detail, cause)
 
 internal fun sonicReleaseIsNewer(candidate: String?, installed: String?): Boolean {
     fun parts(value: String?): List<Int>? {
@@ -735,10 +761,11 @@ internal class ApkPluginCatalog(
                 }
                 if (verifiedApp != null) withContext(Dispatchers.Main.immediate) { onStaged() }
             } catch (cancelled: CancellationException) { throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 release = null
                 checkedAt = null
-                show(PluginCatalogStatus.Unavailable)
+                if (failure is EmulatorReleaseValidationException) show(PluginCatalogStatus.Failed, detail = failure.detail)
+                else show(PluginCatalogStatus.Unavailable)
             }
         }
     }
@@ -906,9 +933,9 @@ internal class ApkPluginCatalog(
             } catch (_: SecurityException) {
                 if (automatic) attemptedAutomatically = true
                 show(PluginCatalogStatus.NeedsPermission)
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 if (automatic) attemptedAutomatically = true
-                show(PluginCatalogStatus.Failed, detail = failureMessage)
+                show(PluginCatalogStatus.Failed, detail = (failure as? EmulatorReleaseValidationException)?.detail ?: failureMessage)
             } finally {
                 openingAutomaticConfirmation = false
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main.immediate) { awake.hold(false) }

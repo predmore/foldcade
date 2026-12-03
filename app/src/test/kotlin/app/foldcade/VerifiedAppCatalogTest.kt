@@ -115,6 +115,52 @@ class VerifiedAppCatalogTest {
         assertEquals(PluginCatalogStatus.NotPublished, releaseStatus(parse(), null))
     }
 
+    @Test fun invalidNewestApkFallsBackToThePreviousValidRelease() {
+        val entry = entries.getValue("azahar")
+        val app = VerifiedApp(entry.updateSource(), emulator = entry)
+        val previous = JSONObject(fixture("azahar"))
+        val newest = JSONObject(fixture("azahar").replace("2127.1", "2128.0"))
+            .put("published_at", "2026-12-02T20:00:00Z")
+        val asset = newest.getJSONArray("assets").getJSONObject(0)
+        val url = asset.getString("browser_download_url")
+        val size = asset.getLong("size")
+        fun parse() = parseVerifiedAppReleases(JSONArray().put(previous).put(newest).toString(), app, sdk = 33)
+
+        assertEquals("2128.0", parse()?.tag)
+        asset.put("size", MAX_VERIFIED_APP_APK_BYTES + 1)
+        assertEquals("2127.1", parse()?.tag)
+        asset.put("size", size).put("browser_download_url", url.replace("github.com", "example.org"))
+        assertEquals("2127.1", parse()?.tag)
+        asset.put("browser_download_url", "https://github.com/invalid URL")
+        assertEquals("2127.1", parse()?.tag)
+        asset.put("browser_download_url", url).put("digest", "sha256:invalid")
+        assertEquals("2127.1", parse()?.tag)
+        asset.remove("digest")
+        assertEquals("2127.1", parse()?.tag)
+
+        previous.getJSONArray("assets").getJSONObject(0).put("size", 0)
+        assertEquals("Missing or ambiguous release checksum",
+            assertThrows(EmulatorReleaseValidationException::class.java) { parse() }.detail)
+    }
+
+    @Test fun githubPageStopsAtTenReleasesEvenWhenTheEleventhHasAnApk() {
+        val entry = entries.getValue("azahar")
+        val app = VerifiedApp(entry.updateSource(), emulator = entry)
+        val page = JSONArray()
+        repeat(9) { index ->
+            page.put(JSONObject().put("tag_name", "desktop-$index")
+                .put("published_at", "2026-12-02T20:00:00Z").put("assets", JSONArray()))
+        }
+        val older = JSONObject(fixture("azahar"))
+        assertEquals("2127.1", parseVerifiedAppReleases(page.put(older).toString(), app, sdk = 33)?.tag)
+
+        page.put(9, JSONObject().put("tag_name", "desktop-tenth")
+            .put("published_at", "2026-12-02T20:00:00Z").put("assets", JSONArray()))
+        page.put(older)
+        assertEquals(PluginCatalogStatus.NotPublished,
+            releaseStatus(parseVerifiedAppReleases(page.toString(), app, sdk = 33), null))
+    }
+
     @Test fun publisherSourcesGenerateCanonicalUrlsWithoutClaimingAChecksum() {
         val expected = mapOf(
             "dolphin" to "https://dl.dolphin-emu.org/releases/2609b/dolphin-2609b.apk",
