@@ -942,7 +942,7 @@ class ShellController(
             selectedUsable = usable,
             inherited = playerChoiceLabel(playerResolution(gameId, platform, gameChoice = null).player
                 ?.takeIf { it.packageNames.any(installedPlayers::contains) }),
-            selectedIncompatible = !usable && selected != null && gameChoiceIncompatible(selected, platform),
+            selectedIncompatible = !usable && gameChoiceIncompatible(selected, platform),
         ).takeIf { it.visible }
     }
 
@@ -3900,7 +3900,8 @@ class ShellController(
         val platformId = route.play.platformId
         // Already switched while the old emulator still holds the game: say when it takes effect, offer nothing again.
         val chosen = gamePlayerChoice(route.tileId)?.takeIf { choice ->
-            choice.playerId != player?.id && plugins.player(choice.playerId)?.let(::syncs) == true
+            choice.playerId != player?.id && plugins.player(choice.playerId)?.let(::syncs) == true &&
+                playerResolution(route.tileId, platformId, game = route.play, gameChoice = choice).source == PlayerChoiceSource.Game
         }
         val switchPending = !playerSyncs && chosen != null && player != null && runningPlayer(route.tileId)?.id == player.id
         val supported = if (playerSyncs) null else chosen?.takeIf { switchPending } ?: playerOptionsForGame(route.tileId, platformId, route.play).firstOrNull { choice ->

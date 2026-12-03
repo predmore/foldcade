@@ -14,6 +14,8 @@ With more than one emulator installed for a system, you choose which one opens i
 
 A game's choice comes before its system's. When the chosen emulator or core is not installed, the game opens with the next choice, and R1 says which one it used. The choice stays saved, so reinstalling the emulator brings it back. When no emulator for a game is installed at all, its dialog offers **Get** and the emulator's name, which opens the download page this guide links for it. A game that is still open in an emulator resumes there, and Restart and Close act on it there; a new choice applies once it is closed. RetroArch is the exception, as before: Foldcade does not keep track of the game RetroArch has open.
 
+Hash-based choices apply to the library copy you open. When Home groups a local file with a RomM copy, Home opens the file already on the device. Open the RomM entry from its library if that copy has a matching player and the local file has no known hash.
+
 Saves stay with each emulator. Switching does not move a save from one emulator to another, though [RomM save sync](romm.md#save-sync) places the server's save in whichever emulator syncs it. RetroArch keeps saves per core, so a different core uses a different save.
 
 [RetroArch](retroarch.md) with a core for a system goes ahead of these emulators, except on the Nintendo DS and the PlayStation. It also runs systems this table doesn't list, such as the Sega CD, PC Engine, and Atari consoles.

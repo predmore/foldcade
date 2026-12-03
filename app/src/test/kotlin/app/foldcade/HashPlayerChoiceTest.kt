@@ -114,8 +114,21 @@ class HashPlayerChoiceTest {
         assertEquals(emulator.id, fallback.player?.id)
         assertEquals(listOf(choice), fallback.skipped)
         assertEquals(choice, SessionStore(prefs).gamePlayerChoice(id))
+        restarted.setInstalledApps(emptyList(), host.playerPackageNames(), host.playerPackageNames())
+        assertSame(claimant, restarted.effectivePlayerResolution(id, matching.platformId, game = matching).player)
         restarted.setGamePlayerChoice(id, null)
         assertNull(SessionStore(prefs).gamePlayerChoice(id))
+        assertEquals(emulator.id, restarted.effectivePlayerResolution(id, matching.platformId, game = matching).player?.id)
+    }
+
+    @Test fun aLoneClaimantCanBeChosenWithoutChangingDefault() {
+        shell.setInstalledApps(emptyList(), host.playerPackageNames(), claimant.packageNames.toSet())
+        shell.showPlatforms(library.id, emptyList())
+        shell.showGames(listOf(cell(matching)))
+        assertEquals(listOf(choice), shell.model.tileActions?.openWith?.options)
+        assertNull(shell.effectiveGamePlayerLabel(shell.focusedGame()!!, pressed = matching))
+        shell.setGamePlayerChoice(id, choice)
+        assertEquals(choice.label, shell.effectiveGamePlayerLabel(shell.focusedGame()!!, pressed = matching))
     }
 
     @Test fun labelTracksThePressedCopyAndThenTheRunningPlayer() {
