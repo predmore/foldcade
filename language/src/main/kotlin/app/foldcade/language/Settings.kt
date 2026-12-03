@@ -780,7 +780,7 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
     }
     is Row.RecompRelease -> model.recompRelease(row.packageName).let { catalog ->
         val action = recompAction(catalog)
-        action.value?.let { RowControl.Value(it, attention = action.attention, healthy = action.healthy, accent = action.fresh, strong = catalog.busy) }
+        value?.let { RowControl.Value(it, attention = action.attention, healthy = action.healthy, accent = action.fresh, strong = catalog.busy) }
             ?: RowControl.None
     }
     is Row.RecompAutoUpdate -> RowControl.Toggle(model.recompRelease(row.packageName).autoUpdate)
@@ -788,7 +788,7 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
     is Row.EmulatorRelease -> model.emulatorApp(row.packageName)?.let { app ->
         val catalog = model.emulatorRelease(row.packageName)
         val action = emulatorAction(app, catalog)
-        action.value?.let { RowControl.Value(it, attention = action.attention, healthy = action.healthy, accent = action.fresh,
+        value?.let { RowControl.Value(it, attention = action.attention, healthy = action.healthy, accent = action.fresh,
             strong = !app.linked && catalog.busy, opens = app.linked) }
     } ?: RowControl.None
     is Row.EmulatorAutoUpdate -> RowControl.Toggle(model.emulatorRelease(row.packageName).autoUpdate)

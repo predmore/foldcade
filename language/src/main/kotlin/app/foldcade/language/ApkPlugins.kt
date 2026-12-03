@@ -327,9 +327,9 @@ data class PluginListing(
     val offer: Boolean = false,
 )
 
-fun pluginListing(inner: SettingsInner, model: PickerModel): PluginListing? = when (inner) {
-    is SettingsInner.Recomp -> recompListing(inner.packageName, model)
-    is SettingsInner.EmulatorApp -> emulatorAppListing(inner.packageName, model)
+fun pluginListing(inner: SettingsInner, model: PickerModel, style: DateStyle = DateStyle()): PluginListing? = when (inner) {
+    is SettingsInner.Recomp -> recompListing(inner.packageName, model, style)
+    is SettingsInner.EmulatorApp -> emulatorAppListing(inner.packageName, model, style)
     is SettingsInner.PluginCatalog -> PluginRegistry.source(inner.packageName)?.let { source ->
         val catalog = model.pluginCatalog(inner.packageName)
         val action = ApkPluginCopy.action(catalog)
