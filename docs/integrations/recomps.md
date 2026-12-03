@@ -1,12 +1,22 @@
 # Android recomps and decomp ports
 
+## Install and update
+
+Open **Settings → Recomps** to see the installed version, the latest stable release with a matching Android APK, and whether the installed app's signing key matches. Foldcade checks each project's own GitHub releases. It verifies the package and signing certificate before handing an APK to Android. When the project publishes a separate checksum, Foldcade checks that too.
+
+Foldcade waits 48 hours after a release is published or its download files change before offering it. Choose **Install** for a first installation. For an installed app, Foldcade shows an update notice in R1 once an update is ready. You can turn on **Update automatically** for individual ports on this device. Foldcade then opens Android's confirmation when you’re back at Home and the app is free to update. The switch in About controls Foldcade and its plugins. Android may ask you to allow Foldcade to install apps first.
+
+If a signing key differs from the catalog, Foldcade blocks installation. Perfect Dark 1.0 and 2.0.0 use different keys. Review the developer’s save recovery instructions and check that you have a usable backup before uninstalling. Android can erase private saves on uninstall, and Foldcade does not sync recomp saves. If you can’t recover your saves, keep the installed version.
+
+## Play a game
+
 A recomp is a player bound to a ROM hash. Keep the base game in its original library platform, such as N64. With a supported Android port installed, select the game and use **Y → Open with** to choose the port. **Default** prefers the system’s installed player and can use a matching port if no system player is installed. Foldcade matches the file digests supplied by RomM or calculated for loose N64 files in local folders. When a game represents the installed port, Foldcade hides its duplicate Android tile. Otherwise the port is available in **Android Games**.
 
 Foldcade opens the port's own Android activity on the top screen. The bottom screen keeps ROM setup and save instructions visible during play. When the bottom display is unavailable, Foldcade shows the instructions before opening the port. Banjo: Recompiled always shows its instructions before launch so its own secondary-display presentation can use the bottom screen.
 
 For PICKER ports, choose the matching file in the port’s own picker. Foldcade displays the file’s shared-storage path when available. For Ship of Harkinian and 2 Ship 2 Harkinian, select the port’s `SOH` or `2S2H` folder in Android’s folder picker. For sm64coopdx, select `com.maniscat2.sm64coopdx/user` on internal storage and grant all-files access **to sm64coopdx** in Android settings. Foldcade keeps its own folder grant and copies the verified loose ROM locally, preserving existing files. The port handles any extraction it needs. Foldcade never uploads ROMs or extracted assets. Use **Set up in app** to set up the ROM manually if the port’s folder is unavailable or you prefer its picker. Copies placed in the port’s folders remain there after the original download is removed.
 
-The save rating describes what the port exposes to Android. Recomp saves are managed manually in this release, including those with a SYNC rating. The included guidance describes where to keep or back them up, and warns when a port’s saves are private or accessible only through backups. Perfect Dark also displays the signing-key change between releases 1.0 and 2.0.0.
+The save rating describes what the port exposes to Android. Recomp saves are managed manually, including those with a SYNC rating. The included guidance describes where to keep or back them up, and warns when a port’s saves are private or accessible only through backups. Perfect Dark also displays the signing-key change between releases 1.0 and 2.0.0.
 
 The ROM-loading and save ratings come from source inspection. We inspected current and previous APK manifests with `aapt2` and verified both APK signatures with `apksigner verify --print-certs`. APK file hashes matched the GitHub release asset digests. Starship and Banjo additionally publish their own checksum files. Foldcade’s handoff and folder workflow were tested in a dual-display Android emulator with synthetic files and mock apps. The shipping ports still need validation on Thor.
 
@@ -50,7 +60,7 @@ Confidence is high when the shipped manifest and relevant source trace agree, me
 | `rom`, `saves` | Rating and source-derived details. `rom.hashes` contains lowercase `sha1` and/or `md5` arrays where verified. `rom.placementFolder` gives the destination for public-folder setup. `rom.placementFileName` records a fixed name when the port expects one. An empty hash object prevents the player from claiming games. Digests identify ROM bytes, not archives or renamed byte orders. |
 | `launchNotes`, `upstreamAsk`, `maintainerActivity` | Controller, display and extra notes, the smallest proposed one-tap change and dated public activity. |
 | `confidence`, `thorTested` | Static evidence confidence and device validation status. |
-| `guidance` | Short `rom` and `saves` strings. Optional `romPlaced` uses the placed file location, `folderAccess` and `placementFailure` describe folder setup and recovery, and `signerWarning` records signing-key changes. `saveWarning` is set for BACKUP-ONLY and UNREACHABLE. |
+| `guidance` | Short `rom` and `saves` strings. Optional `romPlaced` uses the placed file location, `folderAccess` and `placementFailure` describe folder setup and recovery, `signerWarning` records signing-key changes, and `saveRecovery` gives extra backup steps and `saveRecoveryUnavailable` flags ports without a verified export path. `openAppForSaves` indicates an in-app export path. `saveWarning` is set for BACKUP-ONLY and UNREACHABLE. |
 
 Public path ratings assume Foldcade has a tree grant for the named folder and the port can read that same folder. The catalog records release filenames without download links. The release pages below identify provenance.
 

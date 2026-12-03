@@ -47,6 +47,8 @@ object BackupSettings {
             "android_shelf_favorites", "android_shelf_shown", "moonlight_source", "moonlight_import",
             "moonlight_import_confirmed", "moonlight_import_settled", "moonlight_placements",
             "player_save_folder_skipped:", "player_hosted_saves_skipped:",
+            // Auto-update is an opt-in for the port installed on this device.
+            "recomp_auto_update:",
         ).map { BackupKey(it, BackupDisposition.DeviceOnly) }
 
     fun classify(key: String): BackupKey? = keys.singleOrNull { it.matches(key) }

@@ -89,6 +89,11 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
     }
 
     fun automaticUpdates(): Boolean = prefs.getBoolean("automatic_updates", true)
+    fun recompAutoUpdate(packageName: String): Boolean = prefs.getBoolean("recomp_auto_update:$packageName", false)
+    fun setRecompAutoUpdate(packageName: String, on: Boolean) {
+        prefs.edit().putBoolean("recomp_auto_update:$packageName", on).apply()
+    }
+
     fun includePrereleases(): Boolean = prefs.getBoolean("include_prereleases", false)
     fun setAutomaticUpdates(on: Boolean) { prefs.edit().putBoolean("automatic_updates", on).apply() }
     fun setIncludePrereleases(on: Boolean) { prefs.edit().putBoolean("include_prereleases", on).apply() }

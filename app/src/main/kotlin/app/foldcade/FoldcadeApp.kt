@@ -846,10 +846,18 @@ class FoldcadeApp : Application() {
     internal val updateHomeShown: Boolean get() = homeShownNow
 
     internal val apkPluginGrants by lazy { ApkPluginGrants.open(this) }
-    /** Plugins and an eligible CI Foldcade share one catalog implementation, by package. */
+    /** APK plugins, recomp ports and an eligible CI Foldcade share one installer, by package. */
     internal val apkPluginCatalogs: Map<String, ApkPluginCatalog> by lazy {
-        (app.foldcade.language.PluginRegistry.sources + listOfNotNull(app.foldcade.language.PluginRegistry.foldcade.takeIf { componentUpdates.selfEligible })).associate { source ->
+        val recompEntries = app.foldcade.plugins.recomp.RecompCatalog.entries.associateBy { it.packageId }
+        val sources = app.foldcade.language.PluginRegistry.sources +
+            listOfNotNull(app.foldcade.language.PluginRegistry.foldcade.takeIf { componentUpdates.selfEligible }) +
+            recompEntries.values.map { it.updateSource() }
+        app.foldcade.language.requireValidRegistry(sources)
+        sources.associate { source ->
+            val recomp = recompEntries[source.packageName]
             source.packageName to ApkPluginCatalog(this, scope, source,
+                recomp = recomp,
+                autoUpdateEnabled = { store.recompAutoUpdate(source.packageName) },
                 includePrereleases = { store.includePrereleases() },
                 onRelease = { componentUpdates.keepRelease(source.packageName, it) },
                 onStaged = { componentUpdates.reevaluate() },
@@ -859,6 +867,17 @@ class FoldcadeApp : Application() {
                 if (it.status == app.foldcade.language.PluginCatalogStatus.Installed) refreshApkPlugins()
             }
         }
+    }
+
+    internal fun setRecompAutoUpdate(packageName: String, enabled: Boolean) {
+        val catalog = apkPluginCatalogs[packageName]?.takeIf { it.recomp != null } ?: return
+        store.setRecompAutoUpdate(packageName, enabled)
+        catalog.refreshPolicy()
+        if (enabled) scope.launch {
+            catalog.automaticCheck(automatic = false, onlyIfStale = true)
+            withContext(Dispatchers.Main.immediate) { componentUpdates.reevaluate() }
+        }
+        componentUpdates.reevaluate()
     }
 
     internal fun refreshApkPlugins() {
@@ -1489,6 +1508,7 @@ class FoldcadeApp : Application() {
         getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(rommReconnect)
         refreshCredentials()
         reloadInstalledApps()
+        shell.setRecomps(app.foldcade.plugins.recomp.RecompCatalog.entries.map { it.setting() })
         refreshApkPlugins()
         shell.setUpdateBuild(packageName, componentUpdates.selfEligible)
         componentUpdates.start()

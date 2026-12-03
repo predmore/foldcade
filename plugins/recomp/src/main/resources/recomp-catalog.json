@@ -55,7 +55,8 @@
       "guidance": {
         "rom": "Pick your US Majora’s Mask 1.0 ROM in Zelda64 Recompiled.",
         "saves": "Clearing the app’s data or uninstalling it can erase your saves.",
-        "saveWarning": "Saves for this game won’t sync with RomM."
+        "saveWarning": "Saves for this game won’t sync with RomM.",
+        "saveRecoveryUnavailable": true
       }
     },
     {
@@ -247,7 +248,8 @@
       "guidance": {
         "rom": "Pick your US Star Fox 64 ROM in Starship.",
         "saves": "Export a backup in Starship’s saves manager before clearing app data or uninstalling.",
-        "saveWarning": "Saves for this game won’t sync with RomM."
+        "saveWarning": "Saves for this game won’t sync with RomM.",
+        "openAppForSaves": true
       }
     },
     {
@@ -301,7 +303,8 @@
       "guidance": {
         "rom": "Pick your US Goemon ROM in Goemon 64 Recompiled.",
         "saves": "Clearing the app’s data or uninstalling it can erase your saves.",
-        "saveWarning": "Saves for this game won’t sync with RomM."
+        "saveWarning": "Saves for this game won’t sync with RomM.",
+        "saveRecoveryUnavailable": true
       }
     },
     {
@@ -356,7 +359,8 @@
       "guidance": {
         "rom": "Pick your US Banjo-Kazooie 1.0 ROM in Banjo: Recompiled.",
         "saves": "RomM save sync isn’t available yet. Choose a shared save folder in Banjo: Recompiled or export a backup from its save menu.",
-        "saveWarning": null
+        "saveWarning": null,
+        "openAppForSaves": true
       }
     },
     {
@@ -474,7 +478,8 @@
         "rom": "Pick your US Perfect Dark ROM in the launcher, then tap Play.",
         "saves": "Clearing the app’s data or uninstalling it can erase your saves.",
         "saveWarning": "Saves for this game won’t sync with RomM.",
-        "signerWarning": "Perfect Dark 2.0.0 uses a different signing key from 1.0. Back up your saves before switching versions."
+        "signerWarning": "Perfect Dark 2.0.0 uses a different signing key from 1.0. Back up your saves before switching versions.",
+        "saveRecovery": "The developer recommends copying eeprom.bin from Android/data/com.perfectdark.port/files to a safe folder. Android may block your file manager from opening that folder."
       }
     }
   ]

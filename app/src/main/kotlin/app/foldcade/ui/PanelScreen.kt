@@ -694,22 +694,48 @@ private fun PanelBody(
         // The other screen is still Foldcade, so it is never dimmed. Its keys still drive the page.
         // Play activity and Settings name their keys here, for the row in focus; a connect form shows its own.
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = beside.progress.value }) {
-            CommandCenterScreen(app, subject, hints = !subject.settings || subject.hints != null || (model.settings != null && !model.connectOpen)) {
-                when {
-                    model.connectOpen -> app.shell.closeConnect(returnToPage = false)
-                    subject.settings -> {
-                        app.settingsPageActivity?.finish()
-                        app.shell.closeSettings()
+            // Settings › Recomps, entered, splits: its ports and their controls take this screen. Settings
+            // closing from there leaves them as they were while this fades, as the showcase does.
+            val lastRecomps = remember { arrayOfNulls<app.foldcade.language.SettingsPage>(1) }
+            if (model.settings != null || !subject.settings) {
+                lastRecomps[0] = model.settings?.takeIf { subject.settings && it.screen != screen && app.shell.recompSplit(it) }
+            }
+            SlideSwap(
+                target = lastRecomps[0],
+                scale = scale,
+                distance = 28.dp,
+                vertical = true,
+                direction = { _, to -> if (to != null) 1 else -1 },
+                key = { it != null },
+            ) { recomps ->
+                if (recomps != null) RecompPorts(app, recomps, scale, activity::dispatch)
+                else CommandCenterScreen(app, subject, hints = !subject.settings || subject.hints != null || (model.settings != null && !model.connectOpen)) {
+                    when {
+                        model.connectOpen -> app.shell.closeConnect(returnToPage = false)
+                        subject.settings -> {
+                            app.settingsPageActivity?.finish()
+                            app.shell.closeSettings()
+                        }
+                        app.shell.model.gameAbout != null -> app.shell.closeGameAbout()
+                        else -> app.shell.closePlayActivity()
                     }
-                    app.shell.model.gameAbout != null -> app.shell.closeGameAbout()
-                    else -> app.shell.closePlayActivity()
                 }
             }
         }
     }
     settings.shown?.let { shown ->
         Box(Modifier.fillMaxSize().rise { settings.progress.value }.background(foldTheme().background.copy(alpha = 1f))) {
-            SettingsScreen(app, screen, shown, scale, activity::dispatch)
+            // Settings › Recomps, entered with both screens Foldcade's, shows the focused port here instead.
+            SlideSwap(
+                target = app.shell.recompSplit(shown),
+                scale = scale,
+                distance = 28.dp,
+                vertical = true,
+                direction = { _, split -> if (split) 1 else -1 },
+            ) { split ->
+                if (split) RecompShowcase(app, screen, shown, scale, activity::dispatch)
+                else SettingsScreen(app, screen, shown, scale, activity::dispatch)
+            }
         }
     }
     played.shown?.let { shown ->
@@ -3103,7 +3129,7 @@ private fun FocusedName(app: FoldcadeApp, scale: Float, modifier: Modifier) {
 private const val FOCUSED_NAME_WIDTH = 0.46f
 
 @Composable
-private fun PanelRows(
+internal fun PanelRows(
     app: FoldcadeApp,
     screen: HostScreen,
     panel: SidePanel,
@@ -3630,7 +3656,7 @@ private fun MenuHints(app: FoldcadeApp) {
 
 /** The keys under the grid, centred. Nothing when every key here is obvious. [page] names a native page's keys instead of the open page's. */
 @Composable
-private fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: List<HintKey>? = null) {
+internal fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: List<HintKey>? = null) {
     val shell = app.shell
     val model = shell.model
     val actions = hintFor(
