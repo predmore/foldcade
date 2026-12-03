@@ -33,6 +33,8 @@ class LaunchGateDialogsTest {
         storageSaveCannotPlaceDialog(screen, canPlayWithoutSync = false),
         coreDownloadFailedDialog("mGBA", screen),
         retroArchStorageDialog(screen),
+        recompSetupDialog("2 Ship 2 Harkinian", "Choose its folder.", listOf(DialogButton.ChooseRomFolder, DialogButton.OpenRecomp), screen, "folder"),
+        recompSetupDialog("Banjo: Recompiled", "Choose a ROM in the app.", listOf(DialogButton.PlayRecomp), screen, "launch"),
     )
 
     /** What would carry a held launch on, or start something in its place. */
@@ -47,6 +49,9 @@ class LaunchGateDialogsTest {
         DialogButton.SetUpSaves,
         DialogButton.AllowFiles,
         DialogButton.OpenRetroArch,
+        DialogButton.ChooseRomFolder,
+        DialogButton.OpenRecomp,
+        DialogButton.PlayRecomp,
     )
 
     @Test fun localOnlyStorageDialogsExplainTheSavedCopyAndStartOnNotNow() {

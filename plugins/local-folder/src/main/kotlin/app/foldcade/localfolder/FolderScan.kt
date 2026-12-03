@@ -9,6 +9,7 @@ import java.util.Locale
  * [documentUri] is the document URI, [displayName] is DISPLAY_NAME,
  * and [mimeType] is MIME_TYPE.
  * [text] is a playlist body the caller already read. Other files leave it null.
+ * [sizeBytes] and [lastModifiedMillis] reflect the provider's optional file metadata.
  */
 data class FolderEntry(
     val documentUri: String,
@@ -17,6 +18,8 @@ data class FolderEntry(
     val text: String? = null,
     /** A picked tree root, including roots below a synthetic forest. */
     val isScanRoot: Boolean = false,
+    val sizeBytes: Long? = null,
+    val lastModifiedMillis: Long? = null,
 )
 
 /** `DocumentsContract.Document.MIME_TYPE_DIR`. */
@@ -45,6 +48,9 @@ data class FolderGame(
     val relativePath: String = fileName,
     /** The actual system directory, never inferred from an opaque document id. */
     val systemUri: String = "",
+    /** File version hints for caching loose N64 ROM digests. */
+    val sizeBytes: Long? = null,
+    val lastModifiedMillis: Long? = null,
 )
 
 data class FolderScan(
@@ -304,6 +310,7 @@ private fun toGame(
         return null
     }
     val platform = resolvePlatform(extension, folder) ?: return null
+    val hashable = platform.id == NINTENDO_64_PLATFORM_ID && extension in NINTENDO_64_ROM_EXTENSIONS
     return FolderGame(
         documentUri = uri,
         fileName = name,
@@ -311,6 +318,8 @@ private fun toGame(
         platformId = platform.id,
         folderName = folderName,
         displayName = entry.displayName,
+        sizeBytes = entry.sizeBytes.takeIf { hashable },
+        lastModifiedMillis = entry.lastModifiedMillis.takeIf { hashable },
     )
 }
 

@@ -11,6 +11,9 @@ data class FolderPlatform(
     val name: String,
 )
 
+internal const val NINTENDO_64_PLATFORM_ID = "nintendo-64"
+internal val NINTENDO_64_ROM_EXTENSIONS = setOf("n64", "z64", "v64")
+
 /**
  * Foldcade's folder and extension map.
  * A unique extension classifies a file on its own.
@@ -60,10 +63,10 @@ internal object PlatformCatalog {
             aliases = setOf("sfam"),
         ),
         spec(
-            id = "nintendo-64",
+            id = NINTENDO_64_PLATFORM_ID,
             name = "Nintendo 64",
             folders = setOf("n64", "nintendo 64"),
-            extensions = setOf("n64", "z64", "v64"),
+            extensions = NINTENDO_64_ROM_EXTENSIONS,
             aliases = setOf("n64"),
         ),
         spec(

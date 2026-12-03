@@ -11,19 +11,23 @@ import app.foldcade.api.plugin.ObservedSaves
 import app.foldcade.api.plugin.Placement
 import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.PluginException
+import app.foldcade.api.plugin.RomFileHashes
 import app.foldcade.api.plugin.SaveSet
 import app.foldcade.api.plugin.SaveSlot
 import app.foldcade.api.plugin.SyncOutcome
 import app.foldcade.api.plugin.SyncResult
+import java.io.InputStream
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** A completed unchanged scan is still an answer from a reconnected library. */
 enum class FolderRescan { NotScanned, Unchanged, Changed }
@@ -74,23 +78,30 @@ class LocalFolderBackend(
 
     /**
      * Document tree to scan. Call this before [connect].
-     * Replaces any tree already set and drops the cached scan.
+     * Replaces the tree and retires the published scan. Unchanged ROMs can reuse their digests.
      * A scan that started on the previous tree does not publish after this returns.
      * The generation is the check. This method does not take [gate].
      */
-    fun bindTree(root: FolderEntry, childrenOf: (FolderEntry) -> List<FolderEntry>) {
+    fun bindTree(root: FolderEntry, childrenOf: (FolderEntry) -> List<FolderEntry>) =
+        bindTree(root, childrenOf, openRom = null)
+
+    /** [openRom] opens a document URI for the scan; the backend closes each stream. */
+    fun bindTree(
+        root: FolderEntry,
+        childrenOf: (FolderEntry) -> List<FolderEntry>,
+        openRom: ((String) -> InputStream?)?,
+    ) {
         val ticket = generation.incrementAndGet()
-        val next = Binding(ticket, root, childrenOf)
+        val next = Binding(ticket, root, childrenOf, openRom)
         while (true) {
             val current = binding.get()
             if (current != null && current.generation > ticket) return
-            stored = null
             if (binding.compareAndSet(current, next)) return
         }
     }
 
     /** The `.steam` files the last finished scan found. Empty before one has run. */
-    fun steamShortcuts(): List<SteamShortcut> = stored?.scan?.steamShortcuts.orEmpty()
+    fun steamShortcuts(): List<SteamShortcut> = mediaScan()?.steamShortcuts.orEmpty()
 
     /**
      * Walks the bound tree again and publishes the result when it differs from
@@ -99,26 +110,29 @@ class LocalFolderBackend(
      */
     suspend fun rescan(): FolderRescan {
         val current = binding.get() ?: return FolderRescan.NotScanned
-        val before = published() ?: return FolderRescan.NotScanned
-        val scan = scanOf(current)
+        val before = publishedSnapshot() ?: return FolderRescan.NotScanned
+        val updated = snapshotOf(current, before)
         return gate.withLock {
-            if (published() !== before) return@withLock FolderRescan.NotScanned
-            if (scan == before) return@withLock FolderRescan.Unchanged
-            publish(current.generation, scan)
-            if (published() === scan) FolderRescan.Changed else FolderRescan.NotScanned
+            if (publishedSnapshot() !== before) return@withLock FolderRescan.NotScanned
+            if (updated.scan == before.scan && updated.hashes == before.hashes) return@withLock FolderRescan.Unchanged
+            publish(updated)
+            if (publishedSnapshot() === updated) FolderRescan.Changed else FolderRescan.NotScanned
         }
     }
 
     /** The finished scan's media locations. Reading these never starts another tree walk. */
-    fun mediaScan(): FolderScan? = published()
+    fun mediaScan(): FolderScan? = publishedSnapshot()?.scan
 
     private val gate = Mutex()
     private val remembered = HashMap<String, Map<String, RememberedSave>>()
 
     override suspend fun connect() {
         val current = binding.get() ?: throw PluginException.Unavailable("Choose a folder.")
-        val scan = scanOf(current)
-        gate.withLock { publish(current.generation, scan) }
+        val before = publishedSnapshot()
+        val updated = snapshotOf(current, stored)
+        gate.withLock {
+            if (publishedSnapshot() === before) publish(updated)
+        }
     }
 
     override suspend fun disconnect() {
@@ -136,6 +150,11 @@ class LocalFolderBackend(
     override suspend fun listGames(platformId: String, query: GameQuery): GamePage {
         val scan = load()
         return page(scan, platformId, query)
+    }
+
+    override fun romFileHashes(game: Game): List<RomFileHashes> {
+        if (game.backendId != id || game.platformId != NINTENDO_64_PLATFORM_ID) return emptyList()
+        return publishedSnapshot()?.hashes?.get(game.remoteKey).orEmpty()
     }
 
     override suspend fun ensureLocal(game: Game): LaunchTarget {
@@ -220,19 +239,40 @@ class LocalFolderBackend(
     private suspend fun load(): FolderScan {
         while (true) {
             coroutineContext.ensureActive()
-            published()?.let { return it }
+            mediaScan()?.let { return it }
             val current = binding.get() ?: throw PluginException.Unavailable("Choose a folder.")
-            val scan = scanOf(current)
+            val updated = snapshotOf(current, stored)
             val fresh = gate.withLock {
                 val latest = binding.get()
                 if (latest == null || latest.generation != current.generation) {
                     null
                 } else {
-                    published() ?: scan.also { publish(current.generation, it) }
+                    mediaScan() ?: updated.scan.also { publish(updated) }
                 }
             }
             if (fresh != null) return fresh
         }
+    }
+
+    private suspend fun snapshotOf(current: Binding, previous: StoredScan?): StoredScan {
+        val scan = scanOf(current)
+        val openRom = current.openRom ?: return StoredScan(current.generation, scan, emptyMap())
+        val hashes = withContext(Dispatchers.IO) {
+            val context = coroutineContext
+            val buffer by lazy(LazyThreadSafetyMode.NONE) { ByteArray(64 * 1024) }
+            buildMap {
+                for (game in scan.games) {
+                    context.ensureActive()
+                    if (game.platformId != NINTENDO_64_PLATFORM_ID || fileExtension(game.fileName) !in NINTENDO_64_ROM_EXTENSIONS) continue
+                    val uri = game.documentUri
+                    val cached = previous?.hashes?.get(uri)?.takeIf { game.hasSameRomVersion(previous.byUri[uri]) }
+                    val found = cached ?: readRomHashes(game, { openRom(uri) }, buffer, context::ensureActive)
+                        ?.let(::listOf) ?: continue
+                    put(uri, found)
+                }
+            }
+        }
+        return StoredScan(current.generation, scan, hashes)
     }
 
     private suspend fun scanOf(current: Binding): FolderScan {
@@ -249,21 +289,14 @@ class LocalFolderBackend(
         return scan
     }
 
-    /** Publishes [scan] only when [ticket] is still the bound tree. */
-    private fun publish(ticket: Int, scan: FolderScan) {
-        val current = binding.get()
-        if (current == null || current.generation != ticket) return
-        stored = StoredScan(ticket, scan)
-        val latest = binding.get()
-        if (latest == null || latest.generation != ticket) {
-            stored = null
-        }
+    /** A scan of a previous tree can never become the current snapshot. */
+    private fun publish(updated: StoredScan) {
+        if (binding.get()?.generation == updated.generation) stored = updated
     }
 
-    private fun published(): FolderScan? {
-        val current = binding.get() ?: return null
+    private fun publishedSnapshot(): StoredScan? {
         val snap = stored ?: return null
-        return if (snap.generation == current.generation) snap.scan else null
+        return snap.takeIf { it.generation == binding.get()?.generation }
     }
 
     /**
@@ -272,9 +305,7 @@ class LocalFolderBackend(
      */
     override suspend fun fileName(game: Game): String? {
         if (game.backendId != id) return null
-        val current = binding.get()
-        val snap = stored?.takeIf { current != null && it.generation == current.generation }
-        return snap?.byUri?.get(game.remoteKey)?.displayName ?: fileNameOf(game.remoteKey)
+        return publishedSnapshot()?.byUri?.get(game.remoteKey)?.displayName ?: fileNameOf(game.remoteKey)
     }
 
     /**
@@ -283,7 +314,7 @@ class LocalFolderBackend(
      * The shell uses it as the hero short text. It does not parse [remoteKey].
      */
     fun folderName(remoteKey: String): String {
-        val scan = published() ?: return ""
+        val scan = mediaScan() ?: return ""
         return scan.games.firstOrNull { it.documentUri == remoteKey }?.folderName.orEmpty()
     }
 
@@ -338,14 +369,21 @@ private class Binding(
     val generation: Int,
     val root: FolderEntry,
     val childrenOf: (FolderEntry) -> List<FolderEntry>,
+    val openRom: ((String) -> InputStream?)?,
 )
 
 private class StoredScan(
     val generation: Int,
     val scan: FolderScan,
+    val hashes: Map<String, List<RomFileHashes>>,
 ) {
     val byUri: Map<String, FolderGame> by lazy { scan.games.associateBy { it.documentUri } }
 }
+
+private fun FolderGame.hasSameRomVersion(previous: FolderGame?): Boolean =
+    previous != null && displayName == previous.displayName &&
+        sizeBytes != null && sizeBytes == previous.sizeBytes &&
+        lastModifiedMillis != null && lastModifiedMillis > 0 && lastModifiedMillis == previous.lastModifiedMillis
 
 private data class RememberedSave(
     val slot: String,

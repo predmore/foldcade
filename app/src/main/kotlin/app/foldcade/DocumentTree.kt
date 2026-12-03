@@ -1,6 +1,7 @@
 package app.foldcade
 
 import android.content.ContentResolver
+import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import app.foldcade.api.plugin.PluginException
@@ -43,6 +44,8 @@ internal class DocumentTree(
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                 DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED,
             ),
             null,
             null,
@@ -52,6 +55,8 @@ internal class DocumentTree(
             val idColumn = rows.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
             val nameColumn = rows.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
             val mimeColumn = rows.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            val sizeColumn = rows.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+            val modifiedColumn = rows.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
             val listed = ArrayList<FolderEntry>()
             while (rows.moveToNext()) {
                 val id = rows.getString(idColumn) ?: continue
@@ -60,6 +65,8 @@ internal class DocumentTree(
                     document,
                     rows.getString(nameColumn).orEmpty(),
                     rows.getString(mimeColumn).orEmpty(),
+                    sizeBytes = rows.optionalLong(sizeColumn)?.takeIf { it >= 0L },
+                    lastModifiedMillis = rows.optionalLong(modifiedColumn)?.takeIf { it > 0L },
                 )
             }
             return listed
@@ -77,12 +84,20 @@ internal class DocumentTree(
         null
     }
 
-    private fun entry(document: Uri, displayName: String, mimeType: String): FolderEntry =
+    private fun entry(
+        document: Uri,
+        displayName: String,
+        mimeType: String,
+        sizeBytes: Long? = null,
+        lastModifiedMillis: Long? = null,
+    ): FolderEntry =
         FolderEntry(
             documentUri = document.toString(),
             displayName = displayName,
             mimeType = mimeType,
             text = bodyText(document, displayName, mimeType),
+            sizeBytes = sizeBytes,
+            lastModifiedMillis = lastModifiedMillis,
         )
 
     /** A playlist or store-export body, or null for any other document or one that cannot be read. */
@@ -126,6 +141,9 @@ internal class DocumentTree(
         }
     }
 }
+
+private fun Cursor.optionalLong(column: Int): Long? =
+    if (column < 0 || isNull(column)) null else getLong(column)
 
 private const val MAX_PLAYLIST_BYTES: Int = 256 * 1024
 private const val MAX_STEAM_BYTES: Int = 256

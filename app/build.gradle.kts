@@ -192,6 +192,7 @@ dependencies {
     implementation(project(":plugins:local-folder"))
     implementation(project(":plugins:melonds"))
     implementation(project(":plugins:retroarch"))
+    implementation(project(":plugins:recomp"))
     implementation(project(":plugins:moonlight"))
     implementation(project(":romm"))
     implementation(project(":net"))

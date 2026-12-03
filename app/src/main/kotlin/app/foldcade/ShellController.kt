@@ -43,6 +43,8 @@ import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.canonicalPlatformId
 import app.foldcade.language.PlayerChoiceRow
 import app.foldcade.language.SystemPlayerChoice
+import app.foldcade.plugins.recomp.RecompCatalog
+import app.foldcade.plugins.recomp.RecompPlayer
 import app.foldcade.plugins.retroarch.RetroArchPlayer
 import app.foldcade.api.plugin.GameActivity
 import app.foldcade.api.plugin.Platform
@@ -900,6 +902,15 @@ class ShellController(
         val record = pressed ?: gameOnShelf(id) ?: launchRoute(tileOf(id))?.play ?: return null
         val player = effectivePlayerResolution(tileOf(id), record.platformId, game = record).player
         return playerChoiceLabel(player?.takeIf { it.packageNames.any(installedPlayers::contains) })
+    }
+
+    private fun alternateRecompLabel(game: ShelfGame, pressed: Game?, playerLabel: String?): String? {
+        val record = pressed ?: gameOnShelf(game.id) ?: launchRoute(tileOf(game.id))?.play ?: return null
+        val ports = plugins.playersClaiming(record) {
+            it is RecompPlayer && it.entry.packageId in installedPlayers
+        }
+        if (ports.any { it.displayName == playerLabel }) return null
+        return ports.firstOrNull()?.displayName
     }
 
     private fun gameOnShelf(id: String): Game? {
@@ -2306,7 +2317,7 @@ class ShellController(
     fun focusedLaunchesOnOneScreen(): Boolean {
         if (!store.session.bothScreensFree()) return false
         val game = focusedPlayable() ?: return false
-        return !game.waitingForRomm && !game.occupiesBothDisplays && !isPaused(focusedTileId(game))
+        return !game.waitingForRomm && !game.occupiesBothDisplays && !isPaused(focusedTileId(game)) && !focusedRecomp(game)
     }
 
     /** What A says for the focused game when it is not a choice of screens. */
@@ -2315,9 +2326,15 @@ class ShellController(
         val game = focusedPlayable() ?: return PlayKey.None
         return when {
             isPaused(focusedTileId(game)) -> PlayKey.Resume
+            focusedRecomp(game) -> PlayKey.Top
             game.waitingForRomm || game.occupiesBothDisplays -> PlayKey.Play
             else -> PlayKey.None
         }
+    }
+
+    private fun focusedRecomp(game: ShelfGame): Boolean {
+        val platform = game.platformId ?: return false
+        return effectivePlayerResolution(focusedTileId(game), platform, game = focusedRecord()).player is RecompPlayer
     }
 
     /** The focused tile on Home or in Folders is a folder, a collection, or All games, which A opens. */
@@ -2700,6 +2717,12 @@ class ShellController(
         coreDownloadOwners[id] = owner
         val next = TileActivity.Downloading(fraction, core = core)
         if (activity[id] != next) activity = activity + (id to next)
+    }
+
+    fun noteRecompCopy(game: Game, copying: Boolean) {
+        val id = homeGameId(game.backendId, game.remoteKey)
+        if (copying) activity = activity + (id to TileActivity.Downloading(null, copyingRom = true))
+        else if ((activity[id] as? TileActivity.Downloading)?.copyingRom == true) activity = activity - id
     }
 
     fun endCoreDownload(id: String, owner: Any) {
@@ -4349,6 +4372,7 @@ class ShellController(
         val face = home.faceOf(game.id)
         if (face.allTile) return HeroSubject.Folder(HeroFolder(game.id, face.title, app.foldcade.language.allCount(home.catalog()), face.mark))
         home.board.folders[game.id]?.let { return folderHero(it) }
+        val playerLabel = effectiveGamePlayerLabel(game, pressed)
         return HeroSubject.Item(
             HeroItem(
                 key = game.id,
@@ -4359,7 +4383,8 @@ class ShellController(
                 emptyShelfHint = game.emptyShelfHint,
                 game = !nonGameApp(game),
                 availability = game.availabilityLabel ?: streamLine(game) ?: downloadLine(game.id),
-                playerLabel = effectiveGamePlayerLabel(game, pressed),
+                playerLabel = playerLabel,
+                recompLabel = alternateRecompLabel(game, pressed, playerLabel),
             ),
         )
     }
@@ -5160,9 +5185,14 @@ class ShellController(
     }
 
     /** Installed apps. One a player plugin launches games in is an emulator, filed apart from the games. */
-    private fun appItems(): List<HomeItem> = installed.map { app ->
+    private fun appItems(): List<HomeItem> {
+        val hidden = RecompCatalog.hiddenPackageIds(installedPlayers, libraryGames.values.asSequence(), plugins::playersClaiming)
+        return installed.filterNot { it.packageName in hidden }.map(::appItem)
+    }
+
+    private fun appItem(app: LaunchableApp): HomeItem {
         val kind = appKind(app)
-        HomeItem(
+        return HomeItem(
             id = androidHomeId(app.packageName),
             title = app.label,
             kind = kind,
@@ -5180,6 +5210,7 @@ class ShellController(
      */
     private fun appKind(app: LaunchableApp, players: Set<String> = playerPackages): HomeKind {
         return when {
+            RecompCatalog.entries.any { it.packageId == app.packageName } -> HomeKind.AndroidGame
             app.packageName in players || app.packageName in EMULATOR_APPS -> HomeKind.Emulator
             else -> when (androidFolderOf(home.board, androidHomeId(app.packageName))) {
                 HOME_ANDROID_GAMES -> HomeKind.AndroidGame

@@ -1011,6 +1011,24 @@ private fun CommandCenterScreen(
     val center = app.commandCenter
     val panel = (subject as? CenterSubject.App)?.panel
     val achievements = panel?.let(center::achievements)
+    val guidance = (subject as? CenterSubject.App)?.running?.recompGuidance
+    if (guidance != null) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(theme.background).padding(px(24f)), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.widthIn(max = maxWidth * 0.9f).offset(px(driftX), px(driftY))
+                    .verticalScroll(rememberScrollState()).padding(px(12f)),
+                verticalArrangement = Arrangement.spacedBy(px(11f)),
+            ) {
+                listOfNotNull(guidance.saveWarning, guidance.signerWarning).forEach { warning ->
+                    BasicText(warning, style = text(design.colors.attention, design.type.sideRow, theme))
+                }
+                BasicText(guidance.rom, style = text(theme.onBackground, design.type.dialogBody, theme))
+                BasicText(guidance.saves, style = text(theme.onBackground, design.type.dialogBody, theme))
+                CenterButton(app, "Browse library", focused = true, keyed = true, onClick = onOpen)
+            }
+        }
+        return
+    }
     val title = when (subject) {
         is CenterSubject.App -> subject.running?.title?.ifEmpty { null } ?: appLabel(subject.running?.packageName)
         is CenterSubject.Page -> subject.title
@@ -1472,7 +1490,7 @@ private fun Hero(app: FoldcadeApp, screen: HostScreen, scale: Float, onEffect: (
                                 scale = scale,
                                 overArt = sceneArt,
                                 named = !(staged.subject?.key == named.key && staged.images.logo != null),
-                                hasFacts = factLine.isNotEmpty() || (named as? HeroSubject.Item)?.item?.playerLabel != null,
+                                hasFacts = factLine.isNotEmpty() || (named as? HeroSubject.Item)?.item?.let { it.playerLabel != null || it.recompLabel != null } == true,
                             ) {
                                 HeroFactFade(artFade, named) { shown ->
                                     HeroFacts(shown, cellFocused, factLine)
@@ -2040,8 +2058,13 @@ private fun HeroFacts(shown: HeroSubject, cellFocused: Boolean, line: AnnotatedS
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             val style = text(theme.muted, theme.style.type.heroMeta, theme).copy(textAlign = TextAlign.Center)
             BasicText(text = line, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            (shown as? HeroSubject.Item)?.item?.playerLabel?.let { name ->
-                BasicText(text = "Opens in $name", style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            (shown as? HeroSubject.Item)?.item?.let { item ->
+                item.playerLabel?.let { name ->
+                    BasicText(text = "Opens in $name", style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                item.recompLabel?.let { name ->
+                    BasicText(text = "$name available in Open with", style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

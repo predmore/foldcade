@@ -39,6 +39,7 @@ internal data class RunningGame(
     val replacesInPlayer: Boolean = false,
     /** Set only after Android confirmed the grant was attached to this start. */
     val activityGrant: GameActivityGrant? = null,
+    val recompGuidance: app.foldcade.plugins.recomp.RecompGuidance? = null,
 )
 
 internal data class GameCompanion(val packageName: String, val title: String, val panel: Panel)
