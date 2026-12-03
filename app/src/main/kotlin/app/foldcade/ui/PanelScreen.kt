@@ -1137,7 +1137,7 @@ private fun CommandCenterScreen(
                 val page = subject as? CenterSubject.Page
                 val model = app.shell.model
                 if (page?.settings == true && page.hints == null && model.settings != null) {
-                    SettingsCompanionHints(model)
+                    FixedContextHints(model, if (model.dialog == null) settingsHints(model) else emptyList())
                 } else {
                     GridHints(app, page = page?.hints)
                 }
@@ -3705,6 +3705,7 @@ internal fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: Li
     // Keep every part of the departing row together, including its visibility under dialogs.
     val nextRow = GridHintRow(
         keys = if (model.dialog == null) nextKeys else emptyList(),
+        fixedMenuSlots = pageKeys == null && find == null && model.panel != null && nextKeys.lastOrNull()?.key == back,
         prefixes = buildList {
             // The hero counts the selection; without a hero, its count leads the keys.
             if (selecting && app.store.session.heroPanel() == null) add(SelectionCopy.count(shell.homeSelection()!!.checked.size) + " ·")
@@ -3717,6 +3718,10 @@ internal fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: Li
     val snapshot = remember { GridHintSnapshot(nextRow) }
     val row = snapshot.shown(nextRow, leaving = LocalTravelLeaving.current)
     if (row.keys.isEmpty()) return
+    if (row.fixedMenuSlots && row.prefixes.isEmpty() && row.keys.size <= 3) {
+        FixedContextHints(model, row.keys, modifier, secondarySlot = true)
+        return
+    }
     Row(
         modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(px(16f), Alignment.CenterHorizontally),
@@ -3729,9 +3734,14 @@ internal fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: Li
     }
 }
 
-/** Settings always reserves the action and exit slots, including while a dialog covers the page. */
+/** Reserve the action and exit slots when labels change or an action is unavailable. */
 @Composable
-private fun SettingsCompanionHints(model: app.foldcade.language.PickerModel) {
+private fun FixedContextHints(
+    model: app.foldcade.language.PickerModel,
+    hints: List<HintKey>,
+    modifier: Modifier = Modifier,
+    secondarySlot: Boolean = false,
+) {
     val theme = foldTheme()
     val style = text(theme.muted, theme.style.type.hint, theme).copy(fontFeatureSettings = "tnum")
     val density = LocalDensity.current
@@ -3739,14 +3749,18 @@ private fun SettingsCompanionHints(model: app.foldcade.language.PickerModel) {
     val glyph = 24.dp * theme.style.metrics.glyphScale
     val line = rememberTextMeasurer().measure("Ag", style, maxLines = 1).size.height
     val height = maxOf(glyph, with(density) { line.toDp() })
-    val hints = if (model.dialog == null) settingsHints(model) else emptyList()
     Row(
-        Modifier.fillMaxWidth().height(height),
+        modifier.fillMaxWidth().height(height),
         horizontalArrangement = Arrangement.spacedBy(px(16f), Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (secondarySlot) {
+            Box(Modifier.width(glyph + px(8f) + em * 5f)) {
+                hints.getOrNull(hints.lastIndex - 2)?.let { HintWord(model, it, style) }
+            }
+        }
         Box(Modifier.width(glyph + px(8f) + em * 9f)) {
-            if (hints.size > 1) HintWord(model, hints.first(), style)
+            hints.getOrNull(hints.lastIndex - 1)?.let { HintWord(model, it, style) }
         }
         Box(Modifier.width(glyph + px(8f) + em * 3f)) {
             hints.lastOrNull()?.let { HintWord(model, it, style) }
