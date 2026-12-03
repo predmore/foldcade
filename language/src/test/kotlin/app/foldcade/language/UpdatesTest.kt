@@ -114,6 +114,7 @@ class UpdatesTest {
         assertTrue(noticeBlocks(foldcade).any { it.heading && it.text == "Thor" })
         assertFalse(foldcade.contains("(#416)"))
         assertFalse(foldcade.contains("The major version stays 0."))
+        assertFalse(foldcade.contains("Since 0.1.15."))
         val moonlight = cleanReleaseNotes(fixture("moonlight"))
         assertTrue(moonlight.contains("• Play the stream at the top screen's volume"))
         assertFalse(moonlight.contains(" by @"))

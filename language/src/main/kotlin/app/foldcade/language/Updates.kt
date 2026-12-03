@@ -89,13 +89,14 @@ private val GITHUB_CREDIT = Regex(" by @[A-Za-z0-9_-]+ in https://github\\.com/\
 
 private val GITHUB_PR_REFERENCES = Regex("""[ 	]*\(#\d+(?:,\s*#\d+)*\)""")
 private val GITHUB_URL = Regex("""[ 	]*<?https?://github\.com/[^\s<>`)]*[^\s<>`).,!?;:]>?""")
+private val LEGACY_VERSION_INTRO = Regex("""Since \d+\.\d+\.\d+\. The major version stays 0\.""")
 private val NOTE_HEADING = Regex("""#{1,6}\s+\S.*""")
 
 /** Render both cached and newly fetched release notes as player-facing text. */
 fun cleanReleaseNotes(body: String): String = body.lineSequence().map(String::trimEnd).filterNot { raw ->
     val line = raw.trim()
     NOTE_HEADER.matches(line) || line.startsWith("Asset name:") || line.startsWith("The release asset is ") ||
-        line.startsWith("Complete source") || line.startsWith("**Full Changelog**:")
+        LEGACY_VERSION_INTRO.matches(line) || line.startsWith("Complete source") || line.startsWith("**Full Changelog**:")
 }.map { raw ->
     val line = MARKDOWN_LINK.replace(GITHUB_CREDIT.replace(raw, ""), "$1")
         .replace(GITHUB_PR_REFERENCES, "")
