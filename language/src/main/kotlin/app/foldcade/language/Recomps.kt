@@ -121,9 +121,12 @@ object RecompCopy {
     fun ready(time: String?) = "Ready ${time ?: "now"}"
 
     /** Under the release row while a release waits out its first two days. */
-    fun holdCaption(version: String?, day: String): String =
-        "New releases wait $HOLD_WORDS here in case a problem turns up. " +
-            (if (version != null) "$version is ready on $day." else "It’s ready on $day.")
+    fun holdCaption(version: String?, day: String?): String =
+        "New releases wait $HOLD_WORDS here in case a problem turns up. " + when {
+            day == null -> "Check for the latest release."
+            version != null -> "$version is ready on $day."
+            else -> "It’s ready on $day."
+        }
 
     /** Under the release row when the download's key didn't match: the copy on this device is untouched. */
     fun downloadBlockedCaption(title: String): String =
@@ -190,7 +193,10 @@ fun recompAction(catalog: PluginCatalogSetting, style: DateStyle = DateStyle()):
 fun recompActionCaption(catalog: PluginCatalogSetting, setting: RecompSetting?): String? = when {
     catalog.differentKey -> RecompCopy.differentKeyCaption
     catalog.status == PluginCatalogStatus.Unavailable -> "Couldn’t reach the project’s releases. Try again later."
-    catalog.showReleaseHold -> RecompCopy.holdCaption(catalog.latest, recompReadyDay(catalog.holdUntilMillis!!))
+    catalog.showReleaseHold -> {
+        val deadline = catalog.holdUntilMillis!!
+        RecompCopy.holdCaption(catalog.latest, recompReadyDay(deadline).takeIf { deadline > System.currentTimeMillis() })
+    }
     catalog.downloadBlocked && !catalog.busy -> RecompCopy.downloadBlockedCaption(setting?.title ?: "the port")
     else -> ApkPluginCopy.actionCaption(catalog)
 }

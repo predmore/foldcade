@@ -18,6 +18,7 @@ import app.foldcade.language.HostScreen
 import app.foldcade.language.PluginCatalogSetting
 import app.foldcade.language.PluginCatalogStatus
 import app.foldcade.language.held
+import app.foldcade.language.showReleaseHold
 import app.foldcade.language.PluginSource
 import app.foldcade.language.PluginRegistry
 import app.foldcade.net.PublicHttps
@@ -732,7 +733,7 @@ internal class ApkPluginCatalog(
             installedSignerMatches = signerMatches,
             releaseSignerMatches = releaseSignerMatches,
             // Keep the previous deadline while Checking owns the row, even if it just elapsed.
-            holdUntilMillis = if (status == PluginCatalogStatus.Checking) state.holdUntilMillis.takeIf { state.held }
+            holdUntilMillis = if (status == PluginCatalogStatus.Checking) state.holdUntilMillis.takeIf { state.showReleaseHold }
                 else latest?.holdUntil(),
             autoUpdate = verifiedApp != null && autoUpdateEnabled(),
             releaseVersionKnown = verifiedApp == null || latest?.versionCode != null || verifiedApp.sameCodeRelease,
