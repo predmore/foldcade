@@ -2487,16 +2487,11 @@ data class PickerModel(
     val versionCopied: Boolean = false,
 )
 
-/**
- * [split] says both screens are Foldcade's, so a page that splits over them may: Settings ›
- * Recomps then lays its ports out as a grid and takes L1 and R1 ([recompPageEntered]).
- */
 fun reduce(
     model: PickerModel,
     meaning: Meaning,
     screen: HostScreen = HostScreen.Bottom,
     repeatCount: Int = 0,
-    split: Boolean = false,
 ): Pair<PickerModel, Effect?> {
     if (model.folderGuide != null) return model to null
     val coerced = model.copy(focus = coerce(model.focus, model))
@@ -2586,11 +2581,9 @@ fun reduce(
     val settings = coerced.settings
     if (repeatCount > 0 && meaning in setOf(Meaning.Options, Meaning.Menu, Meaning.LeftPanel, Meaning.RightPanel)) return coerced to null
     if (settings != null) {
-        val entered = recompPageEntered(settings, coerced)
-        if (entered && split) recompIslands(coerced, settings, meaning, screen, repeatCount)?.let { return it }
-        // An island left open when the page stopped splitting has nowhere to show: the page takes the key.
-        val page = if (entered && !split && coerced.panel?.let { it.side != Side.Tile } == true) coerced.copy(panel = null) else coerced
-        return applySettings(page, settings, meaning, repeatCount, split).let { (next, effect) -> retainSettingsShelf(page, next).versionCopySettled() to effect }
+        return applySettings(coerced, settings, meaning, repeatCount).let { (next, effect) ->
+            retainSettingsShelf(coerced, next).versionCopySettled() to effect
+        }
     }
     coerced.gameAbout?.let { return applyGameAbout(coerced, it, meaning, repeatCount) }
     val activity = coerced.playActivity
@@ -2651,32 +2644,6 @@ private fun presentPanel(model: PickerModel, meaning: Meaning, screen: HostScree
     return model.copy(panel = open.copy(retiring = true, pendingSide = side))
 }
 
-/**
- * L1 and R1 over Settings › Recomps while it is split over two screens. Their islands open
- * over its showcase, on the page's screen, as they open over the hero; closing one, with B or
- * its shoulder, returns to the page as it was. A row that goes somewhere else leaves Settings
- * too, as it leaves the grid. Null leaves the key to the page.
- */
-private fun recompIslands(
-    model: PickerModel,
-    page: SettingsPage,
-    meaning: Meaning,
-    screen: HostScreen,
-    repeatCount: Int,
-): Pair<PickerModel, Effect?>? {
-    val onPage = { next: PickerModel -> next.copy(panel = next.panel?.let { if (it.side == Side.Tile) it else it.copy(screen = page.screen) }) }
-    if (meaning == Meaning.LeftPanel || meaning == Meaning.RightPanel) return onPage(presentPanel(model, meaning, screen)) to null
-    val panel = model.panel?.takeIf { it.side != Side.Tile } ?: return null
-    // The same holds as an island over the grid: a held key acts once.
-    if (repeatCount > 0 && (meaning == Meaning.ActivateBottom || meaning == Meaning.Dismiss)) return model to null
-    if (repeatCount > 0 && meaning == Meaning.Activate && panelRows(panel, model).getOrNull(panel.index)?.let {
-            it == Row.OpenWith || it == Row.Brightness || it == Row.BottomBrightness || rowControl(it, model) is RowControl.Toggle
-        } == true) return model to null
-    val (next, effect) = applyPanel(model, panel, meaning, screen)
-    val left = next.panel == null && meaning != Meaning.Back && next.settings == model.settings
-    return (if (left) next.copy(settings = null, focus = page.grid, capturingConfirm = false) else onPage(next)) to effect
-}
-
 /** An island's menu opens on the screen its island is on, [ScreenLayout.menuScreen]. */
 private fun freshPanel(side: Side, grid: GridFocus, layout: ScreenLayout): SidePanel = SidePanel(
     side = side,
@@ -2712,7 +2679,6 @@ fun finishIslandRetire(model: PickerModel): PickerModel {
     val open = model.panel ?: return model
     if (!open.retiring) return model
     val next = open.pendingSide ?: return model.copy(panel = null, focus = open.grid)
-    // The next island opens where the last one was, which may be a page's screen a layout change left.
     return model.copy(panel = freshPanel(next, open.grid, model.layout).copy(screen = open.screen))
 }
 
@@ -3248,7 +3214,6 @@ private fun applySettings(
     page: SettingsPage,
     meaning: Meaning,
     repeatCount: Int,
-    split: Boolean = false,
 ): Pair<PickerModel, Effect?> {
     val categories = settingsCategories(model)
     if (categories.isEmpty()) return model.copy(settings = null, focus = page.grid) to null
@@ -3279,10 +3244,6 @@ private fun applySettings(
         Meaning.Back, Meaning.MoveLeft -> model.copy(settings = shelf) to null
         Meaning.LeftPanel, Meaning.RightPanel, Meaning.Menu -> close
         else -> model.copy(settings = current) to null
-    }
-    // Split over two screens, Recomps' ports are a grid on a screen of their own.
-    if (split && inner == null && category == SettingsCategory.Recomps) {
-        recompGridStep(rows.size, rowIndex, meaning)?.let { return model.copy(settings = current.copy(row = it)) to null }
     }
     return when (meaning) {
         Meaning.MoveUp, Meaning.MoveDown -> model.copy(

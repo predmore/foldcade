@@ -667,10 +667,16 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 if (fromNotice) foldcade.installAfterAccess = effect.packageName
                 if (fromNotice || foldcade.shell.model.pluginCatalog(effect.packageName).status == app.foldcade.language.PluginCatalogStatus.NeedsPermission &&
                     !packageManager.canRequestPackageInstalls()) {
-                    val panel = displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop)
+                    val defaultDisplayIsTop = foldcade.store.session.defaultDisplayIsTop
+                    val home = foldcade.shell.model.settings?.let { page ->
+                        val assignment = displays.assignment(defaultDisplayIsTop)
+                        val displayId = if (page.screen == HostScreen.Top) assignment.topDisplayId else assignment.bottomDisplayId
+                        displayId?.let(foldcade::homeOnDisplay)
+                    } ?: this
+                    val panel = displays.panelFor(home, defaultDisplayIsTop)
                     foldcade.store.handoffAndroidSetting(panel) {
                         try {
-                            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                            home.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
                             true
                         } catch (_: ActivityNotFoundException) { false }
                     }
