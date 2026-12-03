@@ -254,6 +254,7 @@ import app.foldcade.language.GridStrip
 import app.foldcade.language.shownFirstColumn
 import app.foldcade.language.MotionSpeed
 import app.foldcade.language.SidePanel
+import app.foldcade.language.PanelLevel
 import app.foldcade.language.Side
 import app.foldcade.language.panelNote
 import app.foldcade.language.withInfoHint
@@ -3703,9 +3704,10 @@ internal fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: Li
     // R3 Info, last and quiet, only for a game whose summary the hero can open.
     val nextKeys = withInfoHint(withFindHint(shown, atRoot), summary = gridKeys && !selecting && model.undoVerb == null && shell.offersInfoHint())
     // Keep every part of the departing row together, including its visibility under dialogs.
+    val rightIsland = model.panel?.let { it.side == Side.Right && it.level == PanelLevel.Root } == true
     val nextRow = GridHintRow(
         keys = if (model.dialog == null) nextKeys else emptyList(),
-        fixedMenuSlots = pageKeys == null && find == null && model.panel != null && nextKeys.lastOrNull()?.key == back,
+        fixedMenuSlots = pageKeys == null && find == null && rightIsland && nextKeys.lastOrNull()?.key == back,
         prefixes = buildList {
             // The hero counts the selection; without a hero, its count leads the keys.
             if (selecting && app.store.session.heroPanel() == null) add(SelectionCopy.count(shell.homeSelection()!!.checked.size) + " ·")
