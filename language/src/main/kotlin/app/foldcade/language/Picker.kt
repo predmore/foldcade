@@ -3460,7 +3460,7 @@ private fun activateRow(
             val game = tile.game ?: return model to null
             val change = Effect.SetGamePlayerChoice(game, row.choice)
             if (row.choice in tile.openWithStopsSaveSync || (tile.installedAppsStopSaveSync && row in tile.installedAppChoices)) {
-                val app = if (row.choice == null) row.detail ?: row.label else row.label
+                val app = if (row.choice == null) row.detail else row.label
                 model.copy(dialog = DialogState(
                     kind = DialogKind.OpenWithWithoutSync,
                     title = "Change app?",

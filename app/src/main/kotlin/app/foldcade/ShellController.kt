@@ -1005,14 +1005,16 @@ class ShellController(
         // An unchecked save or an active repair can still use sync once the check or repair completes.
         val health = saveHealthOf(route, player)
         if (health is SaveStatus.NotSyncing || health is SaveStatus.DeviceOnly) return offered
-        fun stopsSync(option: PlayerChoice): Boolean {
-            val candidate = plugins.player(option.playerId) ?: return false
-            return !saveSupport.getOrPut(candidate.id to route.saves) {
-                readGameSaveSupport(route.saves, candidate)
-            }.supportsSync
+        fun supportsSync(candidate: Player): Boolean =
+            saveSupport.getOrPut(candidate.id to route.saves) { readGameSaveSupport(route.saves, candidate) }.supportsSync
+
+        val choicesWithoutSync = choice.options.filterTo(mutableSetOf<PlayerChoice?>()) { option ->
+            plugins.player(option.playerId)?.let { !supportsSync(it) } == true
         }
-        val choicesWithoutSync = choice.options.filterTo(mutableSetOf<PlayerChoice?>(), ::stopsSync)
-        if (choice.inherited?.let(::stopsSync) == true) choicesWithoutSync.add(null)
+        val defaultPlayer = playerResolution(route.tileId, route.play.platformId, game = route.play, gameChoice = null).player
+        if (defaultPlayer == null || defaultPlayer.packageNames.none(installedPlayers::contains) || !supportsSync(defaultPlayer)) {
+            choicesWithoutSync.add(null)
+        }
         return offered.copy(openWithStopsSaveSync = choicesWithoutSync, installedAppsStopSaveSync = true)
     }
 

@@ -169,6 +169,16 @@ class PlayerChoicesTest {
         assertEquals("Viewer · Unverified", rowText(Row.OpenWith, model.copy(tileActions = tile.copy(openWith = newChoice))).value)
     }
 
+    @Test fun defaultWithoutASyncingPlayerStillRequiresConfirmation() {
+        val tile = TileActions(game = "game", openWith = choice.copy(selected = first, inherited = null),
+            openWithStopsSaveSync = setOf(null))
+        val panel = SidePanel(Side.Tile, HostScreen.Top, PanelLevel.OpenWith, 0, GridFocus())
+        val (prompt, effect) = reduce(model.copy(tileActions = tile, panel = panel), Meaning.Activate)
+        assertNull(effect)
+        assertEquals("Saves for this game won’t sync with the default setting.", prompt.dialog?.body)
+        assertEquals(Effect.SetGamePlayerChoice("game", null), focusAndActivateDialog(prompt, 0).second)
+    }
+
     @Test fun systemsOpensAsARowAndHeldADoesNotChangeItsFirstSystem() {
         val shown = model.copy(systemPlayers = listOf(SystemPlayerChoice("gba", "Game Boy Advance", choice.copy(system = true))))
         val page = shown.openSettings(HostScreen.Top, SettingsCategory.Players)
