@@ -1463,7 +1463,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     private fun launchGame(index: Int, saveSyncDeclinedFor: String? = null, foldersChecked: Boolean = false, coresChecked: Boolean = false) {
         val game = Shelf.games.getOrNull(index) ?: return
-        if ((foldcade.shell.activity[game.id] as? app.foldcade.language.TileActivity.Downloading)?.core != null) return
         if (waitForSavePreparation {
             val currentIndex = Shelf.games.indexOfFirst { it.id == game.id }
             if (currentIndex >= 0) launchGame(currentIndex, saveSyncDeclinedFor, foldersChecked, coresChecked)
@@ -1477,6 +1476,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 val currentIndex = Shelf.games.indexOfFirst { it.id == game.id }
                 if (currentIndex >= 0) launchGame(currentIndex, saveSyncDeclinedFor, foldersChecked, coresChecked)
             }) return
+        if ((foldcade.shell.activity[game.id] as? app.foldcade.language.TileActivity.Downloading)?.core != null) return
         if (route != null && resumeRunning(game.id, game.title, game.platformId) {
                 launchBackendGame(game.title, game.platformId, route, fresh = true)
             }) return
@@ -1813,7 +1813,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val pkg = choice.installedAppPackage() ?: return false
         val launcher = packageManager.getLaunchIntentForPackage(pkg)
         if (launcher == null) {
-            foldcade.showAppLaunchNote("${choice.label} isn’t installed. Using the default.")
+            showMissingAppDefault(choice.label)
             return false
         }
         val fetching = game?.availability == Availability.RemoteOnly
@@ -1857,7 +1857,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                                 }
                             })
                             if (started && !handedOff) {
-                                foldcade.showAppLaunchNote("You may need to open the game inside ${choice.label}.", opensOn)
+                                showAppLaunchNote("You may need to open the game inside ${choice.label}.", opensOn)
                             }
                         } catch (failure: RuntimeException) {
                             if (failure !is ActivityNotFoundException && failure !is SecurityException) throw failure
@@ -1865,7 +1865,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             if (packageManager.getLaunchIntentForPackage(pkg) == null) {
                                 appRemoved = true
                             } else {
-                                foldcade.showAppLaunchNote("${choice.label} could not open. Choose another app in Open with.")
+                                showAppLaunchNote("${choice.label} could not open. Choose another app in Open with.")
                             }
                         }
                     }
@@ -1878,13 +1878,31 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
             if (appRemoved) withContext(Dispatchers.Main.immediate) {
                 if (!launchCurrent(generation)) return@withContext
-                foldcade.showAppLaunchNote("${choice.label} isn’t installed. Using the default.")
+                showMissingAppDefault(choice.label)
                 // Hand off only after this launch’s download state has settled.
                 foldcade.launchWork.job = null
                 useDefault()
             }
         }
         return true
+    }
+
+    private fun showMissingAppDefault(label: String) {
+        val opensOn = foldcade.store.session.singleScreenTarget(launchScreen)
+        showAppLaunchNote("$label isn’t installed. Using the default.", opensOn)
+    }
+
+    private fun showAppLaunchNote(message: String, opensOn: Panel? = null) {
+        if (foldcade.showAppLaunchNote(message, opensOn)) return
+        val assignment = displays.assignment(foldcade.store.session.defaultDisplayIsTop)
+        val displayId = when (opensOn) {
+            Panel.Top -> assignment.topDisplayId
+            Panel.Bottom -> assignment.bottomDisplayId
+            null -> null
+        }
+        val target = displayId?.let { getSystemService(DisplayManager::class.java).getDisplay(it) }
+        val context = target?.let(::createDisplayContext) ?: this
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
     }
 
     private fun launchInstalled(game: ShelfGame) =

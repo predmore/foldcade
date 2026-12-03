@@ -835,12 +835,12 @@ class FoldcadeApp : Application() {
         private set
     private var appLaunchNoteTimeout: Job? = null
 
-    internal fun showAppLaunchNote(message: String, opensOn: Panel? = null) {
+    internal fun showAppLaunchNote(message: String, opensOn: Panel?): Boolean {
         val session = store.session
         val panel = when {
             session.draws(Panel.Bottom) && opensOn != Panel.Bottom -> Panel.Bottom
             session.draws(Panel.Top) && opensOn != Panel.Top -> Panel.Top
-            else -> opensOn ?: session.gridPanel()
+            else -> return false
         }
         appLaunchNote = panel to message
         appLaunchNoteTimeout?.cancel()
@@ -848,6 +848,7 @@ class FoldcadeApp : Application() {
             kotlinx.coroutines.delay(5_000)
             appLaunchNote = null
         }
+        return true
     }
 
     internal fun clearAppLaunchNote() {
