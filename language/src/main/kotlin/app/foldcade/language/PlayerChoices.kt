@@ -12,20 +12,26 @@ data class PlayerChoiceRow(
     val inherited: String? = null,
     val system: Boolean = false,
     val selectedUsable: Boolean = selected == null || options.any { it.samePlayer(selected) },
+    val selectedIncompatible: Boolean = false,
 ) {
-    val visible: Boolean get() = options.size >= 2 || selected != null
+    val visible: Boolean get() = selected != null || if (system) options.size >= 2 else options.isNotEmpty()
     val missing: Boolean get() = selected != null && !selectedUsable
     val values: List<PlayerChoice?> get() = listOf(null) + options + listOfNotNull(selected?.takeIf { choice -> options.none { it.samePlayer(choice) } })
 
     fun value(): String = selected?.let { choice ->
-        options.firstOrNull { it.samePlayer(choice) }?.label ?: if (missing) PlayerChoiceCopy.notInstalled(choice.label) else choice.label
+        options.firstOrNull { it.samePlayer(choice) }?.label ?: when {
+            missing && selectedIncompatible -> choice.label + PlayerChoiceCopy.unavailableEnd
+            missing -> PlayerChoiceCopy.notInstalled(choice.label)
+            else -> choice.label
+        }
     } ?: PlayerChoiceCopy.inherited(system, inherited)
 
-    /**
-     * The emulator alone, for a row too narrow for "Default · X" or "Auto · X": which emulator
-     * plays matters more than that it was inherited. Null when [value] is already just a name.
-     */
-    fun shortValue(): String? = if (selected == null) inherited else null
+    /** Keep Default distinct from an explicit choice when the whole value does not fit. */
+    fun shortValue(): String? = when {
+        selected != null || inherited == null -> null
+        system -> inherited
+        else -> PlayerChoiceCopy.default
+    }
 
     fun step(direction: Int): PlayerChoice? {
         val values = values
@@ -53,12 +59,13 @@ object PlayerChoiceCopy {
     }
     /** What a choice that is gone ends with. A row too narrow for both shortens the name, never this. */
     const val notInstalledEnd = " · not installed"
+    const val unavailableEnd = " · unavailable"
     fun notInstalled(label: String): String = "$label$notInstalledEnd"
     fun core(label: String): String = "$label (RetroArch)"
     fun opened(label: String): String = "Opened with $label"
-    fun unavailable(choice: PlayerChoice): String = if (choice.core == null) {
-        "${choice.label} isn’t installed."
-    } else {
-        "RetroArch’s ${choice.label.removeSuffix(" (RetroArch)")} core isn’t installed."
+    fun unavailable(choice: PlayerChoice, incompatible: Boolean = false): String = when {
+        incompatible -> "${choice.label} isn’t available for this copy."
+        choice.core == null -> "${choice.label} isn’t installed."
+        else -> "RetroArch’s ${choice.label.removeSuffix(" (RetroArch)")} core isn’t installed."
     }
 }

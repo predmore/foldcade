@@ -9,10 +9,12 @@ Set up an emulator on your Thor, then add its games through [local folders](loca
 With more than one emulator installed for a system, you choose which one opens its games:
 
 - **Settings › Emulators › Systems** lists each system you have games for and more than one emulator to run. **Automatic**, shown as *Auto · melonDS*, picks the first installed emulator in the order below. Left and right step through the others; A and a tap step forward.
-- **Open with**, in a game's **Y** menu on Home or in Games, chooses for that game only. **Default** follows the system's choice and clears the game's own.
+- **Open with**, in a game's **Y** menu on Home or in Games, chooses for that game only. **Default** follows the system's choice and clears the game's own. Installed players that can identify the game by its ROM hash also appear here. The top screen's **Opens in** line names the player the highlighted game will use.
 - RetroArch is listed once per core Foldcade can see, as *mGBA (RetroArch)*. Until you choose RetroArch's folder in **Settings › Emulators › RetroArch**, it is listed once, and starts the system's first core.
 
 A game's choice comes before its system's. When the chosen emulator or core is not installed, the game opens with the next choice, and R1 says which one it used. The choice stays saved, so reinstalling the emulator brings it back. When no emulator for a game is installed at all, its dialog offers **Get** and the emulator's name, which opens the download page this guide links for it. A game that is still open in an emulator resumes there, and Restart and Close act on it there; a new choice applies once it is closed. RetroArch is the exception, as before: Foldcade does not keep track of the game RetroArch has open.
+
+Hash-based choices apply to the library copy you open. When Home groups a local file with a RomM copy, Home opens the file already on the device. Open the RomM entry from its library if that copy has a matching player and the local file has no known hash.
 
 Saves stay with each emulator. Switching does not move a save from one emulator to another, though [RomM save sync](romm.md#save-sync) places the server's save in whichever emulator syncs it. RetroArch keeps saves per core, so a different core uses a different save.
 

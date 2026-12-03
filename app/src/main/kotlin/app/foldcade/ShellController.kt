@@ -815,7 +815,7 @@ class ShellController(
     internal var onPlayerAvailabilityChanged: () -> Unit = {}
 
     /** Y › Open with's choice for [gameId]'s tile, or Default ([choice] null) for every copy it folded from. */
-    private fun setGamePlayerChoice(gameId: String, choice: PlayerChoice?) {
+    internal fun setGamePlayerChoice(gameId: String, choice: PlayerChoice?) {
         val tile = tileOf(gameId)
         if (choice == null) {
             (listOf(tile) + sameGroups()[tile].orEmpty() + gameId).distinct().forEach { store.setGamePlayerChoice(it, null) }
@@ -856,37 +856,100 @@ class ShellController(
     internal fun playerResolution(
         gameId: String?, platformId: String,
         installed: (String) -> Boolean = installedPlayers::contains,
+        game: Game? = null,
+        gameChoice: PlayerChoice? = gameId?.let(::gamePlayerChoice),
     ): PlayerResolution {
-        if (platformId == "moonlight" && gameId != null) {
-            apkMoonlightPlayer(gameId)?.takeIf { it.packageNames.any(installed) }?.let {
-                return PlayerResolution(it, PlayerChoiceSource.Automatic)
-            }
-        }
-        return resolvePlayer(
-            plugins.playersFor(platformId),
-            gameChoice = gameId?.let(::gamePlayerChoice),
-            systemChoice = store.systemPlayerChoice(canonicalSystem(platformId)),
+        val apk = if (platformId == "moonlight" && gameId != null) {
+            apkMoonlightPlayer(gameId)?.takeIf { it.packageNames.any(installed) }
+        } else null
+        val platformPlayers = plugins.playersFor(platformId)
+        val record = if (gameChoice != null && platformPlayers.none { it.id == gameChoice.playerId }) {
+            game ?: gameId?.let { launchRoute(tileOf(it))?.play }
+        } else null
+        val claimants = record?.let {
+            plugins.playersClaiming(it) { player -> player.id == gameChoice?.playerId && player.packageNames.any(installed) }
+        }.orEmpty()
+        val result = resolvePlayer(
+            platformPlayers,
+            gameChoice = gameChoice,
+            systemChoice = if (apk == null) store.systemPlayerChoice(canonicalSystem(platformId)) else null,
             installed = { it.packageNames.any(installed) },
             runnable = { runnableWith(it, it.packageNames.firstOrNull(installed)) },
             rank = ::playerRank,
             coreFiles = { player -> (player as? RetroArchPlayer)?.let { it.packageNames.firstOrNull(installed)?.let(it.cores::coreFiles) } },
+            gameClaimants = listOfNotNull(apk) + claimants,
         )
+        return if (apk != null && result.source != PlayerChoiceSource.Game) result.copy(player = apk) else result
     }
 
-    internal fun playerOptionsFor(platformId: String): List<PlayerChoice> = playerOptions(
-        plugins.playersFor(platformId),
+    /** A game still open stays in the player that started it. */
+    internal fun effectivePlayerResolution(
+        gameId: String, platformId: String,
+        installed: (String) -> Boolean = installedPlayers::contains,
+        game: Game? = null,
+    ): PlayerResolution {
+        val running = runningPlayer(gameId)?.takeIf { it.packageNames.any(installed) }
+        val resolved = playerResolution(gameId, platformId, installed, game = game)
+        val routedApkId = if (running is ApkMoonlightPlayer) apkMoonlightPlayer(gameId)?.id else null
+        return resolved.withRunningPlayer(running, routedApkId)
+    }
+
+    /** The label uses the same ROM copy and running player as the launch from this grid. */
+    internal fun effectiveGamePlayerLabel(game: ShelfGame, pressed: Game? = null): String? {
+        val id = if (pressed != null) homeGameId(pressed.backendId, pressed.remoteKey) else game.id
+        val record = pressed ?: gameOnShelf(id) ?: launchRoute(tileOf(id))?.play ?: return null
+        val player = effectivePlayerResolution(tileOf(id), record.platformId, game = record).player
+        return playerChoiceLabel(player?.takeIf { it.packageNames.any(installedPlayers::contains) })
+    }
+
+    private fun gameOnShelf(id: String): Game? {
+        val game = home.shelfGame(id) ?: return null
+        return when {
+            game.libraryId != null && game.remoteKey != null -> shelfLaunchRoute(id, shelfGame(game)).play
+            game.contentUri != null -> shelfGame(game)
+            else -> null
+        }
+    }
+
+    internal fun playerOptionsForGame(gameId: String, platformId: String, game: Game? = null): List<PlayerChoice> {
+        val platformPlayers = plugins.playersFor(platformId)
+        val apk = if (platformId == "moonlight") apkMoonlightPlayer(gameId) else null
+        val record = game ?: launchRoute(tileOf(gameId))?.play
+        val claimants = record?.let {
+            plugins.playersClaiming(it) { player -> player !in platformPlayers && player.packageNames.any(installedPlayers::contains) }
+        }.orEmpty()
+        return optionsForPlayers(platformPlayers + listOfNotNull(apk) + claimants)
+    }
+
+    internal fun playerOptionsFor(platformId: String): List<PlayerChoice> = optionsForPlayers(plugins.playersFor(platformId))
+
+    private fun optionsForPlayers(players: List<Player>): List<PlayerChoice> = playerOptions(
+        players,
         installed = { it.packageNames.any(installedPlayers::contains) },
         runnable = { runnableWith(it, it.packageNames.firstOrNull(installedPlayers::contains)) },
         rank = ::playerRank,
         coreFiles = { player -> (player as? RetroArchPlayer)?.let { it.packageNames.firstOrNull(installedPlayers::contains)?.let(it.cores::coreFiles) } },
     )
 
-    private fun openWith(gameId: String, platformId: String): PlayerChoiceRow? = PlayerChoiceRow(
-        options = playerOptionsFor(platformId),
-        selected = gamePlayerChoice(gameId),
-        selectedUsable = playerResolution(gameId, platformId).source == PlayerChoiceSource.Game,
-        inherited = playerChoiceLabel(playerResolution(null, platformId).player?.takeIf { it.packageNames.any(installedPlayers::contains) }),
-    ).takeIf { it.visible }
+    private fun openWith(gameId: String, platformId: String, pressed: Game? = null): PlayerChoiceRow? {
+        val game = pressed ?: gameOnShelf(gameId) ?: launchRoute(tileOf(gameId))?.play
+        val platform = game?.platformId ?: platformId
+        val selected = gamePlayerChoice(gameId)
+        val usable = selected == null || playerResolution(gameId, platform, game = game).source == PlayerChoiceSource.Game
+        return PlayerChoiceRow(
+            options = playerOptionsForGame(gameId, platform, game),
+            selected = selected,
+            selectedUsable = usable,
+            inherited = playerChoiceLabel(playerResolution(gameId, platform, gameChoice = null).player
+                ?.takeIf { it.packageNames.any(installedPlayers::contains) }),
+            selectedIncompatible = selected?.let { !usable && gameChoiceIncompatible(it, platform) } == true,
+        ).takeIf { it.visible }
+    }
+
+    /** An installed hash claimant may be unavailable when a different copy is pressed. */
+    internal fun gameChoiceIncompatible(choice: PlayerChoice, platformId: String, installed: (String) -> Boolean = installedPlayers::contains): Boolean =
+        plugins.player(choice.playerId)?.packageNames?.any(installed) == true &&
+            plugins.playersFor(platformId).none { it.id == choice.playerId }
 
     /** Notices and Set up saves choose a Settings row in the reducer, before Settings opens. */
     private fun settingsPlayerChoices(next: PickerModel): List<SystemPlayerChoice> =
@@ -905,7 +968,7 @@ class ShellController(
             }.filter { it.choice.visible }.sortedBy { it.label.lowercase() }
 
     internal fun savePlayer(route: GameRoute): Player? =
-        (runningPlayer(route.tileId) ?: playerResolution(route.tileId, route.play.platformId).player)
+        effectivePlayerResolution(route.tileId, route.play.platformId, game = route.play).player
             ?.takeIf { it.packageNames.any(installedPlayers::contains) }
 
     private var saveLocations: Map<String, LocationFact> = emptyMap()
@@ -3837,10 +3900,11 @@ class ShellController(
         val platformId = route.play.platformId
         // Already switched while the old emulator still holds the game: say when it takes effect, offer nothing again.
         val chosen = gamePlayerChoice(route.tileId)?.takeIf { choice ->
-            choice.playerId != player?.id && plugins.player(choice.playerId)?.let(::syncs) == true
+            choice.playerId != player?.id && plugins.player(choice.playerId)?.let(::syncs) == true &&
+                playerResolution(route.tileId, platformId, game = route.play, gameChoice = choice).source == PlayerChoiceSource.Game
         }
         val switchPending = !playerSyncs && chosen != null && player != null && runningPlayer(route.tileId)?.id == player.id
-        val supported = if (playerSyncs) null else chosen?.takeIf { switchPending } ?: playerOptionsFor(platformId).firstOrNull { choice ->
+        val supported = if (playerSyncs) null else chosen?.takeIf { switchPending } ?: playerOptionsForGame(route.tileId, platformId, route.play).firstOrNull { choice ->
             choice.playerId != player?.id && plugins.player(choice.playerId)?.let(::syncs) == true
         }
         val installable = if (playerSyncs || supported != null) null else plugins.playersFor(platformId)
@@ -4087,7 +4151,7 @@ class ShellController(
         if (game.androidPackage in BOTH_SCREEN_APPS) return game.copy(occupiesBothDisplays = true)
         val platformId = game.platformId
         if (game.libraryId == null || platformId == null) return game
-        return game.copy(occupiesBothDisplays = (runningPlayer(game.id) ?: playerResolution(game.id, platformId).player)?.occupiesBothDisplays == true)
+        return game.copy(occupiesBothDisplays = effectivePlayerResolution(game.id, platformId).player?.occupiesBothDisplays == true)
     }
 
     /**
@@ -4242,7 +4306,7 @@ class ShellController(
         }
         if (model.libraryGrid && model.gridKind != GridKind.Games) return null
         val game = focusedGame() ?: return null
-        return heroItem(game)
+        return heroItem(game, pressed = focusedEntry()?.game)
     }
 
     /**
@@ -4281,7 +4345,7 @@ class ShellController(
         if (stoppedDownload == notice) stoppedDownload = null
     }
 
-    private fun heroItem(game: ShelfGame): HeroSubject {
+    private fun heroItem(game: ShelfGame, pressed: Game? = null): HeroSubject {
         val face = home.faceOf(game.id)
         if (face.allTile) return HeroSubject.Folder(HeroFolder(game.id, face.title, app.foldcade.language.allCount(home.catalog()), face.mark))
         home.board.folders[game.id]?.let { return folderHero(it) }
@@ -4295,6 +4359,7 @@ class ShellController(
                 emptyShelfHint = game.emptyShelfHint,
                 game = !nonGameApp(game),
                 availability = game.availabilityLabel ?: streamLine(game) ?: downloadLine(game.id),
+                playerLabel = effectiveGamePlayerLabel(game, pressed),
             ),
         )
     }
@@ -4335,6 +4400,7 @@ class ShellController(
                 packageName = game.androidPackage,
                 game = !nonGameApp(game),
                 availability = game.availabilityLabel ?: streamLine(game) ?: downloadLine(game.id),
+                playerLabel = effectiveGamePlayerLabel(game),
             ),
         )
     }
@@ -4404,7 +4470,7 @@ class ShellController(
         platformId = platformId,
         occupiesBothDisplays = game?.let { record ->
             val tile = tileOf(homeGameId(record.backendId, record.remoteKey))
-            (runningPlayer(tile) ?: playerResolution(tile, record.platformId).player)?.occupiesBothDisplays == true
+            effectivePlayerResolution(tile, record.platformId, game = record).player?.occupiesBothDisplays == true
         } ?: occupiesBothDisplays,
         mark = platformId?.let(::kitMark),
         availabilityLabel = availabilityLabel,
@@ -4884,7 +4950,7 @@ class ShellController(
             val id = game?.let { homeGameId(it.backendId, it.remoteKey) }
             val canChoose = game != null && id != null && launchRoute(tileOf(id), game) != null
             ready.copy(tileActions = if (game != null && id != null) TileActions(saves = canChoose, game = id,
-                openWith = openWith(tileOf(id), game.platformId), gameFan = gameFanSetting(tileOf(id), ready.device)) else null,
+                openWith = openWith(tileOf(id), game.platformId, pressed = game), gameFan = gameFanSetting(tileOf(id), ready.device)) else null,
                 playerSaves = playerSaveSettings(), systemPlayers = settingsPlayerChoices(ready))
         } else {
             withShelf(ready.copy(libraryGrid = false))

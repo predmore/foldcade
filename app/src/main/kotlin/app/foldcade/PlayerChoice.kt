@@ -23,12 +23,14 @@ fun resolvePlayer(
     runnable: (Player) -> Boolean = { true },
     rank: (Player) -> Int = { 0 },
     coreFiles: (Player) -> Set<String>? = { null },
+    gameClaimants: List<Player> = emptyList(),
 ): PlayerResolution {
     val skipped = ArrayList<PlayerChoice>()
     for ((choice, source) in listOf(gameChoice to PlayerChoiceSource.Game, systemChoice to PlayerChoiceSource.System)) {
         if (choice == null) continue
         val wantedCore = choice.core
         val player = players.firstOrNull { it.id == choice.playerId }
+            ?: if (source == PlayerChoiceSource.Game) gameClaimants.firstOrNull { it.id == choice.playerId } else null
         val core = (player as? RetroArchPlayer)?.system?.cores?.firstOrNull { it.file == wantedCore }
         if (player == null || !installed(player) ||
             (wantedCore != null && core == null)) {

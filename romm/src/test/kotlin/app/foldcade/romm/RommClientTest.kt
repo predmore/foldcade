@@ -273,7 +273,11 @@ class RommClientTest {
             val page = client.roms(RomQuery(platformIds = listOf(3), searchTerm = "mario"))
             val rom = page.items.single()
             assertEquals(1234L, rom.id)
-            assertEquals("mario.cci", rom.files.single().fileName)
+            val file = rom.files.single()
+            assertEquals("mario.cci", file.fileName)
+            assertEquals("0123456789abcdef0123456789abcdef01234567", file.sha1Hash)
+            assertEquals("0123456789abcdef0123456789abcdef", file.md5Hash)
+            assertEquals("0123abcd", file.crcHash)
             assertEquals("/assets/cover/large.jpg", rom.pathCoverLarge)
             assertNull(rom.urlCover)
         }

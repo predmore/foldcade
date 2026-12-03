@@ -67,6 +67,13 @@ interface LibraryBackend {
     suspend fun listGames(platformId: String, query: GameQuery): GamePage
 
     /**
+     * Hashes already available for the files in [game]. A focus lookup that must
+     * not read disk, contact the server, or download the game. Empty when no
+     * hashes are known. Added in API minor 30.
+     */
+    fun romFileHashes(game: Game): List<RomFileHashes> = emptyList()
+
+    /**
      * The [LaunchTarget] for [game]. A file backend returns [LaunchTarget.ContentUri]
      * for a file it already has. A catalog backend returns [LaunchTarget.AppRef]
      * and does not download. The shell does not parse [Game.remoteKey].

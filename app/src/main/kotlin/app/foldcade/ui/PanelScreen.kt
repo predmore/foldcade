@@ -1472,7 +1472,7 @@ private fun Hero(app: FoldcadeApp, screen: HostScreen, scale: Float, onEffect: (
                                 scale = scale,
                                 overArt = sceneArt,
                                 named = !(staged.subject?.key == named.key && staged.images.logo != null),
-                                hasFacts = factLine.isNotEmpty(),
+                                hasFacts = factLine.isNotEmpty() || (named as? HeroSubject.Item)?.item?.playerLabel != null,
                             ) {
                                 HeroFactFade(artFade, named) { shown ->
                                     HeroFacts(shown, cellFocused, factLine)
@@ -1488,6 +1488,7 @@ private fun Hero(app: FoldcadeApp, screen: HostScreen, scale: Float, onEffect: (
                                     title = found?.title,
                                     // With nothing found, the line says what to try next.
                                     facts = found?.let(app.shell::findFacts)?.joinToString(" · ") ?: session.noMatchStep,
+                                    playerLabel = (subject as? HeroSubject.Item)?.item?.takeIf { it.key == found?.id }?.playerLabel,
                                     order = if (session.onResults) session.index else 0,
                                 ),
                                 fieldStyle = text(theme.onBackground, design.type.heroTitle, theme, display = true),
@@ -2036,14 +2037,13 @@ private fun HeroFacts(shown: HeroSubject, cellFocused: Boolean, line: AnnotatedS
     if ((shown as? HeroSubject.Item)?.item?.emptyShelfHint == true) {
         ShelfMeta(line = heroCopy(shown).detail, hintFocused = cellFocused, centred = true)
     } else {
-        // Even an empty BasicText measures one line until factsShown folds it. Removing the
-        // text node immediately would still snap that line's height off the outgoing art.
-        BasicText(
-            text = line,
-            style = text(theme.muted, theme.style.type.heroMeta, theme).copy(textAlign = TextAlign.Center),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            val style = text(theme.muted, theme.style.type.heroMeta, theme).copy(textAlign = TextAlign.Center)
+            BasicText(text = line, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            (shown as? HeroSubject.Item)?.item?.playerLabel?.let { name ->
+                BasicText(text = "Opens in $name", style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 

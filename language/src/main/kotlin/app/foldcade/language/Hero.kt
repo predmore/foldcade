@@ -16,6 +16,7 @@ data class HeroItem(
     /** A one-ink control glyph by its slot, for an action rather than a thing, as Add games's plus. */
     val control: String? = null,
     val game: Boolean = true,
+    val playerLabel: String? = null,
 )
 
 /**

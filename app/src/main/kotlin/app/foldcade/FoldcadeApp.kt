@@ -2421,18 +2421,13 @@ class FoldcadeApp : Application() {
         playerFor(gameId, platformId, ::packageInstalled)
 
     /** A catalog load passes one package snapshot; launches keep the live default above. */
-    private fun playerFor(gameId: String?, platformId: String, installed: (String) -> Boolean): Player? =
-        gameId?.let { playerResolution(it, platformId, installed).player } ?: shell.playerResolution(null, platformId, installed).player
+    private fun playerFor(gameId: String?, platformId: String, installed: (String) -> Boolean, game: Game? = null): Player? =
+        gameId?.let { playerResolution(it, platformId, installed, game).player } ?: shell.playerResolution(null, platformId, installed).player
 
     internal fun playerResolution(
         gameId: String, platformId: String, installed: (String) -> Boolean = ::packageInstalled,
-    ): PlayerResolution {
-        val resolved = shell.playerResolution(gameId, platformId, installed)
-        // A game noted as running stays with its emulator, through Restart and a picked save too.
-        // A changed choice applies once that run is closed, or its emulator is uninstalled.
-        val running = runningOn(gameId)?.takeIf { installed(it.packageName) }?.player
-        return resolved.withRunningPlayer(running)
-    }
+        game: Game? = null,
+    ): PlayerResolution = shell.effectivePlayerResolution(gameId, platformId, installed, game)
 
     /**
      * True when starting [gameId] may open RetroArch: it is installed for the platform, and it
@@ -2440,20 +2435,20 @@ class FoldcadeApp : Application() {
      * then, since the core decides both the choice and where RetroArch keeps the save. Other
      * launches skip the read, which starts RetroArch's process.
      */
-    internal fun mayOpenRetroArch(gameId: String, platformId: String): Boolean {
+    internal fun mayOpenRetroArch(gameId: String, platformId: String, game: Game? = null): Boolean {
         val players = plugins.playersFor(platformId)
         val retroArch = players.filterIsInstance<RetroArchPlayer>().filter { it.packageNames.any(::packageInstalled) }
         if (retroArch.isEmpty()) return false
-        if (playerResolution(gameId, platformId).player is RetroArchPlayer) return true
+        if (playerResolution(gameId, platformId, game = game).player is RetroArchPlayer) return true
         val saved = listOfNotNull(shell.gamePlayerChoice(gameId), store.systemPlayerChoice(shell.canonicalSystem(platformId)))
         return saved.any { choice -> retroArch.any { it.id == choice.playerId } }
     }
 
-    private data class ChoiceNotice(val platformId: String, val choice: PlayerChoice)
+    private data class ChoiceNotice(val platformId: String, val choice: PlayerChoice, val gameId: String?, val game: Game?)
     private val playerChoiceNotices = mutableMapOf<String, ChoiceNotice>()
 
     /** Called only once the resolved player actually starts. The saved preference stays. */
-    internal fun notePlayerChoiceLaunch(gameId: String, platformId: String, resolution: PlayerResolution) {
+    internal fun notePlayerChoiceLaunch(gameId: String, platformId: String, resolution: PlayerResolution, game: Game? = null) {
         val label = playerChoiceLabel(resolution.player) ?: return
         val choices = buildList {
             add("game:${shell.tileOf(gameId)}" to shell.gamePlayerChoice(gameId))
@@ -2465,9 +2460,11 @@ class FoldcadeApp : Application() {
         for ((scope, choice) in choices) {
             val id = "foldcade:player-choice:$scope"
             if (choice != null && choice in resolution.skipped) {
-                playerChoiceNotices[id] = ChoiceNotice(platformId, choice)
+                val gameScope = scope.startsWith("game:")
+                playerChoiceNotices[id] = ChoiceNotice(platformId, choice, gameId.takeIf { gameScope }, game)
+                val incompatible = gameScope && shell.gameChoiceIncompatible(choice, platformId, ::packageInstalled)
                 postNotice(FoldNotice(id, app.foldcade.language.PlayerChoiceCopy.opened(label),
-                    app.foldcade.language.PlayerChoiceCopy.unavailable(choice), postedMillis = System.currentTimeMillis(),
+                    app.foldcade.language.PlayerChoiceCopy.unavailable(choice, incompatible), postedMillis = System.currentTimeMillis(),
                     // A system's choice is fixed in Settings › Emulators; a game's in its own Y menu.
                     settingsCategory = app.foldcade.language.SettingsCategory.Players.takeIf { scope.startsWith("system:") }))
             } else if (foldcadeNotices.any { it.id == id }) dismissNotice(id)
@@ -2476,9 +2473,7 @@ class FoldcadeApp : Application() {
 
     private fun clearUsablePlayerChoiceNotices() {
         for ((id, saved) in playerChoiceNotices.toMap()) {
-            val resolved = resolvePlayer(plugins.playersFor(saved.platformId), gameChoice = saved.choice,
-                installed = { it.packageNames.any(::packageInstalled) },
-                coreFiles = { player -> (player as? RetroArchPlayer)?.let { it.packageNames.firstOrNull(::packageInstalled)?.let(it.cores::coreFiles) } })
+            val resolved = shell.playerResolution(saved.gameId, saved.platformId, ::packageInstalled, saved.game, gameChoice = saved.choice)
             if (resolved.source == PlayerChoiceSource.Game) {
                 playerChoiceNotices.remove(id)
                 dismissNotice(id)
@@ -3569,7 +3564,7 @@ class FoldcadeApp : Application() {
                     platformId,
                     folderName = folderName,
                     occupiesBoth = { playerFor(null, it, installed::contains)?.occupiesBothDisplays == true },
-                    gameOccupiesBoth = { game -> playerFor(shell.tileOf(homeGameId(game.backendId, game.remoteKey)), game.platformId, installed::contains)?.occupiesBothDisplays == true },
+                    gameOccupiesBoth = { game -> playerFor(shell.tileOf(homeGameId(game.backendId, game.remoteKey)), game.platformId, installed::contains, game)?.occupiesBothDisplays == true },
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -3665,7 +3660,7 @@ class FoldcadeApp : Application() {
                         cached = { snapshot ->
                             val savedGames = gameEntries(
                                 plugins, libraryId, snapshot.games,
-                                gameOccupiesBoth = { game -> playerFor(shell.tileOf(homeGameId(game.backendId, game.remoteKey)), game.platformId)?.occupiesBothDisplays == true },
+                                gameOccupiesBoth = { game -> playerFor(shell.tileOf(homeGameId(game.backendId, game.remoteKey)), game.platformId, ::packageInstalled, game)?.occupiesBothDisplays == true },
                             )
                             withContext(Dispatchers.Main.immediate) {
                                 if (ticket != rommTicket.get() || store.rommOrigin() == null) return@withContext
@@ -3827,7 +3822,7 @@ class FoldcadeApp : Application() {
                 platformId,
                 folderName = folderName,
                 occupiesBoth = { playerFor(null, it, installed::contains)?.occupiesBothDisplays == true },
-                gameOccupiesBoth = { game -> playerFor(shell.tileOf(homeGameId(game.backendId, game.remoteKey)), game.platformId, installed::contains)?.occupiesBothDisplays == true },
+                gameOccupiesBoth = { game -> playerFor(shell.tileOf(homeGameId(game.backendId, game.remoteKey)), game.platformId, installed::contains, game)?.occupiesBothDisplays == true },
             )
         }
         return games

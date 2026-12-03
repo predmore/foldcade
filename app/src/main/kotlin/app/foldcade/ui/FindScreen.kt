@@ -374,6 +374,14 @@ internal fun FindCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    shown.playerLabel?.let { name ->
+                        BasicText(
+                            text = "Opens in $name",
+                            style = factStyle.copy(textAlign = TextAlign.Center),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -403,7 +411,13 @@ internal fun FindCard(
 }
 
 /** The result the top screen names: its [key], name and facts, and its [order] along the strip. */
-internal data class FoundLine(val key: String?, val title: String?, val facts: String, val order: Int)
+internal data class FoundLine(
+    val key: String?,
+    val title: String?,
+    val facts: String,
+    val order: Int,
+    val playerLabel: String? = null,
+)
 
 /** Find's filters, as a [PillCarousel]. A tap on a pill chooses it. */
 @Composable

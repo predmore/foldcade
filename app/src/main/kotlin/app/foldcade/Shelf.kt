@@ -1,5 +1,7 @@
 package app.foldcade
 
+import app.foldcade.api.plugin.Availability
+import app.foldcade.api.plugin.Game
 import app.foldcade.language.Copy
 
 data class ShelfGame(
@@ -28,6 +30,14 @@ data class ShelfGame(
     val shortcut: Boolean = true,
     /** A retained Home member without a RomM catalog entry. Its screen requirements are unknown. */
     val waitingForRomm: Boolean = false,
+)
+
+internal fun shelfGame(game: ShelfGame): Game = Game(
+    backendId = game.libraryId ?: "shelf",
+    remoteKey = game.remoteKey ?: game.contentUri ?: game.id,
+    platformId = game.platformId.orEmpty(),
+    availability = if (game.libraryId != null || game.contentUri != null) Availability.LocalOnly else Availability.RemoteOnly,
+    label = game.title,
 )
 
 object Shelf {

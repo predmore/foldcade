@@ -63,6 +63,6 @@ internal fun PlayerIntent.withApkPluginDisplays(top: Int, bottom: Int?): PlayerI
 }
 
 /** A paused APK player cannot keep routing a game after its grant or routing choice is off. */
-internal fun PlayerResolution.withRunningPlayer(running: Player?): PlayerResolution =
-    if (running == null || (running is ApkMoonlightPlayer && player?.id != running.id)) this
+internal fun PlayerResolution.withRunningPlayer(running: Player?, routedApkId: String? = player?.id): PlayerResolution =
+    if (running == null || (running is ApkMoonlightPlayer && routedApkId != running.id)) this
     else copy(player = running, skipped = emptyList())

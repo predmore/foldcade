@@ -18,7 +18,14 @@
       "has_nested_single_file": false,
       "has_multiple_files": false,
       "files": [
-        {"id": 7, "file_name": "mario.cci", "file_size_bytes": 9}
+        {
+          "id": 7,
+          "file_name": "mario.cci",
+          "file_size_bytes": 9,
+          "sha1_hash": "0123456789ABCDEF0123456789ABCDEF01234567",
+          "md5_hash": "0123456789ABCDEF0123456789ABCDEF",
+          "crc_hash": "0123ABCD"
+        }
       ]
     }
   ],
