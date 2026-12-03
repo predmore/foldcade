@@ -31,19 +31,29 @@ class RecompSettingsTest {
         assertEquals("Recomps", settingsTitle(SettingsCategory.Recomps))
     }
 
-    @Test fun incompatiblePortShowsStatusAndUsesTheShortSavesTitle() {
+    @Test fun unavailableRecompOpensItsDetailsWithoutAnyActions() {
         val setting = zelda.copy(
-            title = "Pokémon Emerald Dual Screen (pokeemerald port)",
-            shortTitle = "Pokémon Emerald Dual Screen",
-            rom = "Pick an Emerald ROM.",
+            rom = "Pick a ROM.",
             unavailableReason = "This port is 32-bit. Your device only runs 64-bit apps.",
         )
         val m = model().copy(recomps = listOf(setting))
         val inner = SettingsInner.Recomp(setting.packageName)
-        assertEquals(listOf(Row.RecompSaves(setting.packageName)), settingsInnerRows(inner, m))
+        val (opened, effect) = reduce(m.onSetting(Row.SettingsTile(inner)), Meaning.Activate)
+        val (shown, rows) = settingsShown(opened.settings!!, opened)
+        assertEquals(inner, shown.inner)
+        assertTrue(rows.isEmpty())
         assertTrue(settingsInnerDetail(inner, m)!!.startsWith("Unavailable"))
-        assertNull(recompPageCheck(setting.packageName, m))
-        assertEquals("Pokémon Emerald Dual Screen saves", recompSavesDialog(setting, false, HostScreen.Bottom).title)
+        assertNull(effect)
+        assertEquals(Row.SettingsTile(inner), settingsFocus(reduce(opened, Meaning.Back).first))
+    }
+
+    @Test fun sourceFactDescribesTheCatalogRatherThanInstallProvenance() {
+        val entry = dark.copy(repository = "example/project")
+        val m = model().copy(recomps = listOf(entry))
+        val source = PageFact("Source", "example/project releases", wrap = true)
+        assertTrue(source in recompFacts(entry.packageName, m))
+        val installed = m.copy(pluginCatalogs = mapOf(entry.packageName to verified))
+        assertTrue(source in recompFacts(entry.packageName, installed))
     }
 
     @Test fun openingAPortChecksItsReleaseAndLeadsWithIt() {

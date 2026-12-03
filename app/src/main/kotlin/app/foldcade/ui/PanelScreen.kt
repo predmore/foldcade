@@ -1083,7 +1083,11 @@ private fun CommandCenterScreen(
                     }
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(px(8f))) {
+            val settingsCompanion = (subject as? CenterSubject.Page)?.settings == true
+            Column(
+                modifier = if (settingsCompanion) Modifier.width(titleMax) else Modifier,
+                verticalArrangement = Arrangement.spacedBy(px(8f)),
+            ) {
                 BasicText(text = status.time, style = text(theme.onBackground, LocalFoldTheme.current.theme.style.type.clock, theme, display = true), maxLines = 1)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(px(10f)),
@@ -1129,7 +1133,17 @@ private fun CommandCenterScreen(
                 val keyed = subject is CenterSubject.App
                 Row(horizontalArrangement = Arrangement.spacedBy(px(16f))) {
                     val onApps = !keyed || achievements == null || center.focus == CenterFocus.OpenApp
-                    CenterButton(app, Copy.openAnApp, focused = onApps, keyed = keyed, onClick = onOpen)
+                    if (settingsCompanion) {
+                        BasicText(
+                            Copy.openAnApp,
+                            modifier = Modifier.hostPress(onOpen).padding(vertical = px(12f)),
+                            style = text(theme.focus, theme.style.type.dialogBody, theme)
+                                .copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline),
+                            maxLines = 1,
+                        )
+                    } else {
+                        CenterButton(app, Copy.openAnApp, focused = onApps, keyed = keyed, onClick = onOpen)
+                    }
                     if (panel != null && achievements != null) {
                         CenterButton(
                             app,
@@ -3723,10 +3737,10 @@ internal fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: Li
     // R3 Info, last and quiet, only for a game whose summary the hero can open.
     val nextKeys = withInfoHint(withFindHint(shown, atRoot), summary = gridKeys && !selecting && model.undoVerb == null && shell.offersInfoHint())
     // Keep every part of the departing row together, including its visibility under dialogs.
-    val rightIsland = model.panel?.let { it.side == Side.Right && it.level == PanelLevel.Root } == true
+    val rootIsland = model.panel?.level == PanelLevel.Root
     val nextRow = GridHintRow(
         keys = if (model.dialog == null) nextKeys else emptyList(),
-        fixedMenuSlots = pageKeys == null && find == null && rightIsland && nextKeys.lastOrNull()?.key == back,
+        fixedMenuSlots = find == null && (page != null || pageKeys == null && rootIsland) && nextKeys.lastOrNull()?.key == back,
         prefixes = buildList {
             // The hero counts the selection; without a hero, its count leads the keys.
             if (selecting && app.store.session.heroPanel() == null) add(SelectionCopy.count(shell.homeSelection()!!.checked.size) + " ·")
@@ -3740,7 +3754,7 @@ internal fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: Li
     val row = snapshot.shown(nextRow, leaving = LocalTravelLeaving.current)
     if (row.keys.isEmpty()) return
     if (row.fixedMenuSlots && row.prefixes.isEmpty() && row.keys.size <= 3) {
-        FixedContextHints(model, row.keys, modifier, secondarySlot = true)
+        FixedContextHints(model, row.keys, modifier)
         return
     }
     Row(
@@ -3761,7 +3775,6 @@ private fun FixedContextHints(
     model: app.foldcade.language.PickerModel,
     hints: List<HintKey>,
     modifier: Modifier = Modifier,
-    secondarySlot: Boolean = false,
 ) {
     val theme = foldTheme()
     val style = text(theme.muted, theme.style.type.hint, theme).copy(fontFeatureSettings = "tnum")
@@ -3775,10 +3788,8 @@ private fun FixedContextHints(
         horizontalArrangement = Arrangement.spacedBy(px(16f), Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (secondarySlot) {
-            Box(Modifier.width(glyph + px(8f) + em * 5f)) {
-                hints.getOrNull(hints.lastIndex - 2)?.let { HintWord(model, it, style) }
-            }
+        Box(Modifier.width(glyph + px(8f) + em * 5f)) {
+            hints.getOrNull(hints.lastIndex - 2)?.let { HintWord(model, it, style) }
         }
         Box(Modifier.width(glyph + px(8f) + em * 9f)) {
             hints.getOrNull(hints.lastIndex - 1)?.let { HintWord(model, it, style) }

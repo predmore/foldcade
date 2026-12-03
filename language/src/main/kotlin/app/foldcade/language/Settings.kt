@@ -522,6 +522,7 @@ fun settingsShown(page: SettingsPage, model: PickerModel): Pair<SettingsPage, Li
         val hasFacts = when (inner) {
             is SettingsInner.ApkPlugin -> model.apkPlugins.any { it.packageName == inner.packageName }
             is SettingsInner.EmulatorApp -> model.emulatorApp(inner.packageName)?.storeListingUnavailable == true
+            is SettingsInner.Recomp -> model.recomp(inner.packageName) != null
             else -> false
         }
         if (rows.isNotEmpty() || hasFacts) return page to rows

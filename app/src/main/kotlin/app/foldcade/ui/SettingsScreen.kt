@@ -353,6 +353,7 @@ private fun CardRows(
                         entry = entry,
                         art = innerArt(row.page, model),
                         experimental = recomp?.experimental == true,
+                        reserveValue = recomp != null,
                         focused = focused,
                         scale = scale,
                         modifier = if (interactive) place.press(tap) else place,
@@ -519,6 +520,7 @@ private fun Chip(chip: PageChip) {
 private fun PluginListingRow(
     entry: PluginListing, art: ShelfArt, focused: Boolean, scale: Float, modifier: Modifier,
     experimental: Boolean = false,
+    reserveValue: Boolean = false,
 ) {
     val theme = LocalFoldTheme.current.theme
     val lit = eased(if (focused) 1f else 0f, theme.motion.durationFocus, scale)
@@ -549,7 +551,11 @@ private fun PluginListingRow(
                 }
             }
         }
-        ListingValue(entry)
+        if (reserveValue) {
+            Box(Modifier.weight(0.6f), contentAlignment = Alignment.CenterEnd) { ListingValue(entry) }
+        } else {
+            ListingValue(entry)
+        }
         OpensChevron(focused, style(theme.onBackground, theme.style.type.menuRow, theme, bold = true), scale)
     }
 }
@@ -582,6 +588,7 @@ private fun ListingValue(entry: PluginListing) {
             modifier = Modifier.clip(theme.style.shape.control()).background(theme.focus).padding(horizontal = 14.dp, vertical = 6.dp),
             style = style(theme.background, theme.style.type.hint, theme, bold = true),
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (entry.healthy) {
@@ -900,6 +907,7 @@ private fun TileBadge(status: TileStatus, modifier: Modifier) {
 private sealed interface ShelfArt {
     /** A place's lit object, by its `mark.` slot. */
     data class Mark(val mark: String) : ShelfArt
+    data class Monogram(val title: String) : ShelfArt
 
     /** An installed app's object, or its launcher icon when no pack draws one. */
     data class App(val packageName: String?) : ShelfArt
@@ -914,9 +922,9 @@ private fun innerArt(inner: SettingsInner, model: PickerModel): ShelfArt = when 
     is SettingsInner.Emulator -> ShelfArt.App(emulatorShelf(model).firstOrNull { it.key == inner.key }?.packageName)
     is SettingsInner.Folder -> ShelfArt.Mark("folder")
     is SettingsInner.PluginCatalog -> ShelfArt.Mark(PluginRegistry.source(inner.packageName)?.mark ?: "cloud")
-    // An installed port wears its own launcher icon, as its tile on Home does; one not installed wears its platform's mark.
+    // Installed ports use their app icon. Catalog entries use initials from their display title.
     is SettingsInner.Recomp -> if (model.recompRelease(inner.packageName).recompInstalled) ShelfArt.App(inner.packageName)
-        else ShelfArt.Mark(recompMark(model.recomp(inner.packageName)?.platform))
+        else ShelfArt.Monogram(model.recomp(inner.packageName)?.shortTitle.orEmpty())
     // An emulator on this device wears its own icon, as its shelf tile above does; one to get wears the emulators mark.
     is SettingsInner.EmulatorApp -> if (model.emulatorInstalled(inner.packageName)) ShelfArt.App(inner.packageName) else ShelfArt.Mark("emulators")
     // A registry plugin, and its debug build, keep the mark its catalog card wore before it was installed.
@@ -949,6 +957,18 @@ private fun TileArt(art: ShelfArt, lit: Float, off: Boolean) {
             }
         }
         is ShelfArt.Mark -> MarkIcon(markGlyph(art.mark) ?: return, ART_FILL) { alpha }
+        is ShelfArt.Monogram -> Box(
+            Modifier.fillMaxSize(ART_FILL)
+                .clip(theme.style.shape.control())
+                .background(theme.onBackground.copy(alpha = theme.style.menu.quickTileAlpha * alpha)),
+            contentAlignment = Alignment.Center,
+        ) {
+            val words = art.title.substringBefore('(').split(' ').map { it.filter(Char::isLetterOrDigit) }
+                .filter(String::isNotEmpty)
+            val initials = (if (words.size == 1) words.first().take(2) else
+                words.take(2).joinToString("") { it.first().toString() }).uppercase()
+            BasicText(initials, style = style(theme.onBackground.copy(alpha = alpha), theme.style.type.menuRow, theme, bold = true), maxLines = 1)
+        }
         is ShelfArt.App -> {
             val themed = appGlyph(art.packageName)
             if (themed != null) {
@@ -1040,12 +1060,6 @@ private fun categoryIcon(category: SettingsCategory): Int = when (category) {
     SettingsCategory.Device -> R.drawable.symbol_clamshell
     SettingsCategory.Plugins -> R.drawable.ic_status_plugins
     SettingsCategory.About -> R.drawable.ic_status_info
-}
-
-/** The platform mark a port not yet installed wears: its console's, as its games' folder does. */
-private fun recompMark(platform: String?): String = when (platform?.lowercase()) {
-    "n64", "nintendo-64" -> "nintendo-64"
-    else -> "console"
 }
 
 /** A port's release row: replacing a copy signed with another key wears the shield, as a permission does. */
