@@ -774,9 +774,9 @@ internal class ApkPluginCatalog(
     }
 
     /** A resumed viewport can arrive while a cache-only read is finishing. */
-    suspend fun checkVisibleRelease(cacheOnly: Boolean) = coroutineScope {
+    suspend fun checkVisibleRelease(cacheOnly: Boolean, canSend: () -> Boolean) = coroutineScope {
         work?.join()
-        startReleaseCheck(onlyIfStale = true, cacheOnly = cacheOnly, checkScope = this)
+        if (canSend()) startReleaseCheck(onlyIfStale = true, cacheOnly = cacheOnly, checkScope = this, canSend = canSend)
     }
 
     /** [onlyIfStale] keeps a recent answer, so reopening a page does not ask GitHub again. */
@@ -788,6 +788,7 @@ internal class ApkPluginCatalog(
         cacheOnly: Boolean,
         checkScope: CoroutineScope,
         searchOlderReleases: Boolean = false,
+        canSend: () -> Boolean = { true },
     ) {
         if (verifiedApp?.unavailableReason() != null || storageClearing || work?.isActive == true) return
         if (session != null && state.status == PluginCatalogStatus.Installing) { reassess(); if (session != null) return }
@@ -805,7 +806,8 @@ internal class ApkPluginCatalog(
             // A fast result can otherwise replace Checking before the row has drawn.
             if (checkingHeldRelease) delay(500)
             try {
-                release = fetchRelease(revalidate = !onlyIfStale, cacheOnly = cacheOnly, searchOlderReleases = searchOlderReleases)?.let { latest ->
+                release = fetchRelease(revalidate = !onlyIfStale, cacheOnly = cacheOnly,
+                    searchOlderReleases = searchOlderReleases, canSend = canSend)?.let { latest ->
                     listOfNotNull(verifiedRelease, stagedRelease).firstOrNull { verifiedApp != null && mayReuseStagedRelease(it, latest) }
                         ?.let { latest.copy(versionCode = it.versionCode, versionName = it.versionName) } ?: latest
                 }
@@ -1077,18 +1079,20 @@ internal class ApkPluginCatalog(
         revalidate: Boolean = true,
         cacheOnly: Boolean = false,
         searchOlderReleases: Boolean = false,
+        canSend: () -> Boolean = { true },
     ): PluginRelease? {
         if (cacheOnly && !usesGitHubReleaseChecks) throw GitHubReleaseNotCached()
         val policy = verifiedApp
         if (policy?.emulator != null) {
             val response = if (policy.releaseSource == VerifiedReleaseSource.Dolphin) {
+                if (!canSend()) throw GitHubReleaseNotCached()
                 PublicHttps(setOf(policy.releaseSource.apiHost), followRedirects = false).use { http ->
                     http.get(policy.apiUrl(), headers = mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android) Foldcade"),
                         maxBytes = 1024 * 1024)
                 }
             } else {
                 github.githubReleaseResponse(policy.apiUrl(), maxBytes = 1024 * 1024, revalidate = revalidate,
-                    followRedirects = false, cacheOnly = cacheOnly)
+                    followRedirects = false, cacheOnly = cacheOnly, canSend = canSend)
             }
             if (response.status == 404) return null
             check(response.status == 200) { "Release unavailable" }
@@ -1097,19 +1101,20 @@ internal class ApkPluginCatalog(
                 parseVerifiedAppReleases(json, policy)
             else parseSiteRelease(json, policy.releaseSource)
         }
-        return fetchGitHubRelease(revalidate, cacheOnly, searchOlderReleases)
+        return fetchGitHubRelease(revalidate, cacheOnly, searchOlderReleases, canSend)
     }
 
     private suspend fun fetchGitHubRelease(
         revalidate: Boolean,
         cacheOnly: Boolean,
         searchOlderReleases: Boolean,
+        canSend: () -> Boolean,
     ): PluginRelease? {
         var requestAvailable = true
         suspend fun read(url: String, maxBytes: Int, first: Boolean = true): String? {
             val response = github.githubReleaseResponse(url, maxBytes = maxBytes,
                 revalidate = revalidate && first, followRedirects = !revalidate,
-                cacheOnly = cacheOnly, takeRequest = {
+                cacheOnly = cacheOnly, canSend = canSend, takeRequest = {
                     val allowed = requestAvailable || searchOlderReleases
                     requestAvailable = false
                     allowed

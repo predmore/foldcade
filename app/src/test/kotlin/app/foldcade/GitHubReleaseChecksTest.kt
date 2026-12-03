@@ -106,6 +106,20 @@ class GitHubReleaseChecksTest {
     }
 
     @Test
+    fun aRowThatLeavesDuringPacingDoesNotSendARequest() = runTest {
+        var visible = true
+        val checks = GitHubReleaseChecks(temp.newFolder(), backgroundScope, { 0L }, { 0L }, wait = {
+            visible = false
+        })
+        checks.get("first") { response(200) }
+
+        val skipped = runCatching {
+            checks.get("scrolled-away", canSend = { visible }) { error("The row left before the request was ready") }
+        }
+        assertTrue(skipped.exceptionOrNull() is GitHubReleaseNotCached)
+    }
+
+    @Test
     fun cancelledBrowseCheckDoesNotSendItsQueuedRequest() = runTest {
         val waitingForSpacing = CompletableDeferred<Unit>()
         val spacingComplete = CompletableDeferred<Unit>()

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -35,6 +36,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -131,6 +134,8 @@ import app.foldcade.language.settingsTitle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 
 /**
  * Full-screen settings, laid out like Cocoon's: the header over the categories on the left,
@@ -364,7 +369,7 @@ private fun CardRows(
                 val parts = rowText(row, model, dateStyle)
                 val packageName = row.releasePackage()
                 val catalog = packageName?.let { app.apkPluginCatalogs[it] }
-                val visibility = watchVisibleRelease(catalog.takeIf { interactive }, pausedUntil, viewport)
+                val visibility = watchVisibleRelease(catalog.takeIf { interactive }, pausedUntil, viewport, cardScroll, focus)
                 val place = Modifier
                     .fillMaxWidth()
                     .then(visibility)
@@ -561,20 +566,45 @@ private fun Row.releasePackage(): String? = when (this) {
     else -> null
 }
 
-/** The settings column composes every row. Only rows within its clipped viewport can check releases. */
+/** The settings column composes every row. Check only after navigation and scrolling settle. */
 @Composable
-private fun watchVisibleRelease(catalog: ApkPluginCatalog?, pausedUntil: Long, viewport: Rect): Modifier {
+private fun watchVisibleRelease(
+    catalog: ApkPluginCatalog?,
+    pausedUntil: Long,
+    viewport: Rect,
+    scroll: ScrollState,
+    focusedRow: Int?,
+): Modifier {
     var bounds by remember(catalog) { mutableStateOf(Rect.Zero) }
-    val visible = releaseRowIntersectsViewport(bounds, viewport)
+    val currentViewport by rememberUpdatedState(viewport)
+    val currentFocus by rememberUpdatedState(focusedRow)
+    val currentCatalog by rememberUpdatedState(catalog)
     val pause = pausedUntil.takeIf { catalog?.usesGitHubReleaseChecks == true } ?: 0L
-    LaunchedEffect(catalog, visible, pause) {
-        if (catalog == null || !visible) return@LaunchedEffect
-        // A row passing through the viewport during a fling does not need a network check.
-        if (pause == 0L) delay(250)
-        catalog.checkVisibleRelease(cacheOnly = pause > 0)
+
+    fun position(): CatalogBrowsePosition? {
+        if (catalog == null || catalog !== currentCatalog || scroll.isScrollInProgress ||
+            !releaseRowIntersectsViewport(bounds, currentViewport)) return null
+        return CatalogBrowsePosition(scroll.value, currentFocus)
+    }
+
+    LaunchedEffect(catalog, pause, scroll) {
+        if (catalog == null) return@LaunchedEffect
+        snapshotFlow { position() }.checkAfterCatalogSettles { settled ->
+            catalog.checkVisibleRelease(cacheOnly = pause > 0, canSend = { position() == settled })
+        }
     }
     if (catalog == null) return Modifier
     return Modifier.onGloballyPositioned { bounds = it.boundsInWindow(clipBounds = true) }
+}
+
+internal data class CatalogBrowsePosition(val scrollOffset: Int, val focusedRow: Int?)
+
+internal suspend fun Flow<CatalogBrowsePosition?>.checkAfterCatalogSettles(
+    check: suspend (CatalogBrowsePosition) -> Unit,
+) = collectLatest { position ->
+    if (position == null) return@collectLatest
+    delay(700)
+    check(position)
 }
 
 internal fun releaseRowIntersectsViewport(row: Rect, viewport: Rect): Boolean =

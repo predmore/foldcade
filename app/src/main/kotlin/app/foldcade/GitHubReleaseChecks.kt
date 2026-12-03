@@ -16,7 +16,9 @@ import java.util.Date
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -84,6 +86,7 @@ internal class GitHubReleaseChecks(
         revalidate: Boolean = false,
         cacheOnly: Boolean = false,
         takeRequest: () -> Boolean = { true },
+        canSend: () -> Boolean = { true },
         request: suspend (Map<String, String>) -> PublicResponse,
     ): PublicResponse = withContext(Dispatchers.IO) {
         restoredPause.await()
@@ -98,16 +101,17 @@ internal class GitHubReleaseChecks(
                 return@withLock cached.response
             }
 
-            if (!takeRequest()) return@withLock cached?.response ?: throw GitHubReleaseNotCached()
+            if (!canSend() || !takeRequest()) return@withLock cached?.response ?: throw GitHubReleaseNotCached()
 
             val spacing = nextRequestAt - elapsed()
             if (spacing > 0) wait(spacing)
-            nextRequestAt = elapsed() + 300
-
             val headers = buildMap {
                 put("Accept", "application/vnd.github+json")
                 cached?.etag?.let { put("If-None-Match", it) }
             }
+            currentCoroutineContext().ensureActive()
+            if (!canSend()) throw GitHubReleaseNotCached()
+            nextRequestAt = elapsed() + 300
             val response = request(headers)
             val fetchedAt = wallTime()
             githubPauseUntil(response, fetchedAt)?.let {
@@ -231,8 +235,9 @@ internal suspend fun GitHubReleaseChecks.githubReleaseResponse(
     followRedirects: Boolean = true,
     cacheOnly: Boolean = false,
     takeRequest: () -> Boolean = { true },
+    canSend: () -> Boolean = { true },
 ): PublicResponse =
-    get(url, revalidate, cacheOnly, takeRequest) { headers ->
+    get(url, revalidate, cacheOnly, takeRequest, canSend) { headers ->
         PublicHttps(setOf("api.github.com"), followRedirects = followRedirects).use { http ->
             http.get(url, headers = headers, maxBytes = maxBytes)
         }
