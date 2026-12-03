@@ -1,5 +1,6 @@
 package app.foldcade.language
 
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 
@@ -66,6 +67,26 @@ val PluginCatalogSetting.recompCanInstall: Boolean get() = canInstall && !differ
 /** The day a held release is offered, as "Dec 5" in this device's zone. */
 fun recompReadyDay(millis: Long, style: DateStyle = DateStyle(), zone: ZoneId = ZoneId.systemDefault()): String =
     style.monthDay(Instant.ofEpochMilli(millis).atZone(zone))
+
+/** Holds ending in the next 24 hours include the local time and distinguish tomorrow. */
+internal fun releaseHoldTime(
+    millis: Long,
+    style: DateStyle,
+    showToday: Boolean,
+    now: Instant = Instant.now(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    val end = Instant.ofEpochMilli(millis)
+    val localEnd = end.atZone(zone)
+    if (end <= now || end > now.plus(Duration.ofDays(1))) return style.monthDay(localEnd)
+    val time = style.time(localEnd)
+    val today = now.atZone(zone).toLocalDate()
+    return when (localEnd.toLocalDate()) {
+        today -> if (showToday) "today $time" else time
+        today.plusDays(1) -> "tomorrow $time"
+        else -> "${style.monthDay(localEnd)} $time"
+    }
+}
 
 /** How long a new release waits before Foldcade offers it, in words. */
 private const val HOLD_WORDS = "2 days"
@@ -147,11 +168,11 @@ object RecompCopy {
 }
 
 /** The release row: what A does, and the state on its right. */
-fun recompAction(catalog: PluginCatalogSetting): PluginAction {
+fun recompAction(catalog: PluginCatalogSetting, style: DateStyle = DateStyle()): PluginAction {
     val check = if (catalog.recompInstalled) ApkPluginCopy.check else ApkPluginCopy.checkAgain
     return when {
         catalog.differentKey -> PluginAction(RecompCopy.replace, RecompCopy.updateBlocked, attention = true)
-        catalog.held -> PluginAction(check, RecompCopy.ready(recompReadyDay(catalog.holdUntilMillis!!)))
+        catalog.held -> PluginAction(check, RecompCopy.ready(releaseHoldTime(catalog.holdUntilMillis!!, style, showToday = true)))
         catalog.downloadBlocked && !catalog.busy -> PluginAction(ApkPluginCopy.checkAgain, RecompCopy.downloadBlocked, attention = true)
         // Not yet asked: a port isn't offered before its release is read, so A checks first.
         catalog.status == PluginCatalogStatus.Unchecked -> PluginAction(check, null)
@@ -196,7 +217,7 @@ fun recompPageRows(packageName: String, model: PickerModel): List<Row> {
 }
 
 /** A port's card on Settings › Recomps, in the same frame as a plugin's. */
-fun recompListing(packageName: String, model: PickerModel): PluginListing? {
+fun recompListing(packageName: String, model: PickerModel, style: DateStyle): PluginListing? {
     val setting = model.recomp(packageName) ?: return null
     if (setting.unavailableReason != null) return PluginListing(setting.shortTitle, if (setting.unavailableReason.contains("32-bit")) "32-bit only · Unavailable" else "Unavailable", null)
     val catalog = model.recompRelease(packageName)
@@ -205,7 +226,7 @@ fun recompListing(packageName: String, model: PickerModel): PluginListing? {
         listOfNotNull(catalog.installedVersion, RecompCopy.autoUpdateLine.takeIf { catalog.autoUpdate && !catalog.differentKey })
             .joinToString(" · ").ifEmpty { null }
     } else RecompCopy.notInstalled
-    val action = recompAction(catalog)
+    val action = recompAction(catalog, style)
     return when {
         catalog.differentKey || (catalog.downloadBlocked && !catalog.busy) ->
             PluginListing(setting.shortTitle, line, action.value, attention = true, verified = verified)

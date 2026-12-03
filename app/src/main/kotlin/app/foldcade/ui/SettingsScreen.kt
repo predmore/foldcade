@@ -68,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.foldcade.FoldcadeApp
 import app.foldcade.R
 import app.foldcade.language.Copy
@@ -272,6 +273,7 @@ private fun CardRows(
 ) {
     val model = app.shell.model
     val theme = LocalFoldTheme.current.theme
+    val dateStyle = app.deviceStatus.status.collectAsStateWithLifecycle().value.dateStyle
     val slots = rememberSelectionSlots()
     val iconSlot = rows.any { !it.settingsTile() && settingsRowIcon(it) != null }
     val labelStyle = style(theme.onBackground, theme.style.type.menuRow, theme, bold = true)
@@ -339,13 +341,13 @@ private fun CardRows(
                     ListHeading(recomp.system, "$installed/${group.size} installed", first = true)
                 }
                 val focused = focus == index
-                val parts = rowText(row, model)
+                val parts = rowText(row, model, dateStyle)
                 val place = Modifier
                     .fillMaxWidth()
                     .selectionSlot(slots, index)
                     .keepInView(focused)
                 val tap = { onEffect(app.shell.touchSettingsRow(index, screen)) }
-                val entry = (row as? Row.SettingsTile)?.page?.let { pluginListing(it, model) }
+                val entry = (row as? Row.SettingsTile)?.page?.let { pluginListing(it, model, dateStyle) }
                 if (entry != null) {
                     PluginListingRow(
                         entry = entry,

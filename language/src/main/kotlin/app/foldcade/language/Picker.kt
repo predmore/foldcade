@@ -1850,7 +1850,7 @@ fun boundFolderLabel(location: LocationFact?): String? = when (location) {
 private fun unsetSaves(playerId: String, model: PickerModel): String =
     if (playerId in model.boardEmulators) Copy.notSyncing else SaveSetupCopy.notSetUp
 
-fun rowText(row: Row, model: PickerModel): RowText = when (row) {
+fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): RowText = when (row) {
     Row.PlayActivity -> RowText(PlayCopy.activity)
     Row.Home -> RowText(Copy.home)
     Row.EditHome -> RowText(Copy.editHome)
@@ -1992,12 +1992,12 @@ fun rowText(row: Row, model: PickerModel): RowText = when (row) {
     is Row.PluginGrant -> RowText(if (row.scope == DEVICE_SCOPE) DeviceCopy.controlDevice else ApkPluginCopy.pairedComputers)
     is Row.PluginRouting -> RowText(ApkPluginCopy.useForMoonlight)
     is Row.PluginInstall -> ApkPluginCopy.action(model.pluginCatalog(row.packageName)).let { RowText(it.label, it.value) }
-    is Row.RecompRelease -> recompAction(model.recompRelease(row.packageName)).let { RowText(it.label, it.value) }
+    is Row.RecompRelease -> recompAction(model.recompRelease(row.packageName), dateStyle).let { RowText(it.label, it.value) }
     is Row.RecompAutoUpdate -> RowText(RecompCopy.autoUpdate, if (model.recompRelease(row.packageName).autoUpdate) Copy.on else Copy.off)
     is Row.RecompSetup -> RowText("Game setup", null)
     is Row.RecompSaves -> RowText(RecompCopy.saves, RecompCopy.savesNotSynced)
     is Row.EmulatorRelease -> model.emulatorApp(row.packageName)?.let { app ->
-        emulatorAction(app, model.emulatorRelease(row.packageName)).let { RowText(it.label, it.value) }
+        emulatorAction(app, model.emulatorRelease(row.packageName), dateStyle).let { RowText(it.label, it.value) }
     } ?: RowText(ApkPluginCopy.checkAgain)
     is Row.EmulatorAutoUpdate -> RowText(RecompCopy.autoUpdate, if (model.emulatorRelease(row.packageName).autoUpdate) Copy.on else Copy.off)
     Row.ArtKey -> RowText(Copy.steamGridDb, if (model.artKeySaved) Copy.keySaved else Copy.noKey)
