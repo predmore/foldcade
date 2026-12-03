@@ -836,12 +836,7 @@ class FoldcadeApp : Application() {
     private var appLaunchNoteTimeout: Job? = null
 
     internal fun showAppLaunchNote(message: String, opensOn: Panel?): Boolean {
-        val session = store.session
-        val panel = when {
-            session.draws(Panel.Bottom) && opensOn != Panel.Bottom -> Panel.Bottom
-            session.draws(Panel.Top) && opensOn != Panel.Top -> Panel.Top
-            else -> return false
-        }
+        val panel = store.session.appLaunchNotePanel(avoiding = opensOn) ?: return false
         appLaunchNote = panel to message
         appLaunchNoteTimeout?.cancel()
         appLaunchNoteTimeout = scope.launch(Dispatchers.Main.immediate) {

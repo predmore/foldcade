@@ -661,8 +661,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 val pause = foldcade.githubReleaseChecks.pausedUntil.value
                 if (!effect.onlyIfStale && catalog.usesGitHubReleaseChecks && pause > System.currentTimeMillis()) {
                     val panel = displays.panelFor(settingsHome(), foldcade.store.session.defaultDisplayIsTop)
-                    val otherPanel = Panel.entries.firstOrNull { it != panel }
-                    showAppLaunchNote("GitHub checks resume at ${foldcade.githubPauseTime(pause)}.", opensOn = otherPanel)
+                    showAppLaunchNote("GitHub checks resume at ${foldcade.githubPauseTime(pause)}.", opensOn = panel)
                 } else if (catalog.verifiedApp == null) catalog.checkRelease(effect.onlyIfStale)
                 else foldcade.scope.launch { catalog.automaticCheck(automatic = false, onlyIfStale = effect.onlyIfStale) }
             }
