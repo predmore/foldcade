@@ -134,7 +134,8 @@
       "mode": "link-out",
       "packageId": "com.github.stenzek.duckstation",
       "linkOutUrl": "https://downloads.duckstation.org/android-testing/",
-      "systems": "PlayStation"
+      "systems": "PlayStation",
+      "availability": "developer-page"
     },
     {
       "id": "eden",
@@ -151,7 +152,9 @@
       "mode": "link-out",
       "packageId": "io.recompiled.redream",
       "linkOutUrl": "https://play.google.com/store/apps/details?id=io.recompiled.redream",
-      "systems": "Dreamcast"
+      "systems": "Dreamcast",
+      "availability": "play-only",
+      "siteUrl": "https://redream.io/"
     },
     {
       "id": "ppsspp-gold",
@@ -159,7 +162,11 @@
       "mode": "link-out",
       "packageId": "org.ppsspp.ppssppgold",
       "linkOutUrl": "https://play.google.com/store/apps/details?id=org.ppsspp.ppssppgold",
-      "systems": "PSP"
+      "systems": "PSP",
+      "availability": "play-only",
+      "siteUrl": "https://www.ppsspp.org/buygold/",
+      "paid": true,
+      "alternativeId": "ppsspp"
     },
     {
       "id": "m64plus-fz",
@@ -171,14 +178,26 @@
         "org.mupen64plusae.v3.fzurita.pro",
         "org.mupen64plusae.v3.fzurita.amazon"
       ],
-      "systems": "Nintendo 64"
+      "systems": "Nintendo 64",
+      "availability": "play-only",
+      "alternativeId": "mupen64plus-ae"
     },
     {
       "id": "mupen64plus-ae",
       "title": "Mupen64Plus AE",
-      "mode": "link-out",
+      "mode": "install",
       "packageId": "org.mupen64plusae.v3.alpha",
-      "linkOutUrl": "https://github.com/Mupen64Plus-AE/mupen64plus-ae",
+      "source": "fdroid-pinned",
+      "assetGlob": "org.mupen64plusae.v3.alpha_*.apk",
+      "signerSha256": "9bfb670556f10106701e9b627f1a174cd38461d19a99f46777537bc496199044",
+      "minSdk": 21,
+      "fdroidBuild": {
+        "versionCode": 246,
+        "versionName": "3.0.246 (beta)",
+        "sha256": "735117dc6590f8f6beb8ba153f194ee49cba3cb935bafbd9c49c661e7d6c14d5",
+        "bytes": 19120004,
+        "added": "2020-11-28T00:00:00Z"
+      },
       "systems": "Nintendo 64"
     },
     {
@@ -190,7 +209,9 @@
       "otherPackageIds": [
         "org.devmiyax.yabasanshioro2.pro"
       ],
-      "systems": "Saturn"
+      "systems": "Saturn",
+      "availability": "play-only",
+      "siteUrl": "https://yabasanshiro.com/download"
     },
     {
       "id": "my-boy",
@@ -201,7 +222,10 @@
       "otherPackageIds": [
         "com.fastemulator.gbc"
       ],
-      "systems": "Game Boy / Color / Advance"
+      "systems": "Game Boy / Color / Advance",
+      "availability": "play-only",
+      "siteUrl": "https://www.fastemulator.com/",
+      "paid": true
     },
     {
       "id": "pizza-boy",
@@ -216,14 +240,16 @@
         "it.dbtecno.pizzaboyscbasic",
         "it.dbtecno.pizzaboyscpro"
       ],
-      "systems": "Game Boy / Color / Advance, Sega"
+      "systems": "Game Boy / Color / Advance, Sega",
+      "availability": "play-only",
+      "siteUrl": "https://pizzaemulators.com/"
     },
     {
       "id": "explus",
       "title": "Emu.ex Plus Alpha",
       "mode": "link-out",
       "packageId": "com.explusalpha.GbaEmu",
-      "linkOutUrl": "https://www.explusalpha.com/",
+      "linkOutUrl": "https://github.com/Rakashazi/emu-ex-plus-alpha",
       "otherPackageIds": [
         "com.explusalpha.GbcEmu",
         "com.explusalpha.NesEmu",
@@ -236,12 +262,20 @@
     {
       "id": "gamenative",
       "title": "GameNative",
-      "mode": "link-out",
+      "mode": "install",
       "packageId": "app.gamenative",
-      "linkOutUrl": "https://github.com/utkarshdalal/GameNative/releases",
       "otherPackageIds": [
         "app.gamenative.gold"
       ],
+      "source": "github-release",
+      "assetGlob": "gamenative-v*.apk",
+      "signerSha256": "84f18931feba0334b66e5d1fc94a3f396a77f2b384c4a5da90ec76c59cb629de",
+      "minSdk": 33,
+      "repository": "utkarshdalal/GameNative",
+      "abis": [
+        "arm64-v8a"
+      ],
+      "maxApkMegabytes": 1024,
       "systems": "PC"
     }
   ]

@@ -919,11 +919,12 @@ class FoldcadeApp : Application() {
 
     private fun refreshEmulatorApps() {
         shell.setEmulatorApps(VerifiedAppCatalog.emulators.map { entry ->
-            val installed = entry.linkOutUrl?.let {
-                (listOf(entry.packageId) + entry.otherPackageIds).firstNotNullOfOrNull { packageName ->
-                    try { packageManager.getPackageInfo(packageName, 0) }
-                    catch (_: PackageManager.NameNotFoundException) { null }
-                }
+            // A linked one is here under any of its packages. An installed one's own package is its release's to
+            // report, so only its other packages are looked up, as another build of it already on this device.
+            val packages = if (entry.linkOutUrl != null) listOf(entry.packageId) + entry.otherPackageIds else entry.otherPackageIds
+            val installed = packages.firstNotNullOfOrNull { packageName ->
+                try { packageManager.getPackageInfo(packageName, 0) }
+                catch (_: PackageManager.NameNotFoundException) { null }
             }
             app.foldcade.language.EmulatorAppSetting(
                 packageName = entry.packageId, title = entry.title, systems = entry.systems,
@@ -935,7 +936,18 @@ class FoldcadeApp : Application() {
                     else -> entry.releaseSource.downloadHosts.single()
                 },
                 installed = installed != null, installedVersion = installed?.versionName,
+                installedPackage = installed?.packageName?.takeIf { entry.mode == "install" },
                 unavailableReason = entry.unavailableReason().takeIf { entry.mode == "install" },
+                availability = when (entry.availability) {
+                    "developer-page" -> app.foldcade.language.EmulatorAvailability.DeveloperPage
+                    "play-only" -> app.foldcade.language.EmulatorAvailability.PlayOnly
+                    else -> app.foldcade.language.EmulatorAvailability.Listed
+                },
+                siteUrl = entry.siteUrl,
+                paid = entry.paid,
+                alternativePackage = entry.alternativeId?.let { id -> VerifiedAppCatalog.emulators.firstOrNull { it.id == id }?.packageId },
+                fdroidBuild = entry.fdroidBuild != null,
+                largeDownload = entry.maxApkBytes > MAX_VERIFIED_APP_APK_BYTES,
             )
         })
     }

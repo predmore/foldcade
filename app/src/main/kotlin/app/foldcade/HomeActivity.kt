@@ -686,7 +686,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is Effect.SetRecompAutoUpdate -> foldcade.setRecompAutoUpdate(effect.packageName, effect.on)
             is Effect.SetEmulatorAutoUpdate -> foldcade.setEmulatorAutoUpdate(effect.packageName, effect.on)
             // Only a web page: the catalog names https links, and nothing else is opened from here.
-            is Effect.OpenEmulatorLink -> foldcade.shell.model.emulatorApp(effect.packageName)?.linkOutUrl?.takeIf { it.startsWith("https://") }?.let(::openEmulatorLink)
+            is Effect.OpenEmulatorLink -> foldcade.shell.model.emulatorApp(effect.packageName)?.linkTarget?.takeIf { it.startsWith("https://") }?.let(::openEmulatorLink)
             is Effect.UninstallApp -> uninstallApp(effect.packageName)
             Effect.OpenArtKey -> foldcade.shell.openArtKey()
             Effect.SaveArtKey -> foldcade.saveArtKey()

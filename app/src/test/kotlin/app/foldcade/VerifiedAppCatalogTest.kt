@@ -57,8 +57,8 @@ class VerifiedAppCatalogTest {
             .mapNotNull { queries.childNodes.item(it).attributes?.getNamedItemNS(namespace, "name")?.nodeValue }
             .toSet()
         val emulatorApps = VerifiedAppCatalog.installable.mapNotNull { it.emulator }
-        assertEquals(9, emulatorApps.size)
-        assertEquals(11, entries.values.count { it.mode == "link-out" })
+        assertEquals(11, emulatorApps.size)
+        assertEquals(9, entries.values.count { it.mode == "link-out" })
         assertEquals(emulatorApps.toSet(), entries.values.filter { it.linkOutUrl == null }.toSet())
         assertTrue(entries.getValue("eden").installCandidate)
         for (entry in entries.values) {
@@ -252,5 +252,193 @@ class VerifiedAppCatalogTest {
         assertEquals(until, verifiedReleaseHoldUntil(release, until - 1))
         assertNull(verifiedReleaseHoldUntil(release, until))
         assertFalse(mayAutoUpdateVerifiedApp(true, false, null))
+    }
+
+    private fun gameNativeRelease(asset: String, size: Long = 575_657_987, digest: String? = "sha256:" + "4".repeat(64)) =
+        JSONObject().put("tag_name", "v1.4.1").put("prerelease", false).put("published_at", "2026-11-25T13:26:32Z")
+            .put("assets", JSONArray().put(JSONObject().put("name", asset).put("size", size)
+                .put("browser_download_url", "https://github.com/utkarshdalal/GameNative/releases/download/v1.4.1/$asset")
+                .apply { digest?.let { put("digest", it) } }))
+
+    @Test fun gameNativeOptsInToALargeDownloadOfItsPhoneBuildOnly() {
+        val entry = entries.getValue("gamenative")
+        val source = entry.updateSource()
+        val app = VerifiedApp(source, emulator = entry)
+        assertEquals("install", entry.mode)
+        assertEquals(setOf("84f18931feba0334b66e5d1fc94a3f396a77f2b384c4a5da90ec76c59cb629de"), source.signers)
+        // Its APK carries the developer's key only from Android 13; older devices would see the rotated-from key.
+        assertEquals(33, entry.minSdk)
+        assertEquals(1024L * 1024 * 1024, app.maxApkBytes)
+        assertTrue(app.largeDownload)
+        assertEquals("https://api.github.com/repos/utkarshdalal/GameNative/releases?per_page=10", app.apiUrl())
+        // Recognised, never installed: the paid build isn't on GitHub.
+        assertEquals(listOf("app.gamenative.gold"), entry.otherPackageIds)
+        assertTrue("app.gamenative.gold" in VerifiedAppCatalog.emulatorPackageIds)
+
+        fun parse(root: JSONObject) = parseCatalogRelease(root, source, ReleaseChannel.Stable, app, sdk = 36)
+        val release = checkNotNull(parse(gameNativeRelease("gamenative-v1.4.1.apk")))
+        assertEquals("4".repeat(64), release.digest)
+        assertEquals(575_657_987, release.bytes)
+        assertNotNull(parse(gameNativeRelease("gamenative-v0.8.0-hotfix.apk")))
+        for (other in listOf("gamenative-v1.4.1-legacy-xr.apk", "gamenative-v1.1.0-xr.apk",
+            "gamenative-v1.4.2-prerelease.apk", "gamenative-v1.0.0-prerelease-modern.apk")) {
+            assertNull(other, parse(gameNativeRelease(other)))
+        }
+        assertNull(parse(gameNativeRelease("gamenative-v1.4.1.apk").put("prerelease", true)))
+        // The GitHub digest is the checksum; without one it isn't offered.
+        assertThrows(IllegalArgumentException::class.java) { parse(gameNativeRelease("gamenative-v1.4.1.apk", digest = null)) }
+        assertThrows(IllegalArgumentException::class.java) {
+            parse(gameNativeRelease("gamenative-v1.4.1.apk", size = 1024L * 1024 * 1024 + 1))
+        }
+        // Every other entry keeps the usual cap.
+        val azahar = VerifiedApp(entries.getValue("azahar").updateSource(), emulator = entries.getValue("azahar"))
+        assertEquals(MAX_VERIFIED_APP_APK_BYTES, azahar.maxApkBytes)
+        assertFalse(azahar.largeDownload)
+        assertTrue(VerifiedAppCatalog.installable.filter { it.largeDownload }.map { it.id } == listOf("gamenative"))
+    }
+
+    @Test fun aLargeDownloadNeedsRoomAndWaitsForAnUnmeteredNetworkToUpdateByItself() {
+        assertEquals(2 * 575_657_987L + VERIFIED_APP_SPARE_BYTES, verifiedAppSpaceNeeded(575_657_987))
+        assertNull(verifiedAppSpaceNeeded(0))
+        assertTrue(mayAutoUpdateVerifiedApp(true, true, null))
+        assertFalse(mayAutoUpdateVerifiedApp(true, true, null, largeDownloadOnMeteredNetwork = true))
+        assertFalse(mayAutoUpdateVerifiedApp(true, true, 1L))
+    }
+
+    @Test fun theWiFiWaitIsReadFromTheNetworkOnEveryRefreshNotFromWhoAsked() {
+        val ready = PluginCatalogStatus.Ready
+        // On mobile data an installed large app's new release waits, on the scheduler's pass and on opening the page alike.
+        assertTrue(largeReleaseWaitsForWifi(ready, installed = true, staged = false, metered = true))
+        assertTrue(largeReleaseWaitsForWifi(PluginCatalogStatus.UpdateAvailable, installed = true, staged = false, metered = true))
+        assertFalse(largeReleaseWaitsForWifi(ready, installed = true, staged = false, metered = false))
+        assertFalse(largeReleaseWaitsForWifi(ready, installed = true, staged = true, metered = true))
+        assertFalse(largeReleaseWaitsForWifi(ready, installed = false, staged = false, metered = true))
+        for (status in listOf(PluginCatalogStatus.Current, PluginCatalogStatus.Checking, PluginCatalogStatus.Downloading)) {
+            assertFalse(largeReleaseWaitsForWifi(status, installed = true, staged = false, metered = true))
+        }
+    }
+
+    @Test fun aLargeReleaseThatIsTheInstalledBuildSettlesAsCurrentWithoutADownload() {
+        val entry = entries.getValue("gamenative")
+        val source = entry.updateSource()
+        val app = VerifiedApp(source, emulator = entry)
+        val latest = checkNotNull(parseCatalogRelease(gameNativeRelease("gamenative-v1.4.1.apk"), source,
+            ReleaseChannel.Stable, app, sdk = 36))
+        // GitHub says no version code, so on its own the row could only check, or download 549 MB to learn it.
+        assertNull(latest.versionCode)
+        assertEquals(PluginCatalogStatus.Ready, releaseStatus(latest, 28))
+        val installedAt = Instant.parse("2026-11-29T21:32:17Z").toEpochMilli()
+        fun asInstalled(release: PluginRelease = latest, name: String? = "1.4.1", at: Long = installedAt, signer: Boolean = true) =
+            largeReleaseAsInstalled(release, 28, name, at, signer)
+
+        val current = checkNotNull(asInstalled())
+        assertEquals(28L, current.versionCode)
+        assertEquals("1.4.1", current.name)
+        assertEquals(PluginCatalogStatus.Current, releaseStatus(current, 28))
+        // A newer release is a different tag, so it is still offered, and downloaded to read its version.
+        val newer = latest.copy(tag = "v1.4.2", published = Instant.parse("2026-12-05T00:00:00Z"), assetUpdated = null)
+        assertNull(asInstalled(newer))
+        assertEquals(PluginCatalogStatus.Ready, releaseStatus(newer, 28))
+        // A rebuild uploaded under the same tag after this install isn't assumed to be it.
+        assertNull(asInstalled(latest.copy(assetUpdated = Instant.parse("2026-11-30T00:00:00Z"))))
+        // Nor is a copy from another source, a copy with no name, or one whose name merely resembles the title.
+        assertNull(asInstalled(signer = false))
+        assertNull(asInstalled(name = null))
+        assertNull(asInstalled(name = "GameNative 1.4.1"))
+        // A release whose version is already known is left as it is.
+        assertNull(asInstalled(latest.copy(versionCode = 29)))
+        // The tag decides, not a display name the release may carry.
+        assertNotNull(asInstalled(latest.copy(versionName = "GameNative Spring Update")))
+    }
+
+    @Test fun onlyAGitHubInstallEntryMayOptInToALargeDownloadWithinTheCap() {
+        val json = checkNotNull(javaClass.getResource("/emulator-catalog.json")).readText()
+        assertTrue(json.contains("\"maxApkMegabytes\": 1024"))
+        for (bad in listOf(
+            json.replace("\"maxApkMegabytes\": 1024", "\"maxApkMegabytes\": 1025"),
+            json.replace("\"maxApkMegabytes\": 1024", "\"maxApkMegabytes\": 256"),
+            json.replace("\"systems\": \"Dreamcast\",", "\"systems\": \"Dreamcast\", \"maxApkMegabytes\": 512,"),
+            json.replace("\"source\": \"dolphin-update-json\",", "\"source\": \"dolphin-update-json\", \"maxApkMegabytes\": 512,"),
+        )) {
+            assertNotEquals(json, bad)
+            assertThrows(IllegalArgumentException::class.java) { parseEmulatorCatalog(bad) }
+        }
+    }
+
+    @Test fun mupenInstallsF_DroidsPinnedBuildFromF_DroidOnly() {
+        val entry = entries.getValue("mupen64plus-ae")
+        val app = VerifiedApp(entry.updateSource(), emulator = entry)
+        assertEquals(VerifiedReleaseSource.FDroidPinned, app.releaseSource)
+        assertEquals(setOf("f-droid.org"), app.releaseSource.downloadHosts)
+        // F-Droid builds and signs it: the pin is F-Droid's key for this app, from its index.
+        assertEquals(setOf("9bfb670556f10106701e9b627f1a174cd38461d19a99f46777537bc496199044"), app.source.signers)
+        val release = entry.pinnedRelease()
+        assertEquals("https://f-droid.org/repo/org.mupen64plusae.v3.alpha_246.apk", release.url)
+        assertEquals("735117dc6590f8f6beb8ba153f194ee49cba3cb935bafbd9c49c661e7d6c14d5", release.digest)
+        assertEquals(246L, release.versionCode)
+        assertEquals("3.0.246 (beta)", release.name)
+        assertEquals(19_120_004L, release.bytes)
+        assertNull(release.checksumUrl)
+        assertNull(verifiedReleaseHoldUntil(release, Instant.parse("2026-12-04T00:00:00Z").toEpochMilli()))
+        assertThrows(IllegalStateException::class.java) { app.apiUrl() }
+
+        val json = checkNotNull(javaClass.getResource("/emulator-catalog.json")).readText()
+        for (bad in listOf(
+            json.replace("735117dc6590f8f6beb8ba153f194ee49cba3cb935bafbd9c49c661e7d6c14d5", "abcd"),
+            json.replace("\"source\": \"fdroid-pinned\",", "\"source\": \"github-release\", \"repository\": \"a/b\","),
+            json.replace("\"assetGlob\": \"org.mupen64plusae.v3.alpha_*.apk\"", "\"assetGlob\": \"other_*.apk\""),
+            json.replace("\"bytes\": 19120004", "\"bytes\": 0"),
+        )) {
+            assertNotEquals(json, bad)
+            assertThrows(Exception::class.java) { parseEmulatorCatalog(bad) }
+        }
+    }
+
+    @Test fun linkedEntriesSayHowTheyCanBeHadAndNeverSendAPlayLessDeviceToTheStore() {
+        val playOnly = entries.values.filter { it.availability == "play-only" }.map { it.id }.toSet()
+        assertEquals(setOf("redream", "ppsspp-gold", "m64plus-fz", "yaba-sanshiro-2", "my-boy", "pizza-boy"), playOnly)
+        for (id in playOnly) {
+            val entry = entries.getValue(id)
+            assertTrue(id, entry.linkOutUrl!!.startsWith("https://play.google.com/store/apps/details?id="))
+            entry.siteUrl?.let { assertFalse(id, it.contains("play.google.com")) }
+        }
+        // No Play link is left without a reason, so no row shows a bare store dead end.
+        assertTrue(entries.values.filter { it.linkOutUrl?.contains("play.google.com") == true }.all { it.availability == "play-only" })
+        assertEquals(setOf("ppsspp-gold", "my-boy"), entries.values.filter { it.paid }.map { it.id }.toSet())
+        // Its developer also posts nightly builds on GitHub, so it isn't Play-only: its link is the project.
+        assertNull(entries.getValue("explus").availability)
+        assertEquals("https://github.com/Rakashazi/emu-ex-plus-alpha", entries.getValue("explus").linkOutUrl)
+        assertEquals("ppsspp", entries.getValue("ppsspp-gold").alternativeId)
+        assertEquals("mupen64plus-ae", entries.getValue("m64plus-fz").alternativeId)
+        val duck = entries.getValue("duckstation")
+        assertEquals("developer-page", duck.availability)
+        assertEquals("https://downloads.duckstation.org/android-testing/", duck.linkOutUrl)
+
+        val json = checkNotNull(javaClass.getResource("/emulator-catalog.json")).readText()
+        for (bad in listOf(
+            json.replace("\"alternativeId\": \"ppsspp\"", "\"alternativeId\": \"redream\""),
+            json.replace("\"alternativeId\": \"ppsspp\"", "\"alternativeId\": \"missing\""),
+            json.replace("\"availability\": \"developer-page\"", "\"availability\": \"play-only\""),
+            json.replace("\"availability\": \"developer-page\"", "\"availability\": \"somewhere\""),
+            json.replace("\"siteUrl\": \"https://redream.io/\"", "\"siteUrl\": \"http://redream.io/\""),
+            json.replace("\"siteUrl\": \"https://redream.io/\"", "\"siteUrl\": \"https://redream.io/redream.apk\""),
+            json.replace("\"siteUrl\": \"https://redream.io/\"",
+                "\"siteUrl\": \"https://play.google.com/store/apps/details?id=io.recompiled.redream\""),
+        )) {
+            assertNotEquals(json, bad)
+            assertThrows(IllegalArgumentException::class.java) { parseEmulatorCatalog(bad) }
+        }
+    }
+
+    @Test fun noPinIsADebugOrTestKey() {
+        val known = setOf(
+            // AOSP's public platform test key.
+            "c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8",
+            // The debug key GameNative's APK rotates from for Android 12 and older.
+            "3f746fa67737b2dc30cbc99c6ab67560e28bd17d21265e820610d61edf4671c6",
+        )
+        val pins = entries.values.mapNotNull { it.signerSha256 }
+        assertEquals(11, pins.size)
+        assertTrue(pins.none(known::contains))
     }
 }

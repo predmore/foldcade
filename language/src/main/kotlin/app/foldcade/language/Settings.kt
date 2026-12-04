@@ -482,6 +482,9 @@ fun settingsRowCaption(row: Row, model: PickerModel, dateStyle: DateStyle = Date
     is Row.RecompAutoUpdate -> RecompCopy.autoUpdateCaption(model.recompRelease(row.packageName).autoUpdate)
     is Row.EmulatorRelease -> model.emulatorApp(row.packageName)?.let { emulatorActionCaption(it, model.emulatorRelease(row.packageName), dateStyle) }
     is Row.EmulatorAutoUpdate -> RecompCopy.autoUpdateCaption(model.emulatorRelease(row.packageName).autoUpdate)
+    is Row.EmulatorAlternative -> model.emulatorApp(row.packageName)?.let { app ->
+        model.emulatorAlternative(app)?.let { EmulatorAppCopy.insteadCaption(app.shortTitle, it.shortTitle, reason = app.linkTarget == null) }
+    }
     else -> null
 }
 
@@ -521,7 +524,7 @@ fun settingsShown(page: SettingsPage, model: PickerModel): Pair<SettingsPage, Li
         // A page with facts can stay open even when there are no actions.
         val hasFacts = when (inner) {
             is SettingsInner.ApkPlugin -> model.apkPlugins.any { it.packageName == inner.packageName }
-            is SettingsInner.EmulatorApp -> model.emulatorApp(inner.packageName)?.storeListingUnavailable == true
+            is SettingsInner.EmulatorApp -> model.emulatorApp(inner.packageName)?.let { it.storeListingUnavailable || it.otherBuildOnly(model) } == true
             is SettingsInner.Recomp -> model.recomp(inner.packageName) != null
             else -> false
         }
@@ -793,6 +796,8 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
             strong = !app.linked && catalog.busy, opens = app.linked) }
     } ?: RowControl.None
     is Row.EmulatorAutoUpdate -> RowControl.Toggle(model.emulatorRelease(row.packageName).autoUpdate)
+    // It opens another page in Settings, as a tile does.
+    is Row.EmulatorAlternative -> RowControl.Opens
     // Never syncing is no fault to fix here, so it reads plainly; A says where the saves are.
     is Row.RecompSetup -> RowControl.Value("", opens = true)
     is Row.RecompSaves -> RowControl.Value(RecompCopy.savesNotSynced, opens = true)
@@ -907,7 +912,8 @@ fun settingsInnerDetail(inner: SettingsInner, model: PickerModel): String? = whe
         }
     }
     is SettingsInner.EmulatorApp -> model.emulatorApp(inner.packageName)?.let {
-        it.unavailableReason ?: it.systems.ifBlank { null }
+        it.unavailableReason ?: EmulatorAppCopy.otherEdition(it.shortTitle).takeIf { _ -> it.otherBuildOnly(model) }
+            ?: it.systems.ifBlank { null }
     }
     is SettingsInner.ApkPlugin -> when {
         model.apkPlugins.any { it.packageName == inner.packageName && !it.supported } ->

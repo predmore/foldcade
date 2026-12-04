@@ -1198,6 +1198,7 @@ private fun settingsRowIcon(row: Row): Int? = when (row) {
     // A catalog emulator's page: its release, or the store a linked one comes from, and its update switch.
     is Row.EmulatorRelease -> R.drawable.symbol_cloud
     is Row.EmulatorAutoUpdate -> R.drawable.symbol_restart
+    is Row.EmulatorAlternative -> R.drawable.symbol_emulators
     is Row.PluginGrant -> if (row.scope == app.foldcade.language.DEVICE_SCOPE) R.drawable.symbol_clamshell else R.drawable.symbol_pc
     // Root is a permission the plugin holds, as Android's are.
     is Row.DeviceRoot -> R.drawable.symbol_shield

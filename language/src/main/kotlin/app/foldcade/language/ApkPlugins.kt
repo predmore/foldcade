@@ -126,6 +126,10 @@ data class PluginCatalogSetting(
     val onlyNewestRelease: Boolean = false,
     /** Releases past their first two days were skipped because they failed Foldcade's checks. */
     val olderReleasesSkipped: Boolean = false,
+    /** The offered release's download size, where its publisher says it. */
+    val downloadBytes: Long? = null,
+    /** A large release Foldcade will download by itself once on Wi-Fi; A still downloads it now. */
+    val waitingForWifi: Boolean = false,
 ) {
     // Current only holds while the package is there; after an uninstall, Install works again. Installed never
     // installs again: before Android reports the package it is still arriving, and a removal re-offers the release.
@@ -211,6 +215,9 @@ object ApkPluginCopy {
     }
 
     /** Under the action row: why it stopped, or what Android needs first. */
+    /** Why a download didn't start: the device lacks the room for it and Android's copy while it installs. */
+    fun notEnoughSpace(needed: String) = "Not enough space. It needs about $needed free. Free up some space and try again."
+
     fun actionCaption(catalog: PluginCatalogSetting): String? = when (catalog.status) {
         PluginCatalogStatus.NeedsPermission -> unknownSources
         PluginCatalogStatus.Failed -> catalog.detail ?: installFailed
