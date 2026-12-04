@@ -91,53 +91,78 @@ internal fun releaseHoldTime(
 /** How long a new release waits before Foldcade offers it, in words. */
 private const val HOLD_WORDS = "2 days"
 
-/** When a held release is offered, in full and in this device's zone: "Dec 4, 10:05 AM". */
-fun releaseReadyAt(millis: Long, style: DateStyle = DateStyle(), zone: ZoneId = ZoneId.systemDefault()): String {
+/**
+ * When a held release is offered, as part of a sentence, in this device's zone: "today at 10:05 AM",
+ * "tomorrow at 10:05 AM", or "on Dec 6 at 10:05 AM".
+ */
+fun releaseReadyAt(
+    millis: Long,
+    style: DateStyle = DateStyle(),
+    zone: ZoneId = ZoneId.systemDefault(),
+    now: Instant = Instant.now(),
+): String {
     val at = Instant.ofEpochMilli(millis).atZone(zone)
-    return "${style.monthDay(at)}, ${style.time(at)}"
+    val today = now.atZone(zone).toLocalDate()
+    val day = when (at.toLocalDate()) {
+        today -> "today"
+        today.plusDays(1) -> "tomorrow"
+        else -> "on ${style.monthDay(at)}"
+    }
+    return "$day at ${style.time(at)}"
 }
 
 /**
  * The 48-hour hold, as recomps and emulators both explain it. Foldcade offers the newest release
  * past its first two days, so a held one is only news: a note under the row, or, when no release
- * has cleared yet, the reason nothing is offered.
+ * has cleared yet, the reason nothing is offered. The row's value already says when.
  */
 object ReleaseHoldCopy {
-    /** Under a row offering, or already up to date with, an older release. */
-    fun newerNote(version: String?, at: String): String =
-        "${version?.let { "Version $it" } ?: "A newer version"} will be ready $at."
+    /**
+     * Under a row offering an older release ([offered]), or already up to date. Offered, it says the
+     * newer one follows as an update, so nobody waits for it instead of installing.
+     */
+    fun newerNote(version: String?, at: String, offered: Boolean): String {
+        val name = version?.let { "Version $it" } ?: "A newer version"
+        return if (offered) "$name will be offered as an update $at." else "$name will be ready $at."
+    }
 
-    /** Under the row when no release has cleared the hold. [at] is null once that time has passed. */
-    fun allHeld(version: String?, at: String?, onlyNewest: Boolean, skipped: Boolean): String = listOf(
+    /** Under the row when no release has cleared the hold. [elapsed] once that time has passed. */
+    fun allHeld(title: String?, version: String?, elapsed: Boolean, onlyNewest: Boolean, skipped: Boolean): String = listOfNotNull(
         when {
-            onlyNewest -> "This source only offers its newest version, and it’s less than $HOLD_WORDS old."
-            skipped -> "Older versions didn’t pass Foldcade’s checks, and the rest are less than $HOLD_WORDS old."
-            else -> "Every version is less than $HOLD_WORDS old."
+            onlyNewest -> "${title ?: "This source"} only offers its newest version, and it’s less than $HOLD_WORDS old."
+            skipped -> "Older versions didn’t pass Foldcade’s safety checks, and the rest are less than $HOLD_WORDS old."
+            else -> "All its releases so far are less than $HOLD_WORDS old."
         },
         "Foldcade waits $HOLD_WORDS in case a problem turns up.",
         when {
-            at == null -> "Check again for the latest release."
-            version == null || onlyNewest -> "It will be ready $at."
-            else -> "Version $version will be ready $at."
+            elapsed -> "Check again for the latest release."
+            onlyNewest || version == null -> null
+            else -> "Version $version is next."
         },
     ).joinToString(" ")
 }
 
-/** The hold's words under a release row, or null when nothing waits. */
-fun releaseHoldCaption(catalog: PluginCatalogSetting, style: DateStyle, now: Long = System.currentTimeMillis()): String? = when {
-    catalog.showReleaseHold -> {
-        val deadline = catalog.holdUntilMillis!!
-        ReleaseHoldCopy.allHeld(catalog.latest, releaseReadyAt(deadline, style).takeIf { deadline > now },
-            catalog.onlyNewestRelease, catalog.olderReleasesSkipped)
-    }
+/** The hold's words under a release row for [title], or null when nothing waits. */
+fun releaseHoldCaption(
+    catalog: PluginCatalogSetting,
+    style: DateStyle,
+    now: Long = System.currentTimeMillis(),
+    title: String? = null,
+): String? = when {
+    catalog.showReleaseHold -> ReleaseHoldCopy.allHeld(title, catalog.latest, catalog.holdUntilMillis!! <= now,
+        catalog.onlyNewestRelease, catalog.olderReleasesSkipped)
     else -> newerReleaseNote(catalog, style, now)
 }
 
-/** "Version 0.5.7 will be ready Dec 4, 10:05 AM", while a newer release than the one offered waits. */
+/** "Version 0.5.7 will be offered as an update tomorrow at 10:05 AM", while a newer release than the one offered waits. */
 fun newerReleaseNote(catalog: PluginCatalogSetting, style: DateStyle, now: Long = System.currentTimeMillis()): String? {
     val ready = catalog.newerReadyMillis?.takeIf { it > now && !catalog.differentKey } ?: return null
-    return ReleaseHoldCopy.newerNote(catalog.newerVersion, releaseReadyAt(ready, style))
+    val offered = catalog.status in setOf(PluginCatalogStatus.Ready, PluginCatalogStatus.UpdateAvailable) && !catalog.held
+    return ReleaseHoldCopy.newerNote(catalog.newerVersion, releaseReadyAt(ready, style, now = Instant.ofEpochMilli(now)), offered)
 }
+
+/** The newest version a source has: a held one still counts, though an older one is what's offered. */
+val PluginCatalogSetting.newestVersion: String? get() = newerVersion ?: latest
 
 /** Two captions as one, the first leading. */
 internal fun joinCaptions(first: String?, second: String?): String? =
@@ -165,8 +190,8 @@ object RecompCopy {
         else -> "Android port"
     }
 
-    /** A held release's value: when it will be offered. */
-    fun ready(time: String?) = "Ready ${time ?: "now"}"
+    /** A held release's value: when it will be offered, as an emulator's says. */
+    fun ready(time: String?) = time?.let(EmulatorAppCopy::heldUntil) ?: "Ready now"
 
 
     /** Under the release row when the download's key didn't match: the copy on this device is untouched. */
@@ -239,7 +264,7 @@ fun recompActionCaption(
 ): String? = when {
     catalog.differentKey -> RecompCopy.differentKeyCaption
     catalog.status == PluginCatalogStatus.Unavailable -> "Couldn’t reach the project’s releases. Try again later."
-    catalog.showReleaseHold -> releaseHoldCaption(catalog, style, now)
+    catalog.showReleaseHold -> releaseHoldCaption(catalog, style, now, setting?.shortTitle)
     catalog.downloadBlocked && !catalog.busy ->
         joinCaptions(RecompCopy.downloadBlockedCaption(setting?.title ?: "the port"), newerReleaseNote(catalog, style, now))
     else -> joinCaptions(ApkPluginCopy.actionCaption(catalog), newerReleaseNote(catalog, style, now))
@@ -310,7 +335,7 @@ fun recompFacts(packageName: String, model: PickerModel): List<PageFact> {
     val catalog = model.recompRelease(packageName)
     return listOfNotNull(
         catalog.installedVersion?.let { PageFact(ApkPluginCopy.version, it) },
-        catalog.latest?.takeIf { it != catalog.installedVersion }?.let { PageFact(RecompCopy.latest, it) },
+        catalog.newestVersion?.takeIf { it != catalog.installedVersion }?.let { PageFact(RecompCopy.latest, it) },
         setting.repository.takeIf(String::isNotBlank)?.let { PageFact("Source", "$it releases", wrap = true) }
             ?: PageFact(ApkPluginCopy.packageName, packageName),
         when {

@@ -257,12 +257,12 @@ class EmulatorAppSettingsTest {
         val m = model(azahar.packageName to offer)
         assertEquals(RowText("Install", "Version 2127.1"), rowText(release, m))
         assertEquals(Effect.InstallPlugin(azahar.packageName), reduce(m.onSetting(release), Meaning.Activate).second)
-        assertEquals("Version 2128.0 will be ready ${releaseReadyAt(ready)}.", settingsRowCaption(release, m))
+        assertEquals("Version 2128.0 will be offered as an update ${releaseReadyAt(ready)}.", settingsRowCaption(release, m))
         assertEquals(ApkPluginCopy.install, pluginListing(page, m)!!.value)
 
         val update = model(azahar.packageName to verified.copy(status = PluginCatalogStatus.UpdateAvailable,
             latest = "2127.1", newerVersion = "2128.0", newerReadyMillis = ready))
-        assertEquals("Version 2128.0 will be ready ${releaseReadyAt(ready)}.", settingsRowCaption(release, update))
+        assertEquals("Version 2128.0 will be offered as an update ${releaseReadyAt(ready)}.", settingsRowCaption(release, update))
     }
 
     @Test fun aSourceWithOnlyItsNewestReleaseExplainsTheWait() {
@@ -272,10 +272,10 @@ class EmulatorAppSettingsTest {
         val m = model(azahar.packageName to held)
         assertTrue(rowText(release, m).value!!.startsWith("Held until "))
         assertEquals(Effect.CheckPluginRelease(azahar.packageName), reduce(m.onSetting(release), Meaning.Activate).second)
-        assertEquals("This source only offers its newest version, and it’s less than 2 days old. " +
-            "Foldcade waits 2 days in case a problem turns up. It will be ready ${releaseReadyAt(ready)}.",
+        assertEquals("Azahar only offers its newest version, and it’s less than 2 days old. " +
+            "Foldcade waits 2 days in case a problem turns up.",
             settingsRowCaption(release, m))
         val github = model(azahar.packageName to held.copy(onlyNewestRelease = false))
-        assertTrue(settingsRowCaption(release, github)!!.startsWith("Every version is less than 2 days old."))
+        assertTrue(settingsRowCaption(release, github)!!.startsWith("All its releases so far are less than 2 days old."))
     }
 }
