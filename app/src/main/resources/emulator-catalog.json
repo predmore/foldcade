@@ -249,7 +249,7 @@
       "title": "Emu.ex Plus Alpha",
       "mode": "link-out",
       "packageId": "com.explusalpha.GbaEmu",
-      "linkOutUrl": "https://play.google.com/store/apps/details?id=com.explusalpha.GbaEmu",
+      "linkOutUrl": "https://github.com/Rakashazi/emu-ex-plus-alpha",
       "otherPackageIds": [
         "com.explusalpha.GbcEmu",
         "com.explusalpha.NesEmu",
@@ -257,10 +257,7 @@
         "com.explusalpha.MdEmu",
         "com.explusalpha.SaturnEmu"
       ],
-      "systems": "Multiple systems",
-      "availability": "play-only",
-      "siteUrl": "https://www.explusalpha.com/",
-      "paid": true
+      "systems": "Multiple systems"
     },
     {
       "id": "gamenative",

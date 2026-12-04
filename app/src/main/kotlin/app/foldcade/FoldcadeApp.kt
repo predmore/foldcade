@@ -919,11 +919,12 @@ class FoldcadeApp : Application() {
 
     private fun refreshEmulatorApps() {
         shell.setEmulatorApps(VerifiedAppCatalog.emulators.map { entry ->
-            val installed = entry.linkOutUrl?.let {
-                (listOf(entry.packageId) + entry.otherPackageIds).firstNotNullOfOrNull { packageName ->
-                    try { packageManager.getPackageInfo(packageName, 0) }
-                    catch (_: PackageManager.NameNotFoundException) { null }
-                }
+            // A linked one is here under any of its packages. An installed one's own package is its release's to
+            // report, so only its other packages are looked up, as another build of it already on this device.
+            val packages = if (entry.linkOutUrl != null) listOf(entry.packageId) + entry.otherPackageIds else entry.otherPackageIds
+            val installed = packages.firstNotNullOfOrNull { packageName ->
+                try { packageManager.getPackageInfo(packageName, 0) }
+                catch (_: PackageManager.NameNotFoundException) { null }
             }
             app.foldcade.language.EmulatorAppSetting(
                 packageName = entry.packageId, title = entry.title, systems = entry.systems,

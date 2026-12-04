@@ -541,7 +541,12 @@ internal class ApkPluginCatalog(
 
     private fun parseSavedRelease(root: JSONObject, channel: ReleaseChannel): PluginRelease? {
         val policy = verifiedApp
-        if (policy?.releaseSource == VerifiedReleaseSource.FDroidPinned) return checkNotNull(policy.emulator).pinnedRelease()
+        if (policy?.releaseSource == VerifiedReleaseSource.FDroidPinned) {
+            // Metadata from an earlier pin describes another build: it must not lend this one its version or refusal.
+            val pinned = checkNotNull(policy.emulator).pinnedRelease()
+            require(root.getJSONArray("assets").getJSONObject(0).optString("name") == pinned.asset) { "Saved build isn't the pinned one" }
+            return pinned
+        }
         if (policy != null && policy.releaseSource != VerifiedReleaseSource.GitHub) {
             return siteRelease(policy.releaseSource, root.getString("tag_name"), Instant.parse(root.getString("published_at")))
         }
@@ -1041,6 +1046,12 @@ internal class ApkPluginCatalog(
                     staged.parentFile?.mkdirs()
                     if (stagedCode == null || !staged.isFile || !mayReuseStagedRelease(stagedRelease, latest)) {
                         clearStaged()
+                        // The network can change between the check and here: a large download waits for Wi-Fi by itself.
+                        if (automatic && verifiedApp?.largeDownload == true && onMeteredNetwork()) {
+                            val code = installedCode()
+                            showChosen(observedReleaseStatus(latest, code), code)
+                            return@launch
+                        }
                         if (verifiedApp != null) {
                             val needed = verifiedAppSpaceNeeded(latest.bytes)
                             if (needed != null && (staged.parentFile?.usableSpace ?: 0L) < needed) {

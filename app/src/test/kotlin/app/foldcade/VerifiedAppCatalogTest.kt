@@ -356,7 +356,7 @@ class VerifiedAppCatalogTest {
 
     @Test fun linkedEntriesSayHowTheyCanBeHadAndNeverSendAPlayLessDeviceToTheStore() {
         val playOnly = entries.values.filter { it.availability == "play-only" }.map { it.id }.toSet()
-        assertEquals(setOf("redream", "ppsspp-gold", "m64plus-fz", "yaba-sanshiro-2", "my-boy", "pizza-boy", "explus"), playOnly)
+        assertEquals(setOf("redream", "ppsspp-gold", "m64plus-fz", "yaba-sanshiro-2", "my-boy", "pizza-boy"), playOnly)
         for (id in playOnly) {
             val entry = entries.getValue(id)
             assertTrue(id, entry.linkOutUrl!!.startsWith("https://play.google.com/store/apps/details?id="))
@@ -364,7 +364,10 @@ class VerifiedAppCatalogTest {
         }
         // No Play link is left without a reason, so no row shows a bare store dead end.
         assertTrue(entries.values.filter { it.linkOutUrl?.contains("play.google.com") == true }.all { it.availability == "play-only" })
-        assertEquals(setOf("ppsspp-gold", "my-boy", "explus"), entries.values.filter { it.paid }.map { it.id }.toSet())
+        assertEquals(setOf("ppsspp-gold", "my-boy"), entries.values.filter { it.paid }.map { it.id }.toSet())
+        // Its developer also posts nightly builds on GitHub, so it isn't Play-only: its link is the project.
+        assertNull(entries.getValue("explus").availability)
+        assertEquals("https://github.com/Rakashazi/emu-ex-plus-alpha", entries.getValue("explus").linkOutUrl)
         assertEquals("ppsspp", entries.getValue("ppsspp-gold").alternativeId)
         assertEquals("mupen64plus-ae", entries.getValue("m64plus-fz").alternativeId)
         val duck = entries.getValue("duckstation")

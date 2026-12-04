@@ -190,7 +190,7 @@ class EmulatorAppSettingsTest {
         assertEquals(inner, opened.settings?.inner)
         // Nowhere to send the player and nothing to offer instead: the page is its facts.
         assertEquals(emptyList<Row>(), settingsShown(opened.settings!!, opened).second)
-        assertEquals(PluginListing("Redream", "Not installed", "Play Store only"), pluginListing(inner, m))
+        assertEquals(PluginListing("Redream", "Not installed", "Google Play only"), pluginListing(inner, m))
         assertEquals(
             listOf(
                 PageFact("Get it from", "Google Play only"),
@@ -212,11 +212,11 @@ class EmulatorAppSettingsTest {
 
         assertEquals("https://redream.io/", app.linkTarget)
         assertEquals(listOf(row), settingsInnerRows(inner, m))
-        assertEquals(RowText("Visit site", "Play Store only"), rowText(row, m))
-        assertEquals("Its developer releases it only on Google Play, which this device doesn’t have. " +
+        assertEquals(RowText("Visit site", "Google Play only"), rowText(row, m))
+        assertEquals("Only on Google Play, which this device doesn’t have. " +
             "Opens the developer’s site in your browser.", settingsRowCaption(row, m))
         assertEquals(Effect.OpenEmulatorLink(app.packageName), reduce(m, Meaning.Activate).second)
-        assertEquals(PluginListing("Redream", "Not installed", "Play Store only"), pluginListing(inner, m))
+        assertEquals(PluginListing("Redream", "Not installed", "Google Play only"), pluginListing(inner, m))
         assertTrue(PageFact("Developer site", "redream.io") in pluginFacts(inner, m))
 
         // With a store here, the same entry is its listing, as before.
@@ -239,17 +239,21 @@ class EmulatorAppSettingsTest {
         val instead = Row.EmulatorAlternative(gold.packageName)
         val m = model().copy(emulatorApps = listOf(gold, ppsspp)).onSetting(release)
 
-        assertEquals(listOf(release, instead), settingsInnerRows(inner, m))
-        assertEquals("A paid app sold only on Google Play, which this device doesn’t have. " +
+        assertEquals(listOf(instead, release), settingsInnerRows(inner, m))
+        assertEquals("Sold only on Google Play, which this device doesn’t have. " +
             "Opens the developer’s site in your browser.", settingsRowCaption(release, m))
         assertEquals(RowText("Get PPSSPP instead"), rowText(instead, m))
-        assertEquals("PPSSPP plays the same games. Foldcade installs and updates it.", settingsRowCaption(instead, m))
+        assertEquals("PPSSPP plays the same games, and Foldcade installs and updates it.", settingsRowCaption(instead, m))
+        assertEquals(RowControl.Opens, rowControl(instead, m))
+        // Installed from elsewhere, it says where its updates come from instead.
+        val here = model().copy(emulatorApps = listOf(gold.copy(installed = true), ppsspp))
+        assertEquals("Updates come only from Google Play, which this device doesn’t have. " +
+            "Opens the developer’s site in your browser.", settingsRowCaption(release, here))
         assertEquals(
             listOf(
                 PageFact("Get it from", "Google Play only"),
                 PageFact("Price", "Paid"),
                 PageFact("Developer site", "ppsspp.org"),
-                PageFact("Instead", "PPSSPP"),
                 PageFact("Package", gold.packageName, wrap = true),
             ),
             pluginFacts(inner, m),
@@ -281,6 +285,9 @@ class EmulatorAppSettingsTest {
         val m = model().copy(emulatorApps = listOf(fz, mupen))
         assertNull(fz.linkTarget)
         assertEquals(listOf(Row.EmulatorAlternative(fz.packageName)), settingsInnerRows(inner, m))
+        assertEquals("M64Plus FZ is only on Google Play, which this device doesn’t have. " +
+            "Mupen64Plus AE plays the same games, and Foldcade installs and updates it.",
+            settingsRowCaption(Row.EmulatorAlternative(fz.packageName), m))
         assertNull(activateEmulatorRelease(fz.packageName, m, HostScreen.Bottom).second)
     }
 
@@ -290,8 +297,8 @@ class EmulatorAppSettingsTest {
         val row = Row.EmulatorRelease(app.packageName)
         val m = model().copy(emulatorApps = listOf(app)).onSetting(row)
         assertEquals(RowText("Get it", "Developer’s page"), rowText(row, m))
-        assertEquals("Its developer asks apps to link to their download page, not download it. " +
-            "Opens that page in your browser.", settingsRowCaption(row, m))
+        assertEquals("Its developer asks that you download it from their page. Opens it in your browser.",
+            settingsRowCaption(row, m))
         assertEquals(Effect.OpenEmulatorLink(app.packageName), reduce(m, Meaning.Activate).second)
         assertTrue(PageFact("Get it from", "downloads.duckstation.org") in pluginFacts(inner, m))
         val installed = model().copy(emulatorApps = listOf(app.copy(installed = true, installedVersion = "0.1")))
@@ -316,7 +323,22 @@ class EmulatorAppSettingsTest {
         assertNull(caption(ready, native.copy(largeDownload = false)))
         val failed = ready.copy(status = PluginCatalogStatus.Failed,
             detail = ApkPluginCopy.notEnoughSpace(formatDownloadSize(2L * 575_657_987 + 128L * 1024 * 1024)))
-        assertEquals("Not enough free space. It needs about 1.2 GB free. Free up some space and try again.", caption(failed))
+        assertEquals("Not enough space. It needs about 1.2 GB free. Delete something and try again.", caption(failed))
+    }
+
+    @Test fun anotherBuildOfAnInstallableEmulatorCountsAsInstalledAndIsNotOfferedAgain() {
+        val native = EmulatorAppSetting("app.gamenative", "GameNative", systems = "PC", repository = "utkarshdalal/GameNative",
+            installed = true, installedVersion = "1.4.1-gold")
+        val inner = SettingsInner.EmulatorApp(native.packageName)
+        val m = model().copy(emulatorApps = listOf(native), pluginCatalogs = mapOf(native.packageName to
+            PluginCatalogSetting(PluginCatalogStatus.Ready, latest = "1.4.1")))
+        assertTrue(m.emulatorInstalled(native.packageName))
+        assertEquals("1.4.1-gold", m.emulatorVersion(native.packageName))
+        assertEquals(PluginListing("GameNative", "1.4.1-gold", "Installed"), pluginListing(inner, m))
+        // Foldcade's own copy, once there, is what the card reports.
+        val both = m.copy(pluginCatalogs = mapOf(native.packageName to verified.copy(latest = "1.4.1", installedVersion = "1.4.1")))
+        assertEquals("1.4.1", m.copy(pluginCatalogs = both.pluginCatalogs).emulatorVersion(native.packageName))
+        assertTrue(pluginListing(inner, both)!!.verified)
     }
 
     @Test fun anFDroidBuildSaysF_DroidSignsIt() {
@@ -326,15 +348,20 @@ class EmulatorAppSettingsTest {
         val row = Row.EmulatorRelease(mupen.packageName)
         val ready = PluginCatalogSetting(PluginCatalogStatus.Ready, latest = "3.0.246 (beta)", downloadBytes = 19_120_004)
         val m = model().copy(emulatorApps = listOf(mupen), pluginCatalogs = mapOf(mupen.packageName to ready))
-        assertEquals("This is F-Droid’s build, signed by F-Droid rather than the developer.", settingsRowCaption(row, m))
+        assertEquals("F-Droid’s build, signed by F-Droid, not the developer.", settingsRowCaption(row, m))
         assertEquals(
             listOf(
                 PageFact("Latest", "3.0.246 (beta)"),
                 PageFact("Publisher", "f-droid.org"),
-                PageFact("Signed by", "F-Droid"),
+                PageFact("Signer", "F-Droid"),
             ),
             pluginFacts(inner, m),
         )
+        val installed = model().copy(emulatorApps = listOf(mupen), pluginCatalogs = mapOf(mupen.packageName to
+            PluginCatalogSetting(PluginCatalogStatus.Current, installed = true, latest = "3.0.246 (beta)",
+                installedVersion = "3.0.246 (beta)", installedSignerMatches = true)))
+        assertEquals(listOf("Version", "Publisher", "Signer"), pluginFacts(inner, installed).map { it.label })
+        assertEquals(PageFact("Signer", "F-Droid", verified = true), pluginFacts(inner, installed).last())
     }
 
     @Test fun aProjectPageStillOpensWithoutGooglePlay() {
