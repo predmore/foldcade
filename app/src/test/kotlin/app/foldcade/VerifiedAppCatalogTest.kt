@@ -303,6 +303,12 @@ class VerifiedAppCatalogTest {
         assertTrue(mayAutoUpdateVerifiedApp(true, true, null))
         assertFalse(mayAutoUpdateVerifiedApp(true, true, null, largeDownloadOnMeteredNetwork = true))
         assertFalse(mayAutoUpdateVerifiedApp(true, true, 1L))
+        // A background check doesn't download it again only to learn the version that is already here.
+        assertTrue(mayStageLargeDownload("1.4.2", "1.4.1", metered = false))
+        assertFalse(mayStageLargeDownload("1.4.1", "1.4.1", metered = false))
+        assertFalse(mayStageLargeDownload("v1.4.1", "1.4.1", metered = false))
+        assertFalse(mayStageLargeDownload("1.4.2", "1.4.1", metered = true))
+        assertTrue(mayStageLargeDownload("1.4.2", null, metered = false))
     }
 
     @Test fun onlyAGitHubInstallEntryMayOptInToALargeDownloadWithinTheCap() {

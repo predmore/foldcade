@@ -698,7 +698,9 @@ internal class ApkPluginCatalog(
             withContext(Dispatchers.Main.immediate) {
                 val latest = release ?: return@withContext
                 val staged = verifiedApp != null && mayReuseStagedRelease(stagedRelease, latest)
-                if (!staged && state.status in setOf(PluginCatalogStatus.Ready, PluginCatalogStatus.UpdateAvailable) &&
+                val skipLargeStage = verifiedApp?.largeDownload == true &&
+                    !mayStageLargeDownload(latest.name, installedInfo()?.versionName, onMeteredNetwork())
+                if (!staged && !skipLargeStage && state.status in setOf(PluginCatalogStatus.Ready, PluginCatalogStatus.UpdateAvailable) &&
                     state.holdUntilMillis == null && state.installedSignerMatches != false && state.releaseSignerMatches != false) {
                     install(automatic = true, stageOnly = true, searchOlderReleases = searchOlderReleases)
                 }

@@ -73,6 +73,13 @@ internal fun mayAutoUpdateVerifiedApp(
 ): Boolean = enabled && installedSignerMatches == true && holdUntil == null && !largeDownloadOnMeteredNetwork
 
 /**
+ * Whether a background check may download a large release only to read its version. Not on a metered
+ * network, and not when the copy here already has the release's name, as such a download would only confirm it.
+ */
+internal fun mayStageLargeDownload(releaseName: String?, installedName: String?, metered: Boolean): Boolean =
+    !metered && (releaseName == null || installedName == null || releaseName.removePrefix("v") != installedName.removePrefix("v"))
+
+/**
  * Free space a [bytes] download needs: the file Foldcade stages, Android's copy of it while it installs,
  * and some to spare. Null when the publisher gives no size, as the checks after the download still apply.
  */

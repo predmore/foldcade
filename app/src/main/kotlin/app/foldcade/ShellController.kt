@@ -702,8 +702,11 @@ class ShellController(
         val opened = model.openSettings(model.layout.pageScreen, wanted)
         val page = opened.settings ?: return null
         val inner = plugin?.let { name ->
-            if (model.apkPlugins.any { it.packageName == name }) app.foldcade.language.SettingsInner.ApkPlugin(name)
-            else app.foldcade.language.SettingsInner.PluginCatalog(name)
+            when {
+                model.apkPlugins.any { it.packageName == name } -> app.foldcade.language.SettingsInner.ApkPlugin(name)
+                model.emulatorApps.any { it.packageName == name } -> app.foldcade.language.SettingsInner.EmulatorApp(name)
+                else -> app.foldcade.language.SettingsInner.PluginCatalog(name)
+            }
         }
         model = opened.copy(settings = page.copy(inner = inner, row = 0, onRows = inner != null))
         return inner?.let { app.foldcade.language.pluginPageCheck(it, model) }
