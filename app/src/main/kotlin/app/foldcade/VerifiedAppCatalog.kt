@@ -15,6 +15,10 @@ import org.json.JSONObject
 
 internal const val VERIFIED_APP_HOLD_MILLIS = 48 * 60 * 60_000L
 internal const val MAX_VERIFIED_APP_APK_BYTES = 256L * 1024 * 1024
+/** The most a catalog entry may opt in to with `maxApkMegabytes`, for one that ships a whole runtime. */
+internal const val MAX_LARGE_VERIFIED_APP_APK_BYTES = 1024L * 1024 * 1024
+/** Room left over after a download and Android's own copy of it, so an install never fills the device. */
+internal const val VERIFIED_APP_SPARE_BYTES = 128L * 1024 * 1024
 internal const val MAX_CHECKSUM_BYTES = 64 * 1024
 internal const val VERIFIED_APK_SIGNER_MISMATCH =
     "The download uses a different signing key. Foldcade blocked the installation."
@@ -61,8 +65,19 @@ internal fun newerHeldRelease(held: List<PluginRelease>, release: PluginRelease)
     return held.filter { it.published?.isAfter(published) == true }.maxByOrNull { checkNotNull(it.published) }
 }
 
-internal fun mayAutoUpdateVerifiedApp(enabled: Boolean, installedSignerMatches: Boolean?, holdUntil: Long?): Boolean =
-    enabled && installedSignerMatches == true && holdUntil == null
+internal fun mayAutoUpdateVerifiedApp(
+    enabled: Boolean,
+    installedSignerMatches: Boolean?,
+    holdUntil: Long?,
+    largeDownloadOnMeteredNetwork: Boolean = false,
+): Boolean = enabled && installedSignerMatches == true && holdUntil == null && !largeDownloadOnMeteredNetwork
+
+/**
+ * Free space a [bytes] download needs: the file Foldcade stages, Android's copy of it while it installs,
+ * and some to spare. Null when the publisher gives no size, as the checks after the download still apply.
+ */
+internal fun verifiedAppSpaceNeeded(bytes: Long): Long? =
+    bytes.takeIf { it > 0 }?.let { it * 2 + VERIFIED_APP_SPARE_BYTES }
 
 internal fun publisherDigest(checksums: String, asset: String, allowBare: Boolean = false): String {
     val line = Regex("""([a-fA-F0-9]{64})[ \t]+\*?${Regex.escape(asset)}""")
@@ -78,7 +93,9 @@ internal enum class VerifiedReleaseSource(val downloadHosts: Set<String>) {
     GitHub(setOf("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")),
     Dolphin(setOf("dl.dolphin-emu.org")),
     Ppsspp(setOf("www.ppsspp.org")),
-    Libretro(setOf("buildbot.libretro.com"));
+    Libretro(setOf("buildbot.libretro.com")),
+    /** One F-Droid build the catalog pins by checksum. Nothing is asked of F-Droid but the APK itself. */
+    FDroidPinned(setOf("f-droid.org"));
 
     val apiHost: String get() = if (this == Dolphin) "dolphin-emu.org" else "api.github.com"
 }
@@ -110,6 +127,10 @@ internal class VerifiedApp(
     val signerSha256 get() = source.signers.single()
     val releaseSource get() = emulator?.releaseSource ?: VerifiedReleaseSource.GitHub
     val sameCodeRelease get() = recomp?.sameCodeRelease == true
+    /** The largest download this app's release may be. */
+    val maxApkBytes get() = emulator?.maxApkBytes ?: MAX_VERIFIED_APP_APK_BYTES
+    /** A catalog entry that opted in to a download over [MAX_VERIFIED_APP_APK_BYTES]. */
+    val largeDownload get() = maxApkBytes > MAX_VERIFIED_APP_APK_BYTES
     val allowPrereleases get() = recomp?.allowPrereleases == true
     val id get() = recomp?.id ?: checkNotNull(emulator).id
 
@@ -131,8 +152,20 @@ internal class VerifiedApp(
         // One bounded request per emulator check, including when the newest tag has no APK.
         VerifiedReleaseSource.GitHub -> "https://api.github.com/repos/${source.repository}/releases?per_page=$EMULATOR_RELEASE_PAGE_SIZE"
         VerifiedReleaseSource.Ppsspp, VerifiedReleaseSource.Libretro -> latestReleaseApi(source)
+        VerifiedReleaseSource.FDroidPinned -> error("A pinned F-Droid build has no release API")
     }
 }
+
+/** One F-Droid build, as F-Droid's signed index lists it, pinned by the catalog so nothing about it is read online. */
+@Serializable
+internal data class FDroidBuild(
+    val versionCode: Long,
+    val versionName: String,
+    val sha256: String,
+    val bytes: Long,
+    /** When F-Droid added it, which its hold counts from. */
+    val added: String,
+)
 
 @Serializable
 internal data class EmulatorCatalogEntry(
@@ -150,13 +183,37 @@ internal data class EmulatorCatalogEntry(
     val signerSha256: String? = null,
     val minSdk: Int = 1,
     val abis: List<String> = emptyList(),
+    /** Opts in to a download larger than [MAX_VERIFIED_APP_APK_BYTES], up to [MAX_LARGE_VERIFIED_APP_APK_BYTES]. */
+    val maxApkMegabytes: Int? = null,
+    val fdroidBuild: FDroidBuild? = null,
+    /** How a linked one can be had: "developer-page" or "play-only". Absent for one whose link is the way. */
+    val availability: String? = null,
+    /** A linked one's own site, opened where no app can open its store listing. */
+    val siteUrl: String? = null,
+    val paid: Boolean = false,
+    /** The id of an installable entry that plays the same games, offered where this one can't be had. */
+    val alternativeId: String? = null,
 ) {
     val releaseSource get() = when (source) {
         "github-release" -> VerifiedReleaseSource.GitHub
         "dolphin-update-json" -> VerifiedReleaseSource.Dolphin
         "ppsspp-site" -> VerifiedReleaseSource.Ppsspp
         "libretro-buildbot" -> VerifiedReleaseSource.Libretro
+        "fdroid-pinned" -> VerifiedReleaseSource.FDroidPinned
         else -> error("Unknown release source for $id")
+    }
+
+    val maxApkBytes: Long get() = maxApkMegabytes?.let { it * 1024L * 1024 } ?: MAX_VERIFIED_APP_APK_BYTES
+
+    /** The pinned F-Droid build as a release: F-Droid's own URL for it, its size, and its checksum. */
+    fun pinnedRelease(): PluginRelease {
+        val build = checkNotNull(fdroidBuild)
+        val asset = "${packageId}_${build.versionCode}.apk"
+        return PluginRelease(
+            tag = build.versionName, url = "https://f-droid.org/repo/$asset", bytes = build.bytes,
+            versionCode = build.versionCode, versionName = build.versionName,
+            published = Instant.parse(build.added), asset = asset, digest = build.sha256,
+        )
     }
 
     fun unavailableReason(): String? = when {
@@ -179,6 +236,8 @@ internal data class EmulatorCatalogEntry(
             "aps3e" -> Regex("""[0-9]+\.[0-9]+\.apk""").matches(name)
             "armsx2" -> verifiedAssetPattern(glob).matches(name) && name.endsWith("-${armsx2Variant(sdk)}.apk")
             "emucorex" -> verifiedAssetPattern(glob).matches(name) && !name.contains("-parallel-", ignoreCase = true)
+            // The phone build only: its XR builds for headsets share the tag.
+            "gamenative" -> Regex("""gamenative-v[0-9]+\.[0-9]+\.[0-9]+(-hotfix)?\.apk""").matches(name)
             else -> verifiedAssetPattern(glob).matches(name)
         }
     }
@@ -207,21 +266,57 @@ internal fun parseEmulatorCatalog(json: String): List<EmulatorCatalogEntry> {
         require(Regex("[a-z0-9-]+").matches(entry.id) && entry.title.isNotBlank())
         when (entry.mode) {
             "install" -> {
-                require(entry.linkOutUrl == null && !entry.installCandidate && entry.otherPackageIds.isEmpty())
-                require(entry.releaseSource == VerifiedReleaseSource.Dolphin || entry.repository != null)
+                // Other packages of an installed entry are only recognised as this emulator, never installed or updated.
+                require(entry.linkOutUrl == null && !entry.installCandidate)
+                require(entry.availability == null && entry.siteUrl == null && !entry.paid && entry.alternativeId == null)
+                require(entry.releaseSource in setOf(VerifiedReleaseSource.Dolphin, VerifiedReleaseSource.FDroidPinned) ||
+                    entry.repository != null)
                 if (entry.id != "aps3e") verifiedAssetPattern(checkNotNull(entry.assetGlob))
+                entry.maxApkMegabytes?.let { megabytes ->
+                    // Only a GitHub release says its size and checksum before the download, so only it may opt in.
+                    require(entry.releaseSource == VerifiedReleaseSource.GitHub)
+                    require(megabytes * 1024L * 1024 in (MAX_VERIFIED_APP_APK_BYTES + 1)..MAX_LARGE_VERIFIED_APP_APK_BYTES)
+                }
+                require((entry.releaseSource == VerifiedReleaseSource.FDroidPinned) == (entry.fdroidBuild != null))
+                entry.fdroidBuild?.let { build ->
+                    require(build.versionCode > 0 && build.versionName.isNotBlank())
+                    require(Regex("[a-f0-9]{64}").matches(build.sha256))
+                    require(build.bytes in 1..MAX_VERIFIED_APP_APK_BYTES)
+                    Instant.parse(build.added)
+                    val release = entry.pinnedRelease()
+                    require(verifiedAssetPattern(checkNotNull(entry.assetGlob)).matches(checkNotNull(release.asset)))
+                }
             }
             "link-out" -> {
                 require(entry.source == null && entry.repository == null && entry.assetGlob == null && entry.signerSha256 == null)
-                val url = URI(checkNotNull(entry.linkOutUrl))
-                require(url.scheme == "https" && url.host != null && url.port == -1 &&
-                    url.rawUserInfo == null && url.rawFragment == null &&
-                    !url.path.endsWith(".apk", ignoreCase = true))
+                require(entry.maxApkMegabytes == null && entry.fdroidBuild == null)
+                requirePageUrl(checkNotNull(entry.linkOutUrl))
+                entry.siteUrl?.let(::requirePageUrl)
+                when (entry.availability) {
+                    null -> require(entry.siteUrl == null && entry.alternativeId == null)
+                    "developer-page" -> require(entry.siteUrl == null && entry.alternativeId == null &&
+                        URI(entry.linkOutUrl).host != "play.google.com")
+                    // Only a store listing can be Play-only, and the site stands in for it where no store is.
+                    "play-only" -> require(URI(entry.linkOutUrl).host == "play.google.com" &&
+                        entry.siteUrl?.let { URI(it).host != "play.google.com" } != false)
+                    else -> throw IllegalArgumentException("Unknown availability for ${entry.id}")
+                }
+                entry.alternativeId?.let { id ->
+                    require(entries.any { it.id == id && it.mode == "install" }) { "Unknown alternative for ${entry.id}" }
+                }
             }
             else -> throw IllegalArgumentException("Unknown emulator mode for ${entry.id}")
         }
     }
     return entries
+}
+
+/** A page Foldcade opens in a store or browser: plain HTTPS, never an APK it would hand the player directly. */
+private fun requirePageUrl(link: String) {
+    val url = URI(link)
+    require(url.scheme == "https" && url.host != null && url.port == -1 &&
+        url.rawUserInfo == null && url.rawFragment == null &&
+        !url.path.endsWith(".apk", ignoreCase = true))
 }
 
 internal fun parseSiteRelease(json: String, source: VerifiedReleaseSource): PluginRelease? {
@@ -256,6 +351,7 @@ internal fun siteRelease(source: VerifiedReleaseSource, tag: String, published: 
             "https://buildbot.libretro.com/stable/${tag.removePrefix("v")}/android/RetroArch_aarch64.apk"
         }
         VerifiedReleaseSource.GitHub -> error("GitHub assets come from release metadata")
+        VerifiedReleaseSource.FDroidPinned -> error("A pinned F-Droid build comes from the catalog")
     }
     // These publishers provide no checksum or release asset size. The stream cap and APK signer still apply.
     return PluginRelease(tag, url, bytes = 0, published = published, asset = url.substringAfterLast('/'))

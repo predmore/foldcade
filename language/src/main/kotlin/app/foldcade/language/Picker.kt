@@ -1038,6 +1038,9 @@ sealed interface Row {
 
     /** A catalog emulator's own switch: take its updates without asking, still after their hold. Off until turned on. */
     data class EmulatorAutoUpdate(val packageName: String) : Row
+
+    /** On a catalog emulator this device can't get, the way to one Foldcade installs that plays the same games. */
+    data class EmulatorAlternative(val packageName: String) : Row
     data object IconTheme : Row
     data object Theme : Row
     data object Background : Row
@@ -2028,6 +2031,8 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
         emulatorAction(app, model.emulatorRelease(row.packageName), dateStyle).let { RowText(it.label, it.value) }
     } ?: RowText(ApkPluginCopy.checkAgain)
     is Row.EmulatorAutoUpdate -> RowText(RecompCopy.autoUpdate, if (model.emulatorRelease(row.packageName).autoUpdate) Copy.on else Copy.off)
+    is Row.EmulatorAlternative -> model.emulatorApp(row.packageName)?.let(model::emulatorAlternative)
+        ?.let { RowText(EmulatorAppCopy.getInstead(it.shortTitle)) } ?: RowText(EmulatorAppCopy.getIt)
     Row.ArtKey -> RowText(Copy.steamGridDb, if (model.artKeySaved) Copy.keySaved else Copy.noKey)
     // Unpaired, the computer's one row pairs it; paired, it is the switch for its games.
     is Row.StreamHost -> model.streamHosts.firstOrNull { it.key == row.key }.let { host ->
@@ -3382,6 +3387,7 @@ private fun applySettings(
             }
             if (row is Row.SettingsTile) return model.copy(settings = current.copy(inner = row.page, row = 0)) to pluginPageCheck(row.page, model)
             if (row is Row.RommConnection) return model.copy(settings = current.copy(inner = SettingsInner.Romm, row = 0)) to null
+            if (row is Row.EmulatorAlternative) return openEmulatorAlternative(row.packageName, model.copy(settings = current))
             // Back from Set up saves returns to this row.
             if (row == Row.Storage) return model.openStorage(settings = current) to null
             if (row == Row.SaveSetup) return model.openSaveSetup(current.screen, settings = current) to null
@@ -3636,6 +3642,8 @@ private fun activateRow(
         is Row.RecompAutoUpdate -> toggleRecompAutoUpdate(row.packageName, model).let { (next, effect) -> next.copy(panel = panel) to effect }
         is Row.EmulatorRelease -> activateEmulatorRelease(row.packageName, model, screen).let { (next, effect) -> next.copy(panel = panel) to effect }
         is Row.EmulatorAutoUpdate -> toggleEmulatorAutoUpdate(row.packageName, model).let { (next, effect) -> next.copy(panel = panel) to effect }
+        // Settings opens its page itself; anywhere else it stays put.
+        is Row.EmulatorAlternative -> model.copy(panel = panel) to null
         is Row.RecompSetup -> model.recomp(row.packageName)?.let {
             model.copy(panel = panel, dialog = playerNotice("Game setup", recompSetupNotes(it).joinToString("\n\n"), screen)) to null
         } ?: (model.copy(panel = panel) to null)

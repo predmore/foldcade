@@ -1,5 +1,15 @@
 package app.foldcade.language
 
+/** How a linked emulator can be had outside Foldcade, which shapes what its row says. */
+enum class EmulatorAvailability {
+    /** Its link is the way to get it, a store listing or a project page. */
+    Listed,
+    /** Its developer publishes the APK on their own page and asks other apps to link there, not download it. */
+    DeveloperPage,
+    /** Its developer publishes the Android app only on Google Play. */
+    PlayOnly,
+}
+
 /**
  * One emulator from Foldcade's emulator catalog: what Settings › Emulators lists under Get
  * emulators. Foldcade installs and updates it from its releases, as it does a recomp port, unless
@@ -27,10 +37,24 @@ data class EmulatorAppSetting(
     val installedVersion: String? = null,
     val unavailableReason: String? = null,
     val storeListingAvailable: Boolean = false,
+    val availability: EmulatorAvailability = EmulatorAvailability.Listed,
+    /** The developer's own site, opened instead of a store listing no app here can open. */
+    val siteUrl: String? = null,
+    /** Sold, not free, on its store. */
+    val paid: Boolean = false,
+    /** A catalog emulator Foldcade installs that plays the same games, offered where this one can't be had. */
+    val alternativePackage: String? = null,
+    /** Foldcade installs F-Droid's build of it, which F-Droid signs, not its developer. */
+    val fdroidBuild: Boolean = false,
+    /** Its download is larger than most, so its size is shown before it starts. */
+    val largeDownload: Boolean = false,
 ) {
     val linked: Boolean get() = linkOutUrl != null
     val storeListingUnavailable: Boolean
         get() = !storeListingAvailable && linkOutUrl?.let(::marketLink) != null
+
+    /** Where A on its row goes: the store listing, or with no store here, the developer's site. Null when neither. */
+    val linkTarget: String? get() = if (storeListingUnavailable) siteUrl else linkOutUrl
 }
 
 /** The catalog emulator behind [packageName], or null for anything else. */
@@ -66,8 +90,38 @@ object EmulatorAppCopy {
     const val getItFrom = "Get it from"
     const val googlePlay = "Google Play"
     const val appStore = "App store"
-    const val storeNeeded = "Store needed"
     const val projectPage = "Project page"
+    /** A linked emulator's state when its only Android release is on Google Play and this device has no store. */
+    const val playStoreOnly = "Play Store only"
+    const val googlePlayOnly = "Google Play only"
+    const val visitSite = "Visit site"
+    const val developerPage = "Developer’s page"
+    const val developerSite = "Developer site"
+    const val price = "Price"
+    const val paid = "Paid"
+    const val signedBy = "Signed by"
+    const val fdroid = "F-Droid"
+    const val instead = "Instead"
+
+    /** A Play-only emulator on a device with no store: why it can't be had here, then what A does. */
+    fun playOnlyCaption(paid: Boolean, site: Boolean): String = listOfNotNull(
+        if (paid) "A paid app sold only on Google Play, which this device doesn’t have."
+        else "Its developer releases it only on Google Play, which this device doesn’t have.",
+        "Opens the developer’s site in your browser.".takeIf { site },
+    ).joinToString(" ")
+
+    /** A developer who asks apps to link to their download page, not to download the APK for the player. */
+    fun developerPageCaption(installed: Boolean): String =
+        if (installed) "Opens the developer’s download page for updates."
+        else "Its developer asks apps to link to their download page, not download it. Opens that page in your browser."
+
+    /** The row that leads to an emulator Foldcade installs, from one it can't. */
+    fun getInstead(title: String) = "Get $title instead"
+    fun insteadCaption(title: String) = "$title plays the same games. Foldcade installs and updates it."
+
+    /** Before a large download starts: its size, so a player on a slow or capped connection can wait. */
+    fun largeDownload(size: String) = "Large download: $size."
+    const val fdroidCaption = "This is F-Droid’s build, signed by F-Droid rather than the developer."
 
     /** "3/12 installed", beside the heading, as each recomp system's is. */
     fun installedCount(installed: Int, total: Int) = "$installed/$total installed"
@@ -122,8 +176,12 @@ fun marketLink(url: String): String? {
 /** The release row: what A does, and the state on its right. */
 fun emulatorAction(app: EmulatorAppSetting, catalog: PluginCatalogSetting, style: DateStyle = DateStyle()): PluginAction {
     app.linkOutUrl?.let { url ->
-        return PluginAction(EmulatorAppCopy.getIt,
-            if (marketLink(url) != null) EmulatorAppCopy.appStore else EmulatorAppCopy.projectPage)
+        return when {
+            app.storeListingUnavailable -> PluginAction(EmulatorAppCopy.visitSite, EmulatorAppCopy.playStoreOnly)
+            app.availability == EmulatorAvailability.DeveloperPage -> PluginAction(EmulatorAppCopy.getIt, EmulatorAppCopy.developerPage)
+            else -> PluginAction(EmulatorAppCopy.getIt,
+                if (marketLink(url) != null) EmulatorAppCopy.appStore else EmulatorAppCopy.projectPage)
+        }
     }
     val check = if (catalog.recompInstalled) ApkPluginCopy.check else ApkPluginCopy.checkAgain
     return when {
@@ -153,15 +211,38 @@ fun emulatorActionCaption(
     style: DateStyle = DateStyle(),
     now: Long = System.currentTimeMillis(),
 ): String? {
-    app.linkOutUrl?.let { return EmulatorAppCopy.linkedCaption(marketLink(it) != null, app.installed) }
+    app.linkOutUrl?.let {
+        return when {
+            app.storeListingUnavailable -> EmulatorAppCopy.playOnlyCaption(app.paid, app.siteUrl != null)
+            app.availability == EmulatorAvailability.DeveloperPage -> EmulatorAppCopy.developerPageCaption(app.installed)
+            else -> EmulatorAppCopy.linkedCaption(marketLink(it) != null, app.installed)
+        }
+    }
     return when {
         catalog.differentKey -> EmulatorAppCopy.otherSourceCaption
         catalog.status == PluginCatalogStatus.Unavailable -> "Couldn’t reach its releases. Try again later."
         catalog.showReleaseHold -> releaseHoldCaption(catalog, style, now, app.shortTitle)
         catalog.downloadBlocked && !catalog.busy ->
             joinCaptions(RecompCopy.downloadBlockedCaption(app.shortTitle), newerReleaseNote(catalog, style, now))
-        else -> joinCaptions(ApkPluginCopy.actionCaption(catalog), newerReleaseNote(catalog, style, now))
+        else -> listOfNotNull(
+            ApkPluginCopy.actionCaption(catalog),
+            // What it is and how big, only while A would take it: once installed, the facts say so.
+            EmulatorAppCopy.fdroidCaption.takeIf { app.fdroidBuild && offersRelease(catalog) && !catalog.recompInstalled },
+            catalog.downloadBytes?.takeIf { app.largeDownload && it > 0 && offersRelease(catalog) }
+                ?.let { EmulatorAppCopy.largeDownload(formatDownloadSize(it)) },
+            newerReleaseNote(catalog, style, now),
+        ).joinToString(" ").ifEmpty { null }
     }
+}
+
+/** A would download its release now: an install, or an update to a newer one. */
+private fun offersRelease(catalog: PluginCatalogSetting): Boolean = catalog.recompCanInstall &&
+    (catalog.status == PluginCatalogStatus.UpdateAvailable || catalog.status == PluginCatalogStatus.Ready && !catalog.recompInstalled)
+
+/** The emulator Foldcade installs in place of [app], when [app] can't be had here and isn't on this device. */
+fun PickerModel.emulatorAlternative(app: EmulatorAppSetting): EmulatorAppSetting? {
+    if (!app.storeListingUnavailable || app.installed) return null
+    return app.alternativePackage?.let(::emulatorApp)?.takeIf { !it.linked && it.unavailableReason == null }
 }
 
 /** The catalog's cards on Settings › Emulators, A to Z, so an install never moves one. */
@@ -176,10 +257,12 @@ fun emulatorAppRows(model: PickerModel): List<Row> = model.emulatorApps
  */
 fun emulatorAppPageRows(packageName: String, model: PickerModel): List<Row> {
     val app = model.emulatorApp(packageName) ?: return emptyList()
-    if (app.unavailableReason != null || app.storeListingUnavailable) return emptyList()
+    if (app.unavailableReason != null) return emptyList()
     val catalog = model.emulatorRelease(packageName)
     return buildList {
-        add(Row.EmulatorRelease(packageName))
+        // A linked one with nowhere to send the player has no release row, only its facts and any way to another.
+        if (!app.linked || app.linkTarget != null) add(Row.EmulatorRelease(packageName))
+        if (model.emulatorAlternative(app) != null) add(Row.EmulatorAlternative(packageName))
         if (!app.linked && catalog.recompInstalled && !catalog.differentKey) add(Row.EmulatorAutoUpdate(packageName))
     }
 }
@@ -194,7 +277,7 @@ fun emulatorAppListing(packageName: String, model: PickerModel, style: DateStyle
         val line = if (app.installed) app.installedVersion ?: EmulatorAppCopy.installed else waiting
         val status = when {
             app.installed -> null
-            app.storeListingUnavailable -> EmulatorAppCopy.storeNeeded
+            app.storeListingUnavailable -> EmulatorAppCopy.playStoreOnly
             else -> EmulatorAppCopy.getIt
         }
         return PluginListing(name, line, status)
@@ -231,15 +314,14 @@ fun emulatorAppFacts(packageName: String, model: PickerModel): List<PageFact> {
     app.linkOutUrl?.let { url ->
         return listOfNotNull(
             app.installedVersion?.takeIf { app.installed }?.let { PageFact(ApkPluginCopy.version, it) },
-            if (app.storeListingUnavailable) {
-                PageFact(
-                    "No compatible store",
-                    "Look up this package in another store.",
-                    wrap = true,
-                )
-            } else {
-                PageFact(EmulatorAppCopy.getItFrom, if (marketLink(url) != null) EmulatorAppCopy.appStore else emulatorStoreName(url))
+            when {
+                app.storeListingUnavailable -> PageFact(EmulatorAppCopy.getItFrom, EmulatorAppCopy.googlePlayOnly)
+                app.availability == EmulatorAvailability.DeveloperPage -> PageFact(EmulatorAppCopy.getItFrom, emulatorStoreName(url))
+                else -> PageFact(EmulatorAppCopy.getItFrom, if (marketLink(url) != null) EmulatorAppCopy.appStore else emulatorStoreName(url))
             },
+            PageFact(EmulatorAppCopy.price, EmulatorAppCopy.paid).takeIf { app.paid },
+            app.siteUrl?.takeIf { app.storeListingUnavailable }?.let { PageFact(EmulatorAppCopy.developerSite, emulatorStoreName(it)) },
+            model.emulatorAlternative(app)?.let { PageFact(EmulatorAppCopy.instead, it.shortTitle) },
             PageFact(ApkPluginCopy.packageName, packageName, wrap = app.storeListingUnavailable),
         )
     }
@@ -250,6 +332,7 @@ fun emulatorAppFacts(packageName: String, model: PickerModel): List<PageFact> {
         app.repository.takeIf(String::isNotBlank)?.let { PageFact(EmulatorAppCopy.publisher, "$it releases", wrap = true) }
             ?: app.downloadHost?.let { PageFact(EmulatorAppCopy.publisher, it) }
             ?: PageFact(ApkPluginCopy.packageName, packageName),
+        PageFact(EmulatorAppCopy.signedBy, EmulatorAppCopy.fdroid).takeIf { app.fdroidBuild },
         when {
             !catalog.recompInstalled -> null
             catalog.installedSignerMatches == true -> PageFact(ApkPluginCopy.signer, ApkPluginCopy.verified, verified = true)
@@ -304,8 +387,8 @@ fun emulatorReplaceEffect(dialog: DialogState, choice: DialogButton, model: Pick
 /** A on an emulator's release row. */
 fun activateEmulatorRelease(packageName: String, model: PickerModel, screen: HostScreen): Pair<PickerModel, Effect?> {
     val app = model.emulatorApp(packageName) ?: return model to null
-    if (app.unavailableReason != null || app.storeListingUnavailable) return model to null
-    if (app.linked) return model to Effect.OpenEmulatorLink(packageName)
+    if (app.unavailableReason != null) return model to null
+    if (app.linked) return model to app.linkTarget?.let { Effect.OpenEmulatorLink(packageName) }
     val catalog = model.emulatorRelease(packageName)
     return when {
         catalog.differentKey -> model.copy(dialog = emulatorReplaceDialog(app, screen)) to null
@@ -323,4 +406,14 @@ fun toggleEmulatorAutoUpdate(packageName: String, model: PickerModel): Pair<Pick
     val on = !catalog.autoUpdate
     return model.copy(pluginCatalogs = model.pluginCatalogs + (packageName to catalog.copy(autoUpdate = on))) to
         Effect.SetEmulatorAutoUpdate(packageName, on)
+}
+
+/** A on the row that leads to [packageName]'s alternative: its page, which checks for its release on opening. */
+fun openEmulatorAlternative(packageName: String, model: PickerModel): Pair<PickerModel, Effect?> {
+    val app = model.emulatorApp(packageName) ?: return model to null
+    val other = model.emulatorAlternative(app) ?: return model to null
+    val settings = model.settings ?: return model to null
+    val page = SettingsInner.EmulatorApp(other.packageName)
+    val next = model.copy(settings = settings.copy(inner = page, row = 0))
+    return next to emulatorAppPageCheck(other.packageName, next)
 }

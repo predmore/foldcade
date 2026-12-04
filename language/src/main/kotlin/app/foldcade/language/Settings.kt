@@ -482,6 +482,8 @@ fun settingsRowCaption(row: Row, model: PickerModel, dateStyle: DateStyle = Date
     is Row.RecompAutoUpdate -> RecompCopy.autoUpdateCaption(model.recompRelease(row.packageName).autoUpdate)
     is Row.EmulatorRelease -> model.emulatorApp(row.packageName)?.let { emulatorActionCaption(it, model.emulatorRelease(row.packageName), dateStyle) }
     is Row.EmulatorAutoUpdate -> RecompCopy.autoUpdateCaption(model.emulatorRelease(row.packageName).autoUpdate)
+    is Row.EmulatorAlternative -> model.emulatorApp(row.packageName)?.let(model::emulatorAlternative)
+        ?.let { EmulatorAppCopy.insteadCaption(it.shortTitle) }
     else -> null
 }
 
@@ -793,6 +795,8 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
             strong = !app.linked && catalog.busy, opens = app.linked) }
     } ?: RowControl.None
     is Row.EmulatorAutoUpdate -> RowControl.Toggle(model.emulatorRelease(row.packageName).autoUpdate)
+    // It opens another page in Settings, as a tile does.
+    is Row.EmulatorAlternative -> RowControl.None
     // Never syncing is no fault to fix here, so it reads plainly; A says where the saves are.
     is Row.RecompSetup -> RowControl.Value("", opens = true)
     is Row.RecompSaves -> RowControl.Value(RecompCopy.savesNotSynced, opens = true)

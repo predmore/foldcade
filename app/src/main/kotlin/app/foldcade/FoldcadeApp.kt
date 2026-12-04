@@ -936,6 +936,16 @@ class FoldcadeApp : Application() {
                 },
                 installed = installed != null, installedVersion = installed?.versionName,
                 unavailableReason = entry.unavailableReason().takeIf { entry.mode == "install" },
+                availability = when (entry.availability) {
+                    "developer-page" -> app.foldcade.language.EmulatorAvailability.DeveloperPage
+                    "play-only" -> app.foldcade.language.EmulatorAvailability.PlayOnly
+                    else -> app.foldcade.language.EmulatorAvailability.Listed
+                },
+                siteUrl = entry.siteUrl,
+                paid = entry.paid,
+                alternativePackage = entry.alternativeId?.let { id -> VerifiedAppCatalog.emulators.firstOrNull { it.id == id }?.packageId },
+                fdroidBuild = entry.fdroidBuild != null,
+                largeDownload = entry.maxApkBytes > MAX_VERIFIED_APP_APK_BYTES,
             )
         })
     }

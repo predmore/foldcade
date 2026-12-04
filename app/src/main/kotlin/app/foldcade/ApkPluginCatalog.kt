@@ -17,6 +17,7 @@ import app.foldcade.language.ApkPluginCopy
 import app.foldcade.language.HostScreen
 import app.foldcade.language.PluginCatalogSetting
 import app.foldcade.language.PluginCatalogStatus
+import app.foldcade.language.formatDownloadSize
 import app.foldcade.language.held
 import app.foldcade.language.showReleaseHold
 import app.foldcade.language.PluginSource
@@ -157,7 +158,7 @@ internal fun parseCatalogRelease(
     val asset = matches.single()
     val assetName = asset.getString("name")
     val bytes = asset.getLong("size")
-    require(bytes in 1..(if (verifiedApp == null) MAX_PLUGIN_APK_BYTES else MAX_VERIFIED_APP_APK_BYTES)) { "Invalid asset size" }
+    require(bytes in 1..(verifiedApp?.maxApkBytes ?: MAX_PLUGIN_APK_BYTES)) { "Invalid asset size" }
     val url = releaseAssetUrl(asset, source, tag, verifiedApp != null)
     val digest = asset.optString("digest").takeIf { verifiedApp != null && it.startsWith("sha256:") }
         ?.removePrefix("sha256:")?.also { require(Regex("[a-f0-9]{64}").matches(it)) { "Invalid release digest" } }
@@ -401,7 +402,7 @@ internal class ApkPluginCatalog(
     private val automaticAllowed: () -> Boolean = { false },
     private val publish: (PluginCatalogSetting) -> Unit,
 ) {
-    val usesGitHubReleaseChecks = verifiedApp?.releaseSource != VerifiedReleaseSource.Dolphin
+    val usesGitHubReleaseChecks = verifiedApp?.releaseSource !in setOf(VerifiedReleaseSource.Dolphin, VerifiedReleaseSource.FDroidPinned)
 
     /** A cached first page is enough to let the scheduler continue an incomplete search. */
     @Volatile var hasReadRecompReleaseList = false
@@ -540,6 +541,7 @@ internal class ApkPluginCatalog(
 
     private fun parseSavedRelease(root: JSONObject, channel: ReleaseChannel): PluginRelease? {
         val policy = verifiedApp
+        if (policy?.releaseSource == VerifiedReleaseSource.FDroidPinned) return checkNotNull(policy.emulator).pinnedRelease()
         if (policy != null && policy.releaseSource != VerifiedReleaseSource.GitHub) {
             return siteRelease(policy.releaseSource, root.getString("tag_name"), Instant.parse(root.getString("published_at")))
         }
@@ -863,6 +865,7 @@ internal class ApkPluginCatalog(
             newerVersion = newerHeld?.let { it.name ?: it.tag },
             newerReadyMillis = newerHeld?.holdUntil(),
             onlyNewestRelease = verifiedApp != null && verifiedApp.releaseSource != VerifiedReleaseSource.GitHub,
+            downloadBytes = latest?.bytes?.takeIf { verifiedApp != null && it > 0 },
             olderReleasesSkipped = System.currentTimeMillis().let { now ->
                 skippedPublished.any { it != null && verifiedHoldUntil(it, now) == null }
             },
@@ -1036,11 +1039,18 @@ internal class ApkPluginCatalog(
                     staged.parentFile?.mkdirs()
                     if (stagedCode == null || !staged.isFile || !mayReuseStagedRelease(stagedRelease, latest)) {
                         clearStaged()
+                        if (verifiedApp != null) {
+                            val needed = verifiedAppSpaceNeeded(latest.bytes)
+                            if (needed != null && (staged.parentFile?.usableSpace ?: 0L) < needed) {
+                                failureMessage = ApkPluginCopy.notEnoughSpace(formatDownloadSize(needed))
+                                error("Not enough free space")
+                            }
+                        }
                         show(PluginCatalogStatus.Downloading)
                         // Each whole percent fills the row a little more; the release's own size stands in for a missing length.
                         var shown = -1
                         downloadClient().use { http ->
-                            http.download(latest.url, staged, if (verifiedApp == null) MAX_PLUGIN_APK_BYTES else MAX_VERIFIED_APP_APK_BYTES) { read, total ->
+                            http.download(latest.url, staged, verifiedApp?.maxApkBytes ?: MAX_PLUGIN_APK_BYTES) { read, total ->
                                 val size = total ?: latest.bytes
                                 val percent = if (size > 0) (read * 100 / size).toInt().coerceIn(0, 100) else return@download
                                 if (percent != shown) {
@@ -1055,7 +1065,7 @@ internal class ApkPluginCatalog(
                             }
                         }
                     }
-                    if (staged.length() !in 1..(if (verifiedApp == null) MAX_PLUGIN_APK_BYTES else MAX_VERIFIED_APP_APK_BYTES) ||
+                    if (staged.length() !in 1..(verifiedApp?.maxApkBytes ?: MAX_PLUGIN_APK_BYTES) ||
                         (latest.bytes > 0 && staged.length() != latest.bytes)) { clearStaged(); error("Incomplete release asset") }
                     failureMessage = ApkPluginCopy.verificationFailed
                     var computedSha256: String? = null
@@ -1236,8 +1246,12 @@ internal class ApkPluginCatalog(
         searchOlderReleases: Boolean = false,
         canSend: () -> Boolean = { true },
     ): PluginRelease? {
-        if (cacheOnly && !usesGitHubReleaseChecks) throw GitHubReleaseNotCached()
         val policy = verifiedApp
+        // The catalog is the whole answer for a pinned build, so it needs no request and no cache.
+        if (policy?.releaseSource == VerifiedReleaseSource.FDroidPinned) {
+            return choose(listOf(checkNotNull(policy.emulator).pinnedRelease()), emptyList())
+        }
+        if (cacheOnly && !usesGitHubReleaseChecks) throw GitHubReleaseNotCached()
         if (policy?.emulator != null) {
             val response = if (policy.releaseSource == VerifiedReleaseSource.Dolphin) {
                 if (!canSend()) throw GitHubReleaseNotCached()
@@ -1342,7 +1356,8 @@ internal class ApkPluginCatalog(
         if (installedCode()?.let { code -> latest.versionCode?.let { installedIsCurrent(code, it, latest.name) } } == true) return false
         val signerMatches = installedSignerMatches()
         val hold = latest.holdUntil()
-        return if (automatic) mayAutoUpdateVerifiedApp(autoUpdateEnabled(), signerMatches, hold)
+        return if (automatic) mayAutoUpdateVerifiedApp(autoUpdateEnabled(), signerMatches, hold,
+            largeDownloadOnMeteredNetwork = verifiedApp?.largeDownload == true && onMeteredNetwork())
         else signerMatches != false && (!requiresInstalledApp || signerMatches == true) && hold == null
     }
 
@@ -1469,6 +1484,10 @@ internal class ApkPluginCatalog(
             throw failure
         }
     }
+
+    /** A large download waits for Wi-Fi or another unmetered network before it starts by itself. */
+    private fun onMeteredNetwork(): Boolean =
+        context.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered != false
 
     private fun downloadClient(): PublicHttps = verifiedApp?.emulator?.releaseSource?.let {
         PublicHttps(it.downloadHosts, followRedirects = it == VerifiedReleaseSource.GitHub)
