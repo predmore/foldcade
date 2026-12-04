@@ -303,12 +303,39 @@ class VerifiedAppCatalogTest {
         assertTrue(mayAutoUpdateVerifiedApp(true, true, null))
         assertFalse(mayAutoUpdateVerifiedApp(true, true, null, largeDownloadOnMeteredNetwork = true))
         assertFalse(mayAutoUpdateVerifiedApp(true, true, 1L))
-        // A background check doesn't download it again only to learn the version that is already here.
-        assertTrue(mayStageLargeDownload("1.4.2", "1.4.1", metered = false))
-        assertFalse(mayStageLargeDownload("1.4.1", "1.4.1", metered = false))
-        assertFalse(mayStageLargeDownload("v1.4.1", "1.4.1", metered = false))
-        assertFalse(mayStageLargeDownload("1.4.2", "1.4.1", metered = true))
-        assertTrue(mayStageLargeDownload("1.4.2", null, metered = false))
+    }
+
+    @Test fun aLargeReleaseThatIsTheInstalledBuildSettlesAsCurrentWithoutADownload() {
+        val entry = entries.getValue("gamenative")
+        val source = entry.updateSource()
+        val app = VerifiedApp(source, emulator = entry)
+        val latest = checkNotNull(parseCatalogRelease(gameNativeRelease("gamenative-v1.4.1.apk"), source,
+            ReleaseChannel.Stable, app, sdk = 36))
+        // GitHub says no version code, so on its own the row could only check, or download 549 MB to learn it.
+        assertNull(latest.versionCode)
+        assertEquals(PluginCatalogStatus.Ready, releaseStatus(latest, 28))
+        val installedAt = Instant.parse("2026-11-29T21:32:17Z").toEpochMilli()
+        fun asInstalled(release: PluginRelease = latest, name: String? = "1.4.1", at: Long = installedAt, signer: Boolean = true) =
+            largeReleaseAsInstalled(release, 28, name, at, signer)
+
+        val current = checkNotNull(asInstalled())
+        assertEquals(28L, current.versionCode)
+        assertEquals("1.4.1", current.name)
+        assertEquals(PluginCatalogStatus.Current, releaseStatus(current, 28))
+        // A newer release is a different tag, so it is still offered, and downloaded to read its version.
+        val newer = latest.copy(tag = "v1.4.2", published = Instant.parse("2026-12-05T00:00:00Z"), assetUpdated = null)
+        assertNull(asInstalled(newer))
+        assertEquals(PluginCatalogStatus.Ready, releaseStatus(newer, 28))
+        // A rebuild uploaded under the same tag after this install isn't assumed to be it.
+        assertNull(asInstalled(latest.copy(assetUpdated = Instant.parse("2026-11-30T00:00:00Z"))))
+        // Nor is a copy from another source, a copy with no name, or one whose name merely resembles the title.
+        assertNull(asInstalled(signer = false))
+        assertNull(asInstalled(name = null))
+        assertNull(asInstalled(name = "GameNative 1.4.1"))
+        // A release whose version is already known is left as it is.
+        assertNull(asInstalled(latest.copy(versionCode = 29)))
+        // The tag decides, not a display name the release may carry.
+        assertNotNull(asInstalled(latest.copy(versionName = "GameNative Spring Update")))
     }
 
     @Test fun onlyAGitHubInstallEntryMayOptInToALargeDownloadWithinTheCap() {

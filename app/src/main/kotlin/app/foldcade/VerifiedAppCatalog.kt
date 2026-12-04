@@ -73,11 +73,25 @@ internal fun mayAutoUpdateVerifiedApp(
 ): Boolean = enabled && installedSignerMatches == true && holdUntil == null && !largeDownloadOnMeteredNetwork
 
 /**
- * Whether a background check may download a large release only to read its version. Not on a metered
- * network, and not when the copy here already has the release's name, as such a download would only confirm it.
+ * A large release whose metadata has no version code, read as the copy here when it plainly is that build:
+ * its tag is the installed version name, the installed copy carries the pinned signer, and the asset hasn't
+ * been replaced since that copy was installed. It then carries the installed version code, so its status is
+ * Current and no check downloads hundreds of megabytes only to confirm it. A rebuild uploaded under the same
+ * tag after the install doesn't match, so it is still downloaded and read as before.
  */
-internal fun mayStageLargeDownload(releaseName: String?, installedName: String?, metered: Boolean): Boolean =
-    !metered && (releaseName == null || installedName == null || releaseName.removePrefix("v") != installedName.removePrefix("v"))
+internal fun largeReleaseAsInstalled(
+    latest: PluginRelease,
+    installedCode: Long,
+    installedName: String?,
+    installedAtMillis: Long,
+    signerMatches: Boolean,
+): PluginRelease? {
+    if (latest.versionCode != null || !signerMatches || installedName.isNullOrBlank()) return null
+    if (latest.tag.removePrefix("v") != installedName.removePrefix("v")) return null
+    val uploaded = latest.assetUpdated ?: latest.published ?: return null
+    if (uploaded.toEpochMilli() > installedAtMillis) return null
+    return latest.copy(versionCode = installedCode, versionName = installedName)
+}
 
 /**
  * Free space a [bytes] download needs: the file Foldcade stages, Android's copy of it while it installs,

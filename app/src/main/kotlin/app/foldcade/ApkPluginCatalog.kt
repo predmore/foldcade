@@ -636,7 +636,16 @@ internal class ApkPluginCatalog(
     /** A release this app already downloaded and verified keeps the version that download read. */
     private fun withVerifiedVersion(latest: PluginRelease): PluginRelease =
         listOfNotNull(verifiedRelease, stagedRelease).firstOrNull { verifiedApp != null && mayReuseStagedRelease(it, latest) }
-            ?.let { latest.copy(versionCode = it.versionCode, versionName = it.versionName) } ?: latest
+            ?.let { latest.copy(versionCode = it.versionCode, versionName = it.versionName) }
+            ?: installedLargeRelease(latest) ?: latest
+
+    /** See [largeReleaseAsInstalled]. Only for an entry that opted in to a large download. */
+    private fun installedLargeRelease(latest: PluginRelease): PluginRelease? {
+        if (verifiedApp?.largeDownload != true) return null
+        val info = installedInfo() ?: return null
+        return largeReleaseAsInstalled(latest, info.longVersionCode, info.versionName, info.lastUpdateTime,
+            signersMatch(source, info.signerDigests()))
+    }
 
     private fun saveStaged() {
         val latest = stagedRelease ?: return
@@ -703,8 +712,8 @@ internal class ApkPluginCatalog(
             withContext(Dispatchers.Main.immediate) {
                 val latest = release ?: return@withContext
                 val staged = verifiedApp != null && mayReuseStagedRelease(stagedRelease, latest)
-                val skipLargeStage = verifiedApp?.largeDownload == true &&
-                    !mayStageLargeDownload(latest.name, installedInfo()?.versionName, onMeteredNetwork())
+                // A large download only to read a version waits for Wi-Fi. One already known to match is Current, not here.
+                val skipLargeStage = verifiedApp?.largeDownload == true && onMeteredNetwork()
                 if (!staged && !skipLargeStage && state.status in setOf(PluginCatalogStatus.Ready, PluginCatalogStatus.UpdateAvailable) &&
                     state.holdUntilMillis == null && state.installedSignerMatches != false && state.releaseSignerMatches != false) {
                     install(automatic = true, stageOnly = true, searchOlderReleases = searchOlderReleases)
