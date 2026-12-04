@@ -46,6 +46,7 @@ internal const val MAX_PLUGIN_APK_BYTES = 128L * 1024 * 1024
 private const val MAX_REFUSED_RELEASES = 32
 /** A hold's end is read a moment late, so the clock has certainly passed it. */
 private const val HOLD_END_SLACK_MS = 1_000L
+private const val HOLD_END_RETRY_MS = 30_000L
 private const val DOLPHIN_CHECK_FRESH_MS = 30 * 60 * 1000L
 
 internal const val RELEASE_LIST_MAX_BYTES = 4 * 1024 * 1024
@@ -173,8 +174,12 @@ internal fun parseCatalogRelease(
         require(it.getLong("size") in 1..MAX_CHECKSUM_BYTES) { "Invalid checksum file size" }
         releaseAssetUrl(it, source, tag, exactTag = true)
     }
+    // The catalog's own tag is pinned to its exact asset and digest. A renamed asset there is refused.
+    require(recomp == null || tag != recomp.releaseTag || assetName == recomp.releaseAsset) { "Pinned release asset changed" }
     val snapshot = recomp?.takeIf { tag == it.releaseTag && assetName == it.releaseAsset }
     require(snapshot == null || digest == null || digest == snapshot.releaseSha256) { "Pinned release digest changed" }
+    // A verified app's download is always checked against a published or pinned checksum, never its signer alone.
+    require(verifiedApp == null || snapshot != null || digest != null || checksumUrl != null) { "Missing release checksum" }
     val body = if (verifiedApp?.emulator != null || root.isNull("body")) "" else root.optString("body")
     val name = body.lineSequence().firstOrNull { it.startsWith("versionName:") }?.substringAfter(':')?.trim()?.ifBlank { null }
     return PluginRelease(
@@ -245,7 +250,8 @@ internal fun parseVerifiedAppCandidates(
     val candidates = if (app.emulator == null) page else page.take(EMULATOR_RELEASE_PAGE_SIZE)
     val releases = candidates
         .filter { !it.optBoolean("draft") && app.acceptsRelease(it.optString("tag_name"), it.optBoolean("prerelease")) }
-        .sortedByDescending { Instant.parse(it.getString("published_at")) }
+        // Newest first, so the failure reported is the newest one's. A bad timestamp sorts last and fails below.
+        .sortedByDescending { runCatching { Instant.parse(it.getString("published_at")) }.getOrNull() ?: Instant.MIN }
     var firstFailure: EmulatorReleaseValidationException? = null
     val skipped = mutableListOf<Instant?>()
     val parsed = releases.mapNotNull { release ->
@@ -255,7 +261,7 @@ internal fun parseVerifiedAppCandidates(
             val detail = when (failure) {
                 is IllegalArgumentException -> failure.message ?: ApkPluginCopy.verificationFailed
                 is URISyntaxException -> "Unexpected release URL"
-                is JSONException -> ApkPluginCopy.verificationFailed
+                is JSONException, is java.time.format.DateTimeParseException -> ApkPluginCopy.verificationFailed
                 else -> throw failure
             }
             if (firstFailure == null) firstFailure = EmulatorReleaseValidationException(detail, failure)
@@ -579,6 +585,11 @@ internal class ApkPluginCatalog(
         writeReleaseInfo(verifiedInfo, saved)
     }
 
+    private suspend fun refuseAndRemember(tried: MutableList<PluginRelease>, latest: PluginRelease, reason: VerifiedAppRefusal) {
+        tried += latest
+        refuse(latest, reason)
+    }
+
     private suspend fun refuse(latest: PluginRelease, reason: VerifiedAppRefusal) {
         if (verifiedApp != null) {
             refusedRelease = latest to reason
@@ -607,8 +618,10 @@ internal class ApkPluginCatalog(
     }
 
     /** The newest candidate past its hold and not refused, at this moment. See [chooseVerifiedRelease]. */
-    private fun rechoose(): PluginRelease? {
-        val choice = chooseVerifiedRelease(candidates, System.currentTimeMillis()) { refusalFor(it) != null }
+    private fun rechoose(alsoRefused: List<PluginRelease> = emptyList()): PluginRelease? {
+        val choice = chooseVerifiedRelease(candidates, System.currentTimeMillis()) { candidate ->
+            refusalFor(candidate) != null || alsoRefused.any { mayReuseStagedRelease(it, candidate) }
+        }
         newerHeld = choice.newerHeld
         return choice.release
     }
@@ -859,17 +872,24 @@ internal class ApkPluginCatalog(
             state = next
             publish(state)
         }
-        scheduleHoldEnd(listOfNotNull(next.holdUntilMillis, next.newerReadyMillis).minOrNull())
+        // The earliest hold among every release that could be offered, not just the ones the row names:
+        // with 0.5.5 offered and 0.5.7 noted, 0.5.6 clearing first still moves the offer up.
+        scheduleHoldEnd((candidates.filter { refusalFor(it) == null }.mapNotNull { it.holdUntil() } +
+            listOfNotNull(next.holdUntilMillis, next.newerReadyMillis)).minOrNull())
     }
 
     /** When the next hold ends, choose again, so the row changes then rather than on the next visit. */
     private fun scheduleHoldEnd(at: Long?) {
         if (at == holdTimerAt && holdTimer?.isActive == true) return
+        // A hold has already ended and its refresh is waiting for work to settle: keep it.
+        if (holdTimer?.isActive == true && holdTimerAt?.let { it <= System.currentTimeMillis() } == true) return
         holdTimer?.cancel()
         holdTimerAt = at
         holdTimer = at?.let {
             scope.launch(Dispatchers.Main.immediate) {
                 delay((it - System.currentTimeMillis()).coerceAtLeast(0) + HOLD_END_SLACK_MS)
+                // A download or install under way keeps its release; choose again once it settles.
+                while (state.busy || work?.isActive == true) delay(HOLD_END_RETRY_MS)
                 holdTimerAt = null
                 refreshPolicy()
             }
@@ -928,6 +948,10 @@ internal class ApkPluginCatalog(
                     show(previous.status, previous.progress, previous.detail)
                 } else {
                     release = null
+                    // An authoritative answer: nothing from an earlier check may come back on a hold's end.
+                    candidates = emptyList()
+                    skippedPublished = emptyList()
+                    newerHeld = null
                     checkedAt = null
                     if (!usesGitHubReleaseChecks) dolphinCheckedAt = now
                     if (failure is EmulatorReleaseValidationException) show(PluginCatalogStatus.Failed, detail = ApkPluginCopy.noVerifiedRelease)
@@ -990,6 +1014,8 @@ internal class ApkPluginCatalog(
                 show(PluginCatalogStatus.Checking)
                 val cached = if (useStaged && verifiedApp == null) stagedRelease else release
                 var candidate = cached ?: fetchRelease()
+                // Releases refused during this attempt, so it can't come back to one.
+                val tried = mutableListOf<PluginRelease>()
                 if (candidate == null) { show(PluginCatalogStatus.NotPublished); return@launch }
                 while (true) {
                     val latest = checkNotNull(candidate)
@@ -1037,8 +1063,8 @@ internal class ApkPluginCatalog(
                         try { computedSha256 = verifyChecksums(latest, staged) }
                         catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: ReleaseChecksumMismatch) {
-                            refuse(latest, VerifiedAppRefusal.Checksum)
-                            candidate = nextCandidateAfterRefusal(automatic, searchOlderReleases) ?: return@launch
+                            refuseAndRemember(tried, latest, VerifiedAppRefusal.Checksum)
+                            candidate = nextCandidateAfterRefusal(automatic, searchOlderReleases, tried) ?: return@launch
                             continue
                         } catch (failure: Exception) {
                             clearStaged()
@@ -1056,9 +1082,9 @@ internal class ApkPluginCatalog(
                     val info = pm.getPackageArchiveInfo(staged.path, PackageManager.GET_SIGNING_CERTIFICATES)
                     val archive = info?.let { PluginArchive(it.packageName, it.longVersionCode, it.signerDigests()) }
                     if (archive == null) {
-                        refuse(latest, VerifiedAppRefusal.Unreadable)
+                        refuseAndRemember(tried, latest, VerifiedAppRefusal.Unreadable)
                         if (verifiedApp == null) return@launch
-                        candidate = nextCandidateAfterRefusal(automatic, searchOlderReleases) ?: return@launch
+                        candidate = nextCandidateAfterRefusal(automatic, searchOlderReleases, tried) ?: return@launch
                         continue
                     }
                     val code = installedCode()
@@ -1074,15 +1100,15 @@ internal class ApkPluginCatalog(
                         }
                         PluginVerification.Verified -> Unit
                         PluginVerification.WrongSigner -> {
-                            refuse(latest, VerifiedAppRefusal.Signer)
+                            refuseAndRemember(tried, latest, VerifiedAppRefusal.Signer)
                             if (verifiedApp == null) return@launch
-                            candidate = nextCandidateAfterRefusal(automatic, searchOlderReleases) ?: return@launch
+                            candidate = nextCandidateAfterRefusal(automatic, searchOlderReleases, tried) ?: return@launch
                             continue
                         }
                         PluginVerification.WrongPackage -> {
-                            refuse(latest, VerifiedAppRefusal.Package)
+                            refuseAndRemember(tried, latest, VerifiedAppRefusal.Package)
                             if (verifiedApp == null) return@launch
-                            candidate = nextCandidateAfterRefusal(automatic, searchOlderReleases) ?: return@launch
+                            candidate = nextCandidateAfterRefusal(automatic, searchOlderReleases, tried) ?: return@launch
                             continue
                         }
                     }
@@ -1181,21 +1207,27 @@ internal class ApkPluginCatalog(
 
     /**
      * After a download failed verification: the next release to try, never one already refused or still
-     * held. The last check's releases come first, without a request. A port that publishes pre-releases
-     * can also search older pages: a manual Check stays within its one-request budget, while an Install
+     * held. The last check's releases come first, without a request. A recomp can also search older
+     * pages: a manual Check stays within its one-request budget, while an Install
      * the player chose or a scheduled pass can read further.
      */
-    private suspend fun nextCandidateAfterRefusal(automatic: Boolean, searchOlderReleases: Boolean): PluginRelease? {
+    private suspend fun nextCandidateAfterRefusal(
+        automatic: Boolean,
+        searchOlderReleases: Boolean,
+        tried: List<PluginRelease>,
+    ): PluginRelease? {
         val app = verifiedApp ?: return null
-        val cached = withContext(Dispatchers.Main.immediate) { rechoose() }
-        if (cached != null && refusalFor(cached) == null && cached.holdUntil() == null) return cached
-        if (!app.allowPrereleases || app.recomp == null) return null
+        // [tried] holds this attempt's refusals too, in case the saved list has let one go.
+        fun fresh(it: PluginRelease) = refusalFor(it) == null && tried.none { old -> mayReuseStagedRelease(old, it) } && it.holdUntil() == null
+        val cached = withContext(Dispatchers.Main.immediate) { rechoose(tried) }
+        if (cached != null && fresh(cached)) return cached
+        if (app.recomp == null) return null
         val canFetchOlder = !automatic || searchOlderReleases
         return try {
             fetchRelease(revalidate = false, cacheOnly = !canFetchOlder, searchOlderReleases = canFetchOlder)
         } catch (_: GitHubReleaseNotCached) {
             null
-        }?.takeIf { refusalFor(it) == null && it.holdUntil() == null }
+        }?.takeIf(::fresh)
     }
 
     private suspend fun fetchRelease(
@@ -1319,6 +1351,8 @@ internal class ApkPluginCatalog(
         latest.digest?.let(expected::add)
         latest.checksumUrl?.let { url ->
             val response = downloadClient().use { it.get(url, maxBytes = MAX_CHECKSUM_BYTES) }
+            // A checksum the release names but no longer publishes can't vouch for it: refuse it, so an older one can.
+            if (response.status == 404 || response.status == 410) throw ReleaseChecksumMismatch()
             check(response.status == 200)
             val asset = checkNotNull(latest.asset)
             val digest = runCatching {

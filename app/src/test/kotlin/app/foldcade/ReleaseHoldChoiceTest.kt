@@ -141,6 +141,34 @@ class ReleaseHoldChoiceTest {
         assertEquals(VerifiedAppRefusal.Signer, stagedArchiveRefusal(source, archive))
     }
 
+    @Test fun aReleaseWithABadTimestampIsSkippedWithoutHidingTheRest() {
+        val missing = release("v0.5.6", v056).apply { remove("published_at") }
+        val malformed = release("v0.5.5", "yesterday")
+        val found = parseVerifiedAppCandidates(page(missing, malformed, release("v0.5.4", v054)), app)
+        assertEquals(listOf("v0.5.4"), found.releases.map { it.tag })
+        assertEquals(listOf<Instant?>(null, null), found.skippedPublished)
+        assertEquals("v0.5.4", chooseVerifiedRelease(found.releases, reported).release?.tag)
+    }
+
+    @Test fun theCatalogTagKeepsItsExactAssetAndEveryReleaseNeedsAChecksum() {
+        // An entry whose publisher has no checksum file relies on GitHub's digest; without one, a release is skipped.
+        val zelda = RecompCatalog.entries.single { it.id == "zelda64-recompiled" }
+        val zeldaApp = VerifiedApp(zelda.updateSource(), recomp = zelda)
+        fun zeldaRelease(tag: String, digest: Boolean) = JSONObject().put("tag_name", tag).put("published_at", v054)
+            .put("assets", JSONArray().put(JSONObject().put("name", "Zelda64-Recompiled-Android-$tag.apk").put("size", 1000)
+                .put("browser_download_url", "https://github.com/${zelda.repository}/releases/download/$tag/Zelda64-Recompiled-Android-$tag.apk")
+                .apply { if (digest) put("digest", "sha256:" + "b".repeat(64)) }))
+        val found = parseVerifiedAppCandidates(page(zeldaRelease("0.9", digest = false), zeldaRelease("0.8", digest = true)), zeldaApp)
+        assertEquals(listOf("0.8"), found.releases.map { it.tag })
+        assertEquals(1, found.skippedPublished.size)
+
+        // On the catalog's own tag, an asset with another name that still matches the glob is refused.
+        val renamed = zeldaRelease(zelda.releaseTag, digest = true)
+        renamed.getJSONArray("assets").getJSONObject(0).put("name", "Zelda64-Recompiled-Android-other.apk")
+            .put("browser_download_url", "https://github.com/${zelda.repository}/releases/download/${zelda.releaseTag}/Zelda64-Recompiled-Android-other.apk")
+        assertTrue(parseVerifiedAppCandidates(page(renamed), zeldaApp).releases.isEmpty())
+    }
+
     @Test fun singleReleaseSourcesHaveNothingOlderToOffer() {
         val retroarch = VerifiedAppCatalog.emulators.single { it.id == "retroarch" }
         val published = Instant.ofEpochMilli(reported).minus(Duration.ofHours(3))
