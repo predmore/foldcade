@@ -524,7 +524,7 @@ fun settingsShown(page: SettingsPage, model: PickerModel): Pair<SettingsPage, Li
         // A page with facts can stay open even when there are no actions.
         val hasFacts = when (inner) {
             is SettingsInner.ApkPlugin -> model.apkPlugins.any { it.packageName == inner.packageName }
-            is SettingsInner.EmulatorApp -> model.emulatorApp(inner.packageName)?.storeListingUnavailable == true
+            is SettingsInner.EmulatorApp -> model.emulatorApp(inner.packageName)?.let { it.storeListingUnavailable || it.otherBuildOnly(model) } == true
             is SettingsInner.Recomp -> model.recomp(inner.packageName) != null
             else -> false
         }
@@ -912,7 +912,8 @@ fun settingsInnerDetail(inner: SettingsInner, model: PickerModel): String? = whe
         }
     }
     is SettingsInner.EmulatorApp -> model.emulatorApp(inner.packageName)?.let {
-        it.unavailableReason ?: it.systems.ifBlank { null }
+        it.unavailableReason ?: EmulatorAppCopy.otherEdition(it.shortTitle).takeIf { _ -> it.otherBuildOnly(model) }
+            ?: it.systems.ifBlank { null }
     }
     is SettingsInner.ApkPlugin -> when {
         model.apkPlugins.any { it.packageName == inner.packageName && !it.supported } ->

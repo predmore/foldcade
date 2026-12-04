@@ -936,6 +936,7 @@ class FoldcadeApp : Application() {
                     else -> entry.releaseSource.downloadHosts.single()
                 },
                 installed = installed != null, installedVersion = installed?.versionName,
+                installedPackage = installed?.packageName?.takeIf { entry.mode == "install" },
                 unavailableReason = entry.unavailableReason().takeIf { entry.mode == "install" },
                 availability = when (entry.availability) {
                     "developer-page" -> app.foldcade.language.EmulatorAvailability.DeveloperPage

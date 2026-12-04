@@ -305,6 +305,19 @@ class VerifiedAppCatalogTest {
         assertFalse(mayAutoUpdateVerifiedApp(true, true, 1L))
     }
 
+    @Test fun theWiFiWaitIsReadFromTheNetworkOnEveryRefreshNotFromWhoAsked() {
+        val ready = PluginCatalogStatus.Ready
+        // On mobile data an installed large app's new release waits, on the scheduler's pass and on opening the page alike.
+        assertTrue(largeReleaseWaitsForWifi(ready, installed = true, staged = false, metered = true))
+        assertTrue(largeReleaseWaitsForWifi(PluginCatalogStatus.UpdateAvailable, installed = true, staged = false, metered = true))
+        assertFalse(largeReleaseWaitsForWifi(ready, installed = true, staged = false, metered = false))
+        assertFalse(largeReleaseWaitsForWifi(ready, installed = true, staged = true, metered = true))
+        assertFalse(largeReleaseWaitsForWifi(ready, installed = false, staged = false, metered = true))
+        for (status in listOf(PluginCatalogStatus.Current, PluginCatalogStatus.Checking, PluginCatalogStatus.Downloading)) {
+            assertFalse(largeReleaseWaitsForWifi(status, installed = true, staged = false, metered = true))
+        }
+    }
+
     @Test fun aLargeReleaseThatIsTheInstalledBuildSettlesAsCurrentWithoutADownload() {
         val entry = entries.getValue("gamenative")
         val source = entry.updateSource()

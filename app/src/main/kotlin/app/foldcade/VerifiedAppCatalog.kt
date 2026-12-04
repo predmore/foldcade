@@ -3,6 +3,7 @@
 package app.foldcade
 
 import android.os.Build
+import app.foldcade.language.PluginCatalogStatus
 import app.foldcade.language.PluginSource
 import app.foldcade.language.requireValidRegistry
 import app.foldcade.plugins.recomp.RecompCatalog
@@ -92,6 +93,14 @@ internal fun largeReleaseAsInstalled(
     if (uploaded.toEpochMilli() > installedAtMillis) return null
     return latest.copy(versionCode = installedCode, versionName = installedName)
 }
+
+/**
+ * A large app's row says its new release downloads by itself on Wi-Fi: it is installed, the release is on offer
+ * and not yet downloaded, and the network now is metered, so the scheduler won't fetch it. Whatever asked for
+ * the refresh, a page opening or the scheduler, the answer is the same.
+ */
+internal fun largeReleaseWaitsForWifi(status: PluginCatalogStatus, installed: Boolean, staged: Boolean, metered: Boolean): Boolean =
+    installed && !staged && metered && status in setOf(PluginCatalogStatus.Ready, PluginCatalogStatus.UpdateAvailable)
 
 /**
  * Free space a [bytes] download needs: the file Foldcade stages, Android's copy of it while it installs,

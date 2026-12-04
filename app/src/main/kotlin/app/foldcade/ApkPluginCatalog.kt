@@ -439,8 +439,6 @@ internal class ApkPluginCatalog(
     /** When the last check read GitHub's answer, in [SystemClock.elapsedRealtime] time. */
     @Volatile private var checkedAt: Long? = null
     @Volatile private var dolphinCheckedAt: Long? = null
-    /** The large release the scheduler would read but left for Wi-Fi, so its row can say it is waiting. */
-    @Volatile private var waitingForWifi: String? = null
     /** The installed versionCode [state] was worked out against. */
     private var assessedCode: Long? = null
     private var assessedName: String? = null
@@ -724,7 +722,6 @@ internal class ApkPluginCatalog(
                 // page or pressing A never starts one unasked; the row offers the download with its size instead.
                 val large = verifiedApp?.largeDownload == true
                 val metered = large && scheduled && onMeteredNetwork()
-                waitingForWifi = if (wouldStage && metered) latest.url else null
                 if (wouldStage && (!large || scheduled && !metered)) {
                     install(automatic = true, stageOnly = true, searchOlderReleases = searchOlderReleases)
                 } else if (large) showFor(state.status, assessedCode, state.progress, statusDetail)
@@ -892,8 +889,9 @@ internal class ApkPluginCatalog(
             newerReadyMillis = newerHeld?.holdUntil(),
             onlyNewestRelease = verifiedApp != null && verifiedApp.releaseSource != VerifiedReleaseSource.GitHub,
             downloadBytes = latest?.bytes?.takeIf { verifiedApp != null && it > 0 },
-            waitingForWifi = latest != null && waitingForWifi == latest.url &&
-                status in setOf(PluginCatalogStatus.Ready, PluginCatalogStatus.UpdateAvailable),
+            // Read from the network now, on every refresh, so opening the page never hides it.
+            waitingForWifi = verifiedApp?.largeDownload == true && largeReleaseWaitsForWifi(status, installed = info != null,
+                staged = latest != null && mayReuseStagedRelease(stagedRelease, latest), metered = onMeteredNetwork()),
             olderReleasesSkipped = System.currentTimeMillis().let { now ->
                 skippedPublished.any { it != null && verifiedHoldUntil(it, now) == null }
             },

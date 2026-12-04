@@ -355,13 +355,24 @@ class EmulatorAppSettingsTest {
 
     @Test fun anotherBuildOfAnInstallableEmulatorCountsAsInstalledAndIsNotOfferedAgain() {
         val native = EmulatorAppSetting("app.gamenative", "GameNative", systems = "PC", repository = "utkarshdalal/GameNative",
-            installed = true, installedVersion = "1.4.1-gold")
+            installed = true, installedVersion = "1.4.1-gold", installedPackage = "app.gamenative.gold")
         val inner = SettingsInner.EmulatorApp(native.packageName)
         val m = model().copy(emulatorApps = listOf(native), pluginCatalogs = mapOf(native.packageName to
             PluginCatalogSetting(PluginCatalogStatus.Ready, latest = "1.4.1")))
         assertTrue(m.emulatorInstalled(native.packageName))
         assertEquals("1.4.1-gold", m.emulatorVersion(native.packageName))
         assertEquals(PluginListing("GameNative", "1.4.1-gold", "Installed"), pluginListing(inner, m))
+        // Its page shows that copy's facts and offers no second copy: no release row, no check, nothing on A.
+        val tile = Row.SettingsTile(inner)
+        val (opened, effect) = reduce(m.onSetting(tile), Meaning.Activate)
+        assertNull(effect)
+        assertEquals(inner, opened.settings?.inner)
+        assertEquals(emptyList<Row>(), settingsShown(opened.settings!!, opened).second)
+        assertEquals(listOf(PageFact("Version", "1.4.1-gold"), PageFact("Package", "app.gamenative.gold", wrap = true)),
+            pluginFacts(inner, m))
+        assertEquals("Another edition of GameNative is installed. Foldcade won’t add a second copy or update this one.", settingsInnerDetail(inner, m))
+        assertNull(activateEmulatorRelease(native.packageName, m, HostScreen.Bottom).second)
+        assertNull(emulatorAppPageCheck(native.packageName, m))
         // Foldcade's own copy, once there, is what the card reports.
         val both = m.copy(pluginCatalogs = mapOf(native.packageName to verified.copy(latest = "1.4.1", installedVersion = "1.4.1")))
         assertEquals("1.4.1", m.copy(pluginCatalogs = both.pluginCatalogs).emulatorVersion(native.packageName))

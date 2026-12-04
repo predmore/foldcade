@@ -38,6 +38,8 @@ data class EmulatorAppSetting(
     val installed: Boolean = false,
     /** That copy's version. */
     val installedVersion: String? = null,
+    /** For an installable one, the other package that is here, when it is. */
+    val installedPackage: String? = null,
     val unavailableReason: String? = null,
     val storeListingAvailable: Boolean = false,
     val availability: EmulatorAvailability = EmulatorAvailability.Listed,
@@ -103,6 +105,8 @@ object EmulatorAppCopy {
     const val price = "Price"
     const val paid = "Paid"
     const val fdroid = "F-Droid"
+    /** Under its title when another edition is here and Foldcade's isn't: why there's nothing to install. */
+    fun otherEdition(title: String) = "Another edition of $title is installed. Foldcade won’t add a second copy or update this one."
 
     /** A Play-only emulator on a device with no store: why it can't be had or updated here, then what A does. */
     fun playOnlyCaption(paid: Boolean, site: Boolean, installed: Boolean = false): String = listOfNotNull(
@@ -249,6 +253,13 @@ fun emulatorActionCaption(
     }
 }
 
+/**
+ * Another build of an installable emulator is here, such as a paid edition, and Foldcade's isn't. Its page then
+ * shows only its facts: offering the free build would put a second copy of the same emulator on the device.
+ */
+fun EmulatorAppSetting.otherBuildOnly(model: PickerModel): Boolean =
+    !linked && installed && !model.emulatorRelease(packageName).recompInstalled
+
 /** A would download its release now: an install, or an update to a newer one. */
 private fun offersRelease(app: EmulatorAppSetting, catalog: PluginCatalogSetting): Boolean = catalog.recompCanInstall &&
     (catalog.status == PluginCatalogStatus.UpdateAvailable || catalog.status == PluginCatalogStatus.Ready && !catalog.recompInstalled ||
@@ -277,7 +288,7 @@ fun emulatorAppRows(model: PickerModel): List<Row> = model.emulatorApps
  */
 fun emulatorAppPageRows(packageName: String, model: PickerModel): List<Row> {
     val app = model.emulatorApp(packageName) ?: return emptyList()
-    if (app.unavailableReason != null) return emptyList()
+    if (app.unavailableReason != null || app.otherBuildOnly(model)) return emptyList()
     val catalog = model.emulatorRelease(packageName)
     return buildList {
         // A linked one with nowhere to send the player has no release row, only its facts and any way to another.
@@ -350,6 +361,10 @@ fun emulatorAppFacts(packageName: String, model: PickerModel): List<PageFact> {
         )
     }
     val catalog = model.emulatorRelease(packageName)
+    if (app.otherBuildOnly(model)) return listOfNotNull(
+        PageFact(ApkPluginCopy.version, app.installedVersion ?: EmulatorAppCopy.installed),
+        app.installedPackage?.let { PageFact(ApkPluginCopy.packageName, it, wrap = true) },
+    )
     return listOfNotNull(
         catalog.installedVersion?.let { PageFact(ApkPluginCopy.version, it) },
         catalog.newestVersion?.takeIf { it != catalog.installedVersion }?.let { PageFact(RecompCopy.latest, it) },
@@ -380,7 +395,7 @@ fun emulatorAppChips(packageName: String, model: PickerModel): List<PageChip> {
 /** Opening an installable emulator's page asks for its latest release, unless a check is under way or just ran. */
 fun emulatorAppPageCheck(packageName: String, model: PickerModel): Effect? {
     val app = model.emulatorApp(packageName) ?: return null
-    if (app.linked || app.unavailableReason != null) return null
+    if (app.linked || app.unavailableReason != null || app.otherBuildOnly(model)) return null
     val catalog = model.emulatorRelease(packageName)
     if (catalog.busy || catalog.arriving) return null
     return Effect.CheckPluginRelease(packageName, onlyIfStale = true)
@@ -413,7 +428,7 @@ fun emulatorReplaceEffect(dialog: DialogState, choice: DialogButton, model: Pick
 /** A on an emulator's release row. */
 fun activateEmulatorRelease(packageName: String, model: PickerModel, screen: HostScreen): Pair<PickerModel, Effect?> {
     val app = model.emulatorApp(packageName) ?: return model to null
-    if (app.unavailableReason != null) return model to null
+    if (app.unavailableReason != null || app.otherBuildOnly(model)) return model to null
     if (app.linked) return model to app.linkTarget?.let { Effect.OpenEmulatorLink(packageName) }
     val catalog = model.emulatorRelease(packageName)
     return when {
