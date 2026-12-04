@@ -130,6 +130,7 @@ object EmulatorAppCopy {
 
     /** Before a large download starts: its size, so a player on a slow or capped connection can wait. */
     fun largeDownload(size: String) = "Large download: $size."
+    const val waitingForWifi = "Downloads by itself on Wi-Fi."
     const val fdroidCaption = "F-Droid’s build, signed by F-Droid, not the developer."
 
     /** "3/12 installed", beside the heading, as each recomp system's is. */
@@ -202,6 +203,9 @@ fun emulatorAction(app: EmulatorAppSetting, catalog: PluginCatalogSetting, style
         catalog.downloadBlocked && !catalog.busy -> PluginAction(ApkPluginCopy.checkAgain, RecompCopy.downloadBlocked, attention = true)
         // Not yet asked: nothing is offered before its release is read, so A checks first.
         catalog.status == PluginCatalogStatus.Unchecked -> PluginAction(check, null)
+        // A large release whose version only its download says: A downloads it, its size shown first, rather than a Check
+        // that would download it anyway. Its tag already differs from the copy here, or it would read as current.
+        largeUpdateOffered(app, catalog) -> PluginAction(ApkPluginCopy.update, "Version ${catalog.latest}", fresh = true)
         catalog.recompInstalled && !catalog.releaseVersionKnown && catalog.status == PluginCatalogStatus.Ready -> PluginAction(check, null)
         else -> ApkPluginCopy.action(catalog.copy(installed = catalog.recompInstalled)).let { action ->
             when {
@@ -236,17 +240,24 @@ fun emulatorActionCaption(
         else -> listOfNotNull(
             ApkPluginCopy.actionCaption(catalog),
             // What it is and how big, only while A would take it: once installed, the facts say so.
-            EmulatorAppCopy.fdroidCaption.takeIf { app.fdroidBuild && offersRelease(catalog) && !catalog.recompInstalled },
-            catalog.downloadBytes?.takeIf { app.largeDownload && it > 0 && offersRelease(catalog) }
+            EmulatorAppCopy.fdroidCaption.takeIf { app.fdroidBuild && offersRelease(app, catalog) && !catalog.recompInstalled },
+            catalog.downloadBytes?.takeIf { app.largeDownload && it > 0 && offersRelease(app, catalog) }
                 ?.let { EmulatorAppCopy.largeDownload(formatDownloadSize(it)) },
+            EmulatorAppCopy.waitingForWifi.takeIf { app.largeDownload && catalog.waitingForWifi && offersRelease(app, catalog) },
             newerReleaseNote(catalog, style, now),
         ).joinToString(" ").ifEmpty { null }
     }
 }
 
 /** A would download its release now: an install, or an update to a newer one. */
-private fun offersRelease(catalog: PluginCatalogSetting): Boolean = catalog.recompCanInstall &&
-    (catalog.status == PluginCatalogStatus.UpdateAvailable || catalog.status == PluginCatalogStatus.Ready && !catalog.recompInstalled)
+private fun offersRelease(app: EmulatorAppSetting, catalog: PluginCatalogSetting): Boolean = catalog.recompCanInstall &&
+    (catalog.status == PluginCatalogStatus.UpdateAvailable || catalog.status == PluginCatalogStatus.Ready && !catalog.recompInstalled ||
+        largeUpdateOffered(app, catalog))
+
+/** See [emulatorAction]: an installed large app whose release's version is unknown until downloaded. */
+private fun largeUpdateOffered(app: EmulatorAppSetting, catalog: PluginCatalogSetting): Boolean =
+    app.largeDownload && catalog.recompInstalled && !catalog.releaseVersionKnown && catalog.latest != null &&
+        catalog.status == PluginCatalogStatus.Ready && catalog.recompCanInstall
 
 /** The emulator Foldcade installs in place of [app], when [app] can't be had here and isn't on this device. */
 fun PickerModel.emulatorAlternative(app: EmulatorAppSetting): EmulatorAppSetting? {
@@ -408,6 +419,7 @@ fun activateEmulatorRelease(packageName: String, model: PickerModel, screen: Hos
     return when {
         catalog.differentKey -> model.copy(dialog = emulatorReplaceDialog(app, screen)) to null
         catalog.busy || catalog.arriving -> model to null
+        largeUpdateOffered(app, catalog) -> model to Effect.InstallPlugin(packageName)
         catalog.recompInstalled && !catalog.releaseVersionKnown && catalog.status == PluginCatalogStatus.Ready ->
             model to Effect.CheckPluginRelease(packageName)
         catalog.recompCanInstall && catalog.status != PluginCatalogStatus.Unchecked -> model to Effect.InstallPlugin(packageName)

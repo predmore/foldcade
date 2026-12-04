@@ -439,6 +439,8 @@ internal class ApkPluginCatalog(
     /** When the last check read GitHub's answer, in [SystemClock.elapsedRealtime] time. */
     @Volatile private var checkedAt: Long? = null
     @Volatile private var dolphinCheckedAt: Long? = null
+    /** The large release the scheduler would read but left for Wi-Fi, so its row can say it is waiting. */
+    @Volatile private var waitingForWifi: String? = null
     /** The installed versionCode [state] was worked out against. */
     private var assessedCode: Long? = null
     private var assessedName: String? = null
@@ -695,12 +697,16 @@ internal class ApkPluginCatalog(
         stagedInfo.delete()
     }
 
-    /** The scheduler owns retries. A gate change never retries the same failed install. */
+    /**
+     * The scheduler owns retries. A gate change never retries the same failed install. [scheduled] marks the
+     * scheduler's own pass: only it may download a large release just to read its version, and only on Wi-Fi.
+     */
     suspend fun automaticCheck(
         automatic: Boolean,
         onlyIfStale: Boolean = false,
         cacheOnly: Boolean = false,
         searchOlderReleases: Boolean = false,
+        scheduled: Boolean = false,
     ): Boolean {
         withContext(Dispatchers.Main.immediate) {
             attemptedAutomatically = false
@@ -712,12 +718,16 @@ internal class ApkPluginCatalog(
             withContext(Dispatchers.Main.immediate) {
                 val latest = release ?: return@withContext
                 val staged = verifiedApp != null && mayReuseStagedRelease(stagedRelease, latest)
-                // A large download only to read a version waits for Wi-Fi. One already known to match is Current, not here.
-                val skipLargeStage = verifiedApp?.largeDownload == true && onMeteredNetwork()
-                if (!staged && !skipLargeStage && state.status in setOf(PluginCatalogStatus.Ready, PluginCatalogStatus.UpdateAvailable) &&
-                    state.holdUntilMillis == null && state.installedSignerMatches != false && state.releaseSignerMatches != false) {
+                val wouldStage = !staged && state.status in setOf(PluginCatalogStatus.Ready, PluginCatalogStatus.UpdateAvailable) &&
+                    state.holdUntilMillis == null && state.installedSignerMatches != false && state.releaseSignerMatches != false
+                // A large release is downloaded only to read its version by the scheduler, and only on Wi-Fi. Opening its
+                // page or pressing A never starts one unasked; the row offers the download with its size instead.
+                val large = verifiedApp?.largeDownload == true
+                val metered = large && scheduled && onMeteredNetwork()
+                waitingForWifi = if (wouldStage && metered) latest.url else null
+                if (wouldStage && (!large || scheduled && !metered)) {
                     install(automatic = true, stageOnly = true, searchOlderReleases = searchOlderReleases)
-                }
+                } else if (large) showFor(state.status, assessedCode, state.progress, statusDetail)
             }
             work?.join()
         }
@@ -882,6 +892,8 @@ internal class ApkPluginCatalog(
             newerReadyMillis = newerHeld?.holdUntil(),
             onlyNewestRelease = verifiedApp != null && verifiedApp.releaseSource != VerifiedReleaseSource.GitHub,
             downloadBytes = latest?.bytes?.takeIf { verifiedApp != null && it > 0 },
+            waitingForWifi = latest != null && waitingForWifi == latest.url &&
+                status in setOf(PluginCatalogStatus.Ready, PluginCatalogStatus.UpdateAvailable),
             olderReleasesSkipped = System.currentTimeMillis().let { now ->
                 skippedPublished.any { it != null && verifiedHoldUntil(it, now) == null }
             },
@@ -1045,8 +1057,10 @@ internal class ApkPluginCatalog(
                         showChosen(observedReleaseStatus(latest, code), code)
                         return@launch
                     }
+                    // A player's own press on a large update installs once its download proves it newer, so the
+                    // hundreds of megabytes aren't fetched only to ask again. Older or equal builds still settle as Current.
                     val verifyOnly = stageOnly || verifiedApp != null && installedCode() != null &&
-                        latest.versionCode == null && !verifiedApp.sameCodeRelease
+                        latest.versionCode == null && !verifiedApp.sameCodeRelease && !(verifiedApp.largeDownload && !automatic)
                     if (!verifyOnly && (!automatic || (verifiedApp != null && !stageOnly)) && !context.packageManager.canRequestPackageInstalls()) {
                         show(PluginCatalogStatus.NeedsPermission)
                         return@launch

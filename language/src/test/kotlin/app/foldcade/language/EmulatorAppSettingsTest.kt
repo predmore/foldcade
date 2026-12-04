@@ -326,6 +326,33 @@ class EmulatorAppSettingsTest {
         assertEquals("Not enough space. It needs about 1.2 GB free. Free up some space and try again.", caption(failed))
     }
 
+    @Test fun anInstalledLargeAppOffersItsNewReleaseWithItsSizeInsteadOfACheckThatDownloadsIt() {
+        val native = EmulatorAppSetting("app.gamenative", "GameNative", systems = "PC",
+            repository = "utkarshdalal/GameNative", largeDownload = true)
+        val inner = SettingsInner.EmulatorApp(native.packageName)
+        val row = Row.EmulatorRelease(native.packageName)
+        // A new tag on GitHub: no version code until it is downloaded, so the release's version is unknown.
+        val newer = PluginCatalogSetting(PluginCatalogStatus.Ready, installed = true, latest = "1.4.2", installedVersion = "1.4.1",
+            installedSignerMatches = true, releaseVersionKnown = false, downloadBytes = 575_657_987)
+        fun m(catalog: PluginCatalogSetting, app: EmulatorAppSetting = native) =
+            model().copy(emulatorApps = listOf(app), pluginCatalogs = mapOf(native.packageName to catalog)).onSetting(row)
+
+        assertEquals(RowText("Update", "Version 1.4.2"), rowText(row, m(newer)))
+        assertEquals("Large download: 549 MB.", settingsRowCaption(row, m(newer)))
+        assertEquals(Effect.InstallPlugin(native.packageName), reduce(m(newer), Meaning.Activate).second)
+        assertEquals(ApkPluginCopy.updateAvailable, pluginListing(inner, m(newer))!!.value)
+        // On mobile data the scheduler leaves it for Wi-Fi and says so; A still downloads it now.
+        assertEquals("Large download: 549 MB. Downloads by itself on Wi-Fi.",
+            settingsRowCaption(row, m(newer.copy(waitingForWifi = true))))
+        assertEquals(Effect.InstallPlugin(native.packageName), reduce(m(newer.copy(waitingForWifi = true)), Meaning.Activate).second)
+        // Any other app keeps the existing Check, and a large app whose release is known isn't changed.
+        assertEquals(RowText("Check for updates", null), rowText(row, m(newer, native.copy(largeDownload = false))))
+        assertEquals(Effect.CheckPluginRelease(native.packageName), reduce(m(newer, native.copy(largeDownload = false)), Meaning.Activate).second)
+        val current = newer.copy(status = PluginCatalogStatus.Current, latest = "1.4.1", releaseVersionKnown = true)
+        assertNull(settingsRowCaption(row, m(current.copy(waitingForWifi = true))))
+        assertEquals("Up to date", rowText(row, m(current)).value)
+    }
+
     @Test fun anotherBuildOfAnInstallableEmulatorCountsAsInstalledAndIsNotOfferedAgain() {
         val native = EmulatorAppSetting("app.gamenative", "GameNative", systems = "PC", repository = "utkarshdalal/GameNative",
             installed = true, installedVersion = "1.4.1-gold")

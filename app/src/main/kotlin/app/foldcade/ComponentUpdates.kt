@@ -117,7 +117,7 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
                         deferred = true
                         continue
                     }
-                    val checked = catalog.automaticCheck(enabled, onlyIfStale = true, searchOlderReleases = true)
+                    val checked = catalog.automaticCheck(enabled, onlyIfStale = true, searchOlderReleases = true, scheduled = true)
                     if (catalog.verifiedApp == null) success = checked && success
                 }
                 val now = System.currentTimeMillis()

@@ -128,6 +128,8 @@ data class PluginCatalogSetting(
     val olderReleasesSkipped: Boolean = false,
     /** The offered release's download size, where its publisher says it. */
     val downloadBytes: Long? = null,
+    /** A large release Foldcade will download by itself once on Wi-Fi; A still downloads it now. */
+    val waitingForWifi: Boolean = false,
 ) {
     // Current only holds while the package is there; after an uninstall, Install works again. Installed never
     // installs again: before Android reports the package it is still arriving, and a removal re-offers the release.
