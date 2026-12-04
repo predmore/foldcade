@@ -214,7 +214,7 @@ class EmulatorAppSettingsTest {
         assertEquals(listOf(row), settingsInnerRows(inner, m))
         assertEquals(RowText("Visit site", "Google Play only"), rowText(row, m))
         assertEquals("Only on Google Play, which this device doesn’t have. " +
-            "Opens the developer’s site in your browser.", settingsRowCaption(row, m))
+            "Opens the developer’s site.", settingsRowCaption(row, m))
         assertEquals(Effect.OpenEmulatorLink(app.packageName), reduce(m, Meaning.Activate).second)
         assertEquals(PluginListing("Redream", "Not installed", "Google Play only"), pluginListing(inner, m))
         assertTrue(PageFact("Developer site", "redream.io") in pluginFacts(inner, m))
@@ -241,14 +241,14 @@ class EmulatorAppSettingsTest {
 
         assertEquals(listOf(instead, release), settingsInnerRows(inner, m))
         assertEquals("Sold only on Google Play, which this device doesn’t have. " +
-            "Opens the developer’s site in your browser.", settingsRowCaption(release, m))
+            "Opens the developer’s site.", settingsRowCaption(release, m))
         assertEquals(RowText("Get PPSSPP instead"), rowText(instead, m))
         assertEquals("PPSSPP plays the same games, and Foldcade installs and updates it.", settingsRowCaption(instead, m))
         assertEquals(RowControl.Opens, rowControl(instead, m))
         // Installed from elsewhere, it says where its updates come from instead.
         val here = model().copy(emulatorApps = listOf(gold.copy(installed = true), ppsspp))
         assertEquals("Updates come only from Google Play, which this device doesn’t have. " +
-            "Opens the developer’s site in your browser.", settingsRowCaption(release, here))
+            "Opens the developer’s site.", settingsRowCaption(release, here))
         assertEquals(
             listOf(
                 PageFact("Get it from", "Google Play only"),
@@ -297,7 +297,7 @@ class EmulatorAppSettingsTest {
         val row = Row.EmulatorRelease(app.packageName)
         val m = model().copy(emulatorApps = listOf(app)).onSetting(row)
         assertEquals(RowText("Get it", "Developer’s page"), rowText(row, m))
-        assertEquals("Its developer asks that you download it from their page. Opens it in your browser.",
+        assertEquals("Its developer asks that you download it from their page. Opens that page in your browser.",
             settingsRowCaption(row, m))
         assertEquals(Effect.OpenEmulatorLink(app.packageName), reduce(m, Meaning.Activate).second)
         assertTrue(PageFact("Get it from", "downloads.duckstation.org") in pluginFacts(inner, m))
@@ -323,7 +323,7 @@ class EmulatorAppSettingsTest {
         assertNull(caption(ready, native.copy(largeDownload = false)))
         val failed = ready.copy(status = PluginCatalogStatus.Failed,
             detail = ApkPluginCopy.notEnoughSpace(formatDownloadSize(2L * 575_657_987 + 128L * 1024 * 1024)))
-        assertEquals("Not enough space. It needs about 1.2 GB free. Delete something and try again.", caption(failed))
+        assertEquals("Not enough space. It needs about 1.2 GB free. Free up some space and try again.", caption(failed))
     }
 
     @Test fun anotherBuildOfAnInstallableEmulatorCountsAsInstalledAndIsNotOfferedAgain() {

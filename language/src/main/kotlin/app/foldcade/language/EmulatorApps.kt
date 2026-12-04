@@ -111,13 +111,13 @@ object EmulatorAppCopy {
             paid -> "Sold only on Google Play, which this device doesn’t have."
             else -> "Only on Google Play, which this device doesn’t have."
         },
-        "Opens the developer’s site in your browser.".takeIf { site },
+        "Opens the developer’s site.".takeIf { site },
     ).joinToString(" ")
 
     /** A developer who asks apps to link to their download page, not to download the APK for the player. */
     fun developerPageCaption(installed: Boolean): String =
         if (installed) "Opens the developer’s download page for updates."
-        else "Its developer asks that you download it from their page. Opens it in your browser."
+        else "Its developer asks that you download it from their page. Opens that page in your browser."
 
     /** The row that leads to an emulator Foldcade installs, from one it can't. */
     fun getInstead(title: String) = "Get $title instead"
@@ -327,7 +327,7 @@ fun emulatorAppFacts(packageName: String, model: PickerModel): List<PageFact> {
     val app = model.emulatorApp(packageName) ?: return emptyList()
     app.linkOutUrl?.let { url ->
         return listOfNotNull(
-            app.installedVersion?.takeIf { app.installed }?.let { PageFact(ApkPluginCopy.version, it) },
+            PageFact(ApkPluginCopy.version, app.installedVersion ?: EmulatorAppCopy.installed).takeIf { app.installed },
             when {
                 app.storeListingUnavailable -> PageFact(EmulatorAppCopy.getItFrom, EmulatorAppCopy.googlePlayOnly)
                 app.availability == EmulatorAvailability.DeveloperPage -> PageFact(EmulatorAppCopy.getItFrom, emulatorStoreName(url))

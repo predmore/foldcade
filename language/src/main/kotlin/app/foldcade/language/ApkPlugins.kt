@@ -214,7 +214,7 @@ object ApkPluginCopy {
 
     /** Under the action row: why it stopped, or what Android needs first. */
     /** Why a download didn't start: the device lacks the room for it and Android's copy while it installs. */
-    fun notEnoughSpace(needed: String) = "Not enough space. It needs about $needed free. Delete something and try again."
+    fun notEnoughSpace(needed: String) = "Not enough space. It needs about $needed free. Free up some space and try again."
 
     fun actionCaption(catalog: PluginCatalogSetting): String? = when (catalog.status) {
         PluginCatalogStatus.NeedsPermission -> unknownSources
