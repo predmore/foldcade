@@ -460,7 +460,7 @@ fun rootOpensMagisk(row: Row.DeviceRoot, model: PickerModel): Boolean =
  * The line a settings row carries under its name, inside its highlight: what a switch allows,
  * or why an action stopped. Most rows need none.
  */
-fun settingsRowCaption(row: Row, model: PickerModel): String? = when (row) {
+fun settingsRowCaption(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): String? = when (row) {
     Row.AutomaticUpdates -> UpdateCopy.automaticCaption
     Row.IncludePrereleases -> UpdateCopy.prereleasesCaption
     is Row.PluginGrant -> (if (row.scope == DEVICE_SCOPE) DeviceCopy.consent else ApkPluginCopy.consent)
@@ -474,13 +474,13 @@ fun settingsRowCaption(row: Row, model: PickerModel): String? = when (row) {
     }
     is Row.PluginRouting -> ApkPluginCopy.officialMoonlight.takeIf { model.apkPlugins.any { it.packageName == row.packageName && !it.useForMoonlight } }
     is Row.PluginInstall -> ApkPluginCopy.actionCaption(model.pluginCatalog(row.packageName))
-    is Row.RecompRelease -> recompActionCaption(model.recompRelease(row.packageName), model.recomp(row.packageName))
+    is Row.RecompRelease -> recompActionCaption(model.recompRelease(row.packageName), model.recomp(row.packageName), dateStyle)
     is Row.RecompSetup -> model.recomp(row.packageName)?.let(::recompSetupSummary)
     is Row.RecompSaves -> model.recomp(row.packageName)?.saveWarning?.let { warning ->
         if ("erase your saves" in warning) "Uninstalling or clearing app data can erase saves." else null
     }
     is Row.RecompAutoUpdate -> RecompCopy.autoUpdateCaption(model.recompRelease(row.packageName).autoUpdate)
-    is Row.EmulatorRelease -> model.emulatorApp(row.packageName)?.let { emulatorActionCaption(it, model.emulatorRelease(row.packageName)) }
+    is Row.EmulatorRelease -> model.emulatorApp(row.packageName)?.let { emulatorActionCaption(it, model.emulatorRelease(row.packageName), dateStyle) }
     is Row.EmulatorAutoUpdate -> RecompCopy.autoUpdateCaption(model.emulatorRelease(row.packageName).autoUpdate)
     else -> null
 }

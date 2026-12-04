@@ -115,9 +115,17 @@ data class PluginCatalogSetting(
     val installedVersion: String? = null,
     val installedSignerMatches: Boolean? = null,
     val releaseSignerMatches: Boolean? = null,
+    /** When [latest] leaves its first two days. Set only when no release has cleared that hold. */
     val holdUntilMillis: Long? = null,
     val autoUpdate: Boolean = false,
     val releaseVersionKnown: Boolean = true,
+    /** A release newer than [latest] that is still in its first two days, and when it leaves them. */
+    val newerVersion: String? = null,
+    val newerReadyMillis: Long? = null,
+    /** The source publishes only its newest version, so no older one can stand in while it waits. */
+    val onlyNewestRelease: Boolean = false,
+    /** Releases past their first two days were skipped because they failed Foldcade's checks. */
+    val olderReleasesSkipped: Boolean = false,
 ) {
     // Current only holds while the package is there; after an uninstall, Install works again. Installed never
     // installs again: before Android reports the package it is still arriving, and a removal re-offers the release.
@@ -165,6 +173,8 @@ object ApkPluginCopy {
     const val unknownSources = "Android asks once. Turn it on, then come back."
     const val downloadFailed = "Download failed. Check your connection and try again."
     const val verificationFailed = "This APK could not be verified. It was not installed."
+    /** No published release passed the checks: the asset, its checksum, its link. Nothing is offered. */
+    const val noVerifiedRelease = "No release passed Foldcade’s safety checks, so there’s nothing to install yet."
     const val installFailed = "Installation did not finish. Try again."
     const val androidAsks = "Android asks first"
 

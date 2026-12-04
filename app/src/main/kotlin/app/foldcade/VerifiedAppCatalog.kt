@@ -31,6 +31,36 @@ internal fun verifiedHoldUntil(published: Instant, nowMillis: Long): Long? =
 internal fun verifiedReleaseHoldUntil(release: PluginRelease, nowMillis: Long): Long? =
     release.published?.let { verifiedHoldUntil(maxOf(it, release.assetUpdated ?: it), nowMillis) }
 
+/**
+ * What a verified app's release list offers at [nowMillis]. [release] is the newest candidate past its hold
+ * that hasn't been [refused]. With none, it is the newest refused one past its hold, so the row says why
+ * nothing is offered, or else the held candidate whose hold ends first. [newerHeld] is the newest candidate
+ * still held that is newer than [release], for the note under the row.
+ *
+ * Candidates have already passed parsing: asset, checksum source, URL and digest checks. The signer and
+ * checksum are checked again on the download itself, whichever release is chosen.
+ */
+internal data class VerifiedReleaseChoice(val release: PluginRelease?, val newerHeld: PluginRelease?)
+
+internal fun chooseVerifiedRelease(
+    candidates: List<PluginRelease>,
+    nowMillis: Long,
+    refused: (PluginRelease) -> Boolean = { false },
+): VerifiedReleaseChoice {
+    val newestFirst = candidates.sortedByDescending { it.published ?: Instant.MIN }
+    val (held, cleared) = newestFirst.partition { verifiedReleaseHoldUntil(it, nowMillis) != null }
+    val waiting = held.filterNot(refused)
+    val release = cleared.firstOrNull { !refused(it) } ?: cleared.firstOrNull()
+        ?: waiting.minByOrNull { checkNotNull(verifiedReleaseHoldUntil(it, nowMillis)) }
+    return VerifiedReleaseChoice(release, release?.let { newerHeldRelease(waiting, it) })
+}
+
+/** The newest of [held] published after [release], if any. */
+internal fun newerHeldRelease(held: List<PluginRelease>, release: PluginRelease): PluginRelease? {
+    val published = release.published ?: return null
+    return held.filter { it.published?.isAfter(published) == true }.maxByOrNull { checkNotNull(it.published) }
+}
+
 internal fun mayAutoUpdateVerifiedApp(enabled: Boolean, installedSignerMatches: Boolean?, holdUntil: Long?): Boolean =
     enabled && installedSignerMatches == true && holdUntil == null
 

@@ -1,5 +1,6 @@
 package app.foldcade.language
 
+import java.time.Duration
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -247,5 +248,34 @@ class EmulatorAppSettingsTest {
         val rows = settingsRows(SettingsCategory.Players, m)
         assertEquals(Row.SettingsTile(SettingsInner.Emulator("azahar")), rows.first())
         assertTrue(rows.indexOf(Row.SaveSetup) < rows.indexOf(Row.SettingsTile(page)))
+    }
+
+    @Test fun anOlderClearedEmulatorReleaseIsOfferedWithTheNewerOneAsANote() {
+        val ready = System.currentTimeMillis() + Duration.ofHours(20).toMillis()
+        val offer = PluginCatalogSetting(PluginCatalogStatus.Ready, latest = "2127.1",
+            newerVersion = "2128.0", newerReadyMillis = ready)
+        val m = model(azahar.packageName to offer)
+        assertEquals(RowText("Install", "Version 2127.1"), rowText(release, m))
+        assertEquals(Effect.InstallPlugin(azahar.packageName), reduce(m.onSetting(release), Meaning.Activate).second)
+        assertEquals("Version 2128.0 will be offered as an update ${releaseReadyAt(ready)}.", settingsRowCaption(release, m))
+        assertEquals(ApkPluginCopy.install, pluginListing(page, m)!!.value)
+
+        val update = model(azahar.packageName to verified.copy(status = PluginCatalogStatus.UpdateAvailable,
+            latest = "2127.1", newerVersion = "2128.0", newerReadyMillis = ready))
+        assertEquals("Version 2128.0 will be offered as an update ${releaseReadyAt(ready)}.", settingsRowCaption(release, update))
+    }
+
+    @Test fun aSourceWithOnlyItsNewestReleaseExplainsTheWait() {
+        val ready = System.currentTimeMillis() + Duration.ofHours(40).toMillis()
+        val held = PluginCatalogSetting(PluginCatalogStatus.Ready, latest = "1.22.2", holdUntilMillis = ready,
+            onlyNewestRelease = true)
+        val m = model(azahar.packageName to held)
+        assertTrue(rowText(release, m).value!!.startsWith("Held until "))
+        assertEquals(Effect.CheckPluginRelease(azahar.packageName), reduce(m.onSetting(release), Meaning.Activate).second)
+        assertEquals("Azahar only offers its newest version, and it’s less than 2 days old. " +
+            "Foldcade waits 2 days in case a problem turns up.",
+            settingsRowCaption(release, m))
+        val github = model(azahar.packageName to held.copy(onlyNewestRelease = false))
+        assertTrue(settingsRowCaption(release, github)!!.startsWith("All its releases so far are less than 2 days old."))
     }
 }

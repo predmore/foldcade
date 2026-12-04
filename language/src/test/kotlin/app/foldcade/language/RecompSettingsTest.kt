@@ -123,10 +123,10 @@ class RecompSettingsTest {
             installedVersion = "2.0.0", installedSignerMatches = true, holdUntilMillis = deadline)
         val m = model(dark.packageName to held)
         val value = rowText(release, m).value!!
-        assertTrue(value.startsWith("Ready "))
+        assertTrue(value.startsWith("Held until "))
         assertNotEquals("Ready now", value)
         assertEquals(Effect.CheckPluginRelease(dark.packageName), reduce(m.onSetting(release), Meaning.Activate).second)
-        assertTrue(settingsRowCaption(release, m)!!.contains("2.0.1 is ready on"))
+        assertTrue(settingsRowCaption(release, m)!!.endsWith("Version 2.0.1 is next."))
         assertFalse(pluginListing(page, m)!!.fresh)
         val current = model(dark.packageName to verified.copy(holdUntilMillis = deadline))
         assertEquals(RowText("Check for updates", "Up to date"), rowText(release, current))
@@ -208,5 +208,65 @@ class RecompSettingsTest {
             assertEquals(screen, warned.dialog!!.screen)
             assertEquals(start.settings, reduce(warned, Meaning.Back, screen.other()).first.settings)
         }
+    }
+
+    @Test fun anOlderClearedReleaseIsOfferedWithTheNewerOneAsANote() {
+        val ready = System.currentTimeMillis() + Duration.ofHours(14).toMillis()
+        val offer = PluginCatalogSetting(PluginCatalogStatus.Ready, latest = "0.5.5",
+            newerVersion = "0.5.7", newerReadyMillis = ready)
+        val m = model(dark.packageName to offer)
+        assertEquals(RowText("Install", "0.5.5"), rowText(release, m))
+        assertEquals(Effect.InstallPlugin(dark.packageName), reduce(m.onSetting(release), Meaning.Activate).second)
+        assertEquals("Version 0.5.7 will be offered as an update ${releaseReadyAt(ready)}.", settingsRowCaption(release, m))
+        assertTrue(pluginFacts(page, m).contains(PageFact("Latest", "0.5.7")))
+        // The card keeps its usual offer, without the note.
+        assertEquals("0.5.5", recompAction(offer).value)
+    }
+
+    @Test fun anUpdateOrAnUpToDateCopyStillMentionsTheNewerHeldRelease() {
+        val ready = System.currentTimeMillis() + Duration.ofHours(30).toMillis()
+        val update = verified.copy(status = PluginCatalogStatus.UpdateAvailable, latest = "2.0.1",
+            newerVersion = "2.0.2", newerReadyMillis = ready)
+        val m = model(dark.packageName to update)
+        assertEquals(RowText("Update", "2.0.1"), rowText(release, m))
+        assertEquals(Effect.InstallPlugin(dark.packageName), reduce(m.onSetting(release), Meaning.Activate).second)
+        assertEquals("Version 2.0.2 will be offered as an update ${releaseReadyAt(ready)}.", settingsRowCaption(release, m))
+
+        val current = model(dark.packageName to verified.copy(newerVersion = "2.0.2", newerReadyMillis = ready))
+        assertEquals(RowText("Check for updates", "Up to date"), rowText(release, current))
+        assertEquals("Version 2.0.2 will be ready ${releaseReadyAt(ready)}.", settingsRowCaption(release, current))
+
+        // Once its time has passed the note goes, rather than promise a time already gone.
+        assertNull(recompActionCaption(update, dark, now = ready))
+        // A copy Foldcade can't update says only that.
+        val other = verified.copy(installedSignerMatches = false, newerVersion = "2.0.2", newerReadyMillis = ready)
+        assertEquals(RecompCopy.differentKeyCaption, recompActionCaption(other, dark))
+    }
+
+    @Test fun whenNoReleaseHasClearedTheRowSaysWhenTheFirstWillBeReady() {
+        val ready = System.currentTimeMillis() + Duration.ofHours(9).toMillis()
+        val held = PluginCatalogSetting(PluginCatalogStatus.Ready, latest = "0.5.6", holdUntilMillis = ready,
+            newerVersion = "0.5.7", newerReadyMillis = ready + 60_000)
+        val m = model(dark.packageName to held)
+        assertTrue(rowText(release, m).value!!.startsWith("Held until "))
+        assertEquals(Effect.CheckPluginRelease(dark.packageName), reduce(m.onSetting(release), Meaning.Activate).second)
+        assertEquals("All its releases so far are less than 2 days old. Foldcade waits 2 days in case a problem turns up. " +
+            "Version 0.5.6 is next.", settingsRowCaption(release, m))
+        // The newest version is the page's Latest, though an older one is what's offered.
+        assertTrue(pluginFacts(page, m).contains(PageFact("Latest", "0.5.7")))
+        val skipped = model(dark.packageName to held.copy(olderReleasesSkipped = true))
+        assertTrue(settingsRowCaption(release, skipped)!!.startsWith("Older versions didn’t pass Foldcade’s safety checks"))
+        // Past the time, before the row is refreshed, it asks for a check instead of naming a time.
+        assertTrue(recompActionCaption(held, dark, now = ready)!!.endsWith("Check again for the latest release."))
+    }
+
+    @Test fun readyTimesAreLocalAndInFull() {
+        val at = java.time.ZonedDateTime.of(2026, 12, 4, 10, 5, 0, 0, java.time.ZoneId.of("America/Los_Angeles"))
+        val millis = at.toInstant().toEpochMilli()
+        val evening = at.minusHours(14).toInstant()
+        assertEquals("tomorrow at 10:05 AM", releaseReadyAt(millis, zone = at.zone, now = evening))
+        assertEquals("tomorrow at 10:05", releaseReadyAt(millis, DateStyle(is24Hour = true), at.zone, evening))
+        assertEquals("today at 10:05 AM", releaseReadyAt(millis, zone = at.zone, now = at.minusHours(2).toInstant()))
+        assertEquals("on Dec 4 at 10:05 AM", releaseReadyAt(millis, zone = at.zone, now = at.minusDays(2).toInstant()))
     }
 }

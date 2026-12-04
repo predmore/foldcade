@@ -432,7 +432,7 @@ private fun CardRows(
                             .then(downloadFill(model, row, scale)),
                         labelStyle = labelStyle,
                         height = fit?.rowHeights?.getOrNull(index)?.let { with(density) { it.toDp() } } ?: ROW_HEIGHT,
-                        caption = settingsRowCaption(row, model)
+                        caption = settingsRowCaption(row, model, dateStyle)
                             ?: pauseTime?.takeIf { catalog?.usesGitHubReleaseChecks == true }?.let {
                                 "GitHub limits how often Foldcade can check. Checks resume at $it."
                             },
