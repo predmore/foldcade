@@ -68,7 +68,6 @@ object EmulatorAppCopy {
     const val appStore = "App store"
     const val storeNeeded = "Store needed"
     const val projectPage = "Project page"
-    const val holdCaption = "New releases wait 2 days in case a problem turns up."
 
     /** "3/12 installed", beside the heading, as each recomp system's is. */
     fun installedCount(installed: Int, total: Int) = "$installed/$total installed"
@@ -148,14 +147,20 @@ fun emulatorAction(app: EmulatorAppSetting, catalog: PluginCatalogSetting, style
 }
 
 /** Under the release row: where a linked one comes from, why A can't take the release, or what stopped it. */
-fun emulatorActionCaption(app: EmulatorAppSetting, catalog: PluginCatalogSetting): String? {
+fun emulatorActionCaption(
+    app: EmulatorAppSetting,
+    catalog: PluginCatalogSetting,
+    style: DateStyle = DateStyle(),
+    now: Long = System.currentTimeMillis(),
+): String? {
     app.linkOutUrl?.let { return EmulatorAppCopy.linkedCaption(marketLink(it) != null, app.installed) }
     return when {
         catalog.differentKey -> EmulatorAppCopy.otherSourceCaption
         catalog.status == PluginCatalogStatus.Unavailable -> "Couldn’t reach its releases. Try again later."
-        catalog.showReleaseHold -> EmulatorAppCopy.holdCaption
-        catalog.downloadBlocked && !catalog.busy -> RecompCopy.downloadBlockedCaption(app.shortTitle)
-        else -> ApkPluginCopy.actionCaption(catalog)
+        catalog.showReleaseHold -> releaseHoldCaption(catalog, style, now)
+        catalog.downloadBlocked && !catalog.busy ->
+            joinCaptions(RecompCopy.downloadBlockedCaption(app.shortTitle), newerReleaseNote(catalog, style, now))
+        else -> joinCaptions(ApkPluginCopy.actionCaption(catalog), newerReleaseNote(catalog, style, now))
     }
 }
 
