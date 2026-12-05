@@ -231,6 +231,11 @@ class Ps2CardTest {
         global.file(Ps2Card.SETTINGS, mirror(""""memoryCardSlot1Filename":"Shared.ps2""""))
         global.file("memcards/Shared.ps2", ByteArray(16))
         assertEquals(SaveSyncState.NeedsSetup(Ps2Card.SETUP_STEPS), Ps2Card.state(global, "SLUS-21065"))
+        // A pin that later matches global Slot 1 still holds the game when global changes.
+        val same = Mem()
+        same.file(Ps2Card.SETTINGS, mirror(""""memoryCardSlot1Filename":"Shared.ps2"""", """"SLUS-21065":{"memoryCardSlot1Filename":"Shared.ps2"}"""))
+        same.file("memcards/Shared.ps2", ByteArray(16))
+        assertEquals(SaveSyncState.NeedsSetup(Ps2Card.GAME_SETUP_STEPS), Ps2Card.state(same, "SLUS-21065"))
     }
 
     @Test

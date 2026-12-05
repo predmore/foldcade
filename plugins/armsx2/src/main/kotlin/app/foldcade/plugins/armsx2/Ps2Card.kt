@@ -79,7 +79,7 @@ internal object Ps2Card {
         is Plan.Ready, is Plan.Make, is Plan.Convert -> SaveSyncState.Syncing
         // A file card picked for this game alone is changed in that game's menu, not in global Slot 1.
         Plan.NeedsSetup -> SaveSyncState.NeedsSetup(
-            if (serial != null && readPs2CardConfig(folder, serial).cardName != readPs2CardConfig(folder, null).cardName) GAME_SETUP_STEPS
+            if (serial != null && folder.read(SETTINGS, MIRROR_LIMIT)?.decodeToString()?.let { mirrorPinsCard(it, serial) } == true) GAME_SETUP_STEPS
             else SETUP_STEPS,
         )
         is Plan.OwnCard -> SaveSyncState.NeedsSetup(ownCardSteps(plan.card))
@@ -210,6 +210,7 @@ private fun erased(bytes: ByteArray): Boolean {
 }
 
 private const val SUPER_READ = 64 * 1024
+private const val MIRROR_LIMIT = 2 * 1024 * 1024
 private const val CARD_RAW = 8_388_608L
 private const val CARD_ECC = 8_650_752L
 private const val PAGE = 512

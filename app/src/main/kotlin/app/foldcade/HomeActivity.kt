@@ -5564,6 +5564,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     true
                 }
                 else foldcade.saveProbes.preserveArmsX2Return(pending, probeTarget, spots, after) ||
+                    // No card was held or found: nothing to stage. Any fence stays for the next placement.
+                    pending.player is ArmsX2Player && spots.isEmpty() && pending.spots.isEmpty() ||
                     foldcade.saveIncidentCopies.preserveReturn(pending.game, pending.player, spots, pending.preserveAsBackup || lostProvider, pending.firstLink)
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (_: Exception) {
