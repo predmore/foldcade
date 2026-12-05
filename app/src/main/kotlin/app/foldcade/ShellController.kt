@@ -2957,14 +2957,14 @@ class ShellController(
     /**
      * The restore's progress is on its game's tile. A launch from Find, or All, can leave Home on another
      * tile, so the ring goes to that game quietly, as a download from Find does. Nothing moves under an
-     * open menu, page or dialog.
+     * open menu, page, dialog or save screen, or while Home is being edited.
      */
     private fun revealRestoring(tile: String) {
         if (restoreReveal != tile) return
         restoreReveal = null
         if (focusedGame()?.id?.let(::tileOf) == tile) return
-        if (find != null || !showingHome() || model.dialog != null || model.panel != null || model.settings != null || model.storage != null ||
-            model.gameAbout != null || model.playActivity != null || model.connectOpen || artPicker != null) return
+        // The same surfaces that hold back Home's return, save screens and editing included, and Storage.
+        if (!showingHome() || homeReturnBlocked() || model.storage != null) return
         bringTile(tile)
     }
 

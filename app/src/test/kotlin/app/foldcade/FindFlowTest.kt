@@ -145,6 +145,19 @@ class FindFlowTest {
     }
 
     @Test
+    fun aSaveRestoreNeverMovesTheRingUnderASaveChoice() {
+        // Review #483: a save screen that opened on its own after Try again takes every key; the ring stays.
+        val shell = shell()
+        val before = shell.model.focus
+        shell.armRestoreReveal(app.foldcade.language.homeGameId("local-folder", "drift"))
+        shell.showSaveConflictPreview()
+        assertNotNull(shell.model.saveConflict)
+        val drift = Game(backendId = "local-folder", remoteKey = "drift", platformId = "nintendo-3ds", availability = Availability.LocalOnly, label = "Drift")
+        shell.noteStorageSaveRestoring(drift, restoring = true)
+        assertEquals(before, shell.model.focus)
+    }
+
+    @Test
     fun aSaveRestoreNeverMovesTheRingUnderADialog() {
         val shell = shell()
         val before = shell.model.focus
