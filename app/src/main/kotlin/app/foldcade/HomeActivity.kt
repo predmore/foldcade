@@ -2438,20 +2438,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // A port that opens games by path gets the file's shared-storage path when it has one.
         val handed = (target as? LaunchTarget.ContentUri)?.takeIf { entry.handoff == RecompHandoff.FILE_PATH }
             ?.let { foldcade.sharedPaths.target(it.uri) } ?: target
-        // A port that takes a link to one of its games is told which game by the ROM's SHA-1.
-        val romSha1 = if (entry.handoff == RecompHandoff.GAME_URI) handed?.saveReadUri()?.let { uri ->
-            withContext(Dispatchers.IO) { runCatching { recompRomSha1(contentResolver, Uri.parse(uri)) }.getOrNull() }
-        } else null
-        val ready = withContext(Dispatchers.Main.immediate) {
+        val planned = withContext(Dispatchers.Main.immediate) {
             if (!launchCurrent(generation) || !recompTopAvailable(player)) return@withContext null
             val plan = planPlayerLaunch(
                 player, game, handed, installedPackages(player.packageNames),
                 anotherBothPanelRunning = false, closeConfirmed = false,
             )
             when (plan) {
-                is PlayerLaunch.Ready -> if (romSha1 == null) plan else {
-                    plan.copy(intent = player.launchIntent(LaunchRequest(game, requireNotNull(handed), plan.intent.packageName), romSha1))
-                }
+                is PlayerLaunch.Ready -> plan
                 is PlayerLaunch.Blocked -> {
                     if (plan.block == LaunchBlock.NoLocalFile) foldcade.shell.present(noFileDialog(hostScreen()))
                     else showMissing(player.displayName, emptyList())
@@ -2459,6 +2453,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 }
             }
         } ?: return
+        // A port that takes a link to one of its games is told which game by the ROM's SHA-1, once
+        // the launch is planned. The planned intent is this port's own, so the link only changes its
+        // action and data. A ROM that can't be read, or isn't in the port's list, opens its main screen.
+        val ready = handed?.takeIf { entry.handoff == RecompHandoff.GAME_URI }?.saveReadUri()?.let { uri ->
+            withContext(Dispatchers.IO) { runCatching { recompRomSha1(contentResolver, Uri.parse(uri)) }.getOrNull() }
+        }?.let { sha1 ->
+            planned.copy(intent = player.launchIntent(LaunchRequest(game, requireNotNull(handed), planned.intent.packageName), sha1))
+        } ?: planned
+        if (!withContext(Dispatchers.Main.immediate) { launchCurrent(generation) }) return
         val rom = requireNotNull(target)
         val guidance = if (entry.romFolder == null || entry.romRating == RecompRomRating.PICKER) {
             val path = rom.saveReadUri()?.let(foldcade.sharedPaths::pathFor)

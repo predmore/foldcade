@@ -168,6 +168,9 @@ class RecompPlayerTest {
         assertEquals("android.intent.action.VIEW", red.action)
         assertEquals("gen1recomp++://launch?game=red", red.dataUri)
         assertEquals("org.love2d.android.GameActivity", red.componentClass)
+        // Only the action and data differ from the planned main-screen intent.
+        val planned = gen1.launchIntent(request)
+        assertEquals(planned.copy(action = red.action, dataUri = red.dataUri), red)
         // The link names a game, not a file: nothing is granted.
         assertFalse(red.grantReadUri)
         assertNull(red.mimeType)
