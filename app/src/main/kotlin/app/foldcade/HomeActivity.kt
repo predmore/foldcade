@@ -3649,15 +3649,17 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     /** Open the listing from the screen where Settings is active. */
     private fun openEmulatorLink(url: String) {
-        val home = settingsHome()
         val storeIntent = emulatorStoreIntent(url)
-        if (storeIntent != null && storeIntent.resolveActivity(home.packageManager) == null) return
-        val intent = (storeIntent ?: Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (storeIntent == null || storeIntent.resolveActivity(packageManager) == null) {
+            openWebPage(url)
+            return
+        }
+        val home = settingsHome()
+        storeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val panel = displays.panelFor(home, foldcade.store.session.defaultDisplayIsTop)
         foldcade.store.handoffAndroidSetting(panel) {
             try {
-                home.startActivity(intent)
+                home.startActivity(storeIntent)
                 true
             } catch (_: ActivityNotFoundException) { false }
         }
@@ -3692,13 +3694,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         } ?: this
     }
 
-    /** A missing player's own download page, in the browser. */
-    private fun openPlayerPage(playerName: String?) {
-        val page = playerName?.let(PlayerPages::of) ?: return
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: android.content.ActivityNotFoundException) {
-            foldcade.shell.present(playerNotice(Copy.missingPlayerTitle(playerName), page, hostScreen()))
+    private fun openWebPage(url: String, screen: HostScreen? = null) {
+        openSettingsPage(WebPageActivity::class.java, on = screen) {
+            it.putExtra(WebPageActivity.URL, url)
         }
     }
 
@@ -3840,7 +3838,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
             DialogKind.MissingPlayer -> {
                 cancelLaunches()
-                if (effect.button == DialogButton.GetPlayer) openPlayerPage(effect.subject)
+                if (effect.button == DialogButton.GetPlayer) {
+                    effect.subject?.let(PlayerPages::of)?.let { openWebPage(it, effect.screen) }
+                }
             }
             DialogKind.ClosePlayer -> if (effect.button == DialogButton.CloseIt) {
                 closeConfirmed = true

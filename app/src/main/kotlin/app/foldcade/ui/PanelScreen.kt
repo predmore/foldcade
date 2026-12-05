@@ -178,6 +178,8 @@ import app.foldcade.language.ArtKind
 import app.foldcade.BloomFrom
 import app.foldcade.ADD_GAMES_GLYPH
 import app.foldcade.FoldcadeApp
+import app.foldcade.WebPageActivity
+import app.foldcade.language.PanelKeyActivity
 import app.foldcade.playName
 import app.foldcade.FoldcadeHomeActivity
 import app.foldcade.Panel
@@ -935,6 +937,14 @@ private sealed interface CenterSubject {
         val game: String? = null, val platform: String? = null, val hints: List<HintKey>? = null) : CenterSubject
 }
 
+private fun PanelKeyActivity?.settingsSubject() = CenterSubject.Page(
+    title = this?.companionTitle() ?: SettingsCopy.title,
+    icon = if (this is WebPageActivity) R.drawable.symbol_external_link else R.drawable.ic_status_settings,
+    mark = null,
+    settings = true,
+    hints = this?.companionHints(),
+)
+
 /**
  * What the command center beside [panel]'s other screen stands beside. An app Foldcade opened
  * is known by name. Themes and Licenses are Settings' pages, so Settings' command center stands
@@ -946,7 +956,7 @@ private fun centerSubject(app: FoldcadeApp, panel: Panel): CenterSubject {
     val known = app.commandCenter.beside(panel)
     val other = known == null && app.commandCenter.besideOther(panel)
     if (app.store.session.besideFoldcadePage(panel)) {
-        return CenterSubject.Page(app.settingsPageActivity?.companionTitle() ?: SettingsCopy.title, R.drawable.ic_status_settings, null, settings = true)
+        return app.settingsPageActivity.settingsSubject()
     }
     val minute = app.deviceStatus.status.collectAsStateWithLifecycle().value.minute
     val awake = !app.commandCenter.dimmed(panel)
@@ -971,8 +981,7 @@ private fun pageBeside(
     if ((!session.bothScreensFree() && !session.besideFoldcadePage(screen.panel())) || session.surfaceOn(screen.panel()) == Surface.Dark) return null
     // A native page can open from R1 without a Settings model. Its session marker owns this companion.
     app.settingsPageActivity?.takeIf { session.besideFoldcadePage(screen.panel()) }?.let { owned ->
-        return CenterSubject.Page(owned.companionTitle() ?: SettingsCopy.title, R.drawable.ic_status_settings, null,
-            settings = true, hints = owned.companionHints())
+        return owned.settingsSubject()
     }
     val about = model.gameAbout
     return when (model.companionPageOn(screen)) {
@@ -3700,7 +3709,7 @@ internal fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: Li
     }
         ?: model.gameAbout?.takeIf { model.dialog == null }?.let { gameAboutHints(model) }
         ?: model.settings?.takeIf { model.dialog == null && !model.connectOpen }?.let { settingsHints(model) }
-    val find = shell.findHints()
+    val find = if (page == null) shell.findHints() else null
     val homeKeys = if (model.connectOpen || model.panel != null) HomeKeys.Idle else shell.homeKeys()
     val islandFocused = gridKeys && model.focus.chrome != null &&
         (homeKeys == HomeKeys.Idle || homeKeys == HomeKeys.AllLibrary)
@@ -3747,13 +3756,13 @@ internal fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: Li
     val atRoot = gridKeys && find == null && shell.find == null && model.settings == null && model.playActivity == null && model.gameAbout == null &&
         model.homeGrid == HomeGrid.StandIns && !model.libraryGrid && model.atLibraryRoot && shell.homeKeys() == HomeKeys.Idle
     // R3 Info, last and quiet, only for a game whose summary the hero can open.
-    val nextKeys = withInfoHint(withFindHint(shown, atRoot), summary = gridKeys && !selecting && model.undoVerb == null && shell.offersInfoHint())
+    val nextKeys = page ?: withInfoHint(withFindHint(shown, atRoot), summary = gridKeys && !selecting && model.undoVerb == null && shell.offersInfoHint())
     // Keep every part of the departing row together, including its visibility under dialogs.
     val rootIsland = model.panel?.level == PanelLevel.Root
     val nextRow = GridHintRow(
         keys = if (model.dialog == null) nextKeys else emptyList(),
         fixedMenuSlots = find == null && (page != null || pageKeys == null && rootIsland) && nextKeys.lastOrNull()?.key == back,
-        prefixes = buildList {
+        prefixes = if (page != null) emptyList() else buildList {
             // The hero counts the selection; without a hero, its count leads the keys.
             if (selecting && app.store.session.heroPanel() == null) add(SelectionCopy.count(shell.homeSelection()!!.checked.size) + " ·")
             if (!selecting && model.undoVerb != null && model.panel == null && model.dialog == null) add(model.undoVerb + " ·")
