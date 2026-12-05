@@ -61,6 +61,14 @@ class GameSaveHealthTest {
             route.steps[1])
         // No promise that the next play puts an unsyncable file's save on RomM.
         assertNull(route.note)
+        // A card to change is named as a card, with the emulator's own steps, and the RomM promise holds.
+        val arms = app.foldcade.plugins.armsx2.ArmsX2Player().apply { bindSaveFolder("content://saves") }
+        val steps = arms.ownCardSteps("SLUS-21065.ps2")
+        val card = gameSaveHealth(game(arms).copy(backendId = "local-folder", availability = Availability.LocalOnly), arms, false, false,
+            reachable = false, spotIssue = SpotIssue.CardNotFolder, spotDetail = steps, fileName = "Game.iso")
+        val cardRoute = saveRoute(SaveRouteFacts(card, onRomm = false, rommConnected = true, player = "ARMSX2", playerSyncs = true, playerId = arms.id))!!
+        assertEquals(SaveRouteStep(SaveRouteCopy.stepCard, steps, SaveRouteMark.Now), cardRoute.steps[1])
+        assertEquals(SaveRouteCopy.nextTime, cardRoute.note)
     }
 
     @Test fun configuredPlayersAreFineUntilTheLedgerHasProgressWaiting() {

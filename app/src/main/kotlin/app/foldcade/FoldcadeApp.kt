@@ -2024,11 +2024,12 @@ class FoldcadeApp : Application() {
             if (libraryId != null && game.backendId != libraryId || !seen.add(game.backendId to game.remoteKey)) continue
             val backend = plugins.library(game.backendId) ?: continue
             val previous = cached[game.backendId to game.remoteKey]
+            var target: LaunchTarget? = null
+            suspend fun local(): LaunchTarget? = target ?: (app.foldcade.plugins.romm.cachedRommSaveTarget(backend, game)
+                ?: if (route.play.backendId == LocalFolderBackend.ID) plugins.ensureLocal(route.play.backendId, route.play) else null)
+                .also { target = it }
             val spots = try {
-                resolveReceiptSpots(playerSaves, backend, game, player, cached = previous?.value?.takeIf { it.first.id == player.id }?.second) {
-                    app.foldcade.plugins.romm.cachedRommSaveTarget(backend, game)
-                        ?: if (route.play.backendId == LocalFolderBackend.ID) plugins.ensureLocal(route.play.backendId, route.play) else null
-                }
+                resolveReceiptSpots(playerSaves, backend, game, player, cached = previous?.value?.takeIf { it.first.id == player.id }?.second) { local() }
             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
             if (spots == null) {
                 if (previous == null) continue // No held save or prior receipt: no per-game Main hop or state write.
@@ -2037,7 +2038,13 @@ class FoldcadeApp : Application() {
                 continue
             }
             val reachable = spots.isNotEmpty() && player.saveDeclarations(game).all { declaration -> spots.any { it.slot == declaration.slot } }
-            val issue = if (!reachable && player is EdenPlayer) playerSaves.unresolvedEdenSpot(player, game) else null
+            // Keep the reason a launch or return found. A bare unreachable reads as an unreadable game ID.
+            val issue = when {
+                reachable -> null
+                player is EdenPlayer -> playerSaves.unresolvedEdenSpot(player, game)
+                else -> try { local()?.let { playerSaves.unresolvedSpot(player, game, it) } }
+                    catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
+            }
             withContext(Dispatchers.Main.immediate) { shell.noteSaveReachable(game, player.id, reachable, issue) }
             refreshSaveReceipt(game, player, spots)
         }
