@@ -3833,7 +3833,8 @@ class FoldcadeApp : Application() {
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: PluginException.NotAuthenticated) {
+                } catch (refused: PluginException.NotAuthenticated) {
+                    Log.w("Foldcade", "RomM library refused", refused)
                     // A restore leaves the token out on purpose, so its sign-in is still to do: R1's notice, RomM's
                     // tile and its places already say so, and it doesn't interrupt every launch with a dialog.
                     // A token RomM refused, or one that could not be read, still asks.

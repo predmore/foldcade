@@ -85,6 +85,32 @@ internal class AesGcmSecretBox(
 }
 
 /**
+ * One keystore operation at a time, and a short retry when the keystore fails without proving the key gone.
+ * Keystore prunes an app's operations when its slots run out (StrongBox has very few). On the Thor a
+ * Wi-Fi reconnect started several token reads at once; one was pruned mid-decrypt
+ * (`INVALID_OPERATION_HANDLE`), and Home asked a signed-in player to sign in again (#447).
+ */
+internal class SteadyBox(
+    private val inner: SecretBox,
+    private val retryPausesMillis: List<Long> = listOf(100L, 400L),
+    private val pause: (Long) -> Unit = Thread::sleep,
+) : SecretBox {
+    private val gate = Any()
+
+    override fun seal(plain: ByteArray, aad: ByteArray): ByteArray = synchronized(gate) { inner.seal(plain, aad) }
+
+    override fun open(sealed: ByteArray, aad: ByteArray): Opened = synchronized(gate) {
+        var opened = inner.open(sealed, aad)
+        for (wait in retryPausesMillis) {
+            if (opened != Opened.Unavailable) break
+            pause(wait)
+            opened = inner.open(sealed, aad)
+        }
+        opened
+    }
+}
+
+/**
  * AES-GCM key in the Android Keystore. The key is not exportable.
  * StrongBox is requested and, when the device has none, the keystore's
  * default (TEE or software) is used.

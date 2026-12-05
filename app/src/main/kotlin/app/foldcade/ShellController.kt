@@ -1745,7 +1745,7 @@ class ShellController(
             is Effect.ChooseArt -> {
                 if (artPickerAvailable()) {
                     // The picker previews on the game's own tile and hero, so from Find it goes there first.
-                    if (find != null) effect.gameId?.let(::bringForArt)
+                    if (find != null) effect.gameId?.let(::bringTile)
                     val game = actionGame(current, effect.gameId ?: current.tileActions?.game)
                     game?.let(::artQuery)?.let {
                         keptArtTarget = if (current.tileActions?.kept == true) game.id to current.focus else null
@@ -2350,10 +2350,10 @@ class ShellController(
     }
 
     /**
-     * Art chosen from Find's menu: Find closes onto the game's place on Home, as Show on Home
-     * lands there, or onto the game in All when it is nowhere on Home. The picker then opens on it.
+     * Closes Find onto the game's place on Home, as Show on Home lands there, or onto the game in All
+     * when it is nowhere on Home. Art chosen from Find's menu opens its picker there.
      */
-    private fun bringForArt(id: String) {
+    private fun bringTile(id: String) {
         if (showOnHome(id, burst = false)) return
         openHomeAll()
         val at = home.allIndexOf(id).takeIf { it >= 0 } ?: return
@@ -2931,8 +2931,22 @@ class ShellController(
 
     internal fun noteStorageSaveRestoring(game: Game, restoring: Boolean) {
         val id = homeGameId(game.backendId, game.remoteKey)
-        if (restoring) activity = activity + (id to TileActivity.RestoringSave)
-        else if (activity[id] == TileActivity.RestoringSave) activity = activity - id
+        if (restoring) {
+            activity = activity + (id to TileActivity.RestoringSave)
+            revealRestoring(tileOf(id))
+        } else if (activity[id] == TileActivity.RestoringSave) activity = activity - id
+    }
+
+    /**
+     * The restore's progress is on its game's tile. A launch from Find, or All, can leave Home on another
+     * tile, so the ring goes to that game quietly, as a download from Find does. Nothing moves under an
+     * open menu, page or dialog.
+     */
+    private fun revealRestoring(tile: String) {
+        if (focusedGame()?.id?.let(::tileOf) == tile) return
+        if (!showingHome() || model.dialog != null || model.panel != null || model.settings != null || model.storage != null ||
+            model.gameAbout != null || model.playActivity != null || model.connectOpen || artPicker != null) return
+        bringTile(tile)
     }
 
     /** A launch is over, opened or not. Only a finished sync's mark outlives it. */
