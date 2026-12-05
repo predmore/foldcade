@@ -685,53 +685,54 @@ private fun ListingLine(entry: PluginListing, experimental: Boolean, statusBelow
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (experimental) AttentionBadge(RecompCopy.experimental)
         val line = entry.line
+        // Each part after the first is set off by a dot, spaced as the one inside "32-bit only · Unavailable".
         val lineAndCheck = @Composable {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (line != null) {
                     BasicText(line, modifier = Modifier.weight(1f, fill = false), style = hint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 // The check its page's chip wears, in the same ink.
-                if (entry.verified) Row(
-                    Modifier.padding(start = if (line != null) 10.dp else 0.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    val check = themeIcon("badge.check", R.drawable.ic_badge_check)
-                    Image(check.painter, contentDescription = null, colorFilter = check.tint(theme.focus), modifier = Modifier.size(16.dp))
-                    BasicText(app.foldcade.language.ApkPluginCopy.verified, style = hint, maxLines = 1)
+                if (entry.verified) {
+                    if (line != null) BasicText(" · ", style = hint, maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val check = themeIcon("badge.check", R.drawable.ic_badge_check)
+                        Image(check.painter, contentDescription = null, colorFilter = check.tint(theme.focus), modifier = Modifier.size(16.dp))
+                        BasicText(app.foldcade.language.ApkPluginCopy.verified, style = hint, maxLines = 1)
+                    }
                 }
+                if (status != null && (line != null || entry.verified)) BasicText(" · ", style = hint, maxLines = 1)
             }
         }
         if (status == null) {
             Box(Modifier.weight(1f, fill = false)) { lineAndCheck() }
         } else {
-            // The dot before the status is spaced as the one inside "32-bit only · Unavailable".
-            val statusPart = @Composable {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (line != null || entry.verified) BasicText(" · ", style = hint, maxLines = 1)
-                    ListingValue(entry, compact = true, modifier = Modifier.weight(1f, fill = false))
-                }
-            }
-            // The status is measured first and keeps most of the room, so a long line is the
-            // part cut short and the status always shows.
-            Layout({ lineAndCheck(); statusPart() }, Modifier.weight(1f, fill = false)) { measurables, constraints ->
+            // The status is measured first and keeps most of the room, so a long line is the part
+            // cut short. Too little left for the line to say anything, it leaves the room to the status.
+            Layout({ lineAndCheck(); ListingValue(entry, compact = true) }, Modifier.weight(1f, fill = false)) { measurables, constraints ->
                 val (before, after) = measurables
                 val room = constraints.maxWidth
                 val beforeWidth = before.maxIntrinsicWidth(constraints.maxHeight)
                 val afterWidth = after.maxIntrinsicWidth(constraints.maxHeight)
-                val statusRoom = if (beforeWidth + afterWidth <= room) afterWidth
+                val fits = beforeWidth + afterWidth <= room
+                val statusRoom = if (fits) afterWidth
                     else maxOf(room - beforeWidth, (room * STATUS_SHARE).toInt()).coerceAtMost(afterWidth)
-                val statusPlaced = after.measure(Constraints(maxWidth = statusRoom, maxHeight = constraints.maxHeight))
-                val linePlaced = before.measure(Constraints(maxWidth = (room - statusPlaced.width).coerceAtLeast(0), maxHeight = constraints.maxHeight))
-                val height = maxOf(linePlaced.height, statusPlaced.height)
-                layout(linePlaced.width + statusPlaced.width, height) {
-                    linePlaced.place(0, (height - linePlaced.height) / 2)
-                    statusPlaced.place(linePlaced.width, (height - statusPlaced.height) / 2)
+                val lineRoom = room - statusRoom
+                val showLine = fits || lineRoom >= MIN_LINE_ROOM.roundToPx()
+                val statusPlaced = after.measure(Constraints(maxWidth = if (showLine) statusRoom else room, maxHeight = constraints.maxHeight))
+                val linePlaced = if (showLine) before.measure(Constraints(maxWidth = lineRoom.coerceAtLeast(0), maxHeight = constraints.maxHeight)) else null
+                val lineWidth = linePlaced?.width ?: 0
+                val height = maxOf(linePlaced?.height ?: 0, statusPlaced.height)
+                layout(lineWidth + statusPlaced.width, height) {
+                    linePlaced?.place(0, (height - linePlaced.height) / 2)
+                    statusPlaced.place(lineWidth, (height - statusPlaced.height) / 2)
                 }
             }
         }
     }
 }
+
+/** Under this, a crowded line under a card's name would show little more than "…", so the status takes it. */
+private val MIN_LINE_ROOM = 96.dp
 
 /** At least this much of a crowded line under a card's name is kept for its status. */
 private const val STATUS_SHARE = 0.6f
@@ -768,9 +769,10 @@ private fun ListingValue(entry: PluginListing, compact: Boolean = false, modifie
             overflow = TextOverflow.Ellipsis,
         )
         else -> Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
-            if (entry.healthy) {
+            // Under the name, beside the line's own Verified check, a second check would only repeat it.
+            if (entry.healthy && !compact) {
                 val check = themeIcon("badge.check", R.drawable.ic_badge_check)
-                Image(check.painter, contentDescription = null, colorFilter = check.tint(theme.focus), modifier = Modifier.size(if (compact) 16.dp else 22.dp))
+                Image(check.painter, contentDescription = null, colorFilter = check.tint(theme.focus), modifier = Modifier.size(22.dp))
             }
             // A release to install wears the cloud its page's Install row does, so it reads as an action.
             if (entry.offer) {
