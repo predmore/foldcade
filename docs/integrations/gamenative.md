@@ -1,6 +1,6 @@
 # Add games from GameNative
 
-Foldcade can read GameNative’s Home shortcuts and the small launch files it exports. Your installed games and saves stay with GameNative.
+Foldcade can read GameNative’s Home shortcuts and the small launch files it exports. Your installed games and saves stay with GameNative. GameNative keeps its full library private, so add each game you want with a shortcut or an export.
 
 ## Add one game
 

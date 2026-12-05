@@ -52,11 +52,13 @@ See [RetroArch systems and cores](retroarch.md#systems-and-cores) for more syste
 
 Press **A** on a game still running to return to it. **Y › Restart** starts a fresh session. If you change emulators, use **Y › Close** where offered or quit from the emulator itself. Moving a running game to the other screen is available only where Foldcade supports it. Quit RetroArch through its own menu.
 
+If Android closes an emulator such as Azahar in the background to free memory, Foldcade can still show **Resume**. Android doesn’t tell Foldcade. Press **A** anyway: Foldcade starts the game again through the save check, so your saved progress is safe.
+
 ## Set up saves on RomM
 
 Open **Settings › Emulators › Set up saves** when available. Each emulator may need its own folder. Open **Y › Saves** on a game to see whether its setup needs attention. [How RomM save sync works](romm.md#save-sync)
 
-If Android blocks the folder under `Android/data`, follow your emulator’s steps below. Some emulators offer their own entry in the folder picker. If your emulator keeps saves in a shared folder, choose that same folder in Foldcade.
+On Android 17, the folder picker blocks folders under `Android/data`. If your emulator keeps its data or saves there, move that folder to shared storage in the emulator first, then choose the same folder in Foldcade. Your emulator’s steps are below. Some emulators offer their own entry in the folder picker. If your emulator keeps saves in a shared folder, choose that same folder in Foldcade.
 
 [Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Eden](#eden-nintendo-switch) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube)
 
@@ -124,7 +126,7 @@ Open **Settings › Emulators › Eden › Saves, keys & firmware**. When the pi
 
 ### PPSSPP: PSP
 
-Set up the **Memory Stick Folder** in PPSSPP first. In Foldcade, open **Settings › Emulators › PPSSPP** and choose the same PSP folder. It contains `SAVEDATA` and `SYSTEM`. ISO, CSO v1, and PBP games can sync supported in-game saves. Use **Fix it** if Foldcade finds the save in a different readable folder.
+PPSSPP chooses its own save folder, and Foldcade can’t change it. Set up the **Memory Stick Folder** in PPSSPP first. In Foldcade, open **Settings › Emulators › PPSSPP** and choose the same PSP folder. It contains `SAVEDATA` and `SYSTEM`. ISO, CSO v1, and PBP games can sync supported in-game saves. Use **Fix it** if Foldcade finds the save in a different readable folder.
 
 ### Dolphin: GameCube
 
