@@ -2049,7 +2049,7 @@
       "thorTested": false,
       "tier": "experimental",
       "guidance": {
-        "rom": "Add your keys, firmware and game folder in Peanuts Native’s first-run setup. Allow it all-files access so it can open your game.",
+        "rom": "Add your keys and firmware in Peanuts Native’s first-run setup. Keep your games in a folder on your device storage and allow Peanuts Native all-files access.",
         "saves": "Use the in-app backup for saves.",
         "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
         "saveRecoveryUnavailable": true

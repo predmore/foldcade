@@ -86,7 +86,7 @@ Ports marked **In-app picker**, **Game folder** or **Your folder** can’t take 
 | Wind Waker HD Recomp (Wii U) | In-app picker | Pick your own Wind Waker HD disc image (or .wua) in the app. | Keep a backup |
 | Breath of the Wild Recomp (Switch) **Experimental** | In-app picker | Pick your own extracted Breath of the Wild folder (exefs and romfs). | Keep a backup |
 | TotK Native (Switch) **Experimental** | In-app picker | Follow TotK Native’s setup and pick your own game files. Use extracted ExeFS and RomFS folders, or an XCI/NSP, the 1.4.3 update and your prod.keys. Allow all-files access. | User-accessible folder |
-| Peanuts Native (Switch, multi-title) **Experimental** | Sends the file | Add your keys, firmware and game folder in Peanuts Native’s first-run setup. Bring your prod.keys, a firmware dump and a folder of NSP/XCI games. Allow all-files access. | Keep a backup |
+| Peanuts Native (Switch, multi-title) **Experimental** | Sends the file | Add your prod.keys and a firmware dump in Peanuts Native’s first-run setup. Keep your NSP/XCI games in a folder on your device storage. Allow all-files access. | Keep a backup |
 
 ### Xbox 360 / PS2
 
