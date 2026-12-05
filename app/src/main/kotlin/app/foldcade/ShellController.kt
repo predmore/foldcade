@@ -1446,11 +1446,9 @@ class ShellController(
         // Storage still waiting, unseen, on a cold start takes no keys: nothing is done to rows the player can't see.
         if (storageHidden && model.deleteHold == null) return null
         if (swallowsHomeReturnRepeat(repeatCount)) return null
-        // A key since the launch or Try again means the player has moved on. A restore no longer moves the ring.
-        restoreReveal = null
         landHomeReturn()
         if (ignoreReturnRepeats && repeatCount > 0) return null
-        cancelHomeReturnOnInput()
+        noteInput()
         if (!completingDelete && heldActions.swallows(meaning.ordinal, repeatCount, capturing = model.deleteHold?.meaning == meaning)) return null
         if (!completingDelete && model.deleteHold != null) {
             inputKey(meaning, inputWindow, inputKeys[inputWindow])
@@ -2085,7 +2083,7 @@ class ShellController(
      */
     fun openFind() {
         if (!canOpenFind()) return
-        cancelHomeReturnOnInput()
+        noteInput()
         val tab = if (showingHome() && home.board.allOpen) home.libraryView().tab else null
         find = FindSession(findEntries()) { filters -> if (tab == null) 0 else libraryFindFilter(tab, filters) }
         Log.i("Foldcade", "home-ui find")
@@ -2193,7 +2191,7 @@ class ShellController(
     /** A tap on All games' tab [at]: it opens on its first game, as L2 and R2 do. */
     fun tapLibraryTab(at: Int) {
         if (!libraryBarLive() || !home.chooseLibraryTab(at)) return
-        cancelHomeReturnOnInput()
+        noteInput()
         cue(model.themeIndex, "move")
         showBoard(GridFocus(), keepDialog = true)
     }
@@ -2289,6 +2287,12 @@ class ShellController(
 
     /** A start that did not go in, or a game that left while the user browsed beside it: nothing to come back to. */
     fun forgetGameLaunch() = cancelHomeReturn()
+
+    /** A key or a touch the player made. A restore after it no longer moves the ring, see [armRestoreReveal]. */
+    private fun noteInput() {
+        restoreReveal = null
+        cancelHomeReturnOnInput()
+    }
 
     private fun cancelHomeReturnOnInput() {
         if (homeReturn?.ready == true) cancelHomeReturn()
@@ -2516,7 +2520,7 @@ class ShellController(
     fun goHome(fromRecall: Boolean = false) {
         // The other Home window can receive the same recall after the game has already landed.
         if (fromRecall && homeLandedAt?.let { nowMillis() - it < HOME_RECALL_ECHO_MS } == true) return
-        cancelHomeReturnOnInput()
+        noteInput()
         artPicker = null
         find = null
         val rootFocus = model.focus.takeIf {
@@ -2939,7 +2943,7 @@ class ShellController(
         } else if (activity[id] == TileActivity.RestoringSave) activity = activity - id
     }
 
-    /** The tile a launch or Try again just started. Its restore may bring the ring there, until the next key. */
+    /** The tile a launch or Try again just started. Its restore may bring the ring there, until the next key or touch. */
     private var restoreReveal: String? = null
 
     /** Called right after a launch or Try again starts for [tileId]. */
@@ -3485,7 +3489,7 @@ class ShellController(
 
     fun touchCell(index: Int, screen: HostScreen): Effect? {
         if (!gridTouchable()) return null
-        cancelHomeReturnOnInput()
+        noteInput()
         val current = model.focus
         val already = current.chrome == null && current.cellIndex == index
         if (!already) {
@@ -3510,7 +3514,7 @@ class ShellController(
     /** A finger let the strip go at [first]. It rests there, and the cursor comes onto the screen if it was left behind. */
     fun touchScroll(first: Int) {
         if (!scrollsByTouch()) return
-        cancelHomeReturnOnInput()
+        noteInput()
         val before = model.focus
         val next = scrolledTo(model, first)
         if (next == model) return
@@ -3526,14 +3530,14 @@ class ShellController(
         if (!scrollsByTouch()) return
         val next = draggedTo(model, held)
         if (next == model) return
-        cancelHomeReturnOnInput()
+        noteInput()
         publish(next)
         cue(model.themeIndex, "move")
     }
 
     fun touchChrome(chrome: Chrome, screen: HostScreen) {
         if (find != null || model.dialog != null || model.panel != null || model.connectOpen) return
-        cancelHomeReturnOnInput()
+        noteInput()
         publish(model.copy(focus = model.focus.copy(chrome = chrome)))
         onMeaning(Meaning.Activate, screen)
     }
@@ -3731,7 +3735,7 @@ class ShellController(
     fun touchDialog(index: Int, screen: HostScreen): Effect? {
         val dialog = model.dialog ?: return null
         if (dialog.screen != screen) return null
-        cancelHomeReturnOnInput()
+        noteInput()
         val (next, effect) = focusAndActivateDialog(model, index)
         publish(next)
         if (effect is Effect.SetGamePlayerChoice) {

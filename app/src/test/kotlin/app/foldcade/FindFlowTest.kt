@@ -131,6 +131,20 @@ class FindFlowTest {
     }
 
     @Test
+    fun aSaveRestoreAfterATapLeavesTheRing() {
+        // Review #483: a tap on another tile also means the player moved on.
+        val shell = shell()
+        val drift = Game(backendId = "local-folder", remoteKey = "drift", platformId = "nintendo-3ds", availability = Availability.LocalOnly, label = "Drift")
+        shell.armRestoreReveal(app.foldcade.language.homeGameId("local-folder", "drift"))
+        val other = if (shell.model.focus.cellIndex == 0) 1 else 0
+        shell.touchCell(other, HostScreen.Bottom)
+        val tapped = shell.model.focus
+        assertFalse(shell.focusedGame()?.title == "Drift")
+        shell.noteStorageSaveRestoring(drift, restoring = true)
+        assertEquals(tapped, shell.model.focus)
+    }
+
+    @Test
     fun aSaveRestoreNeverMovesTheRingUnderADialog() {
         val shell = shell()
         val before = shell.model.focus
