@@ -178,6 +178,8 @@ import app.foldcade.language.ArtKind
 import app.foldcade.BloomFrom
 import app.foldcade.ADD_GAMES_GLYPH
 import app.foldcade.FoldcadeApp
+import app.foldcade.WebPageActivity
+import app.foldcade.language.PanelKeyActivity
 import app.foldcade.playName
 import app.foldcade.FoldcadeHomeActivity
 import app.foldcade.Panel
@@ -935,6 +937,14 @@ private sealed interface CenterSubject {
         val game: String? = null, val platform: String? = null, val hints: List<HintKey>? = null) : CenterSubject
 }
 
+private fun PanelKeyActivity?.settingsSubject() = CenterSubject.Page(
+    title = this?.companionTitle() ?: SettingsCopy.title,
+    icon = if (this is WebPageActivity) R.drawable.symbol_external_link else R.drawable.ic_status_settings,
+    mark = null,
+    settings = true,
+    hints = this?.companionHints(),
+)
+
 /**
  * What the command center beside [panel]'s other screen stands beside. An app Foldcade opened
  * is known by name. Themes and Licenses are Settings' pages, so Settings' command center stands
@@ -946,7 +956,7 @@ private fun centerSubject(app: FoldcadeApp, panel: Panel): CenterSubject {
     val known = app.commandCenter.beside(panel)
     val other = known == null && app.commandCenter.besideOther(panel)
     if (app.store.session.besideFoldcadePage(panel)) {
-        return CenterSubject.Page(app.settingsPageActivity?.companionTitle() ?: SettingsCopy.title, R.drawable.ic_status_settings, null, settings = true)
+        return app.settingsPageActivity.settingsSubject()
     }
     val minute = app.deviceStatus.status.collectAsStateWithLifecycle().value.minute
     val awake = !app.commandCenter.dimmed(panel)
@@ -971,8 +981,7 @@ private fun pageBeside(
     if ((!session.bothScreensFree() && !session.besideFoldcadePage(screen.panel())) || session.surfaceOn(screen.panel()) == Surface.Dark) return null
     // A native page can open from R1 without a Settings model. Its session marker owns this companion.
     app.settingsPageActivity?.takeIf { session.besideFoldcadePage(screen.panel()) }?.let { owned ->
-        return CenterSubject.Page(owned.companionTitle() ?: SettingsCopy.title, R.drawable.ic_status_settings, null,
-            settings = true, hints = owned.companionHints())
+        return owned.settingsSubject()
     }
     val about = model.gameAbout
     return when (model.companionPageOn(screen)) {

@@ -17,6 +17,13 @@ class WebLinksTest {
         }
     }
 
+    @Test fun anApkUrlKeepsItsExtensionWhenServedAsGenericBinary() {
+        assertEquals("ppsspp.apk", webDownloadName("ppsspp.bin", "ppsspp.apk"))
+        assertEquals("release.APK", webDownloadName("release.APK", "download.apk"))
+        assertEquals("release.apk", webDownloadName("download.bin", "folder/release.apk"))
+        assertEquals("image.png", webDownloadName("folder\\image.png", "download"))
+    }
+
     @Test fun anIntentCanCarryAnEncodedHttpsFallback() {
         val url = "intent://details?id=example.app#Intent;scheme=market;package=com.android.vending;" +
             "S.browser_fallback_url=https%3A%2F%2Fexample.org%2Fget%3Fq%3Da+b%26id%3D1;end"

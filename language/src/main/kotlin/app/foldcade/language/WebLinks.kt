@@ -13,6 +13,12 @@ sealed interface WebLink {
 
 private val urlScheme = Regex("[a-zA-Z][a-zA-Z0-9+.-]*")
 
+fun webDownloadName(guessedName: String, urlFileName: String?): String {
+    val apkName = urlFileName?.takeIf { it.endsWith(".apk", ignoreCase = true) }
+    val name = if (guessedName.endsWith(".apk", ignoreCase = true)) guessedName else apkName ?: guessedName
+    return name.substringAfterLast('/').substringAfterLast('\\')
+}
+
 fun webLink(url: String): WebLink {
     val scheme = url.substringBefore(':', "")
     return when (scheme.lowercase()) {
