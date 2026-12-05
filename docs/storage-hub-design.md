@@ -69,8 +69,12 @@ The normal case, safely on RomM, is quiet.
   - **BIOS from RomM:** only the files Foldcade placed whose hash still matches what it placed. "Placed again over Wi-Fi before a game needs it." This row is offered only if Foldcade does place it again before launch.
   - **Unfinished downloads:** `.partial` files of games not downloading now. "Downloads start over."
   - **Update files:** staged APKs that are not installing.
+  - **Removal leftovers:** hidden files left in a game folder by a local removal that went through but couldn't delete every file. "Left from games you removed. No game uses them." Y skips this row: nothing brings these files back.
+  - **A hidden game**, one row per game, named for it: a local removal that hid the game's files and stopped before deleting any. It has no check; **A Restore** puts the files' names back and the game returns to the library. "A removal stopped and hid these files. Nothing was deleted. Restore puts their names back."
 
-  Each row is deletable unless something is using it right now.
+  Each row is deletable unless something is using it right now. A hidden game is never deletable.
+
+  **How Storage tells them apart.** Removing a game with several files first renames every file to `.foldcade-remove-<id>-<name>`. Once all of them are hidden, it renames the entry point (the m3u or cue) once more, to `.foldcade-remove-done-<id>-<name>`, and only then deletes. The entry point is deleted last, and only once the rest is gone. So while anything of a removal is left, a `done-` name among its files says the player's removal went through. Hidden files with no `done-` name in their removal are a game that was never removed: a failed rollback, an interrupted removal, or a build from before the marker. Foldcade can't tell these apart, so it only ever offers their names back. Nothing is deleted on scan.
 
 **Loading:**
 - Rows start from sizes Foldcade already knows (RomM's catalog size, its own folders), so the list appears at once.
@@ -136,6 +140,8 @@ Each rule applies to every item and is checked again at delete time, not only wh
 | Local ROM | Foldcade has write access to every file of the game (picked tree with write grant, or a found folder with all-files access), the plugin can name the game's whole file set (single file, cue + bins, m3u + discs), and the game is not running | **Only copy** unless the same game is on RomM, when its row says "Your own file" and its cost line "Your own file, so Check all skips it. RomM has this game too.", and Y leaves it out. Its cost line: "No other copy. This removes it for good. Its saves stay." |
 | Saves of one game | `SaveStatus.Protected` for every slot, no open incident, no pending handover, the game not running, and Foldcade can name the per-game files exactly | otherwise locked: "Not on RomM yet", "Shared memory card", "Playing", or "Paused" |
 | Foldcade rows | nothing uses them right now (a core download, an art fetch, a BIOS placement, an install) | locked "In use" |
+| Removal leftovers | every file is unchanged since it was measured, Foldcade can delete it, and its removal has a `done-` name; that name goes last | locked "Read only" |
+| Hidden game (restore) | Foldcade can rename every file, and no file already has a name being put back, checked for all files before any is renamed | locked "Read only" or "Files unavailable" |
 
 After Storage removes a save, Foldcade fetches and verifies the newest save for that emulator from the original RomM server before the game can start. If RomM cannot send it or the save cannot be placed, the game waits on a dialog with Try again and Not now. If RomM confirms it has no save for that emulator, Start without it resumes the ordinary launch. If the game uses a different emulator, the dialog names the one to switch back to. Playing a save chosen in Saves also settles the restore once Foldcade verifies placement. Deleting saves removes the emulator's working file and Foldcade's held copies for that game. RomM's copies stay. Foldcade keeps its safety copies of replaced saves (`save-backups`) and staged handovers.
 
@@ -149,6 +155,7 @@ Foldcade's voice is plain and short, and nothing explains itself twice.
   - "Check", "Uncheck", "Hold to delete 2 · 21.3 GB" ("Hold to delete" alone with one focused and nothing checked);
   - "Check all";
   - "App info";
+  - "Restore", on a hidden game;
   - "Back", or "Clear checks" on B while checks exist.
 - Cost lines:
   - "RomM keeps it. Downloads again over Wi-Fi."
@@ -163,7 +170,8 @@ Foldcade's voice is plain and short, and nothing explains itself twice.
   - When the game's emulator is still open: "Eden open" on the row and "Eden is still open. Close it, then come back." on the card.
   - "On a shared memory card. Remove it in the emulator."
   - "Playing now." / "Paused. Close it from Home first." / "Downloading now." / "In use."
-- Toasts: "Freed 21.3 GB", "Couldn't delete 1: …".
+- Toasts: "Freed 21.3 GB", "Couldn't delete 1: …", "Restored Crash Bandicoot", "Couldn’t restore: Crash Bandicoot · Another file already has one of its names.".
+- A local removal that left files behind: "Delete what’s left from Removal leftovers on the Foldcade tab." One that stopped and couldn't put every name back: "Nothing was deleted. Restore it from the Foldcade tab."
 - Settings row: **Storage**, with the value "857 GB free".
 
 ## Out of scope

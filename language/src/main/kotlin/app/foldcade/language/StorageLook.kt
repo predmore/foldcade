@@ -9,23 +9,28 @@ package app.foldcade.language
 val StorageStatus.attention: Boolean get() =
     this == StorageStatus.OnlyCopy || this == StorageStatus.NotOnRommYet || this == StorageStatus.SaveNeedsAttention
 
-/** What leads the cost line: a copy that comes back, one gone for good, a lock, or Android's way. */
-enum class StorageMark { Returns, Gone, Locked, AppInfo }
+/**
+ * What leads the cost line: a copy that comes back, one gone for good, a lock, Android's way, or a plain note about
+ * files nothing needs, or files that only need their names back.
+ */
+enum class StorageMark { Returns, Gone, Locked, AppInfo, Info }
 
 val StorageItem.mark: StorageMark? get() = when {
     lockedReason != null -> StorageMark.Locked
     cost == StorageCost.AppInfo || art is StorageArt.App -> StorageMark.AppInfo
+    cost == StorageCost.Leftovers || cost == StorageCost.Restore -> StorageMark.Info
     cost == StorageCost.OnlyCopy -> StorageMark.Gone
     cost != null -> StorageMark.Returns
     else -> null
 }
 
-/** The row's left mark: its check, its lock, or nothing for an App info row. */
+/** The row's left mark: its check, its lock, or nothing for an App info or Restore row. */
 enum class StorageRowMark { Check, Lock, None }
 
 val StorageItem.rowMark: StorageRowMark get() = when {
     art is StorageArt.App -> StorageRowMark.None
     lockedReason != null -> StorageRowMark.Lock
+    kind == StorageKind.HiddenGame -> StorageRowMark.None
     else -> StorageRowMark.Check
 }
 
@@ -101,13 +106,16 @@ val StoragePage.appsHidden: Boolean get() = tab == StorageTab.Apps && usageAcces
 /** Under half a percent used: splitting it would fill a bar with a few megabytes. */
 val StorageStrip.nearlyEmpty: Boolean get() = usedBytes * 200 < capacity.totalBytes
 
-/** How the head's message reads: freed space, a failed delete, or a reason a row is locked. */
+/** How the head's message reads: freed space or a restored game, a failed delete or restore, or a reason a row is locked. */
 enum class StorageMessageKind { Freed, Failed, Reason }
+
+private val FAILED_MARKERS = listOf(StorageCopy.failed(1, "").substringBefore(" 1"), StorageCopy.restoreFailed("", "").substringBefore(':'))
+private val DONE_MARKERS = listOf(StorageCopy.freed(0).substringBefore(' '), StorageCopy.restored("").trimEnd())
 
 fun storageMessageKind(message: String): StorageMessageKind = when {
     // "Freed 2.6 MB · Couldn't delete 1: …" is still a failure: what went wrong leads the mark.
-    message.contains(StorageCopy.failed(1, "").substringBefore(" 1")) -> StorageMessageKind.Failed
-    message.startsWith(StorageCopy.freed(0).substringBefore(' ')) -> StorageMessageKind.Freed
+    FAILED_MARKERS.any(message::contains) -> StorageMessageKind.Failed
+    DONE_MARKERS.any(message::startsWith) -> StorageMessageKind.Freed
     else -> StorageMessageKind.Reason
 }
 
@@ -118,8 +126,7 @@ fun storageMessageKind(message: String): StorageMessageKind = when {
 data class StorageFailureNote(val summary: String, val name: String?, val reason: String)
 
 fun storageFailureNote(message: String): StorageFailureNote? {
-    val marker = StorageCopy.failed(1, "").substringBefore(" 1")
-    val at = message.indexOf(marker).takeIf { it >= 0 } ?: return null
+    val at = FAILED_MARKERS.map(message::indexOf).filter { it >= 0 }.minOrNull() ?: return null
     val colon = message.indexOf(": ", at).takeIf { it >= 0 } ?: return null
     val detail = message.substring(colon + 2)
     val dot = detail.indexOf(" · ")
@@ -192,6 +199,8 @@ object StorageLookCopy {
         // Not the hourglass: that is the busy lock on Saves. These are downloads to clear.
         StorageKind.Unfinished -> "remove-download"
         StorageKind.Updates -> "restart"
+        StorageKind.Leftovers -> "remove"
+        StorageKind.HiddenGame -> "hidden"
         StorageKind.Saves -> "saves"
         StorageKind.App -> "android-apps"
         StorageKind.AndroidGame -> "android-games"

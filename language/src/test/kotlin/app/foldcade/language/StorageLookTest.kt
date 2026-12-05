@@ -243,11 +243,16 @@ class StorageLookTest {
         val name = "The Legend of Zelda: Oracle of Seasons (USA, Europe) (Rev 1)"
         val message = StorageCopy.freed(2_600_000) + " · " + StorageCopy.failed(1, StorageCopy.itemFailed(name, StorageCopy.localRemovalLeftovers))
         val note = storageFailureNote(message)!!
-        // The toast says what happened in one line; the name and what was left, ".foldcade-remove-", get their own room.
+        // The toast says what happened in one line; the name and where its leftovers are get their own room.
         assertEquals("Freed 2.6 MB · Couldn’t delete 1", note.summary)
         assertEquals(name, note.name)
         assertEquals(StorageCopy.localRemovalLeftovers, note.reason)
-        assertTrue(note.reason.contains(".foldcade-remove-"))
+        // Both notes point at the rows that handle what's left, not at a file manager.
+        for (reason in listOf(StorageCopy.localRemovalLeftovers, StorageCopy.localRemovalRollbackFailed)) {
+            assertTrue(reason, reason.contains("Foldcade\u00A0tab"))
+            assertFalse(reason, reason.contains(".foldcade-remove-"))
+        }
+        assertTrue(StorageCopy.localRemovalLeftovers.contains(StorageKind.Leftovers.label))
         assertEquals(StorageMessageKind.Failed, storageMessageKind(message))
         // A failure without a row's name keeps its whole reason; freed space and lock reasons are no failure.
         assertEquals(StorageFailureNote("Couldn’t delete 2", null, "The files could not be removed."),
@@ -282,6 +287,60 @@ class StorageLookTest {
         assertEquals(StorageMessageKind.Failed, storageMessageKind(StorageCopy.failed(1, "Fantasy Life is playing")))
         assertEquals(StorageMessageKind.Failed, storageMessageKind(StorageCopy.freed(2_600_000) + " · " + StorageCopy.failed(1, StorageCopy.localRemovalLeftovers)))
         assertEquals(StorageMessageKind.Reason, storageMessageKind("Azahar is still open. Close it, then come back."))
+        assertEquals(StorageMessageKind.Freed, storageMessageKind(StorageCopy.restored("Crash Bandicoot")))
+        assertEquals(StorageMessageKind.Failed, storageMessageKind(StorageCopy.restoreFailed("Crash Bandicoot", StorageCopy.nameTaken)))
+    }
+
+    @Test fun aFailedRestoreNamesTheGameAndWhyOnItsOwnLine() {
+        val note = storageFailureNote(StorageCopy.restoreFailed("Crash Bandicoot", StorageCopy.nameTaken))!!
+        assertEquals(StorageFailureNote("Couldn’t restore", "Crash Bandicoot", StorageCopy.nameTaken), note)
+        assertNull(storageFailureNote(StorageCopy.restored("Crash Bandicoot")))
+    }
+
+    @Test fun leftoversDeleteOneAtATimeAndAHiddenGameOnlyRestores() {
+        val leftovers = StorageItem("leftovers", StorageKind.Leftovers, StorageKind.Leftovers.label, 1_000, StorageVolume.Internal,
+            StorageArt.Mark(StorageKind.Leftovers), cost = StorageCost.Leftovers)
+        val hidden = StorageItem("leftovers:1", StorageKind.HiddenGame, "Crash Bandicoot", 2_000, StorageVolume.Internal,
+            StorageArt.Mark(StorageKind.HiddenGame), folder = "psx", cost = StorageCost.Restore)
+        val art = item("art", StorageKind.Art, null, StorageCost.Browsing).copy(art = StorageArt.Mark(StorageKind.Art))
+        // Leftovers are deleted with a hold, as Foldcade's other files, but Y leaves them out: they don't come back.
+        assertTrue(leftovers.deletable)
+        assertFalse(leftovers.checkAll)
+        assertTrue(art.checkAll)
+        assertEquals(StorageMark.Info, leftovers.mark)
+        assertEquals(StorageRowMark.Check, leftovers.rowMark)
+        // A hidden game is never deletable or checkable; it has no check circle, and its line says what Restore does.
+        assertFalse(hidden.deletable)
+        assertFalse(hidden.checkAll)
+        assertTrue(hidden.restorable)
+        assertEquals(StorageRowMark.None, hidden.rowMark)
+        assertEquals(StorageMark.Info, hidden.mark)
+        assertEquals(StorageCopy.hiddenGame, hidden.costLine)
+        assertEquals(listOf(StorageKind.HiddenGame.label), hidden.subline())
+        assertEquals(listOf(StorageFact("hidden", StorageKind.HiddenGame.label), StorageFact("folder", "psx")), storageFacts(hidden, null))
+        val locked = hidden.copy(status = StorageStatus.ReadOnly)
+        assertFalse(locked.restorable)
+        assertEquals(StorageRowMark.Lock, locked.rowMark)
+
+        val faces = FaceMap.standard()
+        val base = PickerModel(count = 0, rowsPerPage = 1).openStorage(StorageTab.Foldcade)
+        val model = base.copy(storage = base.storage!!.measure(StorageTab.Foldcade, listOf(hidden, leftovers, art)).copy(focus = hidden.id))
+        val page = model.storage!!
+        assertEquals(listOf(StorageCopy.restore, StorageCopy.checkAll, StorageCopy.back), storageHints(page, faces).map { it.label })
+        assertTrue(storageDeleteIds(page).isEmpty())
+        // Y checks the art cache only.
+        assertEquals(setOf(art.id), reduce(model, Meaning.Options).first.storage!!.checked)
+        // A restores at once, and the page waits for it like a delete.
+        val (restoring, effect) = reduce(model, Meaning.Activate)
+        assertEquals(Effect.RestoreStorage(hidden.id), effect)
+        assertTrue(restoring.storage!!.deleting)
+        assertNull(reduce(restoring, Meaning.Activate).second)
+        // A locked hidden game says why instead.
+        val readOnly = base.copy(storage = base.storage!!.measure(StorageTab.Foldcade, listOf(locked)).copy(focus = locked.id))
+        val (said, none) = reduce(readOnly, Meaning.Activate)
+        assertNull(none)
+        assertEquals(StorageCopy.readOnly, said.storage!!.message)
+        assertFalse(said.storage!!.deleting)
     }
 
     @Test fun theStripColoursEachCountedKindAndKeepsTheRestNeutral() {

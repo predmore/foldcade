@@ -331,6 +331,8 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
             })
         }
         add(partials(serverRoots))
+        // Local folders can take a while to read; the rows above don't wait for them.
+        StorageLeftovers(app, files).rows().forEach { add(it) }
         report(StorageTab.Foldcade, rows, true)
     }
 

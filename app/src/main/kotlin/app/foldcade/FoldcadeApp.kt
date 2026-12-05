@@ -827,6 +827,9 @@ class FoldcadeApp : Application() {
         }
     }
 
+    /** Storage changes hidden removal leftovers only under the folder lock, as a removal does. */
+    internal suspend fun <T> withStorageFolders(block: suspend () -> T): T = folderRead.withLock { block() }
+
     internal suspend fun refreshStorageFolders() {
         withContext(Dispatchers.Main.immediate) { refreshFolderQuietly(force = true) }.join()
     }

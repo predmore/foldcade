@@ -64,6 +64,8 @@ data class FolderScan(
     /** File sets proven by the scan. A missing set is never safe to remove. */
     val removalFiles: Map<String, List<String>> = emptyMap(),
     val knownFiles: Map<String, List<String>> = emptyMap(),
+    /** Hidden files a removal left (see [LOCAL_REMOVAL_PREFIX]). They are never games. */
+    val removalLeftovers: List<LocalRemovalLeftover> = emptyList(),
 )
 
 /**
@@ -156,6 +158,7 @@ fun scanFolderTree(
     val mediaSources = ArrayList<FolderMediaSource>()
     val mediaSystems = LinkedHashMap<Pair<String, String>, FolderMediaSystem>()
     val seen = HashSet<String>()
+    val leftovers = LinkedHashMap<String, LocalRemovalLeftover>()
     val stack = ArrayDeque<Frame>()
     stack.addLast(Frame(root, folderPlatform = null, folderName = "", droidDeckFolder = false, parent = null, system = null, relativePath = ""))
     var cancelled = false
@@ -194,8 +197,13 @@ fun scanFolderTree(
             if (system != null && folderPlatform != null) {
                 mediaSystems[folderPlatform.id to system.documentUri] = FolderMediaSystem(folderPlatform.id, system)
             }
-            // A failed cleanup or interrupted removal can leave hidden holding files behind.
-            val children = childrenOf(frame.entry).filterNot { it.displayName.startsWith(LOCAL_REMOVAL_PREFIX) }
+            // A failed cleanup or interrupted removal can leave hidden holding files behind. Storage lists them.
+            val (held, children) = childrenOf(frame.entry).partition { it.displayName.startsWith(LOCAL_REMOVAL_PREFIX) }
+            for (file in held) {
+                if (!file.isDirectory() && file.documentUri.isNotBlank()) {
+                    leftovers.putIfAbsent(storageDocumentKey(file.documentUri.trim()), LocalRemovalLeftover(file, frame.entry.displayName))
+                }
+            }
             val listed = ArrayList<ChildRef>(children.size)
             for (child in children) {
                 val childUri = child.documentUri.trim()
@@ -256,6 +264,7 @@ fun scanFolderTree(
         mediaSystems = mediaSystems.values.toList(),
         removalFiles = removal,
         knownFiles = rows.associateWith { sets[it] ?: listOf(it) },
+        removalLeftovers = leftovers.values.toList(),
     )
 }
 

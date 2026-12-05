@@ -10,8 +10,9 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import app.foldcade.language.StorageCapacity
 import app.foldcade.language.StorageVolume
-import app.foldcade.localfolder.LOCAL_REMOVAL_PREFIX
 import app.foldcade.localfolder.LocalRemovalHold
+import app.foldcade.localfolder.localRemovalDoneName
+import app.foldcade.localfolder.localRemovalHoldingName
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -123,26 +124,64 @@ internal class StorageFiles(private val app: FoldcadeApp) {
     fun holdLocalDocument(expected: StorageDocument, operation: UUID): LocalRemovalHold? {
         val original = document(expected.uri) ?: return null
         if (original != expected || !original.canRename || !original.canDelete || original.name.isBlank()) return null
-        val holdingName = "$LOCAL_REMOVAL_PREFIX$operation-${original.name}"
+        val holdingName = localRemovalHoldingName(operation, original.name)
+        val doneName = localRemovalDoneName(operation, original.name)
         original.disk?.let { disk ->
-            val held = disk.rename(holdingName) ?: return null
+            var held = disk.rename(holdingName) ?: return null
             return LocalRemovalHold(
                 ready = { StorageDiskFile.read(held.path) == held },
                 restore = { held.restoreTo(disk.path) },
-                delete = held::delete,
+                commit = { held.rename(doneName)?.also { held = it } != null },
+                delete = { held.delete() },
             )
         }
         val heldUri = DocumentsContract.renameDocument(resolver, Uri.parse(original.uri), holdingName) ?: return null
-        val held = original.copy(uri = heldUri.toString(), name = holdingName)
+        var held = original.copy(uri = heldUri.toString(), name = holdingName)
         return LocalRemovalHold(
             ready = { document(held.uri) == held },
             restore = {
                 // The provider can choose a unique suffix if a new file has taken the old name.
                 if (held.uri != original.uri && document(original.uri) != null) false
-                else DocumentsContract.renameDocument(resolver, heldUri, original.name)?.toString() == original.uri
+                else DocumentsContract.renameDocument(resolver, Uri.parse(held.uri), original.name)?.toString() == original.uri
+            },
+            commit = {
+                // Follow the file even if the check fails, so a rollback can still find it.
+                val done = DocumentsContract.renameDocument(resolver, Uri.parse(held.uri), doneName)
+                if (done != null) held = held.copy(uri = done.toString(), name = doneName)
+                done != null && document(held.uri) == held
             },
             delete = { deleteDocument(held) },
         )
+    }
+
+    /** Whether nothing beside a hidden file has [name] yet. Unknown counts as taken. */
+    fun localNameFree(held: StorageDocument, name: String): Boolean {
+        held.disk?.let { disk -> return storageRead { Files.notExists(disk.path.resolveSibling(name), NOFOLLOW_LINKS) } == true }
+        val target = siblingDocument(held.uri, name) ?: return false
+        // DocumentsProvider answers a missing document with no cursor.
+        return storageRead {
+            resolver.query(Uri.parse(target), arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { !it.moveToFirst() } ?: true
+        } == true
+    }
+
+    /** Puts back the name a removal took from a file, never over another file. */
+    fun restoreLocalDocument(expected: StorageDocument, name: String): Boolean {
+        val held = document(expected.uri) ?: return false
+        if (held != expected || !held.canRename || name.isBlank()) return false
+        held.disk?.let { disk -> return disk.rename(name) != null }
+        if (!storageSafRenameKeepsCharacters(name)) return false
+        val target = siblingDocument(held.uri, name) ?: return false
+        if (!localNameFree(held, name)) return false
+        return storageRead { DocumentsContract.renameDocument(resolver, Uri.parse(held.uri), name) }?.toString() == target
+    }
+
+    /** ExternalStorageProvider's ids are paths, so a sibling's id is its folder's plus its name. */
+    private fun siblingDocument(uri: String, name: String): String? = storageRead {
+        val parsed = Uri.parse(uri)
+        if (parsed.authority != SharedPaths.EXTERNAL_STORAGE_AUTHORITY) return@storageRead null
+        val id = DocumentsContract.getDocumentId(parsed)
+        val folder = id.substring(0, maxOf(id.lastIndexOf('/'), id.indexOf(':')) + 1).takeIf { it.isNotEmpty() } ?: return@storageRead null
+        DocumentsContract.buildDocumentUriUsingTree(parsed, folder + name).toString()
     }
 
     private fun documentId(uri: Uri): String? = storageRead { DocumentsContract.getDocumentId(uri) }

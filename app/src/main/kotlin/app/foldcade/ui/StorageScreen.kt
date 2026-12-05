@@ -381,6 +381,7 @@ private fun BasketBody(app: FoldcadeApp, basket: StorageBasket) {
                     val mark = when (cost) {
                         StorageCost.OnlyCopy -> StorageMark.Gone
                         StorageCost.AppInfo -> StorageMark.AppInfo
+                        StorageCost.Leftovers, StorageCost.Restore -> StorageMark.Info
                         else -> StorageMark.Returns
                     }
                     CostLine(mark, line, attention = false, theme, design.type.dialogBody, lines = 3)
@@ -460,7 +461,7 @@ private fun CostLine(mark: StorageMark?, line: String, attention: Boolean, theme
         // emulator still open, is busy rather than protected: a quiet hourglass, never the shield that reads "safe".
         StorageMark.Locked -> if (attention) Triple("badge.unsynced", R.drawable.ic_badge_unsynced, design.colors.attention)
             else Triple("symbol.hourglass", R.drawable.symbol_hourglass, theme.muted)
-        StorageMark.AppInfo, null -> Triple("status.info", R.drawable.ic_status_info, theme.muted)
+        StorageMark.AppInfo, StorageMark.Info, null -> Triple("status.info", R.drawable.ic_status_info, theme.muted)
     }
     val ink = if (mark == StorageMark.Gone || (mark == StorageMark.Locked && attention)) design.colors.attention else theme.onBackground
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -475,8 +476,8 @@ private fun CostLine(mark: StorageMark?, line: String, attention: Boolean, theme
 }
 
 /**
- * What a partial delete left behind: the row's name on a line of its own, cut short if it must be, then the reason
- * whole, so ".foldcade-remove-", the name to look for, is never what gets cut.
+ * What a partial delete or restore left behind: the row's name on a line of its own, cut short if it must be, then
+ * the reason whole, so where to go next is never what gets cut.
  */
 @Composable
 private fun FailureNote(note: StorageFailureNote, theme: Theme, size: TextUnit, modifier: Modifier) {

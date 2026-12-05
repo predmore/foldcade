@@ -18,9 +18,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal data class StorageTarget(val item: StorageItem, val remove: suspend () -> StorageRemoval = {
-    StorageRemoval.Refused(item.lockedReason ?: StorageCopy.deleteFailed)
-})
+internal data class StorageTarget(
+    val item: StorageItem,
+    /** A hidden game's way back: its files take their names again. */
+    val restore: (suspend () -> StorageRestore)? = null,
+    val remove: suspend () -> StorageRemoval = { StorageRemoval.Refused(item.lockedReason ?: StorageCopy.deleteFailed) },
+)
 
 internal sealed interface StorageRemoval {
     data class Removed(val bytes: Long) : StorageRemoval
@@ -59,6 +62,25 @@ internal suspend fun deleteStorageRows(ids: Set<String>, rows: Map<String, Stora
         }
     }
     return StorageDeletion(removed, failures, bytes)
+}
+
+/** What a restore says, and whether the row has gone back to the library. */
+internal data class StorageRestoration(val restored: Boolean, val message: String)
+
+internal suspend fun restoreStorageRow(target: StorageTarget?): StorageRestoration {
+    val name = target?.item?.name.orEmpty()
+    val action = target?.restore?.takeIf { target.item.restorable }
+    val result = if (action == null) StorageRestore.Refused(target?.item?.lockedReason ?: StorageCopy.renameFailed) else try {
+        action()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        StorageRestore.Refused(StorageCopy.renameFailed)
+    }
+    return when (result) {
+        StorageRestore.Restored -> StorageRestoration(true, StorageCopy.restored(name))
+        is StorageRestore.Refused -> StorageRestoration(false, StorageCopy.restoreFailed(name, result.reason))
+    }
 }
 
 /** Owns one page's measurements. Closing the page cancels reads, never a confirmed delete. */
@@ -166,7 +188,7 @@ internal class StorageHub(private val app: FoldcadeApp) {
             previous?.cancelAndJoin()
             withContext(NonCancellable) {
                 val result = deleteStorageRows(ids, rows)
-                if (page.tab == StorageTab.Games && ids.any { rows[it]?.item?.kind == StorageKind.LocalGame }) {
+                if (ids.any { rows[it]?.item?.kind == StorageKind.LocalGame || rows[it]?.item?.kind == StorageKind.Leftovers }) {
                     // A rescan that fails must not leave the page deleting, deaf to every key.
                     runCatching { app.refreshStorageFolders() }
                 }
@@ -177,6 +199,31 @@ internal class StorageHub(private val app: FoldcadeApp) {
                     app.shell.updateStorage {
                         val measured = it.measure(page.tab, remaining.map(StorageTarget::item))
                         measured.check(measured.checked + result.failures.keys).copy(deleting = false, message = result.message)
+                    }
+                    deletion = null
+                    refresh()
+                }
+            }
+        }
+    }
+
+    /** Puts a hidden game's names back, then reads the folders again so it returns to the library. */
+    fun restore(id: String) {
+        val page = app.shell.model.storage ?: return
+        if (!page.deleting || deletion?.isActive == true) return
+        val previous = scan
+        val target = targets[page.tab].orEmpty().firstOrNull { it.item.id == id }
+        deletion = app.scope.launch {
+            previous?.cancelAndJoin()
+            withContext(NonCancellable) {
+                val result = restoreStorageRow(target)
+                // Even a partial restore can bring files back, and a rescan that fails must not leave the page waiting.
+                runCatching { app.refreshStorageFolders() }
+                withContext(Dispatchers.Main.immediate) {
+                    val remaining = targets[page.tab].orEmpty().filterNot { result.restored && it.item.id == id }
+                    targets[page.tab] = remaining
+                    app.shell.updateStorage {
+                        it.measure(page.tab, remaining.map(StorageTarget::item)).copy(deleting = false, message = result.message)
                     }
                     deletion = null
                     refresh()
