@@ -16,7 +16,7 @@ internal suspend fun resolveReceiptSpots(saves: PlayerSaves, backend: LibraryBac
     if (backend.saves(game).slots.isEmpty()) {
         val known = cached ?: return null
         // A profile, card or VFS mapping can change while the grant stays the same.
-        if (player is EdenPlayer || player is Aps3ePlayer || player is DolphinPlayer)
+        if (player is EdenPlayer || player is Aps3ePlayer || player is DolphinPlayer || player is app.foldcade.plugins.armsx2.ArmsX2Player)
             return local()?.let { saves.spots(player, game, it) }
         val declarations = player.saveDeclarations(game)
         return known.takeIf { spots -> spots.all { spot -> declarations.any { declaration ->

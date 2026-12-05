@@ -43,6 +43,15 @@ internal object Ps2Card {
             "Set Type to Folder, tap Create, then tap Slot 1 on the new card. " +
             "Saves on your old card stay there and don’t sync."
 
+    /** ARMSX2's in-game Memory Cards screen sets cards for the running game only. */
+    private const val IN_GAME_CARDS = "Start the game from Foldcade, open ARMSX2’s menu, then choose ⚙ › Memory Cards. " +
+        "Choose ＋ at the top, set Type to Folder, choose Create, then choose Slot 1 on the new card. Close the game and start it again from Foldcade."
+
+    /** [SETUP_STEPS] for a file card picked for one game. */
+    const val GAME_SETUP_STEPS =
+        "Slot 1 for this game needs a folder card to sync. $IN_GAME_CARDS " +
+            "Saves already on your old card stay there and won’t sync or show on the new card."
+
     fun find(slot: String, game: GameFileReader, folder: SaveFolderAccess, forLaunch: Boolean): SaveFolderSearch? {
         if (slot != SLOT) return null
         val serial = ps2Serial(game) ?: return null
@@ -64,26 +73,48 @@ internal object Ps2Card {
                 }
                 SaveFolderSearch(plan.parent, serial)
             }
-            Plan.NeedsSetup, Plan.Unavailable -> null
+            Plan.NeedsSetup, Plan.Unavailable, is Plan.OwnCard -> null
         }
     }
 
-    fun state(folder: SaveFolderAccess): SaveSyncState? = when (plan(folder, serial = null)) {
+    /** For Settings when [serial] is null, and for one game's disc otherwise. */
+    fun state(folder: SaveFolderAccess, serial: String? = null): SaveSyncState? = when (val plan = plan(folder, serial)) {
         is Plan.Ready, is Plan.Make, is Plan.Convert -> SaveSyncState.Syncing
-        Plan.NeedsSetup -> SaveSyncState.NeedsSetup(SETUP_STEPS)
+        // A file card picked for this game alone is changed in that game's menu, not in global Slot 1.
+        Plan.NeedsSetup -> SaveSyncState.NeedsSetup(
+            if (serial != null && folder.read(SETTINGS, MIRROR_LIMIT)?.decodeToString()?.let { mirrorPinsCard(it, serial) } == true) GAME_SETUP_STEPS
+            else SETUP_STEPS,
+        )
+        is Plan.OwnCard -> SaveSyncState.NeedsSetup(ownCardSteps(plan.card))
         Plan.Unavailable -> null
     }
+
+    /**
+     * Shown when this game may boot on its own card. ARMSX2 before 2.6 had a
+     * Per-Game Memory Cards switch. Later builds dropped it from the menus but
+     * still honour it, so it can stay on with no way to see it. A card picked
+     * for this game in its own menu wins over it.
+     */
+    fun ownCardSteps(card: String) =
+        "ARMSX2 may save this game to $card, even if Memory Cards shows Slot 1 on another card. " +
+            "Foldcade can’t tell which one to sync. $IN_GAME_CARDS " +
+            "Saves already on $card stay there and won’t sync or show on the new card."
 
     private fun superblock(parent: String) = "$parent/${Ps2Superblock.FILE_NAME}"
 
     /**
      * What slot 1 is now. [Plan.Make] and [Plan.Convert] are a folder card the
      * next launch can create. [Plan.NeedsSetup] is a file card that stays.
+     * [Plan.OwnCard] is a game that may not use slot 1's card at all.
      */
     private fun plan(folder: SaveFolderAccess, serial: String?): Plan {
         val config = readPs2CardConfig(folder, serial)
-        val name = config.cardName ?: return Plan.Unavailable
         val directory = config.directory ?: return Plan.Unavailable
+        // ARMSX2's hidden per-game switch replaces only the default card, with one named after the serial.
+        if (serial != null && config.defaultCard) {
+            folder.list(directory)?.firstOrNull { it.name.equals("$serial.ps2", ignoreCase = true) }?.let { return Plan.OwnCard(it.name) }
+        }
+        val name = config.cardName ?: return Plan.Unavailable
         val parent = listOf(directory, name).filter(String::isNotEmpty).joinToString("/")
         val listed = folder.list(directory)
         if (listed == null) {
@@ -130,6 +161,9 @@ private sealed interface Plan {
     data class Make(val parent: String) : Plan
     data class Convert(val parent: String) : Plan
     data object NeedsSetup : Plan
+
+    /** Slot 1 is the default card and a card named after this game's serial sits beside it. */
+    data class OwnCard(val card: String) : Plan
     data object Unavailable : Plan
 }
 
@@ -179,6 +213,7 @@ private fun erased(bytes: ByteArray): Boolean {
 }
 
 private const val SUPER_READ = 64 * 1024
+private const val MIRROR_LIMIT = 2 * 1024 * 1024
 private const val CARD_RAW = 8_388_608L
 private const val CARD_ECC = 8_650_752L
 private const val PAGE = 512

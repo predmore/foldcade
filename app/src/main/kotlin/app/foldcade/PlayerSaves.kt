@@ -308,6 +308,7 @@ internal class PlayerSaves(
             val uri = when (target) { is LaunchTarget.ContentUri -> target.uri; is LaunchTarget.SharedFile -> target.uri; else -> null }
             val name = uri?.let(docs::displayName)
             if (name != null && player is EdenPlayer) return unresolvedEdenSpot(player, game)
+            var gameCardRead = false
             if (player is app.foldcade.plugins.retroarch.RetroArchPlayer) player.unsupportedSaveFormat(name.orEmpty())?.let { detail ->
                 return app.foldcade.language.SpotFact.Unresolved(app.foldcade.language.SpotIssue.UnsupportedSaveFormat, detail)
             }
@@ -323,6 +324,11 @@ internal class PlayerSaves(
                 if (config.directory == null) return app.foldcade.language.SpotFact.Unresolved(app.foldcade.language.SpotIssue.Unreadable,
                     if (config.nativeReadable) app.foldcade.language.SaveProtectionCopy.armsX2CardOutside
                     else app.foldcade.language.SaveProtectionCopy.armsX2ConfigUnavailableDetail)
+                val card = player.gameSaveState(folderAccess(player, folder, allowWrite = false), gameFile(uri))
+                if (card is app.foldcade.api.plugin.SaveSyncState.NeedsSetup)
+                    return app.foldcade.language.SpotFact.Unresolved(app.foldcade.language.SpotIssue.CardNotFolder, card.steps)
+                // This game's card answered; the global card can't say more about it.
+                gameCardRead = card != null
             }
             val extension = name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
             if (player is DolphinPlayer && extension !in setOf("iso", "gcm")) return app.foldcade.language.SpotFact.Unresolved(app.foldcade.language.SpotIssue.UnsupportedImage,
@@ -337,7 +343,7 @@ internal class PlayerSaves(
                     DolphinCard.Default -> Unit
                 }
             }
-            val sync = folder?.let { saveSync(player, it) }
+            val sync = if (gameCardRead) null else folder?.let { saveSync(player, it) }
             if (sync is app.foldcade.api.plugin.SaveSyncState.NeedsSetup) return app.foldcade.language.SpotFact.Unresolved(app.foldcade.language.SpotIssue.CardNotFolder, sync.steps)
             if (player is app.foldcade.plugins.explus.ExPlusPlayer && extension in setOf("zip", "7z")) return app.foldcade.language.SpotFact.Unresolved(app.foldcade.language.SpotIssue.ArchiveName)
             if (player.romHeaderSize > 0 && docs.head(uri!!, player.romHeaderSize) == null) return app.foldcade.language.SpotFact.Unresolved(app.foldcade.language.SpotIssue.Unreadable)
@@ -345,6 +351,18 @@ internal class PlayerSaves(
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (_: Exception) { return app.foldcade.language.SpotFact.Unresolved(app.foldcade.language.SpotIssue.Unreadable) }
     }
+
+    /** ARMSX2 needs the player to settle this game's card, so a card held at launch may not be the one it played on. */
+    fun armsX2CardNeedsSetup(player: app.foldcade.plugins.armsx2.ArmsX2Player, game: Game, uri: String): Boolean =
+        armsX2CardState(player, game, uri) is app.foldcade.api.plugin.SaveSyncState.NeedsSetup
+
+    /** What this game's ARMSX2 card is now, or null when it can't be read. */
+    fun armsX2CardState(player: app.foldcade.plugins.armsx2.ArmsX2Player, game: Game, uri: String): app.foldcade.api.plugin.SaveSyncState? = try {
+        player.saveDeclarations(game).firstOrNull()?.locationUri?.let { folder ->
+            player.gameSaveState(folderAccess(player, folder, allowWrite = false), gameFile(uri))
+        }
+    } catch (cancelled: CancellationException) { throw cancelled
+    } catch (_: Exception) { null }
 
     fun romDisplayName(uri: String): String? = docs.displayName(uri)
 

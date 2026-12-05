@@ -2024,11 +2024,12 @@ class FoldcadeApp : Application() {
             if (libraryId != null && game.backendId != libraryId || !seen.add(game.backendId to game.remoteKey)) continue
             val backend = plugins.library(game.backendId) ?: continue
             val previous = cached[game.backendId to game.remoteKey]
+            var target: LaunchTarget? = null
+            suspend fun local(): LaunchTarget? = target ?: (app.foldcade.plugins.romm.cachedRommSaveTarget(backend, game)
+                ?: if (route.play.backendId == LocalFolderBackend.ID) plugins.ensureLocal(route.play.backendId, route.play) else null)
+                .also { target = it }
             val spots = try {
-                resolveReceiptSpots(playerSaves, backend, game, player, cached = previous?.value?.takeIf { it.first.id == player.id }?.second) {
-                    app.foldcade.plugins.romm.cachedRommSaveTarget(backend, game)
-                        ?: if (route.play.backendId == LocalFolderBackend.ID) plugins.ensureLocal(route.play.backendId, route.play) else null
-                }
+                resolveReceiptSpots(playerSaves, backend, game, player, cached = previous?.value?.takeIf { it.first.id == player.id }?.second) { local() }
             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
             if (spots == null) {
                 if (previous == null) continue // No held save or prior receipt: no per-game Main hop or state write.
@@ -2037,10 +2038,30 @@ class FoldcadeApp : Application() {
                 continue
             }
             val reachable = spots.isNotEmpty() && player.saveDeclarations(game).all { declaration -> spots.any { it.slot == declaration.slot } }
-            val issue = if (!reachable && player is EdenPlayer) playerSaves.unresolvedEdenSpot(player, game) else null
-            withContext(Dispatchers.Main.immediate) { shell.noteSaveReachable(game, player.id, reachable, issue) }
+            // Keep the reason a launch or return found. A bare unreachable reads as an unreadable game ID.
+            val issue = if (reachable) RefreshSpot.Reason(null) else try {
+                if (player is EdenPlayer) RefreshSpot.Reason(playerSaves.unresolvedEdenSpot(player, game))
+                else local()?.let { target -> refreshSpotIssue(player, game, target) } ?: RefreshSpot.Reason(null)
+            } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { RefreshSpot.Reason(null) }
+            receiptReachability(reachable, issue)?.let { note ->
+                withContext(Dispatchers.Main.immediate) { shell.noteSaveReachable(game, player.id, reachable, note.spot, keepKnownSpot = true) }
+            }
             refreshSaveReceipt(game, player, spots)
         }
+    }
+
+    /** Why a game Home refreshed has no save place. */
+    private fun refreshSpotIssue(player: Player, game: Game, target: LaunchTarget): RefreshSpot {
+        val uri = (target as? LaunchTarget.ContentUri)?.uri ?: (target as? LaunchTarget.SharedFile)?.uri
+        if (player is app.foldcade.plugins.armsx2.ArmsX2Player && uri != null) {
+            when (val card = playerSaves.armsX2CardState(player, game, uri)) {
+                is app.foldcade.api.plugin.SaveSyncState.NeedsSetup -> return RefreshSpot.Reason(
+                    app.foldcade.language.SpotFact.Unresolved(app.foldcade.language.SpotIssue.CardNotFolder, card.steps))
+                app.foldcade.api.plugin.SaveSyncState.Syncing -> return RefreshSpot.SetUpAtLaunch
+                null -> Unit
+            }
+        }
+        return RefreshSpot.Reason(playerSaves.unresolvedSpot(player, game, target))
     }
 
     internal val saveProtection by lazy { SaveProtectionStore(filesDir.toPath().resolve("save-protection")) }
@@ -3975,3 +3996,22 @@ private val ABNORMAL_EXITS = setOf(
     ApplicationExitInfo.REASON_CRASH_NATIVE,
     ApplicationExitInfo.REASON_ANR,
 )
+
+/** What a Home receipt refresh learned about where a game's saves go. */
+internal sealed interface RefreshSpot {
+    /** Why the game has no save place; null when it has one, or this refresh can't tell. */
+    data class Reason(val spot: app.foldcade.language.SpotFact.Unresolved?) : RefreshSpot
+    /** An ARMSX2 card the next launch sets up, like a folder card the player just made. Only that launch can tell. */
+    data object SetUpAtLaunch : RefreshSpot
+}
+
+/**
+ * What the refresh records: whether the saves are reachable, and why not. Null records nothing, so a
+ * card the next launch sets up neither reads as a bad game file nor replaces what the last launch found.
+ */
+internal fun receiptReachability(reachable: Boolean, found: RefreshSpot): ReceiptNote? = when (found) {
+    RefreshSpot.SetUpAtLaunch -> null
+    is RefreshSpot.Reason -> ReceiptNote(found.spot.takeUnless { reachable })
+}
+
+internal data class ReceiptNote(val spot: app.foldcade.language.SpotFact.Unresolved?)

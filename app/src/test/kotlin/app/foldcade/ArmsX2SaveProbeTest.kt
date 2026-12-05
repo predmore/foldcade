@@ -206,6 +206,59 @@ class ArmsX2SaveProbeTest {
         assertTrue(saves.queuedCopies().isEmpty())
     }
 
+    /** ARMSX2's per-game Slot 1 pick lands in the settings mirror. The watch follows it, so a save there checks the folder. */
+    @Test fun aCardPickedForThisGameIsTheOneWatchedAndItsWriteVerifies() {
+        val tree = Tree().apply {
+            file("PCSX2-Android.ini", "[MemoryCards]\nSlot1_Enable = true\nSlot1_Filename = mcd001.ps2\n")
+            file("armsx2-settings.json", """{"global":{"memoryCardSlot1Enabled":true,"memoryCardSlot1Filename":"mcd001.ps2"},""" +
+                """"games":{"SLUS-12345":{"memoryCardSlot1Filename":"Own.ps2"}}}""")
+            file("memcards/mcd001.ps2/BASLUS-12345/data.bin", byteArrayOf(1))
+            file("memcards/Own.ps2/BASLUS-12345/data.bin", byteArrayOf(2))
+        }
+        val saves = shelf(tree)
+        val probe = ArmsX2SaveProbe(player, saves, disc())
+        val config = probe.config(saves.folderAccess(player, Tree.URI, allowWrite = false))
+        assertTrue(config.nativeReadable)
+        assertEquals("Own.ps2", config.cardName)
+        val spot = probe.spot(Tree.URI, config.directory!!, config.cardName)!!
+        assertEquals("memcards/Own.ps2", spot.search?.parent)
+
+        fun reading() = boundRead.copy(spotFile = spot.search?.parent, spotHash = probe.hash(spot))
+        val before = snapshot(reading(), null).copy(configSavePath = null)
+        tree.file("memcards/mcd001.ps2/BASLUS-12345/data.bin", byteArrayOf(3))
+        assertEquals("The shared card is not this game's card", before.roots.single().spotHash, reading().spotHash)
+        tree.file("memcards/Own.ps2/BASLUS-12345/data.bin", byteArrayOf(4))
+        val after = snapshot(reading(), null).copy(configSavePath = null)
+        assertEquals(SessionVerdict.Wrote(bound), judgeSession(before, after, 75L))
+    }
+
+    /** A hidden per-game switch can send the game to a serial-named card. The game says so instead of waiting unchecked. */
+    @Test fun aSerialCardBesideTheDefaultExplainsItselfForThatGame() {
+        val tree = Tree().apply {
+            file("PCSX2-Android.ini", "[MemoryCards]\nSlot1_Filename = mcd001.ps2\n")
+            file("memcards/mcd001.ps2/_pcsx2_superblock", ByteArray(8))
+            file("memcards/SLUS-12345.ps2", ByteArray(16))
+        }
+        val root = temporary.newFolder().toPath()
+        val saves = PlayerSaves(tree, object : SaveMarks {
+            override fun mark(key: String): String? = null
+            override fun setMark(key: String, hash: String) = Unit
+            override fun clearMark(key: String) = Unit
+        }, root.resolve("backups"), root.resolve("handover"), gameFile = { disc() })
+        val armed = ArmsX2Player().apply { bindSaveFolder(Tree.URI) }
+        val target = LaunchTarget.ContentUri("content://roms/test.iso")
+        assertTrue(saves.spots(armed, game, target, forLaunch = false).isEmpty())
+        assertEquals(SpotFact.Unresolved(SpotIssue.CardNotFolder, armed.ownCardSteps("SLUS-12345.ps2")),
+            saves.unresolvedSpot(armed, game, target))
+
+        // A serial card ARMSX2 made during the session: the shared card held at launch is not read back as this game's.
+        val stored = SaveSpot(ArmsX2Player.SAVE_SLOT, Tree.URI, "Test.zip", search = SaveFolderSearch("memcards/mcd001.ps2", "SLUS-12345"))
+        val pending = LibraryReturn(game.backendId, game, armed, listOf(stored), target.uri)
+        assertTrue(returnSpots(saves, pending).isEmpty())
+        tree.files.remove("memcards/SLUS-12345.ps2")
+        assertEquals("memcards/mcd001.ps2", returnSpots(saves, pending).single().search?.parent)
+    }
+
     private fun snapshot(boundRead: RootReading, outsideRead: RootReading?) =
         ProbeSnapshot(200, 1, "com.armsx2", listOfNotNull(boundRead, outsideRead), config)
 
@@ -256,6 +309,43 @@ class ArmsX2SaveProbeTest {
         override fun create(folderUri: String, name: String): String? = error("read only")
         override fun write(uri: String, bytes: ByteArray) = error("read only")
         override fun delete(uri: String): Boolean = error("read only")
+    }
+
+    /** An in-memory data folder: files by path, with their parent folders implied. */
+    private class Tree : SaveDocuments {
+        val files = sortedMapOf<String, ByteArray>()
+
+        fun file(path: String, text: String) = file(path, text.toByteArray())
+        fun file(path: String, bytes: ByteArray) { files[path] = bytes }
+
+        private fun folders() = files.keys.flatMap { path ->
+            generateSequence(path.substringBeforeLast('/', "")) { it.substringBeforeLast('/', "").ifEmpty { null } }
+                .filter { it.isNotEmpty() }.toList()
+        }.toSortedSet()
+
+        override fun children(folderUri: String, path: String): List<SaveChild>? {
+            val folders = folders()
+            if (path.isNotEmpty() && path !in folders) return null
+            val prefix = if (path.isEmpty()) "" else "$path/"
+            fun direct(it: String) = it.startsWith(prefix) && it.length > prefix.length && '/' !in it.removePrefix(prefix)
+            return folders.filter(::direct).map { SaveChild(it.removePrefix(prefix), "$URI/$it", true, 0L) } +
+                files.filterKeys(::direct).map { (it, bytes) -> SaveChild(it.removePrefix(prefix), "$URI/$it", false, bytes.size.toLong()) }
+        }
+        override fun list(folderUri: String, name: String): List<SaveEntry>? {
+            val folders = folders()
+            if (name !in folders) return null
+            val below = "$name/"
+            return folders.filter { it.startsWith(below) }.map { SaveEntry(it.removePrefix(below), "$URI/$it", true) } +
+                files.keys.filter { it.startsWith(below) }.map { SaveEntry(it.removePrefix(below), "$URI/$it", false) }
+        }
+        override fun read(uri: String) = files[uri.removePrefix("$URI/")]
+        override fun displayName(uri: String) = "Test.iso"
+        override fun find(folderUri: String, name: String) = "$URI/$name".takeIf { name in files }
+        override fun create(folderUri: String, name: String): String? = error("read only")
+        override fun write(uri: String, bytes: ByteArray) = error("read only")
+        override fun delete(uri: String): Boolean = error("read only")
+
+        companion object { const val URI = "content://test/tree/primary%3AARMSX2" }
     }
 
     private fun disc(): GameFileReader {
