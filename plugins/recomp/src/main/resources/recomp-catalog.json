@@ -423,7 +423,7 @@
       "confidence": "medium",
       "thorTested": false,
       "guidance": {
-        "rom": "Grant sm64coopdx file access and put your US .z64 in its user folder, or use its picker.",
+        "rom": "Choose sm64coopdx’s user folder once, and Foldcade copies your US .z64 there. Allow sm64coopdx all-files access.",
         "romPlaced": "Foldcade put your ROM in {location}. Grant sm64coopdx all-files access in Android settings so the port can find it, or select the ROM in its picker.",
         "folderAccess": "Choose the user folder inside com.maniscat2.sm64coopdx on internal storage. If it’s missing, choose File access and allow access, then open sm64coopdx once.",
         "placementFailure": "Foldcade couldn’t put your ROM in the public sm64coopdx user folder. Place it there yourself, or choose the ROM in sm64coopdx.",
@@ -2049,7 +2049,7 @@
       "thorTested": false,
       "tier": "experimental",
       "guidance": {
-        "rom": "Add your keys and firmware in Peanuts Native’s first-run setup. Keep your games in a folder on your device storage and allow Peanuts Native all-files access.",
+        "rom": "Add your keys and firmware in Peanuts Native’s first-run setup. Keep your games in a folder on your device storage, not in Foldcade’s downloads, and allow Peanuts Native all-files access.",
         "saves": "Use the in-app backup for saves.",
         "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
         "saveRecoveryUnavailable": true
