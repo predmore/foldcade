@@ -684,30 +684,57 @@ private fun ListingLine(entry: PluginListing, experimental: Boolean, statusBelow
     val status = entry.value.takeIf { statusBelow }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (experimental) AttentionBadge(RecompCopy.experimental)
-        // The dot before the status is spaced as the one inside "32-bit only · Unavailable".
-        Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
-            val line = entry.line
-            if (line != null) {
-                val ellipsize = if (status == null) Modifier.weight(1f, fill = false) else Modifier
-                BasicText(line, modifier = ellipsize, style = hint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val line = entry.line
+        val lineAndCheck = @Composable {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (line != null) {
+                    BasicText(line, modifier = Modifier.weight(1f, fill = false), style = hint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                // The check its page's chip wears, in the same ink.
+                if (entry.verified) Row(
+                    Modifier.padding(start = if (line != null) 10.dp else 0.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val check = themeIcon("badge.check", R.drawable.ic_badge_check)
+                    Image(check.painter, contentDescription = null, colorFilter = check.tint(theme.focus), modifier = Modifier.size(16.dp))
+                    BasicText(app.foldcade.language.ApkPluginCopy.verified, style = hint, maxLines = 1)
+                }
             }
-            // The check its page's chip wears, in the same ink.
-            if (entry.verified) Row(
-                Modifier.padding(start = if (line != null) 10.dp else 0.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                val check = themeIcon("badge.check", R.drawable.ic_badge_check)
-                Image(check.painter, contentDescription = null, colorFilter = check.tint(theme.focus), modifier = Modifier.size(16.dp))
-                BasicText(app.foldcade.language.ApkPluginCopy.verified, style = hint, maxLines = 1)
+        }
+        if (status == null) {
+            Box(Modifier.weight(1f, fill = false)) { lineAndCheck() }
+        } else {
+            // The dot before the status is spaced as the one inside "32-bit only · Unavailable".
+            val statusPart = @Composable {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (line != null || entry.verified) BasicText(" · ", style = hint, maxLines = 1)
+                    ListingValue(entry, compact = true, modifier = Modifier.weight(1f, fill = false))
+                }
             }
-            if (status != null) {
-                if (line != null || entry.verified) BasicText(" · ", style = hint, maxLines = 1)
-                ListingValue(entry, compact = true, modifier = Modifier.weight(1f, fill = false))
+            // The status is measured first and keeps most of the room, so a long line is the
+            // part cut short and the status always shows.
+            Layout({ lineAndCheck(); statusPart() }, Modifier.weight(1f, fill = false)) { measurables, constraints ->
+                val (before, after) = measurables
+                val room = constraints.maxWidth
+                val beforeWidth = before.maxIntrinsicWidth(constraints.maxHeight)
+                val afterWidth = after.maxIntrinsicWidth(constraints.maxHeight)
+                val statusRoom = if (beforeWidth + afterWidth <= room) afterWidth
+                    else maxOf(room - beforeWidth, (room * STATUS_SHARE).toInt()).coerceAtMost(afterWidth)
+                val statusPlaced = after.measure(Constraints(maxWidth = statusRoom, maxHeight = constraints.maxHeight))
+                val linePlaced = before.measure(Constraints(maxWidth = (room - statusPlaced.width).coerceAtLeast(0), maxHeight = constraints.maxHeight))
+                val height = maxOf(linePlaced.height, statusPlaced.height)
+                layout(linePlaced.width + statusPlaced.width, height) {
+                    linePlaced.place(0, (height - linePlaced.height) / 2)
+                    statusPlaced.place(linePlaced.width, (height - statusPlaced.height) / 2)
+                }
             }
         }
     }
 }
+
+/** At least this much of a crowded line under a card's name is kept for its status. */
+private const val STATUS_SHARE = 0.6f
 
 @Composable
 private fun AttentionBadge(label: String) {
