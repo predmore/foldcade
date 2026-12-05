@@ -1090,7 +1090,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val displayId = display?.displayId
         val pending = libraryReturn
         val leftPlayer = foldcade.externalPlay.packageName
-        val returned = displayId != null && foldcade.externalPlay.endIfDisplayHome(foldcade.plays, displayId)
+        val leftAndroidGame = foldcade.externalPlay.gameId?.startsWith("android:") == true
+        // An Android game has no saves to read back: its return is not a game return for them.
+        val returned = displayId != null && foldcade.externalPlay.endIfDisplayHome(foldcade.plays, displayId) && !leftAndroidGame
         // A companion resume (lid, Move) can have consumed the pause while the game was still open.
         foldcade.refreshSavesOnReturn(returnedFromGame = returned)
         val homeRecalled = foldcade.homeRecalledOn == displayId
