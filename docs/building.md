@@ -72,6 +72,8 @@ That prints `versionCode`, `versionName`, and the debug and release application 
 ./gradlew testDebugUnitTest
 ```
 
+Hand checks on real hardware are tracked in the [Thor hardware checklist](https://github.com/predmore/foldcade/issues/43). Run it on a Thor before a release that changes screens, controls, or saves.
+
 `:api`, `:host`, `:romm`, and every `:plugins:*` module apply `foldcade.jvm-api33`. Animal Sniffer fails the build when those modules call an Android API above 33. `testDebugUnitTest` depends on that check.
 
 ## Opening a page directly

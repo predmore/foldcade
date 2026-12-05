@@ -9,6 +9,7 @@
 - [Choose an emulator and check file formats](integrations/emulators.md)
 - [Set up RetroArch](integrations/retroarch.md)
 - [Install a recomp and use your own ROM](integrations/recomps.md)
+- [Good to know: limits set by Android or other apps](good-to-know.md)
 - [Free up space](storage.md)
 - [Set up fan, lights, and screen controls](thor.md)
 - [Stream PC games with Moonlight](integrations/moonlight.md)
