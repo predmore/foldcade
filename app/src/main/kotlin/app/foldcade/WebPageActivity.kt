@@ -371,11 +371,15 @@ class WebPageActivity : WebPageKeyActivity() {
             }
             val data = parsed?.data
             val target = data?.toString()?.let(::webLink)
-            if (data != null && (target == WebLink.External || target == WebLink.Page)) {
-                // Only carry the destination and package from a site's intent.
-                if (startExternal(browsable(data).setPackage(parsed.`package`))) return
-            }
-            val fallback = link.fallbackUrl
+            // Only carry the destination and package from a site's intent. A web address goes to an
+            // app that claims it, never to a browser: that would leave this page and its Back.
+            if (data != null && target == WebLink.External && startExternal(browsable(data).setPackage(parsed.`package`))) return
+            if (data != null && target == WebLink.Page && startExternal(
+                    browsable(data).setPackage(parsed.`package`).addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER),
+                )
+            ) return
+            // With no app named, the web address itself is the page to show.
+            val fallback = link.fallbackUrl ?: data?.toString()?.takeIf { target == WebLink.Page && parsed.`package` == null }
             if (fallback != null && fallback != currentUrl && intentFallbacks.add(fallback)) {
                 // Leave the intercepted navigation before starting the fallback.
                 view.post { if (webView === view && !isFinishing) view.loadUrl(fallback) }
