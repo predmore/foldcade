@@ -731,11 +731,18 @@ private fun ListingLine(entry: PluginListing, experimental: Boolean, statusBelow
                 val fits = subtitleWidth + checkWidth + statusWidth <= room
                 val statusRoom = if (fits) statusWidth
                     else maxOf(room - subtitleWidth - checkWidth, (room * STATUS_SHARE).toInt()).coerceAtMost(statusWidth)
-                val statusPlaced = statusSlot.measure(Constraints(maxWidth = statusRoom, maxHeight = height))
+                val subtitleRoom = room - statusRoom - minOf(checkWidth, (room - statusRoom).coerceAtLeast(0))
+                val showSubtitle = subtitleSlot != null && (fits || subtitleRoom >= MIN_LINE_ROOM.roundToPx())
+                // Left out, the subtitle's room goes back to the status.
+                val statusPlaced = statusSlot.measure(Constraints(
+                    maxWidth = if (showSubtitle) statusRoom else minOf(statusWidth, (room - checkWidth).coerceAtLeast(statusRoom)),
+                    maxHeight = height,
+                ))
                 val checkPlaced = checkSlot?.measure(Constraints(maxWidth = (room - statusPlaced.width).coerceAtLeast(0), maxHeight = height))
-                val subtitleRoom = room - statusPlaced.width - (checkPlaced?.width ?: 0)
-                val subtitlePlaced = subtitleSlot?.takeIf { fits || subtitleRoom >= MIN_LINE_ROOM.roundToPx() }
-                    ?.measure(Constraints(maxWidth = subtitleRoom.coerceAtLeast(0), maxHeight = height))
+                val subtitlePlaced = subtitleSlot?.takeIf { showSubtitle }?.measure(Constraints(
+                    maxWidth = (room - statusPlaced.width - (checkPlaced?.width ?: 0)).coerceAtLeast(0),
+                    maxHeight = height,
+                ))
                 val parts = listOfNotNull(subtitlePlaced, checkPlaced, statusPlaced)
                 val rowHeight = parts.maxOf { it.height }
                 layout(parts.sumOf { it.width }, rowHeight) {
