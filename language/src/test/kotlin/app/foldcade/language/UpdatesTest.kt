@@ -1,10 +1,12 @@
 package app.foldcade.language
 
+import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
 
 class UpdatesTest {
     private val packageName = "app.foldcade"
+    private val releaseNotesDir get() = File(checkNotNull(System.getProperty("foldcade.releaseNotes")))
     private fun UpdateLedger.seen(code: Long, name: String = "$code") = observed(packageName, "Foldcade", code, name, code * 1000)
 
     @Test fun firstSightSameVersionAndDowngradesStayQuiet() {
@@ -133,7 +135,7 @@ class UpdatesTest {
 
             - New releases wait 2 days before you can install them through Foldcade. (#462)
             - Use `Open with` for an installed app (#463, #464).
-            - Read [the guide](https://github.com/example/project/wiki).
+            - Read [the guide](https://example.com/guide_(controller)).
             - A save fix. https://github.com/example/project/issues/43
             - <https://github.com/example/project/issues/99>
         """.trimIndent()
@@ -148,6 +150,69 @@ class UpdatesTest {
         assertEquals(expected, cleanReleaseNotes(body))
     }
 
+    @Test fun releaseTemplateRendersOnlyFilledSectionsAndPlayerText() {
+        val template = releaseNotesDir.resolve("notes-template.md").readText()
+        assertEquals("", cleanReleaseNotes(template))
+        val body = template.replace("### What changed", """
+            ### What changed ###
+
+            #### Library
+
+            + Find **games** by title. <!-- check this on hardware -->
+        """.trimIndent()).replace("### Known issues", """
+            ### Known issues
+
+            <!-- Waiting for a player-facing limitation. -->
+        """.trimIndent())
+        assertEquals(
+            listOf(NoticeBlock("What changed", true, 3), NoticeBlock("Library", true, 3), NoticeBlock("• Find games by title.")),
+            noticeBlocks(cleanReleaseNotes(body)),
+        )
+        assertEquals(
+            "### Known issues\n\n• Some saves need a restart.",
+            cleanReleaseNotes(template.trimEnd() + "\n\n- Some saves need a restart."),
+        )
+    }
+
+    @Test fun legacyMarkupIsHandledWithoutRewritingTemplateProse() {
+        val text = """
+            - The device hardware checklist is open. See the QA pass.
+            - Use `.gog` and `.steam` files. The major version stays 2.
+        """.trimIndent()
+        val expected = """
+            ### What changed
+
+            • The device hardware checklist is open. See the QA pass.
+            • Use .gog and .steam files. The major version stays 2.
+        """.trimIndent()
+        assertEquals(expected, cleanReleaseNotes("### What changed\n\n$text"))
+        assertEquals(
+            "### Library\n\n• Use GOG and Steam shortcut files. The major version stays 2.",
+            cleanReleaseNotes("Since 2.0.1. The major version stays 2.\n\n### Library\n\n$text"),
+        )
+    }
+
+    @Test fun everyCommittedReleaseNoteRendersWithoutTemplateOrBuildMarkers() {
+        val files = releaseNotesDir.resolve("notes").listFiles { file -> file.extension == "md" }.orEmpty()
+        assertTrue("Expected the committed release notes", files.size >= 24)
+        val markers = Regex("""<!--|-->|`|\*\*|\]\(|\(#\d+\)|https?://github\.com/|(?m)^(?:versionName|versionCode|commit|Asset name):""")
+        files.sortedBy { it.name }.forEach { file ->
+            val body = file.readText()
+            val blocks = noticeBlocks(cleanReleaseNotes(body))
+            val text = blocks.joinToString("\n") { it.text }
+            assertTrue(file.name, blocks.any { !it.heading && it.text.isNotBlank() })
+            assertFalse(file.name, markers.containsMatchIn(text))
+            assertFalse(file.name, text.contains("The Thor hardware checklist is open."))
+            assertFalse(file.name, blocks.any { it.heading && it.text.equals("Internal QA", ignoreCase = true) })
+            if (body.contains("GameNative's own library is not imported.")) {
+                assertTrue(file.name, blocks.any { it.heading && it.text == "Known issues" })
+                assertTrue(file.name, text.contains("• GameNative's own library is not imported."))
+            }
+            assertFalse(file.name, noticeBlocks(cleanReleaseNotes(body, includeKnownIssues = false))
+                .any { it.heading && it.text.equals("Known issues", ignoreCase = true) })
+        }
+    }
+
     @Test fun notesOmitInternalSectionsAndKeepOnlyTheNewestKnownIssues() {
         val update = ComponentUpdate("app.foldcade", "Foldcade", 1, "one", 3, "three", 0)
         val newest = ReleaseNotes(3, "three", """
@@ -156,8 +221,7 @@ class UpdatesTest {
             #### Nested QA
             - Another private detail
             ### Known issues
-            - The Thor hardware checklist is open. A green emulator run is not a Thor pass.
-            - Reads exported `.steam`, `.epic`, `.gog`, `.amazon`, and `.pcgame` files.
+            - Moving saves may require a restart.
         """.trimIndent())
         val older = ReleaseNotes(2, "two", """
             ### Known Issues
@@ -169,9 +233,9 @@ class UpdatesTest {
         """.trimIndent())
         val rendered = updateNotesText(update, listOf(newest, older))
         assertEquals(1, Regex("### Known issues", RegexOption.IGNORE_CASE).findAll(rendered).count())
-        assertTrue(rendered.contains("Reads exported Steam, Epic, GOG, Amazon, and PC game shortcut files."))
+        assertTrue(rendered.contains("Moving saves may require a restart."))
         assertTrue(rendered.contains("An earlier fix"))
-        listOf("Internal QA", "private", "hardware checklist", "older issue", "older details").forEach {
+        listOf("Internal QA", "private", "older issue", "older details").forEach {
             assertFalse(rendered.contains(it))
         }
     }
