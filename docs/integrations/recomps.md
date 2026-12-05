@@ -58,7 +58,7 @@ Ports marked **In-app picker**, **Game folder** or **Your folder** can’t take 
 | Starship | In-app picker | Pick your US Star Fox 64 ROM in Starship. | Keep a backup |
 | Goemon 64 Recompiled | In-app picker | Pick your US Goemon ROM in Goemon 64 Recompiled. | Private app storage |
 | Banjo: Recompiled | In-app picker | Pick your US Banjo-Kazooie 1.0 ROM in Banjo: Recompiled. | User-accessible folder |
-| sm64coopdx | Game folder | Grant sm64coopdx file access and put your US .z64 in its user folder, or use its picker. | User-accessible folder |
+| sm64coopdx | Game folder | Choose sm64coopdx’s user folder once, and Foldcade copies your US .z64 there. Allow sm64coopdx all-files access. | User-accessible folder |
 | Perfect Dark | In-app picker | Pick your US Perfect Dark ROM in the launcher, then tap Play. | Private app storage |
 | Snap64Recomp (Pokémon Snap) | Your folder | Point Snap64Recomp at the folder holding your Pokémon Snap (US) ROM. | User-accessible folder |
 | Donkey Kong 64 Recompiled (Android) | In-app picker | Pick your NTSC-U 1.0 Donkey Kong 64 ROM in the app. | Private app storage |
@@ -86,7 +86,7 @@ Ports marked **In-app picker**, **Game folder** or **Your folder** can’t take 
 | Wind Waker HD Recomp (Wii U) | In-app picker | Pick your own Wind Waker HD disc image (or .wua) in the app. | Keep a backup |
 | Breath of the Wild Recomp (Switch) **Experimental** | In-app picker | Pick your own extracted Breath of the Wild folder (exefs and romfs). | Keep a backup |
 | TotK Native (Switch) **Experimental** | In-app picker | Follow TotK Native’s setup and pick your own game files. Use extracted ExeFS and RomFS folders, or an XCI/NSP, the 1.4.3 update and your prod.keys. Allow all-files access. | User-accessible folder |
-| Peanuts Native (Switch, multi-title) **Experimental** | Sends the file | Add your prod.keys and a firmware dump in Peanuts Native’s first-run setup. Keep your NSP/XCI games in a folder on your device storage. Allow all-files access. | Keep a backup |
+| Peanuts Native (Switch, multi-title) **Experimental** | Sends the file | Add your prod.keys and a firmware dump in Peanuts Native’s first-run setup. Keep your NSP/XCI games in a folder on your device storage, not in Foldcade’s downloads. Allow all-files access. | Keep a backup |
 
 ### Xbox 360 / PS2
 
