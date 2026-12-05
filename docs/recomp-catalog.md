@@ -13,7 +13,7 @@ This is the evidence snapshot used to build the bundled Foldcade v0.1.20 catalog
 | BACKUP-ONLY | The app offers export and import through its own UI. |
 | UNREACHABLE | The live save is private or under Android/data, outside the Android 17 document picker’s selectable folders. |
 
-No shipping APK in this snapshot exposes a verified content-URI ROM handoff.
+No N64 port in this snapshot takes a ROM from another app. Of the later entries, three do. Their `android.launch` field records how, and Foldcade uses it when it opens the port. See [How the game reaches the port](integrations/recomps.md#how-the-game-reaches-the-port).
 
 Confidence is high when the shipped manifest and relevant source trace agree, medium when storage conditions or the source-to-release mapping need confirmation, and low when the behavior can only be inferred. Signer continuity here covers one comparison per title.
 
@@ -38,7 +38,7 @@ Confidence is high when the shipped manifest and relevant source trace agree, me
 | --- | --- |
 | `id`, `title`, `platform`, `repository` | Stable unique player ID, display title, original platform slug and upstream GitHub owner/repo. |
 | `release` | Current tag, exact asset filename, asset-selection glob, lowercase APK and signer SHA-256, and whether the maintainer publishes an additional checksum. `previous` has the tag, exact asset name, APK SHA-256 and signer SHA-256 of the comparison release. `sameSignerAsPrevious` compares the two signer digests. |
-| `android` | APK package ID, version name and code, min and target SDK, fully qualified MAIN activity component, requested orientation and boolean `romIntent` for a usable content-URI entry point. `usesSecondaryDisplay` marks ports that draw on the lower display. |
+| `android` | APK package ID, version name and code, min and target SDK, fully qualified MAIN activity component, requested orientation and boolean `romIntent` for a usable content-URI entry point. `usesSecondaryDisplay` marks ports that draw on the lower display. Optional `launch` is the port's own way to take a game: `handoff` is `FILE_URI` (the ROM as a read-granted content URI of `mimeType`), `GAME_URI` (the `uri` template with `{game}` set to the id in `games` whose SHA-1 list holds the ROM's) or `FILE_PATH` (the file's shared-storage path in the `extra` string). `activity` names the receiving activity when it isn't the MAIN one. |
 | `rom`, `saves` | Rating and source-derived details. `rom.hashes` contains lowercase `sha1` and/or `md5` arrays where verified. `rom.placementFolder` gives the destination for public-folder setup. `rom.placementFileName` records a fixed name when the port expects one. An empty hash object prevents the player from claiming games. Digests identify ROM bytes, not archives or renamed byte orders. |
 | `launchNotes`, `upstreamAsk`, `maintainerActivity` | Controller, display and extra notes, the smallest proposed one-tap change and dated public activity. |
 | `confidence`, `thorTested` | Static evidence confidence and device validation status. |

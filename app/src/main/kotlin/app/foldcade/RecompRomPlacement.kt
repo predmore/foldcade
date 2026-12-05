@@ -211,6 +211,23 @@ internal data class RecompRomBytes(val extension: String, val size: Long, val sh
             (sha1.isEmpty() || this.sha1 in sha1) && (md5.isEmpty() || this.md5 in md5)
 }
 
+/** The SHA-1 of a cartridge ROM of up to [limit] bytes, or null when it is larger or can't be read. */
+internal fun recompRomSha1(resolver: ContentResolver, uri: Uri, limit: Long = 64L * 1024 * 1024): String? {
+    val digest = MessageDigest.getInstance("SHA-1")
+    var total = 0L
+    resolver.openInputStream(uri)?.use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            if (total > limit) return null
+            digest.update(buffer, 0, count)
+        }
+    } ?: return null
+    return digest.digest().toHexString()
+}
+
 /** N64 ROMs are at most 64 MiB. Hash the exact bytes and name them by their actual byte order. */
 internal fun readRecompRom(
     input: InputStream,

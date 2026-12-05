@@ -8,6 +8,7 @@ import app.foldcade.api.plugin.LaunchFlag
 import app.foldcade.api.plugin.LaunchRequest
 import app.foldcade.api.plugin.LaunchTarget
 import app.foldcade.api.plugin.Player
+import app.foldcade.api.plugin.PlayerExtra
 import app.foldcade.api.plugin.PluginEntry
 import app.foldcade.api.plugin.PluginException
 import app.foldcade.api.plugin.RomFileHashes
@@ -141,10 +142,83 @@ class RecompPlayerTest {
         }
     }
 
+    @Test
+    fun aPortThatTakesTheRomGetsItAsAReadableUri() {
+        val sonic = player("sonic3air")
+        val rom = "content://foldcade/sonic.md"
+        val intent = sonic.launchIntent(LaunchRequest(game, LaunchTarget.ContentUri(rom), sonic.entry.packageId))
+
+        assertEquals("android.intent.action.VIEW", intent.action)
+        assertEquals(rom, intent.dataUri)
+        assertEquals("application/octet-stream", intent.mimeType)
+        assertTrue(intent.grantReadUri)
+        assertEquals(
+            "content://shared/sonic.md",
+            sonic.launchIntent(LaunchRequest(game, LaunchTarget.SharedFile("/sdcard/sonic.md", "content://shared/sonic.md"),
+                sonic.entry.packageId)).dataUri,
+        )
+    }
+
+    @Test
+    fun aPortWithGameLinksOpensTheGameItsRomIs() {
+        val gen1 = player("gen1recomp")
+        val request = LaunchRequest(game, LaunchTarget.ContentUri("content://foldcade/red.gb"), gen1.entry.packageId)
+
+        val red = gen1.launchIntent(request, POKEMON_RED_SHA1.uppercase())
+        assertEquals("android.intent.action.VIEW", red.action)
+        assertEquals("gen1recomp++://launch?game=red", red.dataUri)
+        assertEquals("org.love2d.android.GameActivity", red.componentClass)
+        // The link names a game, not a file: nothing is granted.
+        assertFalse(red.grantReadUri)
+        assertNull(red.mimeType)
+        assertEquals("gen1recomp++://launch?game=crystal", gen1.launchIntent(request, CRYSTAL_11_SHA1).dataUri)
+
+        // Without a known ROM it opens at its main screen, as before.
+        for (sha1 in listOf(null, "0".repeat(40))) {
+            val main = gen1.launchIntent(request, sha1)
+            assertEquals("android.intent.action.MAIN", main.action)
+            assertNull(main.dataUri)
+        }
+        assertEquals("android.intent.action.MAIN", gen1.launchIntent(request).action)
+    }
+
+    @Test
+    fun aPortThatOpensGamesByPathGetsTheSharedPath() {
+        val peanuts = player("peanuts-native")
+        val shared = LaunchTarget.SharedFile("/storage/emulated/0/Switch/game.nsp", "content://shared/game.nsp")
+        val intent = peanuts.launchIntent(LaunchRequest(game, shared, peanuts.entry.packageId))
+
+        assertEquals("dev.nxnative.android.peanuts.Launch", intent.componentClass)
+        assertEquals("android.intent.action.MAIN", intent.action)
+        assertEquals(listOf(PlayerExtra.Text("game", "/storage/emulated/0/Switch/game.nsp")), intent.extras)
+        assertNull(intent.dataUri)
+        assertFalse(intent.grantReadUri)
+
+        // A file Foldcade keeps to itself has no path the port can read: it opens at its main screen.
+        val private = peanuts.launchIntent(LaunchRequest(game, LaunchTarget.ContentUri("content://foldcade/game.nsp"),
+            peanuts.entry.packageId))
+        assertEquals("dev.nxnative.android.MainActivity", private.componentClass)
+        assertTrue(private.extras.isEmpty())
+    }
+
+    @Test
+    fun onlyPortsWithAVerifiedHandoffGetOne() {
+        assertEquals(
+            mapOf(
+                "gen1recomp" to RecompHandoff.GAME_URI,
+                "sonic3air" to RecompHandoff.FILE_URI,
+                "peanuts-native" to RecompHandoff.FILE_PATH,
+            ),
+            RecompCatalog.entries.filter { it.handoff != null }.associate { it.id to it.handoff },
+        )
+    }
+
     private fun player(id: String) = RecompPlayer(RecompCatalog.entries.single { it.id == id })
 
     companion object {
         private const val MAJORA_SHA1 = "d6133ace5afaa0882cf214cf88daba39e266c078"
         private const val PERFECT_DARK_MD5 = "e03b088b6ac9e0080440efed07c1e40f"
+        private const val POKEMON_RED_SHA1 = "ea9bcae617fdf159b045185467ae58b2e4a48b9a"
+        private const val CRYSTAL_11_SHA1 = "f2f52230b536214ef7c9924f483392993e226cfb"
     }
 }

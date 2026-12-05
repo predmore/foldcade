@@ -62,6 +62,7 @@ import app.foldcade.api.plugin.SaveFolderPart
 import app.foldcade.api.plugin.SaveFolderSearch
 import app.foldcade.api.plugin.StartDisplay
 import app.foldcade.plugins.recomp.RecompGuidance
+import app.foldcade.plugins.recomp.RecompHandoff
 import app.foldcade.plugins.recomp.RecompPlayer
 import app.foldcade.plugins.recomp.RecompRomRating
 import app.foldcade.artwork.SteamGridDb
@@ -2434,14 +2435,23 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         generation: Int,
     ) {
         val entry = player.entry
+        // A port that opens games by path gets the file's shared-storage path when it has one.
+        val handed = (target as? LaunchTarget.ContentUri)?.takeIf { entry.handoff == RecompHandoff.FILE_PATH }
+            ?.let { foldcade.sharedPaths.target(it.uri) } ?: target
+        // A port that takes a link to one of its games is told which game by the ROM's SHA-1.
+        val romSha1 = if (entry.handoff == RecompHandoff.GAME_URI) handed?.saveReadUri()?.let { uri ->
+            withContext(Dispatchers.IO) { runCatching { recompRomSha1(contentResolver, Uri.parse(uri)) }.getOrNull() }
+        } else null
         val ready = withContext(Dispatchers.Main.immediate) {
             if (!launchCurrent(generation) || !recompTopAvailable(player)) return@withContext null
             val plan = planPlayerLaunch(
-                player, game, target, installedPackages(player.packageNames),
+                player, game, handed, installedPackages(player.packageNames),
                 anotherBothPanelRunning = false, closeConfirmed = false,
             )
             when (plan) {
-                is PlayerLaunch.Ready -> plan
+                is PlayerLaunch.Ready -> if (romSha1 == null) plan else {
+                    plan.copy(intent = player.launchIntent(LaunchRequest(game, requireNotNull(handed), plan.intent.packageName), romSha1))
+                }
                 is PlayerLaunch.Blocked -> {
                     if (plan.block == LaunchBlock.NoLocalFile) foldcade.shell.present(noFileDialog(hostScreen()))
                     else showMissing(player.displayName, emptyList())

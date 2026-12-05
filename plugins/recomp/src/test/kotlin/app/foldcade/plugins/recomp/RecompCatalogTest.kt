@@ -72,6 +72,22 @@ class RecompCatalogTest {
             if (android.has("usesSecondaryDisplay")) {
                 assertTrue(android.get("usesSecondaryDisplay") is Boolean)
             }
+            if (android.has("launch")) {
+                val launch = android.getJSONObject("launch")
+                assertTrue(id, launch.getString("handoff") in setOf("FILE_URI", "GAME_URI", "FILE_PATH"))
+                if (launch.has("activity")) assertTrue(id, launch.getString("activity").matches(Regex("[a-zA-Z0-9_]+(?:\\.[a-zA-Z0-9_]+)+")))
+                if (launch.has("games")) {
+                    // A game link is only chosen for a ROM the port claims.
+                    val claimed = entry.getJSONObject("rom").getJSONObject("hashes").let { hashes ->
+                        hashes.keys().asSequence().flatMap { key -> hashes.getJSONArray(key).let { list -> (0 until list.length()).map(list::getString) } }.toSet()
+                    }
+                    val games = launch.getJSONObject("games")
+                    for (game in games.keys()) {
+                        val digests = games.getJSONArray(game)
+                        for (i in 0 until digests.length()) assertTrue("$id $game", digests.getString(i) in claimed)
+                    }
+                }
+            }
 
             val rom = entry.getJSONObject("rom")
             rom.requireText("details")
