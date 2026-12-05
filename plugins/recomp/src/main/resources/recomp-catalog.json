@@ -423,7 +423,7 @@
       "confidence": "medium",
       "thorTested": false,
       "guidance": {
-        "rom": "Grant sm64coopdx file access and put your US .z64 in its user folder, or use its picker.",
+        "rom": "Choose sm64coopdx’s user folder once, and Foldcade copies your US .z64 there. Allow sm64coopdx all-files access.",
         "romPlaced": "Foldcade put your ROM in {location}. Grant sm64coopdx all-files access in Android settings so the port can find it, or select the ROM in its picker.",
         "folderAccess": "Choose the user folder inside com.maniscat2.sm64coopdx on internal storage. If it’s missing, choose File access and allow access, then open sm64coopdx once.",
         "placementFailure": "Foldcade couldn’t put your ROM in the public sm64coopdx user folder. Place it there yourself, or choose the ROM in sm64coopdx.",
@@ -539,7 +539,24 @@
           "v1",
           "v2"
         ],
-        "sizeBytes": 46575344
+        "sizeBytes": 46575344,
+        "launch": {
+          "handoff": "GAME_URI",
+          "uri": "gen1recomp++://launch?game={game}",
+          "games": {
+            "red": ["ea9bcae617fdf159b045185467ae58b2e4a48b9a"],
+            "blue": ["d7037c83e1ae5b39bde3c30787637ba1d4c48ce2"],
+            "yellow": ["cc7d03262ebfaf2f06772c1a480c7d9d5f4a38e1"],
+            "gold": ["d8b8a3600a465308c9953dfa04f0081c05bdcb94"],
+            "silver": ["49b163f7e57702bc939d642a18f591de55d92dae"],
+            "crystal": ["f4cd194bdee0d04ca4eac29e09b8e4e9d818c133", "f2f52230b536214ef7c9924f483392993e226cfb"],
+            "firered": ["41cb23d8dccc8ebd7c649cd8fbb58eeace6e2fdc", "dd5945db9b930750cb39d00c84da8571feebf417"],
+            "leafgreen": ["574fa542ffebb14be69902d1d36f1ec0a4afd71e", "7862c67bdecbe21d1d69ce082ce34327e1c6ed5e"],
+            "emerald": ["f3ae088181bf583e55daf962a92bb46f4f1d07b7"],
+            "ruby": ["f28b6ffc97847e94a6c21a63cacf633ee5c8df1e", "610b96a9c9a7d03d2bafb655e7560ccff1a6d894", "5b64eacf892920518db4ec664e62a086dd5f5bc8"],
+            "sapphire": ["3ccbbd45f8553c36463f13b938e833f652b793e4", "4722efb8cd45772ca32555b98fd3b9719f8e60a9", "89b45fb172e6b55d51fc0e61989775187f6fe63c"]
+          }
+        }
       },
       "match": {
         "mode": "HASH",
@@ -1471,7 +1488,11 @@
           "v1",
           "v2"
         ],
-        "sizeBytes": 43770194
+        "sizeBytes": 43770194,
+        "launch": {
+          "handoff": "FILE_URI",
+          "mimeType": "application/octet-stream"
+        }
       },
       "match": {
         "mode": "PLATFORM_TITLE",
@@ -1998,7 +2019,12 @@
         "signingSchemes": [
           "v2"
         ],
-        "sizeBytes": 35989927
+        "sizeBytes": 35989927,
+        "launch": {
+          "handoff": "FILE_PATH",
+          "activity": "dev.nxnative.android.peanuts.Launch",
+          "extra": "game"
+        }
       },
       "match": {
         "mode": "TITLE_ID",
@@ -2023,7 +2049,7 @@
       "thorTested": false,
       "tier": "experimental",
       "guidance": {
-        "rom": "Add your keys, firmware and game folder in Peanuts Native’s first-run setup.",
+        "rom": "Add your keys and firmware in Peanuts Native’s first-run setup. Keep your games in a folder on your device storage, not in Foldcade’s downloads, and allow Peanuts Native all-files access.",
         "saves": "Use the in-app backup for saves.",
         "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
         "saveRecoveryUnavailable": true

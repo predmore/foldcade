@@ -18,16 +18,28 @@ Foldcade downloads APKs only from each port’s own GitHub releases. It checks t
 
 **Open with** lists installed ports that match your game. Some ports require a specific region or revision. If you only see the port in **Android Games**, you can open it there and follow its setup. **Default** uses the system’s installed player when there is one. If no system player is installed, it can use a matching port.
 
+## How the game reaches the port
+
+Foldcade hands your game to the port when the port can take it. The **ROM handoff** column in the tables below says which way each port works:
+
+- **Sends the file:** Foldcade sends your game file. Sonic 3 A.I.R. reads it straight away. Peanuts Native opens it by its path, so keep the game in a folder on your device storage (not in Foldcade’s downloads) and allow all-files access for Peanuts Native.
+- **Opens your game:** Gen1Recomp opens on your game, such as Crystal. Import the ROM there the first time. After that, Foldcade starts that game directly.
+- **Game folder:** Foldcade copies your ROM into the folder the port reads, after you choose that folder once.
+- **Your folder:** Put your ROM in the folder the port reads yourself.
+- **In-app picker:** The port opens at its own start screen. Pick your ROM there once. Most ports keep their copy, so you don’t need to pick it again.
+
+Ports marked **In-app picker**, **Game folder** or **Your folder** can’t take a game from another app. They only accept a ROM from their own picker or folder.
+
 ## Which file should I pick?
 
 ### Game Boy / Color / Advance
 
 | Port | ROM handoff | Game setup | Saves |
 | --- | --- | --- | --- |
-| Gen1Recomp (Pokémon Red/Blue/Yellow, Gold/Silver/Crystal, GBA Gen 3) | In-app picker | Pick your own Pokémon dump in Gen1Recomp’s file picker the first time. | Keep a backup |
+| Gen1Recomp (Pokémon Red/Blue/Yellow, Gold/Silver/Crystal, GBA Gen 3) | Opens your game | Pick your own Pokémon dump in Gen1Recomp’s file picker the first time. | Keep a backup |
 | Gen2Recomped (Gold/Silver/Crystal and more) | In-app picker | Pick your own Pokémon dump in Gen2Recomped’s file picker. | Keep a backup |
 | Pokémon Emerald Dual Screen (pokeemerald port) | In-app picker | Pick your own Pokémon Emerald (US) ROM in the app. This port requires a device that can run 32-bit apps. | User-accessible folder |
-| Golden Sun Recompiled **Experimental** | Game folder | Put your Golden Sun ROMs in the app’s ROMs folder (Golden Sun Recompiled on shared storage). Allow all-files access. | User-accessible folder |
+| Golden Sun Recompiled **Experimental** | Your folder | Put your Golden Sun ROMs in the app’s ROMs folder (Golden Sun Recompiled on shared storage). Allow all-files access. | User-accessible folder |
 
 ### Nintendo DS
 
@@ -46,9 +58,9 @@ Foldcade downloads APKs only from each port’s own GitHub releases. It checks t
 | Starship | In-app picker | Pick your US Star Fox 64 ROM in Starship. | Keep a backup |
 | Goemon 64 Recompiled | In-app picker | Pick your US Goemon ROM in Goemon 64 Recompiled. | Private app storage |
 | Banjo: Recompiled | In-app picker | Pick your US Banjo-Kazooie 1.0 ROM in Banjo: Recompiled. | User-accessible folder |
-| sm64coopdx | Automatic | Grant sm64coopdx file access and put your US .z64 in its user folder, or use its picker. | User-accessible folder |
+| sm64coopdx | Game folder | Choose sm64coopdx’s user folder once, and Foldcade copies your US .z64 there. Allow sm64coopdx all-files access. | User-accessible folder |
 | Perfect Dark | In-app picker | Pick your US Perfect Dark ROM in the launcher, then tap Play. | Private app storage |
-| Snap64Recomp (Pokémon Snap) | Game folder | Point Snap64Recomp at the folder holding your Pokémon Snap (US) ROM. | User-accessible folder |
+| Snap64Recomp (Pokémon Snap) | Your folder | Point Snap64Recomp at the folder holding your Pokémon Snap (US) ROM. | User-accessible folder |
 | Donkey Kong 64 Recompiled (Android) | In-app picker | Pick your NTSC-U 1.0 Donkey Kong 64 ROM in the app. | Private app storage |
 | Conker’s Bad Fur Day Recompiled (Android) | In-app picker | Pick your US Conker’s Bad Fur Day ROM in the app. | Private app storage |
 
@@ -57,14 +69,14 @@ Foldcade downloads APKs only from each port’s own GitHub releases. It checks t
 | Port | ROM handoff | Game setup | Saves |
 | --- | --- | --- | --- |
 | Moon Pearl (A Link to the Past) | In-app picker | Pick your US A Link to the Past ROM once; the app extracts what it needs. | Keep a backup |
-| Sonic 3 A.I.R. | Automatic | Use Open with to send your Sonic 3 & Knuckles ROM to Sonic 3 A.I.R. | Private app storage |
+| Sonic 3 A.I.R. | Sends the file | Use Open with to send your Sonic 3 & Knuckles ROM to Sonic 3 A.I.R. | Private app storage |
 
 ### GameCube / Wii
 
 | Port | ROM handoff | Game setup | Saves |
 | --- | --- | --- | --- |
 | Dusklight (Twilight Princess) | In-app picker | Pick your own Twilight Princess disc image in Dusklight. | User-accessible folder |
-| Mareshine (Super Mario Sunshine) | Game folder | Pick your US Super Mario Sunshine ISO inside Mareshine. | User-accessible folder |
+| Mareshine (Super Mario Sunshine) | In-app picker | Pick your US Super Mario Sunshine ISO inside Mareshine. | User-accessible folder |
 
 ### Switch / Wii U
 
@@ -74,7 +86,7 @@ Foldcade downloads APKs only from each port’s own GitHub releases. It checks t
 | Wind Waker HD Recomp (Wii U) | In-app picker | Pick your own Wind Waker HD disc image (or .wua) in the app. | Keep a backup |
 | Breath of the Wild Recomp (Switch) **Experimental** | In-app picker | Pick your own extracted Breath of the Wild folder (exefs and romfs). | Keep a backup |
 | TotK Native (Switch) **Experimental** | In-app picker | Follow TotK Native’s setup and pick your own game files. Use extracted ExeFS and RomFS folders, or an XCI/NSP, the 1.4.3 update and your prod.keys. Allow all-files access. | User-accessible folder |
-| Peanuts Native (Switch, multi-title) **Experimental** | Game folder | Add your keys, firmware and game folder in Peanuts Native’s first-run setup. Bring your prod.keys, a firmware dump and a folder of NSP/XCI games. | Keep a backup |
+| Peanuts Native (Switch, multi-title) **Experimental** | Sends the file | Add your prod.keys and a firmware dump in Peanuts Native’s first-run setup. Keep your NSP/XCI games in a folder on your device storage, not in Foldcade’s downloads. Allow all-files access. | Keep a backup |
 
 ### Xbox 360 / PS2
 
