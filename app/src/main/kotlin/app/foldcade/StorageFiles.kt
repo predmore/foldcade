@@ -10,8 +10,9 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import app.foldcade.language.StorageCapacity
 import app.foldcade.language.StorageVolume
-import app.foldcade.localfolder.LOCAL_REMOVAL_PREFIX
 import app.foldcade.localfolder.LocalRemovalHold
+import app.foldcade.localfolder.localRemovalHoldingName
+import app.foldcade.localfolder.localRemovalNamesFit
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -116,14 +117,21 @@ internal class StorageFiles(private val app: FoldcadeApp) {
     fun deleteDocument(expected: StorageDocument, library: Boolean = true): Boolean {
         val fresh = document(expected.uri, library) ?: return false
         if (fresh != expected || !fresh.canDelete) return false
-        return fresh.disk?.delete() ?: DocumentsContract.deleteDocument(resolver, Uri.parse(fresh.uri))
+        fresh.disk?.let { return it.delete() }
+        return storageConfirmedDelete({ DocumentsContract.deleteDocument(resolver, Uri.parse(fresh.uri)) }) { present(fresh, library) }
+    }
+
+    /** Whether a provider's file is still there. The shared storage provider is asked for its folder's names. */
+    private fun present(document: StorageDocument, library: Boolean): Boolean? {
+        if (Uri.parse(document.uri).authority != SharedPaths.EXTERNAL_STORAGE_AUTHORITY) return document(document.uri, library) != null
+        return siblingNames(document)?.let { !storageNameFree(it, document.name) }
     }
 
     /** Even an unverified rename keeps its new handle so the caller can put it back. */
     fun holdLocalDocument(expected: StorageDocument, operation: UUID): LocalRemovalHold? {
         val original = document(expected.uri) ?: return null
-        if (original != expected || !original.canRename || !original.canDelete || original.name.isBlank()) return null
-        val holdingName = "$LOCAL_REMOVAL_PREFIX$operation-${original.name}"
+        if (original != expected || !canStage(original) || !original.canDelete) return null
+        val holdingName = localRemovalHoldingName(operation, original.name)
         original.disk?.let { disk ->
             val held = disk.rename(holdingName) ?: return null
             return LocalRemovalHold(
@@ -145,8 +153,115 @@ internal class StorageFiles(private val app: FoldcadeApp) {
         )
     }
 
+    /** Whether a file of a game with several files can be hidden, and its holding name recorded. */
+    fun canStage(document: StorageDocument): Boolean = storageCanStage(document) && place(document) != null
+
+    /** Where a file is: its folder's path, or its folder's document id on the shared storage provider. */
+    fun place(document: StorageDocument): String? {
+        val uri = Uri.parse(document.uri)
+        return storageLeftoverPlace(document.disk?.path?.parent?.toString(), uri.authority, documentId(uri))
+    }
+
+    /** Whether nothing beside a hidden file has [name] yet. Unknown counts as taken. */
+    fun localNameFree(held: StorageDocument, name: String): Boolean {
+        held.disk?.let { disk -> return storageRead { Files.notExists(disk.path.resolveSibling(name), NOFOLLOW_LINKS) } == true }
+        return siblingNames(held)?.let { storageNameFree(it, name) } == true
+    }
+
+    /**
+     * The names in a shared storage file's folder, or null when they can't be read. A tree grant refuses a query
+     * for a child that doesn't exist, so whether a name is there is read from the folder's listing.
+     */
+    private fun siblingNames(document: StorageDocument): Sequence<String>? {
+        val parsed = Uri.parse(document.uri)
+        if (parsed.authority != SharedPaths.EXTERNAL_STORAGE_AUTHORITY) return null
+        val folder = documentId(parsed)?.let(::storageSafParentId) ?: return null
+        return storageRead {
+            resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(parsed, folder), arrayOf(Document.COLUMN_DISPLAY_NAME),
+                null, null, null)?.use { rows ->
+                buildList { while (rows.moveToNext()) add(rows.getString(0).orEmpty()) }.asSequence()
+            }
+        }
+    }
+
+    /** Puts back the name a removal took from a file, never over another file. */
+    fun restoreLocalDocument(expected: StorageDocument, name: String): Boolean {
+        val held = document(expected.uri) ?: return false
+        if (held != expected || !held.canRename || name.isBlank()) return false
+        held.disk?.let { disk -> return disk.rename(name) != null }
+        if (!storageSafRenameKeepsCharacters(name) || !localNameFree(held, name)) return false
+        return storageRestoreRename(name,
+            rename = { storageRead { DocumentsContract.renameDocument(resolver, Uri.parse(held.uri), it) }?.toString() },
+            currentName = { renamed -> currentName(renamed, held, name) },
+            rehide = { renamed -> storageRead { DocumentsContract.renameDocument(resolver, Uri.parse(renamed), held.name) } })
+    }
+
+    /**
+     * The name a renamed file has now, read through the uri the provider returned, which need not be a tree uri,
+     * or else from its folder's listing: [wanted] there, with the holding name gone.
+     */
+    private fun currentName(renamed: String, held: StorageDocument, wanted: String): String? {
+        document(renamed)?.let { return it.name }
+        storageRead {
+            resolver.query(Uri.parse(renamed), arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }?.let { return it }
+        val names = siblingNames(held)?.toList() ?: return null
+        return wanted.takeIf { it in names && held.name !in names }
+    }
+
     private fun documentId(uri: Uri): String? = storageRead { DocumentsContract.getDocumentId(uri) }
 }
+
+/**
+ * A restore's rename counts only when the file now has exactly [name]. A provider may return any uri for it, or
+ * pick another name when one is taken; a file under any other name, or one that can't be read, gets its holding
+ * name back, so it is never left in between, visible but not restored.
+ */
+internal fun storageRestoreRename(
+    name: String, rename: (String) -> String?, currentName: (String) -> String?, rehide: (String) -> Unit,
+): Boolean {
+    val renamed = rename(name) ?: return false
+    if (currentName(renamed) == name) return true
+    rehide(renamed)
+    return false
+}
+
+/**
+ * A delete counts only once the file is gone. A provider can report success and leave the file, as for an
+ * immutable one. When whether it is still [present] can't be read (null), the delete hasn't been shown to work.
+ */
+internal inline fun storageConfirmedDelete(delete: () -> Boolean, present: () -> Boolean?): Boolean = delete() && present() == false
+
+/** A file of a game with several files can be hidden under a name Android keeps whole. */
+internal fun storageCanStage(document: StorageDocument): Boolean =
+    document.canRename && document.name.isNotBlank() && localRemovalNamesFit(document.name)
+
+/**
+ * A folder's identity that doesn't depend on the grant it was reached through: a path on disk, or the shared
+ * storage provider's path-shaped document id, whose volume comes first. Other providers have none.
+ */
+internal fun storageLeftoverPlace(diskFolder: String?, authority: String?, documentId: String?): String? = when {
+    diskFolder != null -> "file:$diskFolder"
+    authority == SharedPaths.EXTERNAL_STORAGE_AUTHORITY && documentId != null -> storageSafParentId(documentId)?.let { "saf:$it" }
+    else -> null
+}
+
+/**
+ * One recorded file: its size, its last-modified time, its folder and its exact holding name. Size and time keep
+ * a different file later put at the same path, as from a backup or a cloned card, from matching. No size, no entry.
+ */
+internal fun storageLeftoverEntry(place: String, name: String, size: Long?, modified: Long): String? =
+    size?.let { "$it $modified $place/$name" }
+
+/** ExternalStorageProvider's folder id for a path id: `primary:Roms/psx/x.cue` is in `primary:Roms/psx`, `primary:x.cue` in `primary:`. */
+internal fun storageSafParentId(id: String): String? {
+    val root = id.indexOf(':').takeIf { it > 0 } ?: return null
+    val slash = id.lastIndexOf('/')
+    return if (slash > root) id.substring(0, slash) else id.substring(0, root + 1)
+}
+
+/** Shared storage ignores case, so a name differing only in case is taken too. */
+internal fun storageNameFree(names: Sequence<String>, name: String): Boolean = names.none { it.equals(name, ignoreCase = true) }
 
 /** ExternalStorageProvider uses FileUtils.buildValidFatFilename, including on rollback. */
 internal fun storageSafRenameKeepsCharacters(name: String): Boolean =
@@ -204,8 +319,7 @@ internal data class StorageDiskFile(val path: Path, val size: Long, val modified
 
     fun delete(): Boolean {
         if (read(path) != this) return false
-        Files.delete(path)
-        return true
+        return storageConfirmedDelete({ Files.delete(path); true }) { storageRead { !Files.notExists(path, NOFOLLOW_LINKS) } }
     }
 
     companion object {

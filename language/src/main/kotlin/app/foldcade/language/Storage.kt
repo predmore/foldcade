@@ -22,6 +22,10 @@ enum class StorageKind(val tab: StorageTab, val label: String) {
     Bios(StorageTab.Foldcade, "BIOS from RomM"),
     Unfinished(StorageTab.Foldcade, "Unfinished downloads"),
     Updates(StorageTab.Foldcade, "Update files"),
+    /** Hidden files of local games whose removal went through but couldn't delete everything. */
+    Leftovers(StorageTab.Foldcade, "Removal leftovers"),
+    /** A local game whose removal hid its files and stopped before deleting any. A puts their names back. */
+    HiddenGame(StorageTab.Foldcade, "Hidden files"),
 }
 
 enum class StorageStatus(val label: String, val reason: String? = null) {
@@ -46,6 +50,7 @@ enum class StorageCost(val line: String) {
     RommGame(StorageCopy.rommGame), OwnCopy(StorageCopy.ownCopy), OnlyCopy(StorageCopy.onlyCopy), Saves(StorageCopy.saves),
     Browsing(StorageCopy.browsing), Playing(StorageCopy.playingAgain), Retries(StorageCopy.retries),
     Updates(StorageCopy.updates), Bios(StorageCopy.bios), AppInfo(StorageCopy.androidRemoves),
+    Leftovers(StorageCopy.leftovers), Restore(StorageCopy.hiddenGame),
 }
 
 sealed interface StorageArt {
@@ -87,9 +92,13 @@ data class StorageItem(
 ) {
     val statusLabel: String? get() = lockCopy?.label ?: status?.takeUnless { it == StorageStatus.OnRomm }?.label
     val lockedReason: String? get() = lockCopy?.reason ?: status?.reason
-    val deletable: Boolean get() = art !is StorageArt.App && cost != null && !measuring && lockedReason == null
+    val deletable: Boolean get() = art !is StorageArt.App && kind != StorageKind.HiddenGame && cost != null && !measuring && lockedReason == null
+    /** A hidden game is never deleted here: A puts its files' names back. */
+    val restorable: Boolean get() = kind == StorageKind.HiddenGame && !measuring && lockedReason == null
     val checkAll: Boolean get() = deletable && when (kind) {
         StorageKind.RommGame, StorageKind.Saves -> status == StorageStatus.OnRomm
+        // Removal leftovers don't come back, so they are checked one at a time, as an only copy is.
+        StorageKind.Leftovers -> false
         else -> kind.tab == StorageTab.Foldcade
     }
     val sizeLabel: String get() = if (sizeKnown) StorageCopy.size(sizeBytes) else StorageCopy.unknownSize
@@ -123,6 +132,7 @@ data class StoragePage(
     val loading: Set<StorageTab> = StorageTab.entries.toSet(),
     val capacity: Map<StorageVolume, StorageCapacity> = emptyMap(),
     val message: String? = null,
+    /** A delete, or a hidden game's restore, is running. The page takes no keys until it ends. */
     val deleting: Boolean = false,
     val usageAccessMissing: Boolean = false,
     val screen: HostScreen = HostScreen.Top,
@@ -307,6 +317,7 @@ fun storageHints(page: StoragePage, faces: FaceMap): List<HintKey> = buildList {
             focused?.art is StorageArt.App -> add(HintKey(confirm, StorageCopy.appInfo))
             focused?.id in page.checked -> add(HintKey(confirm, StorageCopy.uncheck))
             focused?.deletable == true -> add(HintKey(confirm, StorageCopy.check))
+            focused?.restorable == true -> add(HintKey(confirm, StorageCopy.restore))
             focused?.opensSaves == true -> add(HintKey(confirm,
                 if (focused.status == StorageStatus.SaveNeedsAttention) StorageCopy.fixInSaves else StorageCopy.openSaves))
         }
@@ -371,8 +382,16 @@ object StorageCopy {
     const val serverUnavailable = "Reconnect this RomM server to remove the download."
     const val gameChanged = "The game files changed."
     const val deleteFailed = "The files could not be removed."
-    const val localRemovalLeftovers = "Hidden .foldcade-remove- files are left in its folder."
-    const val localRemovalRollbackFailed = "Nothing was deleted. Rename its .foldcade-remove- files back in a file manager."
+    /** A removal went through but left hidden files: they are listed as Removal leftovers. */
+    const val localRemovalLeftovers = "What’s left is in Removal leftovers on the Foldcade\u00A0tab."
+    /** A removal stopped and couldn't put every name back: the game is listed on the Foldcade tab to restore. */
+    const val localRemovalRollbackFailed = "Nothing was deleted. Restore it from the Foldcade\u00A0tab."
+    const val restore = "Restore"
+    const val leftovers = "Left from games you removed. No game uses them."
+    /** An older removal could delete some of a game's files before it stopped, so this promises only the names. */
+    const val hiddenGame = "Removing this game stopped partway. Restore brings back the files still here."
+    const val nameTaken = "Another file already has one of its names."
+    const val renameFailed = "Not every file could be renamed."
 
     fun saveProblem(health: SaveStatus): StorageLockCopy? = when (health) {
         is SaveStatus.Protected, is SaveStatus.Waiting -> null
@@ -431,6 +450,14 @@ object StorageCopy {
     fun freed(bytes: Long) = "Freed ${size(bytes)}"
     fun itemFailed(name: String, reason: String) = if (reason == playing) "$name is playing" else "$name · $reason"
     fun failed(count: Int, reason: String) = "Couldn’t delete $count: $reason"
+    /** A removal that went through but left files behind counts the files, not the games. */
+    fun failedFiles(count: Int, reason: String) = "Couldn’t delete ${files(count)}: $reason"
+    /** Counts the files that came back, since a hidden game may not be whole. */
+    fun restored(name: String, files: Int) = "Restored $name · ${files(files)}"
+    /** Some files came back and some kept their hidden names. */
+    fun partlyRestored(restored: Int, of: Int) = "$restored of ${files(of)} restored."
+    fun files(count: Int) = if (count == 1) "1 file" else "$count files"
+    fun restoreFailed(name: String, reason: String) = "Couldn’t restore: $name · $reason"
 }
 
 /** Reopening Storage selects a tab on the page that owns the active measurements. */
@@ -466,6 +493,8 @@ fun applyStorage(model: PickerModel, current: StoragePage, meaning: Meaning, rep
             focused?.art is StorageArt.App -> model.copy(storage = page) to Effect.StorageAppInfo(focused.art.packageName)
             focused != null && focused.id in page.checked -> model.copy(storage = page.check(page.checked - focused.id)) to null
             focused?.deletable == true -> model.copy(storage = page.check(page.checked + focused.id)) to null
+            // Renaming back loses nothing, so one press does it. The page waits, as it does for a delete, until the folder is read again.
+            focused?.restorable == true -> model.copy(storage = page.copy(deleting = true, message = null)) to Effect.RestoreStorage(focused.id)
             focused != null -> {
                 val saves = (focused.art as? StorageArt.Game)?.takeIf { focused.opensSaves }
                 val reason = focused.lockedReason.takeIf { saves == null }

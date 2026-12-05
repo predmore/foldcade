@@ -251,7 +251,7 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
             status = game.lock ?: when {
                 allowed == null || documents.size != keys.size -> StorageStatus.UnknownFiles
                 documents.any { !it.canDelete } -> StorageStatus.ReadOnly
-                keys.size > 1 && documents.any { !it.canRename } -> StorageStatus.UnsafeRemoval
+                keys.size > 1 && documents.any { !files.canStage(it) } -> StorageStatus.UnsafeRemoval
                 onRomm -> StorageStatus.OnRomm
                 else -> StorageStatus.OnlyCopy
             },
@@ -331,6 +331,8 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
             })
         }
         add(partials(serverRoots))
+        // Local folders can take a while to read; the rows above don't wait for them.
+        StorageLeftovers(app, files).rows().forEach { add(it) }
         report(StorageTab.Foldcade, rows, true)
     }
 

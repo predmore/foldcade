@@ -40,8 +40,6 @@ data class LocalRemoval(val removed: List<String>, val leftovers: Leftovers? = n
     enum class Leftovers { Rollback, Cleanup }
 }
 
-const val LOCAL_REMOVAL_PREFIX = ".foldcade-remove-"
-
 /**
  * Local-folder [LibraryBackend]. Games come from one cached [scanFolderTree].
  * Later pages read that cache. They do not walk the tree again.
@@ -211,12 +209,17 @@ class LocalFolderBackend(
         }
     }
 
-    /** A bundle is removed from the library only after every file has been moved aside. */
+    /**
+     * A bundle is removed from the library only after every file has been moved aside. [commit] records,
+     * in the host's own storage, that the hidden files are safe to delete. It runs once every file is hidden
+     * and verified, before any is deleted; if it fails, every file gets its name back.
+     */
     suspend fun removeFiles(
         game: Game,
         expected: List<String>,
         canDelete: (String) -> Boolean,
         hold: (String) -> LocalRemovalHold?,
+        commit: () -> Boolean,
         delete: (String) -> Boolean,
     ): LocalRemoval {
         requireGame(game)
@@ -241,7 +244,8 @@ class LocalFolderBackend(
                     removalAttempt(moved.ready) == true
                 }
                 context.ensureActive()
-                staged = allHeld && binding.get() === current
+                // Without the host's record, every hidden file is still the player's game.
+                staged = allHeld && binding.get() === current && removalAttempt(commit) == true
             } finally {
                 if (!staged) {
                     for ((_, moved) in held.asReversed()) {
