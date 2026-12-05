@@ -90,57 +90,85 @@ fun notesWithBundledCopy(update: ComponentUpdate, notes: List<ReleaseNotes>, bun
     return notesInRange(candidates, update.fromCode, update.toCode)
 }
 
-private val NOTE_HEADER = Regex("^(versionName|versionCode|commit):.*$")
-private val MARKDOWN_LINK = Regex("\\[([^]]+)]\\([^)]*\\)")
+private val NOTE_METADATA = Regex("""(?:versionName|versionCode|commit|Asset name|Complete source(?:,[^:]+)?|\*\*Full Changelog\*\*):.*""")
+private val NOTE_COMMENT = Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL)
+private val NOTE_HEADING = Regex("""(#{1,6})[ \t]+(\S.*?)(?:[ \t]+#+)?""")
+private val NOTE_BULLET = Regex("""^([ \t]*)[-*+](?:[ \t]+|$)""")
+private val MARKDOWN_LINK = Regex("""\[([^\[\]]+)]\((?:[^()]++|\([^()]*\))*\)""")
 private val GITHUB_CREDIT = Regex(" by @[A-Za-z0-9_-]+ in https://github\\.com/\\S+/pull/[0-9]+\\s*$")
 
 private val GITHUB_PR_REFERENCES = Regex("""[ 	]*\(#\d+(?:,\s*#\d+)*\)""")
 private val GITHUB_URL = Regex("""[ 	]*<?https?://github\.com/[^\s<>`)]*[^\s<>`).,!?;:]>?""")
-private val LEGACY_VERSION_INTRO = Regex("""Since \d+\.\d+\.\d+\. The major version stays 0\.""")
-private val NOTE_HEADING = Regex("""#{1,6}\s+\S.*""")
 
-/** Filter historical QA boilerplate and omit whole sections, including their subheadings. */
+private val LEGACY_MAJOR_VERSION = Regex("""(?:^| )The major version stays \d+\.$""")
+private val LEGACY_SINCE_VERSION = Regex("""Since \d+\.\d+\.\d+\.""")
+
+/** Omit whole private or superseded sections, including their subheadings. */
 private fun playerNoteLines(body: String, includeKnownIssues: Boolean): Sequence<String> = sequence {
     var omittedLevel = Int.MAX_VALUE
-    for (raw in body.lineSequence()) {
-        val line = raw.trim()
-        if (NOTE_HEADING.matches(line)) {
-            val level = line.takeWhile { it == '#' }.length
+    var beforeSections = true
+    var legacy = false
+    for (raw in NOTE_COMMENT.replace(body, "").lineSequence()) {
+        val line = raw.trimEnd()
+        val trimmed = line.trimStart()
+        val heading = NOTE_HEADING.matchEntire(trimmed)
+        if (heading != null) {
+            beforeSections = false
+            val (marks, title) = heading.destructured
+            val level = marks.length
             if (level <= omittedLevel) {
-                val title = line.drop(level).trim().trimEnd('#').trim()
                 val omit = title.equals("Internal QA", ignoreCase = true) ||
                     (!includeKnownIssues && title.equals("Known issues", ignoreCase = true))
                 omittedLevel = if (omit) level else Int.MAX_VALUE
             }
         }
-        if (omittedLevel != Int.MAX_VALUE) continue
-        val bullet = line.trimStart('-', '*', '•').trimStart()
-        if (bullet.startsWith("The Thor hardware checklist is ", ignoreCase = true)) continue
-        if (NOTE_HEADER.matches(line) || line.startsWith("Asset name:") || line.startsWith("The release asset is ") ||
-            LEGACY_VERSION_INTRO.matches(line) || line.startsWith("Complete source") || line.startsWith("**Full Changelog**:")
-        ) continue
-        yield(raw.trimEnd())
+        if (omittedLevel != Int.MAX_VALUE || NOTE_METADATA.matches(trimmed)) continue
+
+        // Already published notes used a version preamble, inline QA status and shortcut extensions.
+        if (beforeSections && LEGACY_MAJOR_VERSION.containsMatchIn(trimmed)) {
+            legacy = true
+            val intro = trimmed.replace(LEGACY_MAJOR_VERSION, "")
+            if (intro.isNotBlank() && !LEGACY_SINCE_VERSION.matches(intro)) yield(intro)
+            continue
+        }
+        if (legacy && trimmed.startsWith("The release asset is ")) continue
+        yield(line)
     }
 }
 
 /** Render both cached and newly fetched release notes as player-facing text. */
-fun cleanReleaseNotes(body: String, includeKnownIssues: Boolean = true): String =
-    playerNoteLines(body, includeKnownIssues).joinToString("\n") { raw ->
+fun cleanReleaseNotes(body: String, includeKnownIssues: Boolean = true): String {
+    val lines = playerNoteLines(body, includeKnownIssues).map { raw ->
         val line = MARKDOWN_LINK.replace(GITHUB_CREDIT.replace(raw, ""), "$1")
             .replace(GITHUB_PR_REFERENCES, "")
             .replace(GITHUB_URL, "")
             .replace("`", "")
-            .replace("The major version stays 0.", "")
-            .replace(".steam, .epic, .gog, .amazon, and .pcgame files", "Steam, Epic, GOG, Amazon, and PC game shortcut files")
             .trimEnd()
-        when {
-            line == "-" || line == "*" -> ""
-            line.startsWith("* ") || line.startsWith("- ") -> "• " + line.drop(2)
-            // A release's own sections sit under the page's version headings, whatever depth its author used.
-            NOTE_HEADING.matches(line) -> "### " + line.trimStart('#').trim()
-            else -> line
+        val bullet = NOTE_BULLET.find(line) ?: return@map line
+        val text = line.substring(bullet.value.length)
+        if (text.isBlank()) "" else bullet.groupValues[1] + "• " + text
+    }.toList()
+
+    // A heading with nothing under it, as an unused template section, is left out. Read from the
+    // end, so a heading whose subheadings were all left out goes too.
+    val kept = ArrayDeque<String>()
+    var nextLevel: Int? = null // The level of the next kept heading, 0 for text, null at the end.
+    for (line in lines.asReversed()) {
+        val heading = NOTE_HEADING.matchEntire(line.trimStart())
+        if (heading == null) {
+            if (line.isNotBlank()) nextLevel = 0
+            kept.addFirst(line)
+            continue
         }
-    }.trim()
+        val (marks, title) = heading.destructured
+        val next = nextLevel
+        if (next == null || next in 1..marks.length) continue
+        nextLevel = marks.length
+        // A release's own sections sit under the page's version headings, whatever depth its author used.
+        kept.addFirst("### $title")
+    }
+    return kept.joinToString("\n").trim()
+}
 
 fun ComponentUpdate.updatedFromLine(): String? = fromName?.takeIf { it.isNotBlank() && it != toName }?.let(UpdateCopy::from)
 

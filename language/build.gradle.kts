@@ -32,10 +32,14 @@ dependencies {
 
 // Exercise the same archive that the app packages, including its reference validation.
 val afterglowZip = project(":app").layout.buildDirectory.file("generated/themeAssets/themes/afterglow.zip")
+val releaseNotes = rootProject.layout.projectDirectory.dir(".github/release")
 tasks.withType<Test>().configureEach {
     dependsOn(":app:packageAfterglowTheme")
     inputs.file(afterglowZip).withPathSensitivity(PathSensitivity.NONE)
     systemProperty("foldcade.afterglowZip", afterglowZip.get().asFile.absolutePath)
+    inputs.dir(releaseNotes.dir("notes")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(releaseNotes.file("notes-template.md")).withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("foldcade.releaseNotes", releaseNotes.asFile.absolutePath)
     // ./gradlew updateThemeContract rewrites themes/contract.json and themes/theme.schema.json.
     // -PwriteThemeContract=true does the same while the unit tests run.
     val requested = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
