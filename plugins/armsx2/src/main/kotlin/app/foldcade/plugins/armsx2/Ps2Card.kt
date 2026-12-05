@@ -45,12 +45,12 @@ internal object Ps2Card {
 
     /** ARMSX2's in-game Memory Cards screen sets cards for the running game only. */
     private const val IN_GAME_CARDS = "Start the game, open ARMSX2’s menu, then choose ⚙ › Memory Cards. " +
-        "Tap ＋, set Type to Folder, tap Create, then tap Slot 1 on the new card."
+        "Choose ＋, set Type to Folder, choose Create, then choose Slot 1 on the new card and restart the game."
 
     /** [SETUP_STEPS] for a file card picked for one game. */
     const val GAME_SETUP_STEPS =
         "Slot 1 for this game needs a folder card to sync. $IN_GAME_CARDS " +
-            "Saves on your old card stay there and don’t sync."
+            "Saves already on your old card stay there. They won’t sync or show on the new card."
 
     fun find(slot: String, game: GameFileReader, folder: SaveFolderAccess, forLaunch: Boolean): SaveFolderSearch? {
         if (slot != SLOT) return null
@@ -96,8 +96,9 @@ internal object Ps2Card {
      * for this game in its own menu wins over it.
      */
     fun ownCardSteps(card: String) =
-        "ARMSX2 may keep this game on its own card, $card, so Foldcade can’t tell which card it saves to. " +
-            "$IN_GAME_CARDS Saves on $card stay there and don’t sync."
+        "ARMSX2 may save this game to $card, even if Memory Cards shows Slot 1 on another card, " +
+            "so Foldcade can’t tell which card to sync. $IN_GAME_CARDS " +
+            "Saves already on $card stay there. They won’t sync or show on the new card."
 
     private fun superblock(parent: String) = "$parent/${Ps2Superblock.FILE_NAME}"
 
