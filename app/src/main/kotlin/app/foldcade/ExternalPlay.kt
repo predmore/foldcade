@@ -120,3 +120,11 @@ internal fun playerDiedAfterStart(startedAtMillis: Long, exitTimestamps: List<Lo
  */
 internal fun restartStillExpected(nowUptime: Long, untilUptime: Long?): Boolean =
     untilUptime != null && nowUptime <= untilUptime
+
+/**
+ * True when an Android game's start opens a play session. Other apps keep none. An open
+ * session for a game outside Android stays: its save read-back waits on Home coming back
+ * to its screen. An Android game's session has nothing to read back, so a new start ends it.
+ */
+internal fun tracksAndroidGameLaunch(isGame: Boolean, openGameId: String?): Boolean =
+    isGame && (openGameId == null || openGameId.startsWith("android:"))

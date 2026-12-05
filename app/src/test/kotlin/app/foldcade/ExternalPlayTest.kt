@@ -150,6 +150,28 @@ class ExternalPlayTest {
         assertTrue(plays.events().isEmpty())
     }
 
+    @Test
+    fun anAndroidGameLaunchCountsAsPlayUntilHomeComesBack() {
+        var now = 1_000L
+        val plays = plays(PlayClock { now })
+        val external = ExternalPlay()
+        external.open(plays, "android:com.example.game", "Game", 2, packageName = "com.example.game") {}
+        now = 61_000L
+        assertTrue(external.endIfDisplayHome(plays, 2))
+        val shown = plays.shown("android:com.example.game")
+        assertEquals(60_000L, shown.activeMillis)
+        assertEquals(61_000L, shown.lastPlayedMillis)
+        assertEquals("Game", plays.name("android:com.example.game"))
+    }
+
+    @Test
+    fun onlyGamesOpenASessionAndAnEmulatorSessionIsKept() {
+        assertTrue(tracksAndroidGameLaunch(isGame = true, openGameId = null))
+        assertTrue(tracksAndroidGameLaunch(isGame = true, openGameId = "android:com.example.other"))
+        assertFalse(tracksAndroidGameLaunch(isGame = false, openGameId = null))
+        assertFalse(tracksAndroidGameLaunch(isGame = true, openGameId = "nintendo-ds.melonds"))
+    }
+
     private fun plays(clock: PlayClock? = null): PlaySessions {
         val dir = Files.createTempDirectory("external-play")
         val file = File(dir.toFile(), "events.log")

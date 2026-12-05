@@ -1952,12 +1952,24 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.store.place(panel, external)
         val options = ActivityOptions.makeBasic().apply { launchDisplayId = displayId }
         if (still) bloomStart(launch)
+        // A game is played until Home comes back on its screen, as an emulator's game is.
+        val tracked = tracksAndroidGameLaunch(foldcade.shell.isAndroidGame(pkg), foldcade.externalPlay.gameId)
         try {
-            startActivity(launch, options.toBundle())
+            if (tracked) {
+                foldcade.externalPlay.open(foldcade.plays, external.id, game.title, displayId, pkg) {
+                    startActivity(launch, options.toBundle())
+                }
+            } else {
+                startActivity(launch, options.toBundle())
+            }
         } catch (failure: RuntimeException) {
             foldcade.launchBlooms.cancel()
             foldcade.shell.forgetGameLaunch()
             throw failure
+        }
+        if (tracked) {
+            foldcade.noteExternalPlayerOpened()
+            foldcade.notePlayScreen()
         }
         foldcade.runningGames.noteApp(GameCompanion(pkg, game.title, panel), beside,
             setOf(packageName, "app.foldcade"))
