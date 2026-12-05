@@ -1223,6 +1223,9 @@ class ShellController(
     }
 
     private fun storageSyncHealth(route: GameRoute, health: SaveStatus): SaveStatus {
+        // The working copy is gone on purpose, so "no RomM copy confirmed" would contradict the restore stop.
+        if (health is SaveStatus.Unconfirmed && health.why == UnconfirmedWhy.RommCopyUnconfirmed && store.storageSaveRestoreDue(route))
+            return SaveStatus.Unconfirmed(UnconfirmedWhy.RestoreDue)
         if (health is SaveStatus.Problem || !store.storageSaveSyncPaused(route)) return health
         val signedOut = store.rommOrigin() == null
         return SaveStatus.NotSyncing(
