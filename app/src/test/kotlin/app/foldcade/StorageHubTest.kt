@@ -237,6 +237,29 @@ class StorageHubTest {
         assertEquals("Freed 140 B · Couldn’t delete 3: two is playing", result.message)
     }
 
+    @Test fun aCommittedRemovalThatLeftFilesLeavesTheListAndCountsTheFiles() = runBlocking {
+        val beta = item("Fx448 Beta").copy(kind = StorageKind.LocalGame)
+        val next = item("next")
+        val targets = listOf(
+            StorageTarget(beta) { StorageRemoval.Refused(StorageCopy.localRemovalLeftovers, 8_400_000, leftFiles = 1) },
+            StorageTarget(next),
+        ).associateBy { it.item.id }
+        val result = deleteStorageRows(setOf(beta.id), targets)
+        // The game is gone: it leaves the list, isn't checked again, and its remaining file is a Removal leftover.
+        assertEquals(setOf(beta.id), result.removed)
+        assertTrue(result.failures.isEmpty())
+        assertEquals("Freed 8.4 MB · Couldn’t delete 1 file: Fx448 Beta · What’s left is in Removal leftovers on the Foldcade\u00A0tab.",
+            result.message)
+        assertEquals("Freed 8.4 MB · Couldn’t delete 2 files: Fx448 Beta · x",
+            deleteStorageRows(setOf(beta.id), mapOf(beta.id to StorageTarget(beta) { StorageRemoval.Refused("x", 8_400_000, leftFiles = 2) })).message)
+
+        // As after a full delete, focus moves on to the next row.
+        val page = StoragePage(tab = StorageTab.Games).measure(StorageTab.Games, listOf(beta, next)).copy(focus = beta.id).check(setOf(beta.id))
+        val after = page.copy(deleting = true).measure(StorageTab.Games, listOf(next)).let { it.check(it.checked + result.failures.keys) }
+        assertEquals(next.id, after.focus)
+        assertTrue(after.checked.isEmpty())
+    }
+
     @Test fun anUnprotectedSaveCannotBeDeletedWithAValidWorkingHash() {
         val slots = listOf(RommStorageSlot("sav", "identical", 8, "player", true))
         val working = mapOf("sav" to "identical")

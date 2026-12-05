@@ -630,6 +630,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is Effect.CheckDevice -> foldcade.deviceControl.check()
             is Effect.RemoveDownload -> removeDownload(effect.gameId)
             is Effect.DeleteStorage -> foldcade.storageHub.delete(effect.ids)
+            is Effect.RestoreStorage -> foldcade.storageHub.restore(effect.id)
             is Effect.StorageAppInfo -> {
                 val panel = displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop)
                 foldcade.store.handoffAndroidSetting(panel) { openAndroidSetting(AndroidSetting.AppInfo, effect.packageName) }

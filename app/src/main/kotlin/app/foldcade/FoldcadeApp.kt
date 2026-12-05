@@ -112,6 +112,7 @@ import app.foldcade.language.SignedInBackend
 import app.foldcade.language.builtInTheme
 import app.foldcade.localfolder.LocalFolderBackend
 import app.foldcade.localfolder.LocalRemoval
+import app.foldcade.localfolder.localRemovalHoldingName
 import app.foldcade.localfolder.LocalMediaProvider
 import app.foldcade.localfolder.LocalMediaIndex
 import app.foldcade.localfolder.buildLocalMediaIndex
@@ -809,23 +810,38 @@ class FoldcadeApp : Application() {
             val files = StorageFiles(this)
             val documents = expected.associateBy { it.uri }
             val operation = java.util.UUID.randomUUID()
+            // What the record names: each file's folder and exact holding name, known before anything moves.
+            val entries = documents.mapValues { (_, document) ->
+                // Renaming keeps size and time; each hidden file's ready check proves they still match.
+                files.place(document)?.let {
+                    storageLeftoverEntry(it, localRemovalHoldingName(operation, document.name), document.size, document.modified)
+                }
+            }
             val result = backend.removeFiles(game, keys,
                 canDelete = { key -> files.document(key)?.takeIf {
-                    it.canDelete && (keys.size == 1 || it.canRename)
+                    it.canDelete && (keys.size == 1 || files.canStage(it) && entries[key] != null)
                 }?.let { it == documents[key] } == true },
                 hold = { key -> files.holdLocalDocument(documents.getValue(key), operation) },
+                commit = { localRemovals.write(operation.toString(), keys.map { entries.getValue(it)!! }) },
                 delete = { key -> files.deleteDocument(documents.getValue(key)) })
+            if (keys.size > 1) localRemovals.forget(operation.toString(), result.removed.mapNotNull { entries[it] })
             val bytes = result.removed.sumOf { documents.getValue(it).size ?: 0L }
             if (result.removed.size == keys.size) StorageRemoval.Removed(bytes)
-            else StorageRemoval.Refused(when (result.leftovers) {
-                LocalRemoval.Leftovers.Rollback -> StorageCopy.localRemovalRollbackFailed
-                LocalRemoval.Leftovers.Cleanup -> StorageCopy.localRemovalLeftovers
-                null -> StorageCopy.deleteFailed
-            }, bytes)
+            // A committed removal took the game out of the library even if files were left: they are Removal leftovers now.
+            else if (result.leftovers == LocalRemoval.Leftovers.Cleanup) {
+                StorageRemoval.Refused(StorageCopy.localRemovalLeftovers, bytes, leftFiles = keys.size - result.removed.size)
+            } else StorageRemoval.Refused(if (result.leftovers == LocalRemoval.Leftovers.Rollback) StorageCopy.localRemovalRollbackFailed
+                else StorageCopy.deleteFailed, bytes)
         } finally {
             withContext(NonCancellable + Dispatchers.Main.immediate) { shell.endRemove(game.backendId, game.remoteKey) }
         }
     }
+
+    /** Which hidden files a removal left once it had committed. Written and changed only under the folder lock. */
+    internal val localRemovals by lazy { LocalRemovalRecords(getSharedPreferences(LocalRemovalRecords.PREFS_NAME, MODE_PRIVATE)) }
+
+    /** Storage changes hidden removal leftovers only under the folder lock, as a removal does. */
+    internal suspend fun <T> withStorageFolders(block: suspend () -> T): T = folderRead.withLock { block() }
 
     internal suspend fun refreshStorageFolders() {
         withContext(Dispatchers.Main.immediate) { refreshFolderQuietly(force = true) }.join()
