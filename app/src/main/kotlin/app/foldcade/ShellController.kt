@@ -2536,6 +2536,10 @@ class ShellController(
     /** The catalog as last merged: a new list whenever a library scan, sign-out, or install changes it. */
     fun catalogNow(): List<Any> = home.catalog()
 
+    /** An installed app on Home as a game: in Android Games, a recomp, or flagged a game by Android. */
+    fun isAndroidGame(packageName: String): Boolean =
+        installed.any { it.packageName == packageName && appKind(it) == HomeKind.AndroidGame }
+
     /** Usage outside Foldcade counts as play only for games, including apps the player filed as games. */
     fun usageGameIds(): List<String> = installed.filter { appKind(it) == HomeKind.AndroidGame }.map { androidHomeId(it.packageName) }
 

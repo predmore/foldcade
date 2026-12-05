@@ -1090,7 +1090,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val displayId = display?.displayId
         val pending = libraryReturn
         val leftPlayer = foldcade.externalPlay.packageName
-        val returned = displayId != null && foldcade.externalPlay.endIfDisplayHome(foldcade.plays, displayId)
+        val leftAndroidGame = foldcade.externalPlay.gameId?.startsWith("android:") == true
+        // An Android game has no saves to read back: its return is not a game return for them.
+        val returned = displayId != null && foldcade.externalPlay.endIfDisplayHome(foldcade.plays, displayId) && !leftAndroidGame
         // A companion resume (lid, Move) can have consumed the pause while the game was still open.
         foldcade.refreshSavesOnReturn(returnedFromGame = returned)
         val homeRecalled = foldcade.homeRecalledOn == displayId
@@ -1952,12 +1954,24 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.store.place(panel, external)
         val options = ActivityOptions.makeBasic().apply { launchDisplayId = displayId }
         if (still) bloomStart(launch)
+        // A game is played until Home comes back on its screen, as an emulator's game is.
+        val tracked = tracksAndroidGameLaunch(foldcade.shell.isAndroidGame(pkg), foldcade.externalPlay.gameId)
         try {
-            startActivity(launch, options.toBundle())
+            if (tracked) {
+                foldcade.externalPlay.open(foldcade.plays, external.id, game.title, displayId, pkg) {
+                    startActivity(launch, options.toBundle())
+                }
+            } else {
+                startActivity(launch, options.toBundle())
+            }
         } catch (failure: RuntimeException) {
             foldcade.launchBlooms.cancel()
             foldcade.shell.forgetGameLaunch()
             throw failure
+        }
+        if (tracked) {
+            foldcade.noteExternalPlayerOpened()
+            foldcade.notePlayScreen()
         }
         foldcade.runningGames.noteApp(GameCompanion(pkg, game.title, panel), beside,
             setOf(packageName, "app.foldcade"))
