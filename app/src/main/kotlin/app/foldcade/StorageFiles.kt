@@ -117,7 +117,14 @@ internal class StorageFiles(private val app: FoldcadeApp) {
     fun deleteDocument(expected: StorageDocument, library: Boolean = true): Boolean {
         val fresh = document(expected.uri, library) ?: return false
         if (fresh != expected || !fresh.canDelete) return false
-        return fresh.disk?.delete() ?: DocumentsContract.deleteDocument(resolver, Uri.parse(fresh.uri))
+        fresh.disk?.let { return it.delete() }
+        return storageConfirmedDelete({ DocumentsContract.deleteDocument(resolver, Uri.parse(fresh.uri)) }) { present(fresh, library) }
+    }
+
+    /** Whether a provider's file is still there. The shared storage provider is asked for its folder's names. */
+    private fun present(document: StorageDocument, library: Boolean): Boolean? {
+        if (Uri.parse(document.uri).authority != SharedPaths.EXTERNAL_STORAGE_AUTHORITY) return document(document.uri, library) != null
+        return siblingNames(document)?.let { !storageNameFree(it, document.name) }
     }
 
     /** Even an unverified rename keeps its new handle so the caller can put it back. */
@@ -158,16 +165,23 @@ internal class StorageFiles(private val app: FoldcadeApp) {
     /** Whether nothing beside a hidden file has [name] yet. Unknown counts as taken. */
     fun localNameFree(held: StorageDocument, name: String): Boolean {
         held.disk?.let { disk -> return storageRead { Files.notExists(disk.path.resolveSibling(name), NOFOLLOW_LINKS) } == true }
-        // A tree grant refuses a query for a child that doesn't exist, so read the folder's names instead.
-        val parsed = Uri.parse(held.uri)
-        if (parsed.authority != SharedPaths.EXTERNAL_STORAGE_AUTHORITY) return false
-        val folder = documentId(parsed)?.let(::storageSafParentId) ?: return false
+        return siblingNames(held)?.let { storageNameFree(it, name) } == true
+    }
+
+    /**
+     * The names in a shared storage file's folder, or null when they can't be read. A tree grant refuses a query
+     * for a child that doesn't exist, so whether a name is there is read from the folder's listing.
+     */
+    private fun siblingNames(document: StorageDocument): Sequence<String>? {
+        val parsed = Uri.parse(document.uri)
+        if (parsed.authority != SharedPaths.EXTERNAL_STORAGE_AUTHORITY) return null
+        val folder = documentId(parsed)?.let(::storageSafParentId) ?: return null
         return storageRead {
             resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(parsed, folder), arrayOf(Document.COLUMN_DISPLAY_NAME),
                 null, null, null)?.use { rows ->
-                storageNameFree(generateSequence { if (rows.moveToNext()) rows.getString(0).orEmpty() else null }, name)
+                buildList { while (rows.moveToNext()) add(rows.getString(0).orEmpty()) }.asSequence()
             }
-        } == true
+        }
     }
 
     /** Puts back the name a removal took from a file, never over another file. */
@@ -191,6 +205,12 @@ internal class StorageFiles(private val app: FoldcadeApp) {
 
     private fun documentId(uri: Uri): String? = storageRead { DocumentsContract.getDocumentId(uri) }
 }
+
+/**
+ * A delete counts only once the file is gone. A provider can report success and leave the file, as for an
+ * immutable one. When whether it is still [present] can't be read (null), the delete hasn't been shown to work.
+ */
+internal inline fun storageConfirmedDelete(delete: () -> Boolean, present: () -> Boolean?): Boolean = delete() && present() == false
 
 /** A file of a game with several files can be hidden under a name Android keeps whole. */
 internal fun storageCanStage(document: StorageDocument): Boolean =
@@ -281,8 +301,7 @@ internal data class StorageDiskFile(val path: Path, val size: Long, val modified
 
     fun delete(): Boolean {
         if (read(path) != this) return false
-        Files.delete(path)
-        return true
+        return storageConfirmedDelete({ Files.delete(path); true }) { storageRead { !Files.notExists(path, NOFOLLOW_LINKS) } }
     }
 
     companion object {

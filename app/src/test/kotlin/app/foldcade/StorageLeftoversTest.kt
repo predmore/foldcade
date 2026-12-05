@@ -113,8 +113,8 @@ class StorageLeftoversTest {
         // Measured hidden, renamed back before the hold: read again, it doesn't match, so it stays.
         val (leftovers, _) = sortStorageLeftovers(listOf(cue, bin), ::placeOf, records::entries)
         val deleted = mutableListOf<String>()
-        val result = deleteStorageLeftovers(leftovers, { doc -> if (doc == cue.second) renamedBeforeMeasuring else doc }, ::placeOf,
-            records::entries, { deleted += it.name; true }) { op, entry -> records.forget(op, listOf(entry)) }
+        val result = deleteStorageLeftovers(leftovers, { doc -> if (doc == cue.second) renamedBeforeMeasuring else doc.takeUnless { it.name in deleted } },
+            ::placeOf, records::entries, { deleted += it.name; true }) { op, entry -> records.forget(op, listOf(entry)) }
         assertEquals(StorageRemoval.Refused(StorageCopy.deleteFailed, 20), result)
         assertEquals(listOf(bin.second!!.name), deleted)
         assertEquals(setOf(entry(psx, "Game.cue")), records.entries(id))
@@ -124,7 +124,8 @@ class StorageLeftoversTest {
         val records = LocalRemovalRecords(MemoryPrefs())
         records.write(id, listOf(entry(psx, "Game.cue"), entry(psx, "Game.bin")))
         val (leftovers, _) = sortStorageLeftovers(listOf(found(psx, "Game.cue"), found(psx, "Game.bin")), ::placeOf, records::entries)
-        val result = deleteStorageLeftovers(leftovers, { it }, ::placeOf, records::entries, { true }) { op, entry ->
+        val gone = HashSet<StorageDocument>()
+        val result = deleteStorageLeftovers(leftovers, { it.takeUnless(gone::contains) }, ::placeOf, records::entries, { gone.add(it) }) { op, entry ->
             records.forget(op, listOf(entry))
         }
         assertEquals(StorageRemoval.Removed(30), result)
@@ -132,6 +133,37 @@ class StorageLeftoversTest {
         // A record no file matches any more never makes another file deletable.
         assertEquals(StorageRemoval.Refused(StorageCopy.deleteFailed, 0),
             deleteStorageLeftovers(leftovers, { it }, ::placeOf, records::entries, { throw AssertionError("Deleted unrecorded") }) { _, _ -> })
+    }
+
+    @Test fun aDeleteThatReportsSuccessButLeavesTheFileKeepsItsRecord() {
+        val records = LocalRemovalRecords(MemoryPrefs())
+        records.write(id, listOf(entry(psx, "Game.cue"), entry(psx, "Game.bin")))
+        val (leftovers, _) = sortStorageLeftovers(listOf(found(psx, "Game.cue"), found(psx, "Game.bin")), ::placeOf, records::entries)
+        // As for an immutable file: the provider says it deleted the bin, and the bin is still there.
+        val gone = HashSet<StorageDocument>()
+        val result = deleteStorageLeftovers(leftovers, { it.takeUnless(gone::contains) }, ::placeOf, records::entries,
+            { doc -> if (!doc.name.endsWith(".bin")) gone += doc; true }) { op, entry -> records.forget(op, listOf(entry)) }
+        assertEquals(StorageRemoval.Refused(StorageCopy.deleteFailed, 10), result)
+        assertEquals(setOf(entry(psx, "Game.bin")), records.entries(id))
+        // So it is still a leftover, shown and deletable again.
+        assertEquals(1, sortStorageLeftovers(listOf(found(psx, "Game.bin")), ::placeOf, records::entries).first.size)
+    }
+
+    @Test fun aDeleteCountsOnlyOnceTheFileIsShownGone() {
+        assertTrue(storageConfirmedDelete({ true }) { false })
+        assertFalse(storageConfirmedDelete({ true }) { true })
+        // Whether it is still there can't be read: not shown to work.
+        assertFalse(storageConfirmedDelete({ true }) { null })
+        assertFalse(storageConfirmedDelete({ false }) { throw AssertionError("Checked after a refused delete") })
+
+        val folder = Files.createTempDirectory("storage-confirm").toRealPath()
+        try {
+            val file = checkNotNull(StorageDiskFile.read(Files.writeString(folder.resolve("Game.bin"), "tracks")))
+            assertTrue(file.delete())
+            assertFalse(Files.exists(file.path))
+        } finally {
+            Files.walk(folder).use { it.sorted(Comparator.reverseOrder()).forEach(Files::delete) }
+        }
     }
 
     @Test fun aRecordThatCannotBeWrittenLeavesNothingSoTheRemovalRollsBack() {

@@ -165,7 +165,9 @@ internal fun deleteStorageLeftovers(
         val now = expected?.let { storageAttempt { current(it) } }
         val entry = now?.takeIf { it == expected && it.name.startsWith(LOCAL_REMOVAL_PREFIX) }
             ?.let { doc -> storageAttempt { place(doc) }?.let { storageLeftoverEntry(it, doc.name, doc.size, doc.modified) } }
-        if (entry == null || entry != file.entry || entry !in recorded(file.name.operation) || storageAttempt { delete(now) } != true) {
+        // A reported delete counts only if the file is gone when read again.
+        if (entry == null || entry != file.entry || entry !in recorded(file.name.operation) || storageAttempt { delete(now) } != true ||
+            storageAttempt { current(now) } != null) {
             failed = true
             continue
         }
