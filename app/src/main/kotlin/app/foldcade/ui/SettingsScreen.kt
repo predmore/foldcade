@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -350,6 +351,10 @@ private fun CardRows(
             }
             var previousSystem: String? = null
             var emulatorsHeaded = false
+            // Cards whose status doesn't fit beside their whole name. While any does, every card
+            // shows its status under its name, so the list reads one way.
+            val crowded = remember(rows) { mutableStateMapOf<Row, Boolean>() }
+            val statusBelow = crowded.values.any { it }
             rows.forEachIndexed { index, row ->
                 if (index < tiles.size) return@forEachIndexed
                 // The emulator catalog's cards sit under one heading, apart from what is set up above them.
@@ -389,6 +394,8 @@ private fun CardRows(
                         entry = quietEntry,
                         art = innerArt(row.page, model),
                         experimental = recomp?.experimental == true,
+                        statusBelow = statusBelow,
+                        onCrowded = { if (crowded[row] != it) crowded[row] = it },
                         focused = focused,
                         scale = scale,
                         modifier = if (interactive) place.press(tap) else place,
@@ -614,6 +621,8 @@ internal fun releaseRowIntersectsViewport(row: Rect, viewport: Rect): Boolean =
 private fun PluginListingRow(
     entry: PluginListing, art: ShelfArt, focused: Boolean, scale: Float, modifier: Modifier,
     experimental: Boolean = false,
+    statusBelow: Boolean = false,
+    onCrowded: (Boolean) -> Unit = {},
 ) {
     val theme = LocalFoldTheme.current.theme
     val lit = eased(if (focused) 1f else 0f, theme.motion.durationFocus, scale)
@@ -635,28 +644,23 @@ private fun PluginListingRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        // The whole name comes first. The value stays on the right while the name fits beside it.
-        // Otherwise it moves under the name, after the card's line when both fit, in its place when
-        // not, so nothing is cut short on the narrower bottom screen.
+        // The whole name comes first. The status sits on the right while the name fits beside it,
+        // and otherwise under the name, after the card's line, so nothing is cut short on the
+        // narrower bottom screen. One crowded card moves every card's status under its name.
         SubcomposeLayout(Modifier.weight(1f)) { constraints ->
             fun width(slot: ListingSlot, content: @Composable () -> Unit) =
                 subcompose(slot, content).sumOf { it.maxIntrinsicWidth(constraints.maxHeight) }
-            val nameWidth = width(ListingSlot.Name, name)
-            val placement = when {
-                entry.value == null -> ValuePlacement.Right
-                nameWidth + LISTING_GAP.roundToPx() + width(ListingSlot.Value) { ListingValue(entry) } <= constraints.maxWidth ->
-                    ValuePlacement.Right
-                width(ListingSlot.Line) { ListingLine(entry, experimental, ValuePlacement.AfterLine) } <= constraints.maxWidth ->
-                    ValuePlacement.AfterLine
-                else -> ValuePlacement.InsteadOfLine
-            }
+            val crowded = entry.value != null && width(ListingSlot.Name, name) + LISTING_GAP.roundToPx() +
+                width(ListingSlot.Value) { ListingValue(entry) } > constraints.maxWidth
+            onCrowded(crowded)
+            val below = entry.value != null && (crowded || statusBelow)
             val body = subcompose(ListingSlot.Body) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LISTING_GAP)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         name()
-                        ListingLine(entry, experimental, placement)
+                        ListingLine(entry, experimental, statusBelow = below)
                     }
-                    if (placement == ValuePlacement.Right) ListingValue(entry)
+                    if (!below) ListingValue(entry)
                 }
             }.map { it.measure(constraints.copy(minWidth = constraints.maxWidth)) }
             layout(constraints.maxWidth, body.maxOfOrNull { it.height } ?: 0) { body.forEach { it.place(0, 0) } }
@@ -665,31 +669,42 @@ private fun PluginListingRow(
     }
 }
 
-private enum class ListingSlot { Name, Value, Line, Body }
-
-private enum class ValuePlacement { Right, AfterLine, InsteadOfLine }
+private enum class ListingSlot { Name, Value, Body }
 
 private val LISTING_GAP = 16.dp
 
-/** The line under a card's name: what it is, its badges, and, when the name needs the room, its value. */
+/**
+ * The line under a card's name: what it is and its badges, then, when [statusBelow], its status.
+ * The line is short and comes first. A status too long for what is left is the part cut short.
+ */
 @Composable
-private fun ListingLine(entry: PluginListing, experimental: Boolean, placement: ValuePlacement) {
+private fun ListingLine(entry: PluginListing, experimental: Boolean, statusBelow: Boolean) {
     val theme = LocalFoldTheme.current.theme
     val hint = style(theme.muted, theme.style.type.hint, theme)
-    val value = entry.value.takeIf { placement != ValuePlacement.Right }
-    val line = entry.line.takeIf { placement != ValuePlacement.InsteadOfLine }
+    val status = entry.value.takeIf { statusBelow }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (experimental) AttentionBadge(RecompCopy.experimental)
-        line?.let { BasicText(it, modifier = Modifier.weight(1f, fill = false), style = hint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        // The check its page's chip wears, in the same ink.
-        if (entry.verified) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            val check = themeIcon("badge.check", R.drawable.ic_badge_check)
-            Image(check.painter, contentDescription = null, colorFilter = check.tint(theme.focus), modifier = Modifier.size(16.dp))
-            BasicText(app.foldcade.language.ApkPluginCopy.verified, style = hint, maxLines = 1)
-        }
-        if (value != null) {
-            if (line != null || entry.verified) BasicText("·", style = hint, maxLines = 1)
-            ListingValue(entry, compact = true)
+        // The dot before the status is spaced as the one inside "32-bit only · Unavailable".
+        Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
+            val line = entry.line
+            if (line != null) {
+                val ellipsize = if (status == null) Modifier.weight(1f, fill = false) else Modifier
+                BasicText(line, modifier = ellipsize, style = hint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            // The check its page's chip wears, in the same ink.
+            if (entry.verified) Row(
+                Modifier.padding(start = if (line != null) 10.dp else 0.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val check = themeIcon("badge.check", R.drawable.ic_badge_check)
+                Image(check.painter, contentDescription = null, colorFilter = check.tint(theme.focus), modifier = Modifier.size(16.dp))
+                BasicText(app.foldcade.language.ApkPluginCopy.verified, style = hint, maxLines = 1)
+            }
+            if (status != null) {
+                if (line != null || entry.verified) BasicText(" · ", style = hint, maxLines = 1)
+                ListingValue(entry, compact = true, modifier = Modifier.weight(1f, fill = false))
+            }
         }
     }
 }
@@ -713,19 +728,19 @@ private fun AttentionBadge(label: String) {
  * with the cloud; all well with the check. [compact] is its size on the line under the name.
  */
 @Composable
-private fun ListingValue(entry: PluginListing, compact: Boolean = false) {
+private fun ListingValue(entry: PluginListing, compact: Boolean = false, modifier: Modifier = Modifier) {
     val theme = LocalFoldTheme.current.theme
     val value = entry.value ?: return
     when {
         entry.fresh -> BasicText(
             value,
-            modifier = Modifier.clip(theme.style.shape.control()).background(theme.focus)
+            modifier = modifier.clip(theme.style.shape.control()).background(theme.focus)
                 .padding(horizontal = if (compact) 7.dp else 14.dp, vertical = if (compact) 2.dp else 6.dp),
             style = style(theme.background, theme.style.type.hint, theme, bold = true),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
+        else -> Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
             if (entry.healthy) {
                 val check = themeIcon("badge.check", R.drawable.ic_badge_check)
                 Image(check.painter, contentDescription = null, colorFilter = check.tint(theme.focus), modifier = Modifier.size(if (compact) 16.dp else 22.dp))
@@ -735,7 +750,7 @@ private fun ListingValue(entry: PluginListing, compact: Boolean = false) {
                 val cloud = themeIcon(R.drawable.symbol_cloud)
                 Image(cloud.painter, contentDescription = null, colorFilter = cloud.tint(theme.onBackground), modifier = Modifier.size(if (compact) 18.dp else 24.dp))
             }
-            BasicText(value, style = style(when {
+            BasicText(value, modifier = if (compact) Modifier.weight(1f, fill = false) else Modifier, style = style(when {
                 entry.attention -> theme.style.colors.attention
                 entry.offer -> theme.onBackground
                 else -> theme.muted
