@@ -29,6 +29,6 @@ GameNative keeps its game library private, so Foldcade can’t list your GameNat
 ## More
 
 - **ARMSX2 per-game memory cards.** [Memory cards](integrations/emulators.md#memory-cards)
-- **Recomps and your ROM.** Each port takes your ROM its own way. [Recomp setup](integrations/recomps.md)
+- **Recomps and your ROM.** Some ports take your game from Foldcade; others ask you to pick it once. [How the game reaches the port](integrations/recomps.md#how-the-game-reaches-the-port)
 
 [All guides](README.md)
