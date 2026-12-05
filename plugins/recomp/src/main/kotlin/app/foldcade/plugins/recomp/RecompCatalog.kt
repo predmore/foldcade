@@ -168,7 +168,7 @@ class RecompCatalogEntry internal constructor(
             RecompHandoff.GAME_URI -> require(launch?.uri?.contains(LAUNCH_GAME) == true && gameBySha1.isNotEmpty()) {
                 "$id needs a game link and its games"
             }
-            RecompHandoff.FILE_PATH -> require(handoffExtra != null) { "$id needs the extra for the game's path" }
+            RecompHandoff.FILE_PATH -> require(handoffExtra != null) { "$id needs the extra for the game path" }
             null -> Unit
         }
     }
