@@ -131,7 +131,7 @@ class ShellSaveHealthTest {
         assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves), shell.saveHealthOf(androidHomeId("example.game")))
     }
 
-    @Test fun aRefreshThatCantSayWhyKeepsTheReasonALaunchFoundAndForgettingGoesBackToUnchecked() {
+    @Test fun aRefreshThatCantSayWhyKeepsTheReasonALaunchFound() {
         val plugins = PluginHost(Dispatchers.Unconfined, MemoryCredentialStore())
         plugins.register(LocalFolderEntry())
         val entry = MelonDsEntry()
@@ -153,8 +153,6 @@ class ShellSaveHealthTest {
         // A launch with no reason still replaces it.
         shell.noteSaveReachable(game, player.id, false, null)
         assertNotEquals(found, shell.saveHealthOf(id))
-        shell.forgetSaveReachable(game, player.id)
-        assertEquals(unchecked, shell.saveHealthOf(id))
     }
 
     @Test fun aServiceRefreshClearsSignedOutStatusWithoutRestartingAndCanInvalidateAReceipt() {

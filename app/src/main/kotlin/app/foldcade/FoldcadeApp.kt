@@ -2038,23 +2038,31 @@ class FoldcadeApp : Application() {
                 continue
             }
             val reachable = spots.isNotEmpty() && player.saveDeclarations(game).all { declaration -> spots.any { it.slot == declaration.slot } }
-            // A card the player just set up in ARMSX2 is made ready by the next launch: not checked yet, rather than a problem.
-            val armsTarget = (local() as? LaunchTarget.ContentUri)?.uri ?: (local() as? LaunchTarget.SharedFile)?.uri
-            if (!reachable && player is app.foldcade.plugins.armsx2.ArmsX2Player && armsTarget != null &&
-                playerSaves.armsX2CardState(player, game, armsTarget) == app.foldcade.api.plugin.SaveSyncState.Syncing) {
-                withContext(Dispatchers.Main.immediate) { shell.forgetSaveReachable(game, player.id) }
-                continue
-            }
             // Keep the reason a launch or return found. A bare unreachable reads as an unreadable game ID.
-            val issue = when {
-                reachable -> null
-                player is EdenPlayer -> playerSaves.unresolvedEdenSpot(player, game)
-                else -> try { local()?.let { playerSaves.unresolvedSpot(player, game, it) } }
-                    catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
-            }
+            val issue = if (reachable) null else try {
+                if (player is EdenPlayer) playerSaves.unresolvedEdenSpot(player, game)
+                else local()?.let { target -> refreshSpotIssue(player, game, target) }
+            } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
             withContext(Dispatchers.Main.immediate) { shell.noteSaveReachable(game, player.id, reachable, issue, keepKnownSpot = true) }
             refreshSaveReceipt(game, player, spots)
         }
+    }
+
+    /**
+     * Why a game Home refreshed has no save place, or null when this refresh can't tell. An ARMSX2
+     * card the next launch sets up, like a folder card the player just made, is not a problem yet.
+     */
+    private fun refreshSpotIssue(player: Player, game: Game, target: LaunchTarget): app.foldcade.language.SpotFact.Unresolved? {
+        val uri = (target as? LaunchTarget.ContentUri)?.uri ?: (target as? LaunchTarget.SharedFile)?.uri
+        if (player is app.foldcade.plugins.armsx2.ArmsX2Player && uri != null) {
+            when (val card = playerSaves.armsX2CardState(player, game, uri)) {
+                is app.foldcade.api.plugin.SaveSyncState.NeedsSetup ->
+                    return app.foldcade.language.SpotFact.Unresolved(app.foldcade.language.SpotIssue.CardNotFolder, card.steps)
+                app.foldcade.api.plugin.SaveSyncState.Syncing -> return null
+                null -> Unit
+            }
+        }
+        return playerSaves.unresolvedSpot(player, game, target)
     }
 
     internal val saveProtection by lazy { SaveProtectionStore(filesDir.toPath().resolve("save-protection")) }
