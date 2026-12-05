@@ -3834,7 +3834,9 @@ class FoldcadeApp : Application() {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (refused: PluginException.NotAuthenticated) {
-                    Log.w("Foldcade", "RomM library refused", refused)
+                    // Not the message: a refusal's body can carry private details.
+                    val status = (refused.cause as? app.foldcade.romm.RommHttpException)?.status
+                    Log.w("Foldcade", "RomM library refused: ${refused.cause?.javaClass?.simpleName ?: "no token"} ${status ?: ""}".trimEnd())
                     // A restore leaves the token out on purpose, so its sign-in is still to do: R1's notice, RomM's
                     // tile and its places already say so, and it doesn't interrupt every launch with a dialog.
                     // A token RomM refused, or one that could not be read, still asks.

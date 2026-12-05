@@ -1446,6 +1446,8 @@ class ShellController(
         // Storage still waiting, unseen, on a cold start takes no keys: nothing is done to rows the player can't see.
         if (storageHidden && model.deleteHold == null) return null
         if (swallowsHomeReturnRepeat(repeatCount)) return null
+        // A key since the launch or Try again means the player has moved on. A restore no longer moves the ring.
+        restoreReveal = null
         landHomeReturn()
         if (ignoreReturnRepeats && repeatCount > 0) return null
         cancelHomeReturnOnInput()
@@ -2937,14 +2939,24 @@ class ShellController(
         } else if (activity[id] == TileActivity.RestoringSave) activity = activity - id
     }
 
+    /** The tile a launch or Try again just started. Its restore may bring the ring there, until the next key. */
+    private var restoreReveal: String? = null
+
+    /** Called right after a launch or Try again starts for [tileId]. */
+    fun armRestoreReveal(tileId: String) {
+        restoreReveal = tileOf(tileId)
+    }
+
     /**
      * The restore's progress is on its game's tile. A launch from Find, or All, can leave Home on another
      * tile, so the ring goes to that game quietly, as a download from Find does. Nothing moves under an
      * open menu, page or dialog.
      */
     private fun revealRestoring(tile: String) {
+        if (restoreReveal != tile) return
+        restoreReveal = null
         if (focusedGame()?.id?.let(::tileOf) == tile) return
-        if (!showingHome() || model.dialog != null || model.panel != null || model.settings != null || model.storage != null ||
+        if (find != null || !showingHome() || model.dialog != null || model.panel != null || model.settings != null || model.storage != null ||
             model.gameAbout != null || model.playActivity != null || model.connectOpen || artPicker != null) return
         bringTile(tile)
     }

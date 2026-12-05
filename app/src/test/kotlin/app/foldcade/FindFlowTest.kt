@@ -104,6 +104,8 @@ class FindFlowTest {
         type(shell, "drift")
         shell.onMeaning(Meaning.Done, HostScreen.Bottom)
         shell.onMeaning(Meaning.ActivateBottom, HostScreen.Bottom)
+        // The activity arms the reveal for the launched game, then Find closes.
+        shell.armRestoreReveal(shell.focusedGame()!!.id)
         shell.closeFindAfterLaunch()
         assertEquals(before, shell.model.focus)
         val drift = Game(backendId = "local-folder", remoteKey = "drift", platformId = "nintendo-3ds", availability = Availability.LocalOnly, label = "Drift")
@@ -116,9 +118,23 @@ class FindFlowTest {
     }
 
     @Test
+    fun aSaveRestoreAfterThePlayerMovedOnLeavesTheRing() {
+        // Review #483: a restore that starts after a download must not undo where the player went meanwhile.
+        val shell = shell()
+        val drift = Game(backendId = "local-folder", remoteKey = "drift", platformId = "nintendo-3ds", availability = Availability.LocalOnly, label = "Drift")
+        shell.armRestoreReveal(app.foldcade.language.homeGameId("local-folder", "drift"))
+        shell.onMeaning(Meaning.View, HostScreen.Bottom)
+        assertNotNull(shell.find)
+        shell.noteStorageSaveRestoring(drift, restoring = true)
+        assertNotNull(shell.find)
+        assertEquals(TileActivity.RestoringSave, shell.activity[app.foldcade.language.homeGameId("local-folder", "drift")])
+    }
+
+    @Test
     fun aSaveRestoreNeverMovesTheRingUnderADialog() {
         val shell = shell()
         val before = shell.model.focus
+        shell.armRestoreReveal(app.foldcade.language.homeGameId("local-folder", "drift"))
         assertTrue(shell.present(app.foldcade.language.signInAgainPrompt()))
         val drift = Game(backendId = "local-folder", remoteKey = "drift", platformId = "nintendo-3ds", availability = Availability.LocalOnly, label = "Drift")
         shell.noteStorageSaveRestoring(drift, restoring = true)

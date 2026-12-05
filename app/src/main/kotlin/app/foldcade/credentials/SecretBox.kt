@@ -85,6 +85,13 @@ internal class AesGcmSecretBox(
 }
 
 /**
+ * True when an [UnrecoverableKeyException] means the key is invalidated for good. Android throws it bare for a
+ * permanently invalidated key, and wraps any other keystore failure (busy, pruned, service error) as its cause.
+ */
+internal fun keyGone(e: UnrecoverableKeyException): Boolean =
+    e.cause == null || e.cause is android.security.keystore.KeyPermanentlyInvalidatedException
+
+/**
  * One keystore operation at a time, and a short retry when the keystore fails without proving the key gone.
  * Keystore prunes an app's operations when its slots run out (StrongBox has very few). On the Thor a
  * Wi-Fi reconnect started several token reads at once; one was pruned mid-decrypt
@@ -126,7 +133,8 @@ internal class AndroidKeystoreBox : SecretBox {
     } catch (_: android.security.keystore.KeyPermanentlyInvalidatedException) {
         deleteKey()
         AesGcmSecretBox(key()).seal(plain, aad)
-    } catch (_: UnrecoverableKeyException) {
+    } catch (e: UnrecoverableKeyException) {
+        if (!keyGone(e)) throw CredentialUnreadable("Sign in again", e)
         deleteKey()
         AesGcmSecretBox(key()).seal(plain, aad)
     } catch (e: GeneralSecurityException) {
@@ -141,7 +149,8 @@ internal class AndroidKeystoreBox : SecretBox {
         } catch (_: android.security.keystore.KeyPermanentlyInvalidatedException) {
             deleteKey()
             return Opened.KeyGone
-        } catch (_: UnrecoverableKeyException) {
+        } catch (e: UnrecoverableKeyException) {
+            if (!keyGone(e)) return Opened.Unavailable
             deleteKey()
             return Opened.KeyGone
         } catch (_: GeneralSecurityException) {
@@ -154,7 +163,8 @@ internal class AndroidKeystoreBox : SecretBox {
         } catch (_: android.security.keystore.KeyPermanentlyInvalidatedException) {
             deleteKey()
             Opened.KeyGone
-        } catch (_: UnrecoverableKeyException) {
+        } catch (e: UnrecoverableKeyException) {
+            if (!keyGone(e)) return Opened.Unavailable
             deleteKey()
             Opened.KeyGone
         } catch (_: GeneralSecurityException) {
@@ -171,10 +181,12 @@ internal class AndroidKeystoreBox : SecretBox {
         }
     }
 
-    /** The current key, or null when the alias is missing after a clear or restore. */
+    /**
+     * The current key, or null when the alias is missing after a clear or restore. Not containsAlias:
+     * it answers false when keystore's metadata call fails, and a missing key wipes every credential.
+     */
     private fun peek(): SecretKey? {
         val store = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        if (!store.containsAlias(ALIAS)) return null
         return store.getKey(ALIAS, null) as? SecretKey
     }
 

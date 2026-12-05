@@ -39,3 +39,12 @@ class SteadyBoxTest {
         }
     }
 }
+
+class KeyGoneTest {
+    @Test
+    fun onlyABareUnrecoverableKeyMeansTheKeyIsGone() {
+        org.junit.Assert.assertTrue(keyGone(java.security.UnrecoverableKeyException("Key permanently invalidated")))
+        val busy = java.security.UnrecoverableKeyException("Failed to obtain information about key").apply { initCause(java.security.KeyStoreException("busy")) }
+        org.junit.Assert.assertFalse(keyGone(busy))
+    }
+}
