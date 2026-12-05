@@ -17,6 +17,7 @@ import kotlinx.serialization.json.contentOrNull
 private const val CATALOG_RESOURCE = "/recomp-catalog.json"
 private const val ROM_LOCATION = "{location}"
 private const val ROM_FILE = "{file}"
+private const val LAUNCH_GAME = "{game}"
 
 object RecompCatalog {
     private val json = Json { ignoreUnknownKeys = true }
@@ -52,6 +53,14 @@ object RecompCatalog {
 }
 
 enum class RecompRomRating { AUTO, FOLDER, PICKER }
+
+/**
+ * How a port takes the game when Foldcade opens it, from the port's own intent handling.
+ * [FILE_URI]: the ROM as a read-granted content URI. [GAME_URI]: a link naming one of the
+ * port's games, chosen by the ROM's SHA-1. [FILE_PATH]: the file's shared-storage path in an
+ * extra, for a port that opens games by path. A port without one is opened at its main screen.
+ */
+enum class RecompHandoff { FILE_URI, GAME_URI, FILE_PATH }
 
 class RecompCatalogEntry internal constructor(
     entry: CatalogEntry,
@@ -97,6 +106,20 @@ class RecompCatalogEntry internal constructor(
     val packageId = entry.android.packageId
     val mainActivity = entry.android.mainActivity.substringAfter('/')
     val usesSecondaryDisplay = entry.android.usesSecondaryDisplay
+    private val launch = entry.android.launch
+    val handoff = launch?.handoff
+    /** The activity that takes the game, when it isn't [mainActivity]. */
+    val handoffActivity = launch?.activity ?: mainActivity
+    val handoffMimeType = launch?.mimeType
+    val handoffExtra = launch?.extra
+    private val gameBySha1 = launch?.games.orEmpty()
+        .flatMap { (game, hashes) -> hashes.map { it.lowercase() to game } }.toMap()
+
+    /** The link that opens the game whose ROM has [sha1], or null when this port has no link for it. */
+    fun gameUri(sha1: String?): String? {
+        val game = sha1?.lowercase()?.let(gameBySha1::get) ?: return null
+        return launch?.uri?.replace(LAUNCH_GAME, game)
+    }
     val romRating = entry.rom.rating
     private val hasNewSaveRating = entry.saves?.rating == "SYNC" && entry.match != null
     val romFolder = entry.rom.placementFolder
@@ -140,6 +163,14 @@ class RecompCatalogEntry internal constructor(
 
     init {
         require(entry.android.mainActivity == "$packageId/$mainActivity") { "Invalid component for $id" }
+        when (handoff) {
+            RecompHandoff.FILE_URI -> require(handoffMimeType != null) { "$id needs a MIME type for its ROM" }
+            RecompHandoff.GAME_URI -> require(launch?.uri?.contains(LAUNCH_GAME) == true && gameBySha1.isNotEmpty()) {
+                "$id needs a game link and its games"
+            }
+            RecompHandoff.FILE_PATH -> require(handoffExtra != null) { "$id needs the extra for the game path" }
+            null -> Unit
+        }
     }
 
     fun matches(hashes: RomFileHashes): Boolean =
@@ -273,6 +304,17 @@ internal data class CatalogAndroid(
     val mainActivity: String,
     val usesSecondaryDisplay: Boolean = false,
     val abis: List<String> = emptyList(),
+    val launch: CatalogLaunch? = null,
+)
+
+@Serializable
+internal data class CatalogLaunch(
+    val handoff: RecompHandoff,
+    val activity: String? = null,
+    val mimeType: String? = null,
+    val uri: String? = null,
+    val games: Map<String, List<String>> = emptyMap(),
+    val extra: String? = null,
 )
 
 @Serializable

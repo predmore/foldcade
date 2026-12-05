@@ -2106,6 +2106,8 @@ fun displayOrder(model: PickerModel): List<Int> {
 
 sealed interface Effect {
     data class DeleteStorage(val ids: Set<String>) : Effect
+    /** Puts back the names of the files a removal hid and never deleted. */
+    data class RestoreStorage(val id: String) : Effect
     data class StorageAppInfo(val packageName: String) : Effect
     data object StorageUsageAccess : Effect
     data class OpenSaves(val gameId: String) : Effect
