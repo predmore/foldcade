@@ -153,6 +153,10 @@ class LaunchGateDialogsTest {
         assertEquals("Get Azahar", dialogButtonLabel(get.buttons[get.index], get.subject))
         assertEquals(DialogButton.NotNow, get.buttons[get.safeIndex])
         assertEquals("Azahar", get.subject)
+        assertEquals(
+            Effect.DialogChoice(DialogButton.GetPlayer, DialogKind.MissingPlayer, "Azahar", screen),
+            reduce(PickerModel(count = 1, rowsPerPage = 1, dialog = get), Meaning.Activate, HostScreen.Top).second,
+        )
         assertTrue(PlayerPages.of("Azahar")!!.startsWith("https://github.com/azahar-emu/azahar"))
         val unknown = missingPlayerDialog("EmuCoreX", screen, canGet = PlayerPages.of("EmuCoreX") != null)
         assertEquals(listOf(DialogButton.Ok), unknown.buttons)

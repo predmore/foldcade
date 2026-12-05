@@ -239,6 +239,13 @@
             android:screenOrientation="landscape" />
 
         <activity
+            android:name=".WebPageActivity"
+            android:exported="false"
+            android:launchMode="standard"
+            android:screenOrientation="landscape"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".ThemesActivity"
             android:exported="false"
             android:launchMode="standard"

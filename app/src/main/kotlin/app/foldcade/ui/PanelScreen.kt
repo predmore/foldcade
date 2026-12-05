@@ -3700,7 +3700,7 @@ internal fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: Li
     }
         ?: model.gameAbout?.takeIf { model.dialog == null }?.let { gameAboutHints(model) }
         ?: model.settings?.takeIf { model.dialog == null && !model.connectOpen }?.let { settingsHints(model) }
-    val find = shell.findHints()
+    val find = if (page == null) shell.findHints() else null
     val homeKeys = if (model.connectOpen || model.panel != null) HomeKeys.Idle else shell.homeKeys()
     val islandFocused = gridKeys && model.focus.chrome != null &&
         (homeKeys == HomeKeys.Idle || homeKeys == HomeKeys.AllLibrary)
@@ -3747,13 +3747,13 @@ internal fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: Li
     val atRoot = gridKeys && find == null && shell.find == null && model.settings == null && model.playActivity == null && model.gameAbout == null &&
         model.homeGrid == HomeGrid.StandIns && !model.libraryGrid && model.atLibraryRoot && shell.homeKeys() == HomeKeys.Idle
     // R3 Info, last and quiet, only for a game whose summary the hero can open.
-    val nextKeys = withInfoHint(withFindHint(shown, atRoot), summary = gridKeys && !selecting && model.undoVerb == null && shell.offersInfoHint())
+    val nextKeys = page ?: withInfoHint(withFindHint(shown, atRoot), summary = gridKeys && !selecting && model.undoVerb == null && shell.offersInfoHint())
     // Keep every part of the departing row together, including its visibility under dialogs.
     val rootIsland = model.panel?.level == PanelLevel.Root
     val nextRow = GridHintRow(
         keys = if (model.dialog == null) nextKeys else emptyList(),
         fixedMenuSlots = find == null && (page != null || pageKeys == null && rootIsland) && nextKeys.lastOrNull()?.key == back,
-        prefixes = buildList {
+        prefixes = if (page != null) emptyList() else buildList {
             // The hero counts the selection; without a hero, its count leads the keys.
             if (selecting && app.store.session.heroPanel() == null) add(SelectionCopy.count(shell.homeSelection()!!.checked.size) + " ·")
             if (!selecting && model.undoVerb != null && model.panel == null && model.dialog == null) add(model.undoVerb + " ·")

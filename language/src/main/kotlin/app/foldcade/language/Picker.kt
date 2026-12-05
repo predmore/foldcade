@@ -2165,7 +2165,12 @@ sealed interface Effect {
     data object SaveArtKey : Effect
     data object RetryRommDeviceCode : Effect
     data object UseFoundRomm : Effect
-    data class DialogChoice(val button: DialogButton, val kind: DialogKind, val subject: String? = null) : Effect
+    data class DialogChoice(
+        val button: DialogButton,
+        val kind: DialogKind,
+        val subject: String? = null,
+        val screen: HostScreen? = null,
+    ) : Effect
 
     /** Pair with Moonlight's computer [key], so its games list themselves. */
     data class PairStreamHost(val key: String) : Effect
@@ -2608,7 +2613,10 @@ fun reduce(
             return if (choice == DialogButton.SignOut) coerced.copy(dialog = null, panel = null, focus = coerced.panel?.grid ?: coerced.focus) to Effect.ForgetCredentials("romm")
             else coerced.copy(dialog = if (choice != null) null else next) to null
         }
-        val chosen = choice?.let { Effect.DialogChoice(it, dialog.kind, dialog.subject) }
+        val chosen = choice?.let { button ->
+            val pageScreen = if (button == DialogButton.GetPlayer) dialog.screen else null
+            Effect.DialogChoice(button, dialog.kind, dialog.subject, pageScreen)
+        }
         if (dialog.kind == DialogKind.BackupDone && choice == DialogButton.Library) {
             return coerced.copy(dialog = null).openSettings(coerced.layout.pageScreen, SettingsCategory.Library) to chosen
         }
