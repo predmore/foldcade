@@ -66,6 +66,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -354,7 +355,10 @@ private fun CardRows(
             // Cards whose status doesn't fit beside their whole name. While any does, every card
             // shows its status under its name, so the list reads one way.
             val crowded = remember(rows) { mutableStateMapOf<Row, Boolean>() }
-            val statusBelow = crowded.values.any { it }
+            // Before the cards are measured, a narrow screen starts with them under, so the page
+            // doesn't open with statuses on the right and move them a frame later.
+            val narrow = LocalConfiguration.current.screenWidthDp < NARROW_CARD_SCREEN_DP
+            val statusBelow = if (crowded.isEmpty()) narrow else crowded.values.any { it }
             rows.forEachIndexed { index, row ->
                 if (index < tiles.size) return@forEachIndexed
                 // The emulator catalog's cards sit under one heading, apart from what is set up above them.
@@ -671,6 +675,9 @@ private fun PluginListingRow(
 
 private enum class ListingSlot { Name, Value, Body }
 
+/** Narrower than this, as the bottom screen is, card statuses start under the names. */
+private const val NARROW_CARD_SCREEN_DP = 800
+
 private val LISTING_GAP = 16.dp
 
 /**
@@ -685,54 +692,63 @@ private fun ListingLine(entry: PluginListing, experimental: Boolean, statusBelow
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (experimental) AttentionBadge(RecompCopy.experimental)
         val line = entry.line
+        val dot = @Composable { BasicText(" · ", style = hint, maxLines = 1) }
         // Each part after the first is set off by a dot, spaced as the one inside "32-bit only · Unavailable".
-        val lineAndCheck = @Composable {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (line != null) {
-                    BasicText(line, modifier = Modifier.weight(1f, fill = false), style = hint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val subtitle = @Composable {
+            if (line != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicText(line, modifier = Modifier.weight(1f, fill = false), style = hint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (entry.verified || status != null) dot()
+            }
+        }
+        // The check its page's chip wears, in the same ink.
+        val check = @Composable {
+            if (entry.verified) Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val badge = themeIcon("badge.check", R.drawable.ic_badge_check)
+                    Image(badge.painter, contentDescription = null, colorFilter = badge.tint(theme.focus), modifier = Modifier.size(16.dp))
+                    BasicText(app.foldcade.language.ApkPluginCopy.verified, style = hint, maxLines = 1)
                 }
-                // The check its page's chip wears, in the same ink.
-                if (entry.verified) {
-                    if (line != null) BasicText(" · ", style = hint, maxLines = 1)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        val check = themeIcon("badge.check", R.drawable.ic_badge_check)
-                        Image(check.painter, contentDescription = null, colorFilter = check.tint(theme.focus), modifier = Modifier.size(16.dp))
-                        BasicText(app.foldcade.language.ApkPluginCopy.verified, style = hint, maxLines = 1)
-                    }
-                }
-                if (status != null && (line != null || entry.verified)) BasicText(" · ", style = hint, maxLines = 1)
+                if (status != null) dot()
             }
         }
         if (status == null) {
-            Box(Modifier.weight(1f, fill = false)) { lineAndCheck() }
+            Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f, fill = false)) { subtitle() }
+                check()
+            }
         } else {
-            // The status is measured first and keeps most of the room, so a long line is the part
-            // cut short. Too little left for the line to say anything, it leaves the room to the status.
-            Layout({ lineAndCheck(); ListingValue(entry, compact = true) }, Modifier.weight(1f, fill = false)) { measurables, constraints ->
-                val (before, after) = measurables
+            // The status is measured first and keeps most of the room, then the check. The subtitle
+            // gets what is left, and with too little left to say anything it is left out.
+            Layout({ subtitle(); check(); ListingValue(entry, compact = true) }, Modifier.weight(1f, fill = false)) { measurables, constraints ->
+                val height = constraints.maxHeight
+                val subtitleSlot = measurables.getOrNull(0).takeIf { line != null }
+                val checkSlot = measurables.getOrNull(if (line != null) 1 else 0).takeIf { entry.verified }
+                val statusSlot = measurables.last()
                 val room = constraints.maxWidth
-                val beforeWidth = before.maxIntrinsicWidth(constraints.maxHeight)
-                val afterWidth = after.maxIntrinsicWidth(constraints.maxHeight)
-                val fits = beforeWidth + afterWidth <= room
-                val statusRoom = if (fits) afterWidth
-                    else maxOf(room - beforeWidth, (room * STATUS_SHARE).toInt()).coerceAtMost(afterWidth)
-                val lineRoom = room - statusRoom
-                val showLine = fits || lineRoom >= MIN_LINE_ROOM.roundToPx()
-                val statusPlaced = after.measure(Constraints(maxWidth = if (showLine) statusRoom else room, maxHeight = constraints.maxHeight))
-                val linePlaced = if (showLine) before.measure(Constraints(maxWidth = lineRoom.coerceAtLeast(0), maxHeight = constraints.maxHeight)) else null
-                val lineWidth = linePlaced?.width ?: 0
-                val height = maxOf(linePlaced?.height ?: 0, statusPlaced.height)
-                layout(lineWidth + statusPlaced.width, height) {
-                    linePlaced?.place(0, (height - linePlaced.height) / 2)
-                    statusPlaced.place(lineWidth, (height - statusPlaced.height) / 2)
+                val subtitleWidth = subtitleSlot?.maxIntrinsicWidth(height) ?: 0
+                val checkWidth = checkSlot?.maxIntrinsicWidth(height) ?: 0
+                val statusWidth = statusSlot.maxIntrinsicWidth(height)
+                val fits = subtitleWidth + checkWidth + statusWidth <= room
+                val statusRoom = if (fits) statusWidth
+                    else maxOf(room - subtitleWidth - checkWidth, (room * STATUS_SHARE).toInt()).coerceAtMost(statusWidth)
+                val statusPlaced = statusSlot.measure(Constraints(maxWidth = statusRoom, maxHeight = height))
+                val checkPlaced = checkSlot?.measure(Constraints(maxWidth = (room - statusPlaced.width).coerceAtLeast(0), maxHeight = height))
+                val subtitleRoom = room - statusPlaced.width - (checkPlaced?.width ?: 0)
+                val subtitlePlaced = subtitleSlot?.takeIf { fits || subtitleRoom >= MIN_LINE_ROOM.roundToPx() }
+                    ?.measure(Constraints(maxWidth = subtitleRoom.coerceAtLeast(0), maxHeight = height))
+                val parts = listOfNotNull(subtitlePlaced, checkPlaced, statusPlaced)
+                val rowHeight = parts.maxOf { it.height }
+                layout(parts.sumOf { it.width }, rowHeight) {
+                    var x = 0
+                    parts.forEach { it.place(x, (rowHeight - it.height) / 2); x += it.width }
                 }
             }
         }
     }
 }
 
-/** Under this, a crowded line under a card's name would show little more than "…", so the status takes it. */
-private val MIN_LINE_ROOM = 96.dp
+/** Under this, a crowded card's subtitle would show little more than "…", so it is left out. */
+private val MIN_LINE_ROOM = 72.dp
 
 /** At least this much of a crowded line under a card's name is kept for its status. */
 private const val STATUS_SHARE = 0.6f
