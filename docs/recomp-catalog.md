@@ -13,7 +13,7 @@ This is the evidence snapshot used to build the bundled Foldcade v0.1.20 catalog
 | BACKUP-ONLY | The app offers export and import through its own UI. |
 | UNREACHABLE | The live save is private or under Android/data, outside the Android 17 document picker’s selectable folders. |
 
-No N64 port in this snapshot takes a ROM from another app. Of the later entries, three do. Their `android.launch` field records how, and Foldcade uses it when it opens the port. See [How the game reaches the port](integrations/recomps.md#how-the-game-reaches-the-port).
+No N64 port in this snapshot takes a ROM from another app. Three later entries do: Sonic 3 A.I.R., Gen1Recomp and Peanuts Native. Their `android.launch` field records how, and Foldcade uses it when it opens the port. See [How the game reaches the port](integrations/recomps.md#how-the-game-reaches-the-port).
 
 Confidence is high when the shipped manifest and relevant source trace agree, medium when storage conditions or the source-to-release mapping need confirmation, and low when the behavior can only be inferred. Signer continuity here covers one comparison per title.
 
