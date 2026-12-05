@@ -5162,7 +5162,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     // Closing a companion resumes its Home too. Close already owns this
                     // persisted return; do not queue a second read behind its save lock.
                     if (libraryReturn == null && foldcade.externalPlay.sessionId == null &&
-                        lost.player.packageNames.none { it in foldcade.closingPlayers }) reconcile(lost)
+                        lost.player.packageNames.none { it in foldcade.closingPlayers }) reconcile(lost, recovered = stored)
                 }
             }
         }
@@ -5469,24 +5469,26 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     /** Reads back what the player wrote and gives it to the library. */
-    private fun reconcile(pending: LibraryReturn) {
+    /** [recovered] is the stored record a lost return was read from. It is read back only if the record is still on disk. */
+    private fun reconcile(pending: LibraryReturn, recovered: String? = null) {
         val returned = pending.copy(sessionEndedAtMillis = pending.sessionEndedAtMillis ?: System.currentTimeMillis())
         pending.player.packageNames.firstNotNullOfOrNull { name -> foldcade.runningGames.forPackage(name)?.takeIf { it.saves == pending } }?.let {
             foldcade.runningGames.note(it.copy(saves = returned))
         }
         foldcade.scope.launch {
             foldcade.saveFlow.withLock {
-                // The player may still be flushing its save after Home is back. Read the finished file.
-                val endedAt = checkNotNull(returned.sessionEndedAtMillis)
-                val settled = awaitReturnSavesSettled(endedAt, { foldcade.playerSaves.settleFingerprint(returned.spots) })
-                Log.i("Foldcade", "return read-back ${returned.game.remoteKey} settled=$settled after ${System.currentTimeMillis() - endedAt}ms")
-                reconcileLocked(returned)
+                // A return read, or a new launch's record, can have replaced it while this waited for the lock.
+                if (recovered != null && recovered !in foldcade.store.pendingSaveReturns()) return@withLock
+                reconcileLocked(returned, settle = true)
             }
         }
     }
 
-    /** The caller holds saveFlow, including any shutdown settling time before this read. */
-    private suspend fun reconcileLocked(pending: LibraryReturn): Boolean {
+    /**
+     * The caller holds saveFlow, including any shutdown settling time before this read.
+     * With [settle], an ordinary return first waits for the player to finish writing its saves.
+     */
+    private suspend fun reconcileLocked(pending: LibraryReturn, settle: Boolean = false): Boolean {
         var quarantined = false
         val done = reconcilePendingSaveReturn(foldcade.store, pending, unreachable = { issue ->
             withContext(Dispatchers.Main.immediate) {
@@ -5506,6 +5508,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val legacyBackup = foldcade.saveIncidentCopies.preserveUnsupportedRetroArchReturn(pending)
             // Read the card again, and do not set one up: the player has just been holding it.
             val spots = if (legacyBackup) emptyList() else eden?.spots ?: returnSpots(saves, pending)
+            if (settle && spots.isNotEmpty()) {
+                // Some players (GBC.emu) flush their save from onStop, after Home is back. Read the finished file.
+                val settled = awaitReturnSavesSettled(endedAtMillis, { saves.settleFingerprint(spots) })
+                Log.i("Foldcade", "return read-back ${pending.game.remoteKey} settled=$settled after ${System.currentTimeMillis() - endedAtMillis}ms")
+            }
             val reachable = spots.isNotEmpty() && pending.player.saveDeclarations(pending.game).all { declaration -> spots.any { it.slot == declaration.slot } }
             val probeTarget = pending.targetUri?.let { LaunchTarget.ContentUri(it) }
             val issue = if (reachable) null else probeTarget?.let { saves.unresolvedSpot(pending.player, pending.game, it) }
