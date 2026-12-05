@@ -20,7 +20,7 @@ class ReturnSettleTest {
         val settled = awaitReturnSavesSettled(10_000, {
             if (clock.millis >= 10_800) sram = "51a7"
             sram
-        }, clock::millis, clock::pause)
+        }, clock::millis, clock::pause, clock::millis)
         assertTrue(settled)
         assertEquals("51a7", sram)
         assertTrue(clock.millis - 10_000 >= CLOSE_SETTLE_MS)
@@ -30,7 +30,7 @@ class ReturnSettleTest {
     fun aWriteDuringTheWaitRestartsIt() = runBlocking {
         val clock = Clock(0)
         val readings = ArrayDeque(listOf("a", "b", "c", "c"))
-        assertTrue(awaitReturnSavesSettled(0, { readings.removeFirst() }, clock::millis, clock::pause))
+        assertTrue(awaitReturnSavesSettled(0, { readings.removeFirst() }, clock::millis, clock::pause, clock::millis))
         assertTrue(readings.isEmpty())
         assertEquals(listOf(CLOSE_SETTLE_MS, RETURN_SETTLE_POLL_MS, RETURN_SETTLE_POLL_MS, RETURN_SETTLE_POLL_MS), clock.pauses)
     }
@@ -38,15 +38,29 @@ class ReturnSettleTest {
     @Test
     fun aLongAgoReturnOnlyChecksOnce() = runBlocking {
         val clock = Clock(100_000)
-        assertTrue(awaitReturnSavesSettled(1_000, { "same" }, clock::millis, clock::pause))
+        assertTrue(awaitReturnSavesSettled(1_000, { "same" }, clock::millis, clock::pause, clock::millis))
         assertEquals(listOf(RETURN_SETTLE_POLL_MS), clock.pauses)
+    }
+
+    @Test
+    fun aWallClockJumpCannotStretchTheWait() = runBlocking {
+        // Review #476: the cap runs on the monotonic clock; the wall clock only places the session's end.
+        var wall = 0L
+        var mono = 0L
+        var n = 0
+        assertFalse(awaitReturnSavesSettled(-60_000L, { "${n++}" }, { wall }, { wall -= 3_600_000; mono += it }, { mono }))
+        assertTrue(mono <= RETURN_SETTLE_CAP_MS + RETURN_SETTLE_POLL_MS)
+        // A session end in the "future" (clock set back) waits no longer than Close does.
+        mono = 0
+        assertTrue(awaitReturnSavesSettled(10_000_000L, { "same" }, { 0L }, { mono += it }, { mono }))
+        assertEquals(CLOSE_SETTLE_MS + RETURN_SETTLE_POLL_MS, mono)
     }
 
     @Test
     fun aPlayerThatNeverStopsWritingIsReadAtTheCap() = runBlocking {
         val clock = Clock(0)
         var n = 0
-        assertFalse(awaitReturnSavesSettled(0, { "${n++}" }, clock::millis, clock::pause))
+        assertFalse(awaitReturnSavesSettled(0, { "${n++}" }, clock::millis, clock::pause, clock::millis))
         assertTrue(clock.millis <= RETURN_SETTLE_CAP_MS + RETURN_SETTLE_POLL_MS)
     }
 }
@@ -56,7 +70,7 @@ class ReturnSettleUnreadableTest {
     fun unreadableReadingsNeverCountAsSettled() = kotlinx.coroutines.runBlocking {
         var t = 0L
         val readings = ArrayDeque(listOf<String?>(null, null, "51a7", "51a7"))
-        val settled = awaitReturnSavesSettled(0, { readings.removeFirst() }, { t }, { t += it })
+        val settled = awaitReturnSavesSettled(0, { readings.removeFirst() }, { t }, { t += it }, { t })
         org.junit.Assert.assertTrue(settled)
         org.junit.Assert.assertTrue(readings.isEmpty())
     }

@@ -300,12 +300,15 @@ internal suspend fun awaitReturnSavesSettled(
     fingerprint: () -> String?,
     now: () -> Long = System::currentTimeMillis,
     pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+    elapsed: () -> Long = android.os.SystemClock::elapsedRealtime,
 ): Boolean {
-    val started = now()
-    val first = endedAtMillis + CLOSE_SETTLE_MS - started
-    if (first > 0) pause(minOf(first, CLOSE_SETTLE_MS))
+    // Only the session's end is wall-clock time. The opening delay is clamped to the Close allowance, so a clock
+    // change can shorten or skip it but never stretch it, and the cap runs on the monotonic clock.
+    val first = (endedAtMillis + CLOSE_SETTLE_MS - now()).coerceIn(0L, CLOSE_SETTLE_MS)
+    val started = elapsed()
+    if (first > 0) pause(first)
     var last = fingerprint()
-    while (now() - started < RETURN_SETTLE_CAP_MS) {
+    while (elapsed() - started < RETURN_SETTLE_CAP_MS) {
         pause(RETURN_SETTLE_POLL_MS)
         val next = fingerprint()
         // An unreadable reading (null) never matches, not even another one.
