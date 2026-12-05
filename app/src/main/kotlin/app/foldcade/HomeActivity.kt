@@ -5475,7 +5475,13 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             foldcade.runningGames.note(it.copy(saves = returned))
         }
         foldcade.scope.launch {
-            foldcade.saveFlow.withLock { reconcileLocked(returned) }
+            foldcade.saveFlow.withLock {
+                // The player may still be flushing its save after Home is back. Read the finished file.
+                val endedAt = checkNotNull(returned.sessionEndedAtMillis)
+                val settled = awaitReturnSavesSettled(endedAt, { foldcade.playerSaves.settleFingerprint(returned.spots) })
+                Log.i("Foldcade", "return read-back ${returned.game.remoteKey} settled=$settled after ${System.currentTimeMillis() - endedAt}ms")
+                reconcileLocked(returned)
+            }
         }
     }
 

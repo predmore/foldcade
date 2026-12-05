@@ -1,0 +1,52 @@
+package app.foldcade
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ReturnSettleTest {
+    private class Clock(var millis: Long) {
+        val pauses = mutableListOf<Long>()
+        suspend fun pause(ms: Long) { pauses += ms; millis += ms }
+    }
+
+    @Test
+    fun aFlushAfterHomeResumesIsWaitedFor() = runBlocking {
+        val clock = Clock(10_000)
+        // GBC.emu writes its SRAM from onStop, a moment after Home is back.
+        var sram = "ff"
+        val settled = awaitReturnSavesSettled(10_000, {
+            if (clock.millis >= 10_800) sram = "51a7"
+            sram
+        }, clock::millis, clock::pause)
+        assertTrue(settled)
+        assertEquals("51a7", sram)
+        assertTrue(clock.millis - 10_000 >= CLOSE_SETTLE_MS)
+    }
+
+    @Test
+    fun aWriteDuringTheWaitRestartsIt() = runBlocking {
+        val clock = Clock(0)
+        val readings = ArrayDeque(listOf("a", "b", "c", "c"))
+        assertTrue(awaitReturnSavesSettled(0, { readings.removeFirst() }, clock::millis, clock::pause))
+        assertTrue(readings.isEmpty())
+        assertEquals(listOf(CLOSE_SETTLE_MS, RETURN_SETTLE_POLL_MS, RETURN_SETTLE_POLL_MS, RETURN_SETTLE_POLL_MS), clock.pauses)
+    }
+
+    @Test
+    fun aLongAgoReturnOnlyChecksOnce() = runBlocking {
+        val clock = Clock(100_000)
+        assertTrue(awaitReturnSavesSettled(1_000, { "same" }, clock::millis, clock::pause))
+        assertEquals(listOf(RETURN_SETTLE_POLL_MS), clock.pauses)
+    }
+
+    @Test
+    fun aPlayerThatNeverStopsWritingIsReadAtTheCap() = runBlocking {
+        val clock = Clock(0)
+        var n = 0
+        assertFalse(awaitReturnSavesSettled(0, { "${n++}" }, clock::millis, clock::pause))
+        assertTrue(clock.millis <= RETURN_SETTLE_CAP_MS + RETURN_SETTLE_POLL_MS)
+    }
+}
