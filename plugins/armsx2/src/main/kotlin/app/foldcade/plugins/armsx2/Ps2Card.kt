@@ -45,7 +45,7 @@ internal object Ps2Card {
 
     /** ARMSX2's in-game Memory Cards screen sets cards for the running game only. */
     private const val IN_GAME_CARDS = "Start the game from Foldcade, open ARMSX2’s menu, then choose ⚙ › Memory Cards. " +
-        "Choose ＋ at the top, set Type to Folder, choose Create, then choose Slot 1 on the new card and restart the game."
+        "Choose ＋ at the top, set Type to Folder, choose Create, then choose Slot 1 on the new card. Close the game and start it again from Foldcade."
 
     /** [SETUP_STEPS] for a file card picked for one game. */
     const val GAME_SETUP_STEPS =
