@@ -291,7 +291,8 @@ internal const val RETURN_SETTLE_CAP_MS = 8_000L
  * such as GBC.emu) flush their battery save from onStop, after Home is already back, so a read
  * at resume can catch the bytes from before the flush. The wait is at least [CLOSE_SETTLE_MS]
  * after [endedAtMillis], the same allowance Close gives, and then lasts until two readings of
- * [fingerprint] taken [RETURN_SETTLE_POLL_MS] apart agree, or [RETURN_SETTLE_CAP_MS] passes.
+ * [fingerprint] taken [RETURN_SETTLE_POLL_MS] apart agree, or [RETURN_SETTLE_CAP_MS] passes. A null reading
+ * (unreadable) never agrees.
  * Returns true when the saves settled, false when the cap was reached.
  */
 internal suspend fun awaitReturnSavesSettled(
@@ -307,7 +308,8 @@ internal suspend fun awaitReturnSavesSettled(
     while (now() - started < RETURN_SETTLE_CAP_MS) {
         pause(RETURN_SETTLE_POLL_MS)
         val next = fingerprint()
-        if (next == last) return true
+        // An unreadable reading (null) never matches, not even another one.
+        if (next != null && next == last) return true
         last = next
     }
     return false

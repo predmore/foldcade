@@ -262,6 +262,19 @@ class LibraryReturnTest {
         assertTrue(store.pendingSaveReturns().isEmpty())
     }
 
+    @Test fun anOlderReturnThatWaitedForTheLockLeavesANewerLaunchsRecord() = runBlocking {
+        val store = SessionStore(MemoryPrefs())
+        val returning = BatteryReturn("game.sav")
+        val old = decodeLibraryReturn(returning.encoded, returning::playerById)!!.copy(sessionStartedAtMillis = 1_000L)
+        val newer = old.copy(sessionStartedAtMillis = 9_000L)
+        // The newer launch stored its record before the older return got saveFlow.
+        store.setPendingSaveReturn("romm\u000038", newer.encode())
+        assertFalse(reconcilePendingSaveReturn(store, old, unreachable = { error("The game is reachable") }) {
+            error("The older return must not read back over the newer session")
+        })
+        assertEquals(listOf(newer.encode()), store.pendingSaveReturns())
+    }
+
     @Test fun aReadBackKeepsTheRecordOfALaunchThatStartedMeanwhile() = runBlocking {
         val store = SessionStore(MemoryPrefs())
         val returning = BatteryReturn("game.sav")

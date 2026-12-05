@@ -50,3 +50,14 @@ class ReturnSettleTest {
         assertTrue(clock.millis <= RETURN_SETTLE_CAP_MS + RETURN_SETTLE_POLL_MS)
     }
 }
+
+class ReturnSettleUnreadableTest {
+    @Test
+    fun unreadableReadingsNeverCountAsSettled() = kotlinx.coroutines.runBlocking {
+        var t = 0L
+        val readings = ArrayDeque(listOf<String?>(null, null, "51a7", "51a7"))
+        val settled = awaitReturnSavesSettled(0, { readings.removeFirst() }, { t }, { t += it })
+        org.junit.Assert.assertTrue(settled)
+        org.junit.Assert.assertTrue(readings.isEmpty())
+    }
+}

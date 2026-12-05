@@ -5479,16 +5479,18 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             foldcade.saveFlow.withLock {
                 // A return read, or a new launch's record, can have replaced it while this waited for the lock.
                 if (recovered != null && recovered !in foldcade.store.pendingSaveReturns()) return@withLock
-                reconcileLocked(returned, settle = true)
+                // A recovered return with no end time ended long ago: one check is enough.
+                val settleSince = if (recovered == null) returned.sessionEndedAtMillis else pending.sessionEndedAtMillis ?: 0L
+                reconcileLocked(returned, settleSince = settleSince)
             }
         }
     }
 
     /**
      * The caller holds saveFlow, including any shutdown settling time before this read.
-     * With [settle], an ordinary return first waits for the player to finish writing its saves.
+     * With [settleSince], when the session ended, a return first waits for the player to finish writing its saves.
      */
-    private suspend fun reconcileLocked(pending: LibraryReturn, settle: Boolean = false): Boolean {
+    private suspend fun reconcileLocked(pending: LibraryReturn, settleSince: Long? = null): Boolean {
         var quarantined = false
         val done = reconcilePendingSaveReturn(foldcade.store, pending, unreachable = { issue ->
             withContext(Dispatchers.Main.immediate) {
@@ -5508,9 +5510,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val legacyBackup = foldcade.saveIncidentCopies.preserveUnsupportedRetroArchReturn(pending)
             // Read the card again, and do not set one up: the player has just been holding it.
             val spots = if (legacyBackup) emptyList() else eden?.spots ?: returnSpots(saves, pending)
-            if (settle && spots.isNotEmpty()) {
+            if (settleSince != null && spots.isNotEmpty()) {
                 // Some players (GBC.emu) flush their save from onStop, after Home is back. Read the finished file.
-                val settled = awaitReturnSavesSettled(endedAtMillis, { saves.settleFingerprint(spots) })
+                val settled = awaitReturnSavesSettled(settleSince, { saves.settleFingerprint(spots) })
                 Log.i("Foldcade", "return read-back ${pending.game.remoteKey} settled=$settled after ${System.currentTimeMillis() - endedAtMillis}ms")
             }
             val reachable = spots.isNotEmpty() && pending.player.saveDeclarations(pending.game).all { declaration -> spots.any { it.slot == declaration.slot } }
@@ -5767,6 +5769,10 @@ internal suspend fun reconcilePendingSaveReturn(
 ): Boolean = try {
     // Keep upload, lock and retry time out of the launch's minimum session duration.
     val returned = pending.copy(sessionEndedAtMillis = pending.sessionEndedAtMillis ?: System.currentTimeMillis())
+    // A newer launch of the same game stored its own record while this one waited. Its launch already handed
+    // these bytes over, and its own return reads the game back. Leave its record alone.
+    val stored = store.pendingSaveReturn(pending.storeKey)
+    if (stored != null && storedSessionStart(stored).let { it != null && it != returned.sessionStartedAtMillis }) return false
     store.setPendingSaveReturn(pending.storeKey, returned.encode())
     // A launch of the same game can write its own record while this read-back runs. Keep that one.
     reconcile(returned).also { done ->
