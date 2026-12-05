@@ -5,7 +5,8 @@ import app.foldcade.language.StorageItem
 import app.foldcade.language.StorageKind
 import app.foldcade.language.StorageStatus
 import app.foldcade.language.StorageVolume
-import app.foldcade.localfolder.localRemovalDoneName
+import app.foldcade.localfolder.FolderEntry
+import app.foldcade.localfolder.LocalRemovalLeftover
 import app.foldcade.localfolder.localRemovalHoldingName
 import app.foldcade.localfolder.localRemovalName
 import java.nio.file.Files
@@ -20,43 +21,112 @@ import org.junit.Test
 
 class StorageLeftoversTest {
     private val operation = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e")
+    private val id = operation.toString()
+    private val psx = "file:/storage/emulated/0/ROMs/psx"
+    private val backup = "file:/storage/1234-5678/backup"
 
-    @Test fun theDoneMarkerIsDeletedLastAndOnlyOnceTheRestIsGone() {
-        val marker = done("Game.m3u", 100)
-        val cue = held("Game (Disc 1).cue", 200)
-        val bin = held("Game (Disc 1).bin", 3_000)
-        val deleted = mutableListOf<String>()
-        val result = deleteStorageLeftovers(listOf(listOf(marker, cue, bin)), { true }) { deleted += it.name; true }
-        assertEquals(StorageRemoval.Removed(3_300), result)
-        assertEquals(listOf(cue, bin, marker).map { it.document!!.name }, deleted)
+    @Test fun onlyFilesTheRecordNamesExactlyAreLeftovers() {
+        val records = LocalRemovalRecords(MemoryPrefs())
+        records.write(id, listOf(entry(psx, "Game.cue"), entry(psx, "Game.bin")))
+        val cue = found(psx, "Game.cue")
+        val bin = found(psx, "Game.bin")
+        val (leftovers, hidden) = sortStorageLeftovers(listOf(cue, bin), ::placeOf, records::entries)
+        assertEquals(listOf(cue.second, bin.second), leftovers.map { it.document })
+        assertTrue(hidden.isEmpty())
     }
 
-    @Test fun aFailedDeleteKeepsTheMarkerSoTheRestStaysSafeToDelete() {
-        val marker = done("Game.cue", 100)
-        val bin = held("Game.bin", 3_000)
-        val other = held("Game (Track 2).bin", 500)
+    @Test fun aCopiedPairInAnotherFolderStaysRestoreOnly() {
+        val records = LocalRemovalRecords(MemoryPrefs())
+        records.write(id, listOf(entry(psx, "Game.cue"), entry(psx, "Game.bin")))
+        // The player copied the hidden pair to a backup, then renamed the original cue back.
+        val copies = listOf(found(backup, "Game.cue"), found(backup, "Game.bin"))
+        val original = found(psx, "Game.bin")
+        val (leftovers, hidden) = sortStorageLeftovers(copies + original, ::placeOf, records::entries)
+        assertEquals(listOf(original.second), leftovers.map { it.document })
+        val (group, parts) = hidden.single()
+        assertEquals(id, group.operation)
+        assertEquals(copies.map { it.second }, parts.map { it.document })
+    }
+
+    @Test fun aRemovalWithoutAWrittenRecordStaysRestoreOnly() {
+        val files = listOf(found(psx, "Game.cue"), found(psx, "Game.bin"))
+        // Nothing recorded: an interrupted removal, an older build, or a record that couldn't be written.
+        val (leftovers, hidden) = sortStorageLeftovers(files, ::placeOf) { emptySet() }
+        assertTrue(leftovers.isEmpty())
+        assertEquals("Game", hidden.single().first.title)
+        // A record for another removal changes nothing.
+        val records = LocalRemovalRecords(MemoryPrefs())
+        records.write(UUID.randomUUID().toString(), listOf(entry(psx, "Game.cue")))
+        assertTrue(sortStorageLeftovers(files, ::placeOf, records::entries).first.isEmpty())
+    }
+
+    @Test fun aFileRenamedBackAfterTheScanIsNeverDeleted() {
+        val records = LocalRemovalRecords(MemoryPrefs())
+        records.write(id, listOf(entry(psx, "Game.cue"), entry(psx, "Game.bin")))
+        val cue = found(psx, "Game.cue")
+        val bin = found(psx, "Game.bin")
+        // The scan still lists the cue hidden, but its file is named Game.cue again; it is not a leftover at all.
+        val renamedBeforeMeasuring = cue.second!!.copy(name = "Game.cue")
+        assertEquals(listOf(bin.second), sortStorageLeftovers(listOf(cue.first to renamedBeforeMeasuring, bin), ::placeOf, records::entries)
+            .first.map { it.document })
+
+        // Measured hidden, renamed back before the hold: read again, it doesn't match, so it stays.
+        val (leftovers, _) = sortStorageLeftovers(listOf(cue, bin), ::placeOf, records::entries)
         val deleted = mutableListOf<String>()
-        val result = deleteStorageLeftovers(listOf(listOf(marker, bin, other)), { true }) { doc ->
-            (doc.name != bin.document!!.name).also { if (it) deleted += doc.name }
+        val result = deleteStorageLeftovers(leftovers, { doc -> if (doc == cue.second) renamedBeforeMeasuring else doc }, ::placeOf,
+            records::entries, { deleted += it.name; true }) { op, entry -> records.forget(op, listOf(entry)) }
+        assertEquals(StorageRemoval.Refused(StorageCopy.deleteFailed, 20), result)
+        assertEquals(listOf(bin.second!!.name), deleted)
+        assertEquals(setOf(entry(psx, "Game.cue")), records.entries(id))
+    }
+
+    @Test fun deletedLeftoversLeaveTheRecordAndTheRecordGoesWithTheLast() {
+        val records = LocalRemovalRecords(MemoryPrefs())
+        records.write(id, listOf(entry(psx, "Game.cue"), entry(psx, "Game.bin")))
+        val (leftovers, _) = sortStorageLeftovers(listOf(found(psx, "Game.cue"), found(psx, "Game.bin")), ::placeOf, records::entries)
+        val result = deleteStorageLeftovers(leftovers, { it }, ::placeOf, records::entries, { true }) { op, entry ->
+            records.forget(op, listOf(entry))
         }
-        assertEquals(StorageRemoval.Refused(StorageCopy.deleteFailed, 500), result)
-        assertEquals(listOf(other.document!!.name), deleted)
-
-        // A file Storage couldn't read counts as left, so the marker stays for it too.
-        val unread = StorageLeftoverFile(null, checkNotNull(localRemovalName(localRemovalHoldingName(operation, "Gone.bin"))))
-        val kept = mutableListOf<String>()
+        assertEquals(StorageRemoval.Removed(30), result)
+        assertTrue(records.entries(id).isEmpty())
+        // A record no file matches any more never makes another file deletable.
         assertEquals(StorageRemoval.Refused(StorageCopy.deleteFailed, 0),
-            deleteStorageLeftovers(listOf(listOf(marker, unread)), { true }) { kept += it.name; true })
-        assertTrue(kept.isEmpty())
+            deleteStorageLeftovers(leftovers, { it }, ::placeOf, records::entries, { throw AssertionError("Deleted unrecorded") }) { _, _ -> })
     }
 
-    @Test fun aMarkerRenamedBackSinceItWasMeasuredDeletesNothing() {
-        val marker = done("Game.cue", 100)
-        val other = done("Other.m3u", 5)
-        val result = deleteStorageLeftovers(listOf(listOf(marker, held("Game.bin", 3_000)), listOf(other, held("Other.chd", 50))),
-            unchanged = { it != marker.document }) { true }
-        // Game's tracks stay: its cue may be the player's game again. Other's marker is still there, so Other goes.
-        assertEquals(StorageRemoval.Refused(StorageCopy.deleteFailed, 55), result)
+    @Test fun aRecordThatCannotBeWrittenLeavesNothingSoTheRemovalRollsBack() {
+        val memory = MemoryPrefs()
+        var failing = true
+        val prefs = object : android.content.SharedPreferences by memory {
+            override fun edit(): android.content.SharedPreferences.Editor {
+                val inner = memory.edit()
+                // A write that fails changes nothing, as SharedPreferences' commit() reports a failed disk write.
+                return object : android.content.SharedPreferences.Editor by inner {
+                    override fun putStringSet(key: String?, values: MutableSet<String>?) = apply { inner.putStringSet(key, values) }
+                    override fun remove(key: String?) = apply { inner.remove(key) }
+                    override fun commit(): Boolean = !failing && inner.commit()
+                }
+            }
+        }
+        val records = LocalRemovalRecords(prefs)
+        assertFalse(records.write(id, listOf(entry(psx, "Game.cue"))))
+        assertTrue(memory.all.isEmpty())
+
+        failing = false
+        assertTrue(records.write(id, listOf(entry(psx, "Game.cue"))))
+        records.forget(id, listOf(entry(psx, "Other.bin")))
+        assertEquals(setOf(entry(psx, "Game.cue")), records.entries(id))
+        records.remove(id)
+        assertTrue(memory.all.isEmpty())
+    }
+
+    @Test fun placesAreTheFolderWhateverGrantReachedIt() {
+        assertEquals("file:/storage/emulated/0/ROMs/psx", storageLeftoverPlace("/storage/emulated/0/ROMs/psx", "any", null))
+        assertEquals("saf:primary:ROMs/psx",
+            storageLeftoverPlace(null, SharedPaths.EXTERNAL_STORAGE_AUTHORITY, "primary:ROMs/psx/.foldcade-remove-x-Game.cue"))
+        assertEquals("saf:1234-5678:", storageLeftoverPlace(null, SharedPaths.EXTERNAL_STORAGE_AUTHORITY, "1234-5678:Game.cue"))
+        assertNull(storageLeftoverPlace(null, "app.other.provider", "primary:ROMs/psx/Game.cue"))
+        assertEquals("saf:primary:ROMs/psx/Game.cue", storageLeftoverEntry("saf:primary:ROMs/psx", "Game.cue"))
     }
 
     @Test fun safFolderIdsAndNamesForARestore() {
@@ -75,13 +145,6 @@ class StorageLeftoversTest {
         assertTrue(storageCanStage(doc("Game (Disc 1).cue")))
         assertFalse(storageCanStage(doc("Game.cue", canRename = false)))
         assertFalse(storageCanStage(doc("a".repeat(220) + ".bin")))
-    }
-
-    @Test fun aRemovalThatNeverCommittedIsNeverDeleted() {
-        val result = deleteStorageLeftovers(listOf(listOf(held("Game.cue", 10), held("Game.bin", 20))), { true }) {
-            throw AssertionError("Deleted a hidden game")
-        }
-        assertEquals(StorageRemoval.Refused(StorageCopy.deleteFailed, 0), result)
     }
 
     @Test fun restoreChecksEveryNameBeforeRenamingAny() {
@@ -109,19 +172,18 @@ class StorageLeftoversTest {
 
     @Test fun rowsMeasureTheHiddenFilesAndLockWhatFoldcadeCannotChange() {
         val volume: (String) -> StorageVolume = { if ("sd" in it) StorageVolume.SdCard else StorageVolume.Internal }
-        val leftovers = checkNotNull(storageLeftoversItem(listOf(listOf(done("A.cue", 100), held("A.bin", 1_000)),
-            listOf(done("B.m3u", 5, uri = "content://sd/B"))), volume))
+        val leftovers = checkNotNull(storageLeftoversItem(listOf(held("A.cue", 100), held("A.bin", 1_000), held("B.m3u", 5, uri = "content://sd/B")), volume))
         assertEquals(StorageKind.Leftovers, leftovers.kind)
         assertEquals(1_105, leftovers.sizeBytes)
         assertEquals(mapOf(StorageVolume.Internal to 1_100L, StorageVolume.SdCard to 5L), leftovers.bytesByVolume)
         assertTrue(leftovers.deletable)
         assertNull(storageLeftoversItem(emptyList(), volume))
-        val readOnly = checkNotNull(storageLeftoversItem(listOf(listOf(done("A.cue", 100, canDelete = false))), volume))
+        val readOnly = checkNotNull(storageLeftoversItem(listOf(held("A.cue", 100, canDelete = false)), volume))
         assertEquals(StorageStatus.ReadOnly, readOnly.status)
         assertFalse(readOnly.deletable)
 
-        val hidden = storageHiddenGameItem(operation.toString(), "Game", "psx", listOf(held("Game.cue", 10), held("Game.bin", 990)), volume)
-        assertEquals("$STORAGE_LEFTOVERS_ID:$operation", hidden.id)
+        val hidden = storageHiddenGameItem("$id:psx", "Game", "psx", listOf(held("Game.cue", 10), held("Game.bin", 990)), volume)
+        assertEquals("$STORAGE_LEFTOVERS_ID:$id:psx", hidden.id)
         assertEquals(1_000, hidden.sizeBytes)
         assertEquals("psx", hidden.folder)
         assertTrue(hidden.restorable)
@@ -146,33 +208,39 @@ class StorageLeftoversTest {
             restoreStorageRow(StorageTarget(locked, restore = { throw AssertionError("Restored a locked row") })))
     }
 
-    @Test fun onDiskTheMarkerFollowsTheFileAndANameIsNeverTakenBackOverAnother() {
+    @Test fun onDiskANameIsNeverTakenBackOverAnother() {
         val folder = Files.createTempDirectory("storage-leftovers").toRealPath()
         try {
             val original = Files.writeString(folder.resolve("Game.cue"), "sheet")
             val disk = checkNotNull(StorageDiskFile.read(original))
             val held = checkNotNull(disk.rename(localRemovalHoldingName(operation, "Game.cue")))
-            val marked = checkNotNull(held.rename(localRemovalDoneName(operation, "Game.cue")))
-            assertEquals(true, localRemovalName(marked.path.fileName.toString())?.committed)
-            assertFalse(Files.exists(held.path))
-
-            // Restoring a hidden game's file: a new file with its name blocks it, and both stay as they were.
             Files.writeString(original, "new")
-            assertNull(marked.rename("Game.cue"))
+            assertNull(held.rename("Game.cue"))
             assertEquals("new", Files.readString(original))
             Files.delete(original)
-            assertNotNull(marked.rename("Game.cue"))
+            assertNotNull(held.rename("Game.cue"))
             assertEquals("sheet", Files.readString(original))
         } finally {
             Files.walk(folder).use { it.sorted(Comparator.reverseOrder()).forEach(Files::delete) }
         }
     }
 
-    private fun held(name: String, size: Long, canRename: Boolean = true) = file(localRemovalHoldingName(operation, name), size, canRename = canRename)
-    private fun done(name: String, size: Long, uri: String? = null, canDelete: Boolean = true) =
-        file(localRemovalDoneName(operation, name), size, uri, canDelete)
+    private fun entry(place: String, name: String) = storageLeftoverEntry(place, localRemovalHoldingName(operation, name))
 
-    private fun file(hidden: String, size: Long, uri: String? = null, canDelete: Boolean = true, canRename: Boolean = true) =
-        StorageLeftoverFile(StorageDocument(uri ?: "content://roms/$hidden", StorageVolume.Internal, size, 1L, canDelete, hidden, canRename),
+    /** A hidden file the scan found in [place], measured with its holding name. Places live in the uri for these tests. */
+    private fun found(place: String, name: String): Pair<LocalRemovalLeftover, StorageDocument?> {
+        val hidden = localRemovalHoldingName(operation, name)
+        val uri = "content://test/$place/$hidden"
+        val size = if (name.endsWith(".bin")) 20L else 10L
+        return LocalRemovalLeftover(FolderEntry(uri, hidden, "application/octet-stream"), place.substringAfterLast('/'), place) to
+            StorageDocument(uri, StorageVolume.Internal, size, 1L, true, hidden, true)
+    }
+
+    private fun placeOf(document: StorageDocument): String? = document.uri.removePrefix("content://test/").substringBeforeLast('/')
+
+    private fun held(name: String, size: Long, uri: String? = null, canDelete: Boolean = true, canRename: Boolean = true): StorageLeftoverFile {
+        val hidden = localRemovalHoldingName(operation, name)
+        return StorageLeftoverFile(StorageDocument(uri ?: "content://roms/$hidden", StorageVolume.Internal, size, 1L, canDelete, hidden, canRename),
             checkNotNull(localRemovalName(hidden)))
+    }
 }

@@ -11,7 +11,6 @@ import android.provider.DocumentsContract.Document
 import app.foldcade.language.StorageCapacity
 import app.foldcade.language.StorageVolume
 import app.foldcade.localfolder.LocalRemovalHold
-import app.foldcade.localfolder.localRemovalDoneName
 import app.foldcade.localfolder.localRemovalHoldingName
 import app.foldcade.localfolder.localRemovalNamesFit
 import java.io.File
@@ -124,35 +123,36 @@ internal class StorageFiles(private val app: FoldcadeApp) {
     /** Even an unverified rename keeps its new handle so the caller can put it back. */
     fun holdLocalDocument(expected: StorageDocument, operation: UUID): LocalRemovalHold? {
         val original = document(expected.uri) ?: return null
-        if (original != expected || !storageCanStage(original) || !original.canDelete) return null
+        if (original != expected || !canStage(original) || !original.canDelete) return null
         val holdingName = localRemovalHoldingName(operation, original.name)
-        val doneName = localRemovalDoneName(operation, original.name)
         original.disk?.let { disk ->
-            var held = disk.rename(holdingName) ?: return null
+            val held = disk.rename(holdingName) ?: return null
             return LocalRemovalHold(
                 ready = { StorageDiskFile.read(held.path) == held },
                 restore = { held.restoreTo(disk.path) },
-                commit = { held.rename(doneName)?.also { held = it } != null },
-                delete = { held.delete() },
+                delete = held::delete,
             )
         }
         val heldUri = DocumentsContract.renameDocument(resolver, Uri.parse(original.uri), holdingName) ?: return null
-        var held = original.copy(uri = heldUri.toString(), name = holdingName)
+        val held = original.copy(uri = heldUri.toString(), name = holdingName)
         return LocalRemovalHold(
             ready = { document(held.uri) == held },
             restore = {
                 // The provider can choose a unique suffix if a new file has taken the old name.
                 if (held.uri != original.uri && document(original.uri) != null) false
-                else DocumentsContract.renameDocument(resolver, Uri.parse(held.uri), original.name)?.toString() == original.uri
-            },
-            commit = {
-                // Follow the file even if the check fails, so a rollback can still find it.
-                val done = DocumentsContract.renameDocument(resolver, Uri.parse(held.uri), doneName)
-                if (done != null) held = held.copy(uri = done.toString(), name = doneName)
-                done != null && document(held.uri) == held
+                else DocumentsContract.renameDocument(resolver, heldUri, original.name)?.toString() == original.uri
             },
             delete = { deleteDocument(held) },
         )
+    }
+
+    /** Whether a file of a game with several files can be hidden, and its holding name recorded. */
+    fun canStage(document: StorageDocument): Boolean = storageCanStage(document) && place(document) != null
+
+    /** Where a file is: its folder's path, or its folder's document id on the shared storage provider. */
+    fun place(document: StorageDocument): String? {
+        val uri = Uri.parse(document.uri)
+        return storageLeftoverPlace(document.disk?.path?.parent?.toString(), uri.authority, documentId(uri))
     }
 
     /** Whether nothing beside a hidden file has [name] yet. Unknown counts as taken. */
@@ -192,9 +192,22 @@ internal class StorageFiles(private val app: FoldcadeApp) {
     private fun documentId(uri: Uri): String? = storageRead { DocumentsContract.getDocumentId(uri) }
 }
 
-/** A file of a game with several files can be hidden and marked under names Android keeps whole. */
+/** A file of a game with several files can be hidden under a name Android keeps whole. */
 internal fun storageCanStage(document: StorageDocument): Boolean =
     document.canRename && document.name.isNotBlank() && localRemovalNamesFit(document.name)
+
+/**
+ * A folder's identity that doesn't depend on the grant it was reached through: a path on disk, or the shared
+ * storage provider's path-shaped document id, whose volume comes first. Other providers have none.
+ */
+internal fun storageLeftoverPlace(diskFolder: String?, authority: String?, documentId: String?): String? = when {
+    diskFolder != null -> "file:$diskFolder"
+    authority == SharedPaths.EXTERNAL_STORAGE_AUTHORITY && documentId != null -> storageSafParentId(documentId)?.let { "saf:$it" }
+    else -> null
+}
+
+/** One recorded file: its folder and its exact holding name. */
+internal fun storageLeftoverEntry(place: String, name: String): String = "$place/$name"
 
 /** ExternalStorageProvider's folder id for a path id: `primary:Roms/psx/x.cue` is in `primary:Roms/psx`, `primary:x.cue` in `primary:`. */
 internal fun storageSafParentId(id: String): String? {

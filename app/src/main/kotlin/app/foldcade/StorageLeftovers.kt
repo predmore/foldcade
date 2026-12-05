@@ -7,51 +7,118 @@ import app.foldcade.language.StorageItem
 import app.foldcade.language.StorageKind
 import app.foldcade.language.StorageStatus
 import app.foldcade.language.StorageVolume
+import android.annotation.SuppressLint
+import android.content.SharedPreferences
+import app.foldcade.localfolder.LOCAL_REMOVAL_PREFIX
 import app.foldcade.localfolder.LocalFolderBackend
 import app.foldcade.localfolder.LocalRemovalGroup
+import app.foldcade.localfolder.LocalRemovalLeftover
 import app.foldcade.localfolder.LocalRemovalName
-import app.foldcade.localfolder.localRemovalGroups
+import app.foldcade.localfolder.localRemovalName
 
 /**
  * The hidden files a local removal left in the game folders (see [app.foldcade.localfolder.LOCAL_REMOVAL_PREFIX]).
- * A removal that committed left files nothing uses: one Removal leftovers row deletes them. A removal that never
- * committed hid a game: its own row puts the names back and never deletes. Nothing here acts on its own.
+ * Only files that a committed removal's record names exactly, by folder and current name, are leftovers: one
+ * Removal leftovers row deletes them. Every other hidden file is a game whose names can only go back, one row
+ * per removal and folder. Nothing here acts on its own.
  */
 internal class StorageLeftovers(private val app: FoldcadeApp, private val files: StorageFiles) {
     suspend fun rows(): List<StorageTarget> {
         if (app.libraryTrees().isEmpty()) return emptyList()
         app.awaitStorageFolders()
         val backend = app.plugins.library(LocalFolderBackend.ID) as? LocalFolderBackend ?: return emptyList()
-        val groups = localRemovalGroups(backend.mediaScan()?.removalLeftovers.orEmpty())
-        val measured = groups.map { group ->
-            group to group.files.map { (leftover, name) -> StorageLeftoverFile(files.document(leftover.entry.documentUri), name) }
-        }
-        val (done, hidden) = measured.partition { it.first.committed }
-        return listOfNotNull(leftoversRow(done.map { it.second })) + hidden.map { (group, parts) -> hiddenRow(group, parts) }
+        val found = backend.mediaScan()?.removalLeftovers.orEmpty().map { it to files.document(it.entry.documentUri) }
+        val (leftovers, hidden) = sortStorageLeftovers(found, files::place, app.localRemovals::entries)
+        return listOfNotNull(leftoversRow(leftovers)) + hidden.map { (group, parts) -> hiddenRow(group, parts) }
     }
 
-    private fun leftoversRow(groups: List<List<StorageLeftoverFile>>): StorageTarget? {
-        val item = storageLeftoversItem(groups, files::volume) ?: return null
+    private fun leftoversRow(leftovers: List<StorageLeftoverFile>): StorageTarget? {
+        val item = storageLeftoversItem(leftovers, files::volume) ?: return null
         return StorageTarget(item, remove = {
             app.withStorageFolders {
-                deleteStorageLeftovers(groups, unchanged = { files.document(it.uri) == it }) { files.deleteDocument(it) }
+                deleteStorageLeftovers(leftovers, { files.document(it.uri) }, files::place, app.localRemovals::entries,
+                    files::deleteDocument) { operation, entry -> app.localRemovals.forget(operation, listOf(entry)) }
             }
         })
     }
 
     private fun hiddenRow(group: LocalRemovalGroup, parts: List<StorageLeftoverFile>): StorageTarget =
-        StorageTarget(storageHiddenGameItem(group.operation, group.title, group.folderName, parts, files::volume), restore = {
-            app.withStorageFolders { restoreStorageLeftovers(parts, files::localNameFree, files::restoreLocalDocument) }
-        })
+        StorageTarget(storageHiddenGameItem("${group.operation}:${group.folder}", group.title, group.folderName, parts, files::volume),
+            restore = {
+                app.withStorageFolders {
+                    restoreStorageLeftovers(parts, files::localNameFree, files::restoreLocalDocument)
+                        // The game is back, so nothing of its removal is a leftover any more.
+                        .also { if (it is StorageRestore.Restored) app.localRemovals.remove(group.operation) }
+                }
+            })
 }
 
-/** One hidden file: what Storage could read of it, if anything, and what its name says. */
-internal data class StorageLeftoverFile(val document: StorageDocument?, val name: LocalRemovalName)
+/**
+ * The record of committed removals: for each, the folder and exact holding name of every file it hid.
+ * Every write uses commit(): a removal may delete only once its record is on disk.
+ */
+@SuppressLint("ApplySharedPref")
+internal class LocalRemovalRecords(private val prefs: SharedPreferences) {
+    fun entries(operation: String): Set<String> = prefs.getStringSet(KEY + operation, null).orEmpty().toSet()
+
+    /** Written with commit(): a removal deletes only once this returns true. A failed write leaves nothing behind. */
+    fun write(operation: String, entries: Collection<String>): Boolean {
+        val written = try {
+            prefs.edit().putStringSet(KEY + operation, entries.toHashSet()).commit()
+        } catch (_: Exception) {
+            false
+        }
+        if (!written) remove(operation)
+        return written
+    }
+
+    /** Files that are gone leave the record; the record goes with its last file. */
+    fun forget(operation: String, entries: Collection<String>) {
+        if (entries.isEmpty()) return
+        val left = entries(operation) - entries.toSet()
+        if (left.isEmpty()) remove(operation) else prefs.edit().putStringSet(KEY + operation, left).commit()
+    }
+
+    fun remove(operation: String) {
+        prefs.edit().remove(KEY + operation).commit()
+    }
+
+    companion object {
+        const val PREFS_NAME = "local_removals"
+        private const val KEY = "removal:"
+    }
+}
+
+/** One hidden file as it is now: what Storage could read of it, what its current name says, and its recorded entry. */
+internal data class StorageLeftoverFile(val document: StorageDocument?, val name: LocalRemovalName, val entry: String? = null)
+
+/**
+ * Splits hidden files into leftovers, which a committed removal's record names exactly by folder and current
+ * name, and the rest, by removal and folder. A file whose current name is no longer a holding name is neither.
+ */
+internal fun sortStorageLeftovers(
+    found: List<Pair<LocalRemovalLeftover, StorageDocument?>>,
+    place: (StorageDocument) -> String?,
+    recorded: (String) -> Set<String>,
+): Pair<List<StorageLeftoverFile>, List<Pair<LocalRemovalGroup, List<StorageLeftoverFile>>>> {
+    val leftovers = ArrayList<StorageLeftoverFile>()
+    val hidden = ArrayList<Pair<LocalRemovalLeftover, StorageLeftoverFile>>()
+    for ((leftover, document) in found) {
+        val name = localRemovalName(document?.name ?: leftover.entry.displayName) ?: continue
+        val entry = document?.let { doc -> place(doc)?.let { storageLeftoverEntry(it, doc.name) } }
+        val file = StorageLeftoverFile(document, name, entry)
+        if (entry != null && entry in recorded(name.operation)) leftovers += file else hidden += leftover to file
+    }
+    val groups = hidden.groupBy { (leftover, file) -> file.name.operation to leftover.folder }.map { (key, members) ->
+        LocalRemovalGroup(key.first, key.second, members.map { (leftover, file) -> leftover to file.name }) to members.map { it.second }
+    }
+    return leftovers to groups
+}
 
 internal const val STORAGE_LEFTOVERS_ID = "leftovers"
 
-internal fun storageLeftoversItem(groups: List<List<StorageLeftoverFile>>, volume: (String) -> StorageVolume): StorageItem? {
-    val documents = groups.flatten().mapNotNull { it.document }
+internal fun storageLeftoversItem(leftovers: List<StorageLeftoverFile>, volume: (String) -> StorageVolume): StorageItem? {
+    val documents = leftovers.mapNotNull { it.document }
     if (documents.isEmpty()) return null
     return StorageItem(STORAGE_LEFTOVERS_ID, StorageKind.Leftovers, StorageKind.Leftovers.label, 0, StorageVolume.Internal,
         StorageArt.Mark(StorageKind.Leftovers), cost = StorageCost.Leftovers,
@@ -60,10 +127,10 @@ internal fun storageLeftoversItem(groups: List<List<StorageLeftoverFile>>, volum
 }
 
 internal fun storageHiddenGameItem(
-    operation: String, title: String, folder: String, parts: List<StorageLeftoverFile>, volume: (String) -> StorageVolume,
+    key: String, title: String, folder: String, parts: List<StorageLeftoverFile>, volume: (String) -> StorageVolume,
 ): StorageItem {
     val documents = parts.mapNotNull { it.document }
-    return StorageItem("$STORAGE_LEFTOVERS_ID:$operation", StorageKind.HiddenGame, title, 0, StorageVolume.Internal,
+    return StorageItem("$STORAGE_LEFTOVERS_ID:$key", StorageKind.HiddenGame, title, 0, StorageVolume.Internal,
         StorageArt.Mark(StorageKind.HiddenGame), folder = folder.ifBlank { null }, cost = StorageCost.Restore,
         status = when {
             documents.size != parts.size -> StorageStatus.UnknownFiles
@@ -77,26 +144,31 @@ private fun volumes(documents: List<StorageDocument>, volume: (String) -> Storag
     documents.groupingBy { volume(it.uri) }.fold(0L) { total, doc -> total + (doc.size ?: 0) }
 
 /**
- * Deletes committed leftovers. A removal's files go only while its done-named file is still there as measured,
- * which the player may have renamed back since. That file goes last, and only once everything else of that
- * removal is gone: while anything is left, it is what makes the rest safe to delete.
+ * Deletes leftovers. Each file is read again first and goes only if it is unchanged since it was measured,
+ * still has the exact holding name the record names in the same folder, and the record still names it.
+ * Anything else stays; the player may have renamed it back.
  */
 internal fun deleteStorageLeftovers(
-    groups: List<List<StorageLeftoverFile>>, unchanged: (StorageDocument) -> Boolean, delete: (StorageDocument) -> Boolean,
+    leftovers: List<StorageLeftoverFile>,
+    current: (StorageDocument) -> StorageDocument?,
+    place: (StorageDocument) -> String?,
+    recorded: (String) -> Set<String>,
+    delete: (StorageDocument) -> Boolean,
+    forget: (operation: String, entry: String) -> Unit,
 ): StorageRemoval {
     var bytes = 0L
     var failed = false
-    fun gone(file: StorageLeftoverFile): Boolean {
-        val document = file.document ?: return false
-        if (storageAttempt { delete(document) } != true) return false
-        bytes += document.size ?: 0
-        return true
-    }
-    for (group in groups) {
-        val (markers, rest) = group.partition { it.name.committed }
-        if (markers.none { file -> file.document?.let { storageAttempt { unchanged(it) } } == true }) { failed = true; continue }
-        if (rest.count { !gone(it) } > 0) { failed = true; continue }
-        if (markers.count { !gone(it) } > 0) failed = true
+    for (file in leftovers) {
+        val expected = file.document
+        val now = expected?.let { storageAttempt { current(it) } }
+        val entry = now?.takeIf { it == expected && it.name.startsWith(LOCAL_REMOVAL_PREFIX) }
+            ?.let { doc -> storageAttempt { place(doc) }?.let { storageLeftoverEntry(it, doc.name) } }
+        if (entry == null || entry != file.entry || entry !in recorded(file.name.operation) || storageAttempt { delete(now) } != true) {
+            failed = true
+            continue
+        }
+        bytes += now.size ?: 0
+        forget(file.name.operation, entry)
     }
     return if (failed) StorageRemoval.Refused(StorageCopy.deleteFailed, bytes) else StorageRemoval.Removed(bytes)
 }

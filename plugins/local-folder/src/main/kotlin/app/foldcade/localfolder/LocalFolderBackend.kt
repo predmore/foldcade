@@ -33,11 +33,8 @@ import kotlinx.coroutines.withContext
 /** A completed unchanged scan is still an answer from a reconnected library. */
 enum class FolderRescan { NotScanned, Unchanged, Changed }
 
-/**
- * An in-place rename whose new location is known even if its verification fails.
- * [commit] renames the held file to its done name (see [LOCAL_REMOVAL_PREFIX]); [restore] and [delete] then act on that name.
- */
-class LocalRemovalHold(val ready: () -> Boolean, val restore: () -> Boolean, val commit: () -> Boolean, val delete: () -> Boolean)
+/** An in-place rename whose new location is known even if its verification fails. */
+class LocalRemovalHold(val ready: () -> Boolean, val restore: () -> Boolean, val delete: () -> Boolean)
 
 data class LocalRemoval(val removed: List<String>, val leftovers: Leftovers? = null) {
     enum class Leftovers { Rollback, Cleanup }
@@ -212,12 +209,17 @@ class LocalFolderBackend(
         }
     }
 
-    /** A bundle is removed from the library only after every file has been moved aside. */
+    /**
+     * A bundle is removed from the library only after every file has been moved aside. [commit] records,
+     * in the host's own storage, that the hidden files are safe to delete. It runs once every file is hidden
+     * and verified, before any is deleted; if it fails, every file gets its name back.
+     */
     suspend fun removeFiles(
         game: Game,
         expected: List<String>,
         canDelete: (String) -> Boolean,
         hold: (String) -> LocalRemovalHold?,
+        commit: () -> Boolean,
         delete: (String) -> Boolean,
     ): LocalRemoval {
         requireGame(game)
@@ -242,8 +244,8 @@ class LocalFolderBackend(
                     removalAttempt(moved.ready) == true
                 }
                 context.ensureActive()
-                // The entry point's done name commits the removal. Without it, every hidden file is still the player's game.
-                staged = allHeld && binding.get() === current && removalAttempt(held.first().second.commit) == true
+                // Without the host's record, every hidden file is still the player's game.
+                staged = allHeld && binding.get() === current && removalAttempt(commit) == true
             } finally {
                 if (!staged) {
                     for ((_, moved) in held.asReversed()) {
@@ -252,11 +254,7 @@ class LocalFolderBackend(
                 }
             }
             if (!staged) return@withLock LocalRemoval(emptyList(), LocalRemoval.Leftovers.Rollback.takeUnless { restored })
-            val (marker, rest) = held.first() to held.drop(1)
-            val gone = rest.filter { (_, moved) -> removalAttempt(moved.delete) == true }.mapTo(HashSet()) { it.first }
-            // The marker goes last, and only once nothing else is left: until then it says the rest is safe to delete.
-            if (gone.size == rest.size && removalAttempt(marker.second.delete) == true) gone += marker.first
-            val removed = files.filter { it in gone }
+            val removed = held.mapNotNull { (file, moved) -> file.takeIf { removalAttempt(moved.delete) == true } }
             LocalRemoval(removed, LocalRemoval.Leftovers.Cleanup.takeUnless { removed.size == files.size })
         }
     }
