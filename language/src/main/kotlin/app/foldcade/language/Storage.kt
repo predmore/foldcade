@@ -383,13 +383,13 @@ object StorageCopy {
     const val gameChanged = "The game files changed."
     const val deleteFailed = "The files could not be removed."
     /** A removal went through but left hidden files: they are listed as Removal leftovers. */
-    const val localRemovalLeftovers = "Delete what’s left from Removal leftovers on the Foldcade\u00A0tab."
+    const val localRemovalLeftovers = "What’s left is in Removal leftovers on the Foldcade\u00A0tab."
     /** A removal stopped and couldn't put every name back: the game is listed on the Foldcade tab to restore. */
     const val localRemovalRollbackFailed = "Nothing was deleted. Restore it from the Foldcade\u00A0tab."
     const val restore = "Restore"
     const val leftovers = "Left from games you removed. No game uses them."
     /** An older removal could delete some of a game's files before it stopped, so this promises only the names. */
-    const val hiddenGame = "A removal stopped and hid these files. Restore puts back the names of the files still here."
+    const val hiddenGame = "Removing this game stopped partway. Restore brings back the files still here."
     const val nameTaken = "Another file already has one of its names."
     const val renameFailed = "Not every file could be renamed."
 
@@ -450,9 +450,13 @@ object StorageCopy {
     fun freed(bytes: Long) = "Freed ${size(bytes)}"
     fun itemFailed(name: String, reason: String) = if (reason == playing) "$name is playing" else "$name · $reason"
     fun failed(count: Int, reason: String) = "Couldn’t delete $count: $reason"
-    /** Says what happened, renamed files, since a hidden game may not be whole. */
-    fun restored(name: String, files: Int) =
-        if (files == 1) "Restored the name of 1 file of $name" else "Restored the names of $files files of $name"
+    /** A removal that went through but left files behind counts the files, not the games. */
+    fun failedFiles(count: Int, reason: String) = "Couldn’t delete ${files(count)}: $reason"
+    /** Counts the files that came back, since a hidden game may not be whole. */
+    fun restored(name: String, files: Int) = "Restored $name · ${files(files)}"
+    /** Some files came back and some kept their hidden names. */
+    fun partlyRestored(restored: Int, of: Int) = "$restored of ${files(of)} restored."
+    fun files(count: Int) = if (count == 1) "1 file" else "$count files"
     fun restoreFailed(name: String, reason: String) = "Couldn’t restore: $name · $reason"
 }
 

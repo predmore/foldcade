@@ -46,7 +46,8 @@ data class StorageFact(val symbol: String, val text: String)
  * says nothing, so only a folder of its own shows. An app says nothing of its kind: every row on Apps is one.
  */
 fun storageFacts(item: StorageItem, lastPlayed: String?, sdInUse: Boolean = false): List<StorageFact> = listOfNotNull(
-    (item.system ?: item.kind.label.takeIf { it.isNotEmpty() && it != item.name && item.kind != StorageKind.App })
+    // A hidden game's row already says "Hidden files", and its picture and cost line say it again.
+    (item.system ?: item.kind.label.takeIf { it.isNotEmpty() && it != item.name && item.kind != StorageKind.App && item.kind != StorageKind.HiddenGame })
         ?.let { StorageFact(StorageLookCopy.kindSymbol(item), it) },
     (if (sdInUse || StorageVolume.SdCard in item.bytesByVolume) StorageLookCopy.where(item) else item.folder)
         ?.takeIf { item.art !is StorageArt.App || StorageVolume.SdCard in item.bytesByVolume }?.let { StorageFact("folder", it) },

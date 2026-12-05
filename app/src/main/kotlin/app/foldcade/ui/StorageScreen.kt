@@ -1230,14 +1230,27 @@ private fun subline(item: StorageItem, theme: Theme): AnnotatedString = buildAnn
 /** Where each row is on the screen, so one highlight can find the focused item wherever the list has put it. */
 private class RowRects {
     val rows = mutableStateMapOf<String, Rect>()
+    /** Which composed row last placed each id, so a row composed again isn't erased by the one it replaced. */
+    val owners = HashMap<String, Any>()
     var origin by mutableStateOf(Offset.Zero)
 }
 
 @Composable
 private fun Modifier.rowRect(rects: RowRects, id: String): Modifier {
-    DisposableEffect(id) { onDispose { rects.rows.remove(id) } }
+    val owner = remember { Any() }
+    // The list can compose a row again before the old one is disposed; only the row that placed the rect removes it,
+    // or the focused row would lose its rect, and its ring, until it next moved.
+    DisposableEffect(id) {
+        onDispose {
+            if (rects.owners[id] === owner) {
+                rects.owners.remove(id)
+                rects.rows.remove(id)
+            }
+        }
+    }
     return onGloballyPositioned { coordinates: LayoutCoordinates ->
         val rect = Rect(coordinates.positionInRoot(), coordinates.size.toSize())
+        rects.owners[id] = owner
         if (rects.rows[id] != rect) rects.rows[id] = rect
     }
 }

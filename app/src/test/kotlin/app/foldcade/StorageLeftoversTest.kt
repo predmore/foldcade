@@ -235,8 +235,10 @@ class StorageLeftoversTest {
         val partial = restoreStorageLeftovers(parts, { _, _ -> true }) { _, name ->
             if (name == "Game.cue") throw IllegalStateException("Provider refused") else { renamed += name; true }
         }
-        assertEquals(StorageRestore.Refused(StorageCopy.renameFailed), partial)
+        assertEquals(StorageRestore.Refused("1 of 2 files restored."), partial)
         assertEquals(listOf("Game.bin"), renamed)
+        // None at all: it says the files couldn't be renamed.
+        assertEquals(StorageRestore.Refused(StorageCopy.renameFailed), restoreStorageLeftovers(parts, { _, _ -> true }) { _, _ -> false })
 
         val unread = parts + StorageLeftoverFile(null, checkNotNull(localRemovalName(localRemovalHoldingName(operation, "x.bin"))))
         assertEquals(StorageRestore.Refused(StorageCopy.unknownFiles),
@@ -269,7 +271,7 @@ class StorageLeftoversTest {
 
     @Test fun aRestoreSaysWhichGameCameBackOrWhyNot() = runBlocking {
         val item = storageHiddenGameItem("o", "Crash Bandicoot", "psx", listOf(held("Crash.cue", 10))) { StorageVolume.Internal }
-        assertEquals(StorageRestoration(true, "Restored the name of 1 file of Crash Bandicoot"),
+        assertEquals(StorageRestoration(true, "Restored Crash Bandicoot · 1 file"),
             restoreStorageRow(StorageTarget(item, restore = { StorageRestore.Restored(1) })))
         assertEquals(StorageRestoration(false, StorageCopy.restoreFailed("Crash Bandicoot", StorageCopy.nameTaken)),
             restoreStorageRow(StorageTarget(item, restore = { StorageRestore.Refused(StorageCopy.nameTaken) })))

@@ -70,7 +70,7 @@ The normal case, safely on RomM, is quiet.
   - **Unfinished downloads:** `.partial` files of games not downloading now. "Downloads start over."
   - **Update files:** staged APKs that are not installing.
   - **Removal leftovers:** hidden files left in a game folder by a local removal that went through but couldn't delete every file. "Left from games you removed. No game uses them." Y skips this row: nothing brings these files back.
-  - **A hidden game**, one row per game, named for it: a local removal that hid the game's files and stopped before deleting any. It has no check; **A Restore** puts the files' names back and the game returns to the library. "A removal stopped and hid these files. Restore puts back the names of the files still here."
+  - **A hidden game**, one row per game, named for it: a local removal that hid the game's files and stopped before deleting any. It has no check; **A Restore** puts the files' names back and the game returns to the library. "Removing this game stopped partway. Restore brings back the files still here." Its card doesn't repeat "Hidden files" from the row.
 
   Each row is deletable unless something is using it right now. A hidden game is never deletable.
 
@@ -170,8 +170,8 @@ Foldcade's voice is plain and short, and nothing explains itself twice.
   - When the game's emulator is still open: "Eden open" on the row and "Eden is still open. Close it, then come back." on the card.
   - "On a shared memory card. Remove it in the emulator."
   - "Playing now." / "Paused. Close it from Home first." / "Downloading now." / "In use."
-- Toasts: "Freed 21.3 GB", "Couldn't delete 1: …", "Restored the names of 2 files of Crash Bandicoot", "Couldn’t restore: Crash Bandicoot · Another file already has one of its names.".
-- A local removal that left files behind: "Delete what’s left from Removal leftovers on the Foldcade tab." One that stopped and couldn't put every name back: "Nothing was deleted. Restore it from the Foldcade tab."
+- Toasts: "Freed 21.3 GB", "Couldn't delete 1: …", "Restored Crash Bandicoot · 3 files", "Couldn’t restore: Crash Bandicoot · Another file already has one of its names.", and when only some came back, "Couldn’t restore: Crash Bandicoot · 2 of 3 files restored.".
+- A local removal that went through but left files behind takes the game off Games like any removal, and counts the files: "Freed 8.4 MB · Couldn’t delete 1 file", with "What’s left is in Removal leftovers on the Foldcade tab." One that stopped and couldn't put every name back: "Nothing was deleted. Restore it from the Foldcade tab."
 - Settings row: **Storage**, with the value "857 GB free".
 
 ## Out of scope

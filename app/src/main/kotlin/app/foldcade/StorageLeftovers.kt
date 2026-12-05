@@ -194,7 +194,11 @@ internal fun restoreStorageLeftovers(
     val failed = parts.count { part ->
         (storageAttempt { restore(part.document!!, part.name.original) } == true).also { if (it) renamed(part) }.not()
     }
-    return if (failed == 0) StorageRestore.Restored(parts.size) else StorageRestore.Refused(StorageCopy.renameFailed)
+    return when {
+        failed == 0 -> StorageRestore.Restored(parts.size)
+        failed < parts.size -> StorageRestore.Refused(StorageCopy.partlyRestored(parts.size - failed, parts.size))
+        else -> StorageRestore.Refused(StorageCopy.renameFailed)
+    }
 }
 
 /** A file call that throws is a call that failed. */

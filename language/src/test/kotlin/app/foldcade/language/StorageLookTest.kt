@@ -292,8 +292,13 @@ class StorageLookTest {
     }
 
     @Test fun aRestoreSaysOnlyWhatItRenamed() {
-        assertEquals("Restored the names of 2 files of Crash Bandicoot", StorageCopy.restored("Crash Bandicoot", 2))
-        assertEquals("Restored the name of 1 file of Crash Bandicoot", StorageCopy.restored("Crash Bandicoot", 1))
+        assertEquals("Restored Fx448 Charlie · 3 files", StorageCopy.restored("Fx448 Charlie", 3))
+        assertEquals("Restored Fx448 Charlie · 1 file", StorageCopy.restored("Fx448 Charlie", 1))
+        assertEquals("2 of 3 files restored.", StorageCopy.partlyRestored(2, 3))
+        assertEquals("Removing this game stopped partway. Restore brings back the files still here.", StorageCopy.hiddenGame)
+        assertEquals("What’s left is in Removal leftovers on the Foldcade\u00A0tab.", StorageCopy.localRemovalLeftovers)
+        assertEquals("Couldn’t delete 1 file: x", StorageCopy.failedFiles(1, "x"))
+        assertEquals(StorageMessageKind.Failed, storageMessageKind("Freed 8.4 MB · " + StorageCopy.failedFiles(2, "x")))
         // An older removal could delete some of a hidden game's files, so nothing promises the game is whole.
         assertFalse(StorageCopy.hiddenGame.contains("Nothing was deleted"))
     }
@@ -324,7 +329,8 @@ class StorageLookTest {
         assertEquals(StorageMark.Info, hidden.mark)
         assertEquals(StorageCopy.hiddenGame, hidden.costLine)
         assertEquals(listOf(StorageKind.HiddenGame.label), hidden.subline())
-        assertEquals(listOf(StorageFact("hidden", StorageKind.HiddenGame.label), StorageFact("folder", "psx")), storageFacts(hidden, null))
+        // The row already says "Hidden files"; the top card doesn't repeat it.
+        assertEquals(listOf(StorageFact("folder", "psx")), storageFacts(hidden, null))
         val locked = hidden.copy(status = StorageStatus.ReadOnly)
         assertFalse(locked.restorable)
         assertEquals(StorageRowMark.Lock, locked.rowMark)

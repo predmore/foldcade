@@ -27,13 +27,22 @@ internal data class StorageTarget(
 
 internal sealed interface StorageRemoval {
     data class Removed(val bytes: Long) : StorageRemoval
-    data class Refused(val reason: String, val bytes: Long = 0) : StorageRemoval
+    /**
+     * Nothing, or not everything, went. With [leftFiles], the item itself is gone, as a local game whose removal
+     * committed, and that many of its files were left for Removal leftovers.
+     */
+    data class Refused(val reason: String, val bytes: Long = 0, val leftFiles: Int = 0) : StorageRemoval
 }
 
-internal data class StorageDeletion(val removed: Set<String>, val failures: Map<String, String>, val bytes: Long) {
+/** [left] are rows that went but left files behind ([leftFiles] in all); they leave the list, as removed rows do. */
+internal data class StorageDeletion(
+    val removed: Set<String>, val failures: Map<String, String>, val bytes: Long,
+    val left: Map<String, String> = emptyMap(), val leftFiles: Int = 0,
+) {
     val message: String get() = listOfNotNull(
-        StorageCopy.freed(bytes).takeIf { bytes > 0 || failures.isEmpty() },
-        failures.values.firstOrNull()?.let { StorageCopy.failed(failures.size, it) },
+        StorageCopy.freed(bytes).takeIf { bytes > 0 || failures.isEmpty() && left.isEmpty() },
+        failures.values.firstOrNull()?.let { StorageCopy.failed(failures.size, it) }
+            ?: left.values.firstOrNull()?.let { StorageCopy.failedFiles(leftFiles, it) },
     ).joinToString(" · ")
 }
 
@@ -41,6 +50,8 @@ internal data class StorageDeletion(val removed: Set<String>, val failures: Map<
 internal suspend fun deleteStorageRows(ids: Set<String>, rows: Map<String, StorageTarget>): StorageDeletion {
     val removed = linkedSetOf<String>()
     val failures = linkedMapOf<String, String>()
+    val left = linkedMapOf<String, String>()
+    var leftFiles = 0
     var bytes = 0L
     for (id in ids) {
         val target = rows[id]
@@ -56,12 +67,17 @@ internal suspend fun deleteStorageRows(ids: Set<String>, rows: Map<String, Stora
             is StorageRemoval.Removed -> { removed += id; bytes += result.bytes }
             is StorageRemoval.Refused -> {
                 val name = target?.item?.name
-                failures[id] = if (name == null) result.reason else StorageCopy.itemFailed(name, result.reason)
+                val reason = if (name == null) result.reason else StorageCopy.itemFailed(name, result.reason)
+                if (result.leftFiles > 0) {
+                    removed += id
+                    left[id] = reason
+                    leftFiles += result.leftFiles
+                } else failures[id] = reason
                 bytes += result.bytes
             }
         }
     }
-    return StorageDeletion(removed, failures, bytes)
+    return StorageDeletion(removed, failures, bytes, left, leftFiles)
 }
 
 /** What a restore says, and whether the row has gone back to the library. */

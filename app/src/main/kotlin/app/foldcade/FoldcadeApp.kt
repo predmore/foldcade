@@ -827,11 +827,11 @@ class FoldcadeApp : Application() {
             if (keys.size > 1) localRemovals.forget(operation.toString(), result.removed.mapNotNull { entries[it] })
             val bytes = result.removed.sumOf { documents.getValue(it).size ?: 0L }
             if (result.removed.size == keys.size) StorageRemoval.Removed(bytes)
-            else StorageRemoval.Refused(when (result.leftovers) {
-                LocalRemoval.Leftovers.Rollback -> StorageCopy.localRemovalRollbackFailed
-                LocalRemoval.Leftovers.Cleanup -> StorageCopy.localRemovalLeftovers
-                null -> StorageCopy.deleteFailed
-            }, bytes)
+            // A committed removal took the game out of the library even if files were left: they are Removal leftovers now.
+            else if (result.leftovers == LocalRemoval.Leftovers.Cleanup) {
+                StorageRemoval.Refused(StorageCopy.localRemovalLeftovers, bytes, leftFiles = keys.size - result.removed.size)
+            } else StorageRemoval.Refused(if (result.leftovers == LocalRemoval.Leftovers.Rollback) StorageCopy.localRemovalRollbackFailed
+                else StorageCopy.deleteFailed, bytes)
         } finally {
             withContext(NonCancellable + Dispatchers.Main.immediate) { shell.endRemove(game.backendId, game.remoteKey) }
         }
