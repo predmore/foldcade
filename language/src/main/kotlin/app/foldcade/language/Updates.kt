@@ -149,16 +149,25 @@ fun cleanReleaseNotes(body: String, includeKnownIssues: Boolean = true): String 
         if (text.isBlank()) "" else bullet.groupValues[1] + "• " + text
     }.toList()
 
-    return lines.mapIndexedNotNull { index, line ->
-        val heading = NOTE_HEADING.matchEntire(line.trimStart()) ?: return@mapIndexedNotNull line
+    // A heading with nothing under it, as an unused template section, is left out. Read from the
+    // end, so a heading whose subheadings were all left out goes too.
+    val kept = ArrayDeque<String>()
+    var nextLevel: Int? = null // The level of the next kept heading, 0 for text, null at the end.
+    for (line in lines.asReversed()) {
+        val heading = NOTE_HEADING.matchEntire(line.trimStart())
+        if (heading == null) {
+            if (line.isNotBlank()) nextLevel = 0
+            kept.addFirst(line)
+            continue
+        }
         val (marks, title) = heading.destructured
-        // A heading with nothing under it, as an unused template section, is left out.
-        val next = lines.subList(index + 1, lines.size).firstOrNull { it.isNotBlank() } ?: return@mapIndexedNotNull null
-        val nextHeading = NOTE_HEADING.matchEntire(next.trimStart())
-        if (nextHeading != null && nextHeading.groupValues[1].length <= marks.length) return@mapIndexedNotNull null
+        val next = nextLevel
+        if (next == null || next in 1..marks.length) continue
+        nextLevel = marks.length
         // A release's own sections sit under the page's version headings, whatever depth its author used.
-        "### $title"
-    }.joinToString("\n").trim()
+        kept.addFirst("### $title")
+    }
+    return kept.joinToString("\n").trim()
 }
 
 fun ComponentUpdate.updatedFromLine(): String? = fromName?.takeIf { it.isNotBlank() && it != toName }?.let(UpdateCopy::from)

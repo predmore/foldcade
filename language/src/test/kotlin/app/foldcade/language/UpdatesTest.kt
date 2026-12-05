@@ -200,6 +200,12 @@ class UpdatesTest {
         )
     }
 
+    @Test fun aHeadingWhoseSubheadingsAreAllEmptyIsLeftOut() {
+        val note = "### What changed\n\n#### Library\n\n#### Playback\n\n### Fixes\n- Z"
+        assertEquals(listOf("Fixes", "• Z"), noticeBlocks(cleanReleaseNotes(note)).map { it.text })
+        assertEquals("", cleanReleaseNotes("### What changed\n\n#### Library\n\n#### Playback\n"))
+    }
+
     @Test fun everyCommittedReleaseNoteRendersWithoutTemplateOrBuildMarkers() {
         val files = releaseNotesDir.resolve("notes").listFiles { file -> file.extension == "md" }.orEmpty()
         assertTrue("Expected the committed release notes", files.size >= 24)
