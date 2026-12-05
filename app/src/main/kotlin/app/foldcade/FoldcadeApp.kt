@@ -812,7 +812,10 @@ class FoldcadeApp : Application() {
             val operation = java.util.UUID.randomUUID()
             // What the record names: each file's folder and exact holding name, known before anything moves.
             val entries = documents.mapValues { (_, document) ->
-                files.place(document)?.let { storageLeftoverEntry(it, localRemovalHoldingName(operation, document.name)) }
+                // Renaming keeps size and time; each hidden file's ready check proves they still match.
+                files.place(document)?.let {
+                    storageLeftoverEntry(it, localRemovalHoldingName(operation, document.name), document.size, document.modified)
+                }
             }
             val result = backend.removeFiles(game, keys,
                 canDelete = { key -> files.document(key)?.takeIf {

@@ -206,8 +206,12 @@ internal fun storageLeftoverPlace(diskFolder: String?, authority: String?, docum
     else -> null
 }
 
-/** One recorded file: its folder and its exact holding name. */
-internal fun storageLeftoverEntry(place: String, name: String): String = "$place/$name"
+/**
+ * One recorded file: its size, its last-modified time, its folder and its exact holding name. Size and time keep
+ * a different file later put at the same path, as from a backup or a cloned card, from matching. No size, no entry.
+ */
+internal fun storageLeftoverEntry(place: String, name: String, size: Long?, modified: Long): String? =
+    size?.let { "$it $modified $place/$name" }
 
 /** ExternalStorageProvider's folder id for a path id: `primary:Roms/psx/x.cue` is in `primary:Roms/psx`, `primary:x.cue` in `primary:`. */
 internal fun storageSafParentId(id: String): String? {
