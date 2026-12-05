@@ -9,12 +9,13 @@ abstract class WebPageKeyActivity : PanelKeyActivity() {
     protected abstract fun sendWebKey(event: KeyEvent)
     protected abstract fun goBackInPage()
     protected abstract fun openBrowser()
+    protected open fun webInputCovered(): Boolean = false
 
     final override fun pickerIsFocused() = true
 
     final override fun onMeaning(meaning: Meaning) = onMeaningRepeated(meaning, 0)
 
-    final override fun onMeaningRepeated(meaning: Meaning, repeatCount: Int) {
+    override fun onMeaningRepeated(meaning: Meaning, repeatCount: Int) {
         when (meaning) {
             Meaning.Back -> goBackInPage()
             Meaning.Options -> openBrowser()
@@ -32,6 +33,10 @@ abstract class WebPageKeyActivity : PanelKeyActivity() {
     final override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         val meaning = meaningOf(code, faces = faceMap())
+        if (webInputCovered() && code != KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_DOWN && meaning != null) onMeaningRepeated(meaning, event.repeatCount)
+            return true
+        }
         val key = meaning?.let(::webKey)
         if (key != null) {
             val webEvent = if (meaning == Meaning.Activate && consumesUnmapped(code)) {

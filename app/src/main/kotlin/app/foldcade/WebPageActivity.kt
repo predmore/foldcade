@@ -26,12 +26,17 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.setContent
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
@@ -39,8 +44,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.toArgb
@@ -51,14 +59,17 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.doOnAttach
 import androidx.lifecycle.Lifecycle
+import app.foldcade.language.Meaning
 import app.foldcade.language.PromptKey
 import app.foldcade.language.WebLink
 import app.foldcade.language.WebPageCopy
 import app.foldcade.language.WebPageKeyActivity
 import app.foldcade.language.promptKeyOf
 import app.foldcade.language.webDownloadName
+import app.foldcade.language.webInstallHints
 import app.foldcade.language.webLink
 import app.foldcade.language.webPageHints
+import app.foldcade.ui.DialogFrame
 import app.foldcade.ui.LocalFoldTheme
 import app.foldcade.ui.PageHeader
 import app.foldcade.ui.SETTINGS_PAGE_H
@@ -74,10 +85,25 @@ class WebPageActivity : WebPageKeyActivity() {
     private var pendingDownloads by mutableStateOf<Map<Long, String>>(emptyMap())
     private val intentFallbacks = mutableSetOf<String>()
     private var receivingDownloads = false
-    private var launchingInstaller = false
-    private var installPermissionAsked by mutableStateOf(false)
+    private data class InstallQuestion(val id: Long, val fileName: String)
+    private var installQuestion by mutableStateOf<InstallQuestion?>(null)
+    private var permissionApk by mutableStateOf<Long?>(null)
+    private var installerOpen by mutableStateOf(false)
+    private val installHandoff get() = permissionApk != null || installerOpen
+    private val requestInstallAccess = registerForActivityResult(StartActivityForResult()) {
+        val id = permissionApk ?: return@registerForActivityResult
+        permissionApk = null
+        if (packageManager.canRequestPackageInstalls()) launchInstaller(id)
+        else leaveApkInDownloads(id, WebPageCopy.installDenied)
+    }
+    private val openApkInstaller = registerForActivityResult(StartActivityForResult()) {
+        installerOpen = false
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) checkDownloads()
+    }
     private var webView by mutableStateOf<WebView?>(null)
     private var webContentVisible by mutableStateOf(false)
+    private var pageLoad by mutableIntStateOf(0)
+    private var pageLoading by mutableStateOf(true)
     private var currentUrl by mutableStateOf("")
     private var canGoBack by mutableStateOf(false)
     private var keyboardVisible by mutableStateOf(false)
@@ -87,7 +113,25 @@ class WebPageActivity : WebPageKeyActivity() {
 
     override fun faceMap() = app.shell.model.faceMap
     override fun companionTitle(): String = WebPageCopy.titleForHost(Uri.parse(currentUrl).host)
-    override fun companionHints() = webPageHints(faceMap(), canGoBack, keyboardVisible)
+    override fun companionHints() = when {
+        installHandoff -> emptyList()
+        installQuestion != null -> webInstallHints(faceMap())
+        else -> webPageHints(faceMap(), canGoBack, keyboardVisible)
+    }
+
+    override fun webInputCovered() = installQuestion != null || installHandoff
+
+    override fun onMeaningRepeated(meaning: Meaning, repeatCount: Int) {
+        if (!webInputCovered()) {
+            super.onMeaningRepeated(meaning, repeatCount)
+        } else if (repeatCount == 0) {
+            when (meaning) {
+                Meaning.Activate -> answerInstallQuestion(allow = true)
+                Meaning.Back -> answerInstallQuestion(allow = false)
+                else -> Unit
+            }
+        }
+    }
 
     override fun sendWebKey(event: KeyEvent) {
         webView?.let { view ->
@@ -103,10 +147,7 @@ class WebPageActivity : WebPageKeyActivity() {
             return
         }
         val view = webView
-        if (view?.canGoBack() == true) {
-            intentFallbacks.clear()
-            view.goBack()
-        } else finish()
+        if (view?.canGoBack() == true) view.goBack() else finish()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -121,7 +162,8 @@ class WebPageActivity : WebPageKeyActivity() {
         savedInstanceState?.getBundle(DOWNLOADS)?.let { names ->
             pendingDownloads = names.keySet().associate { it.toLong() to checkNotNull(names.getString(it)) }
         }
-        installPermissionAsked = savedInstanceState?.getBoolean(INSTALL_PERMISSION) == true
+        permissionApk = savedInstanceState?.getLong(PERMISSION_APK, -1L)?.takeIf { it >= 0L }
+        installerOpen = savedInstanceState?.getBoolean(INSTALLER_OPEN) == true
         val background = theme.background.toArgb()
         window.setBackgroundDrawable(ColorDrawable(background))
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -137,35 +179,62 @@ class WebPageActivity : WebPageKeyActivity() {
                     downloadResult = null
                 }
             }
+            val load = pageLoad
+            val loading = pageLoading
+            var stalled by remember(load, loading) { mutableStateOf(false) }
+            LaunchedEffect(load, loading) {
+                if (loading) {
+                    delay(12_000)
+                    stalled = true
+                }
+            }
             CompositionLocalProvider(LocalFoldTheme provides paint) {
-                Column(Modifier.fillMaxSize().background(theme.background).imePadding()) {
-                    Column(Modifier.padding(horizontal = SETTINGS_PAGE_H, vertical = SETTINGS_PAGE_V)) {
-                        val back = promptKeyOf(faceMap().backKey) ?: PromptKey.FaceB
-                        PageHeader(theme, back, companionTitle(), ::goBackInPage)
-                        val downloading = pendingDownloads.values.lastOrNull()?.let(WebPageCopy::downloading)
-                        val permission = WebPageCopy.installPermission.takeIf { installPermissionAsked }
-                        (note ?: permission ?: result ?: downloading)?.let { message ->
-                            BasicText(
-                                message,
-                                modifier = Modifier.padding(top = 8.dp)
-                                    .background(theme.surface, theme.style.shape.control())
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                style = TextStyle(color = theme.onBackground, fontFamily = theme.font, fontSize = theme.style.type.dialogBody),
-                                maxLines = if (message == downloading) 1 else 2,
-                                overflow = TextOverflow.Ellipsis,
+                Box(Modifier.fillMaxSize().background(theme.background).imePadding()) {
+                    Column(Modifier.fillMaxSize()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = SETTINGS_PAGE_H, vertical = SETTINGS_PAGE_V),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val back = promptKeyOf(faceMap().backKey) ?: PromptKey.FaceB
+                            PageHeader(theme, back, companionTitle(), ::goBackInPage)
+                            val downloading = pendingDownloads.values.lastOrNull()?.let(WebPageCopy::downloading)
+                            val slowPage = WebPageCopy.pageStalled.takeIf { stalled && progress < 1f }
+                            (result ?: note ?: downloading ?: slowPage)?.let { message ->
+                                BasicText(
+                                    message,
+                                    modifier = Modifier.weight(1f, fill = false).heightIn(max = 48.dp)
+                                        .background(theme.surface, theme.style.shape.control())
+                                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                                    style = TextStyle(color = theme.onBackground, fontFamily = theme.font, fontSize = theme.style.type.dialogBody),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Box(Modifier.fillMaxWidth().height(2.dp)) {
+                            if (progress < 1f) {
+                                Box(Modifier.fillMaxSize().background(theme.surface))
+                                Box(Modifier.fillMaxWidth(progress.coerceAtLeast(0.08f)).height(2.dp).background(theme.focus))
+                            }
+                        }
+                        webView?.let { view ->
+                            AndroidView(
+                                factory = { view.apply { doOnAttach { requestFocus() } } },
+                                modifier = Modifier.fillMaxWidth().weight(1f).alpha(if (webContentVisible) 1f else 0f),
                             )
                         }
                     }
-                    Box(Modifier.fillMaxWidth().height(2.dp)) {
-                        if (progress < 1f) {
-                            Box(Modifier.fillMaxSize().background(theme.surface))
-                            Box(Modifier.fillMaxWidth(progress.coerceAtLeast(0.08f)).height(2.dp).background(theme.focus))
-                        }
-                    }
-                    webView?.let { view ->
-                        AndroidView(
-                            factory = { view.apply { doOnAttach { requestFocus() } } },
-                            modifier = Modifier.fillMaxWidth().weight(1f).alpha(if (webContentVisible) 1f else 0f),
+                    installQuestion?.let { question ->
+                        DialogFrame(
+                            app = app,
+                            title = WebPageCopy.allowInstalls,
+                            body = WebPageCopy.installPermission(question.fileName),
+                            buttons = listOf(WebPageCopy.allow, WebPageCopy.notNow),
+                            focused = 0,
+                            hints = webInstallHints(faceMap()).take(1),
+                            backButton = 1,
+                            onButton = { answerInstallQuestion(allow = it == 0) },
                         )
                     }
                 }
@@ -227,6 +296,8 @@ class WebPageActivity : WebPageKeyActivity() {
 
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                 if (webLink(url) == WebLink.Page) currentUrl = url
+                pageLoad++
+                pageLoading = true
                 progress = 0f
                 note = null
             }
@@ -237,6 +308,7 @@ class WebPageActivity : WebPageKeyActivity() {
             }
 
             override fun onPageCommitVisible(view: WebView, url: String) {
+                pageLoading = false
                 webContentVisible = true
             }
 
@@ -289,13 +361,7 @@ class WebPageActivity : WebPageKeyActivity() {
     }
 
     private fun followExternalLink(view: WebView, url: String, link: WebLink) {
-        if (link is WebLink.AndroidIntent) {
-            val fallback = link.fallbackUrl
-            if (fallback != null && fallback != currentUrl && intentFallbacks.add(fallback)) {
-                // Leave the intercepted navigation before starting the fallback.
-                view.post { if (webView === view && !isFinishing) view.loadUrl(fallback) }
-                return
-            }
+        note = if (link is WebLink.AndroidIntent) {
             val parsed = try {
                 Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
             } catch (_: URISyntaxException) {
@@ -307,8 +373,18 @@ class WebPageActivity : WebPageKeyActivity() {
                 // Only carry the destination and package from a site's intent.
                 if (startExternal(browsable(data).setPackage(parsed.`package`))) return
             }
-        } else if (link == WebLink.External && startExternal(browsable(Uri.parse(url)))) return
-        note = WebPageCopy.noLinkApp
+            val fallback = link.fallbackUrl
+            if (fallback != null && fallback != currentUrl && intentFallbacks.add(fallback)) {
+                // Leave the intercepted navigation before starting the fallback.
+                view.post { if (webView === view && !isFinishing) view.loadUrl(fallback) }
+                return
+            }
+            WebPageCopy.unhandledLink(data?.scheme, data?.host, parsed?.`package`)
+        } else {
+            val uri = Uri.parse(url)
+            if (link == WebLink.External && startExternal(browsable(uri))) return
+            WebPageCopy.unhandledLink(uri.scheme, uri.host)
+        }
         progress = 1f
     }
 
@@ -316,8 +392,9 @@ class WebPageActivity : WebPageKeyActivity() {
         .addCategory(Intent.CATEGORY_BROWSABLE)
 
     override fun openBrowser() {
-        if (startExternal(browsable(Uri.parse(currentUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) finish()
-        else note = WebPageCopy.noLinkApp
+        val uri = Uri.parse(currentUrl)
+        if (startExternal(browsable(uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) finish()
+        else note = WebPageCopy.unhandledLink(uri.scheme, uri.host)
     }
 
     private fun startExternal(intent: Intent): Boolean = try {
@@ -359,20 +436,21 @@ class WebPageActivity : WebPageKeyActivity() {
         override fun onReceive(context: Context, intent: Intent) {
             val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
             if ((id in pendingApks || id in pendingDownloads) && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                checkApks()
+                checkDownloads()
             }
         }
     }
 
-    private fun checkApks() {
+    private fun checkDownloads() {
         val ids = (pendingDownloads.keys + pendingApks).toMutableSet()
         if (ids.isEmpty() || isFinishing) return
-        var readyApk: Long? = null
+        var readyApk: InstallQuestion? = null
         var completed = false
         val query = DownloadManager.Query().setFilterById(*ids.toLongArray())
         downloads.query(query)?.use { rows ->
             val idColumn = rows.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)
             val statusColumn = rows.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)
+            val titleColumn = rows.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)
             while (rows.moveToNext()) {
                 val id = rows.getLong(idColumn)
                 val status = rows.getInt(statusColumn)
@@ -383,7 +461,7 @@ class WebPageActivity : WebPageKeyActivity() {
                         pendingDownloads -= id
                         completed = true
                     }
-                    if (id in pendingApks && readyApk == null) readyApk = id
+                    if (id in pendingApks && readyApk == null) readyApk = InstallQuestion(id, rows.getString(titleColumn))
                 }
             }
         } ?: return
@@ -391,22 +469,40 @@ class WebPageActivity : WebPageKeyActivity() {
         if (ids.isNotEmpty()) {
             pendingDownloads -= ids
             pendingApks.removeAll(ids)
-            if (pendingApks.isEmpty()) installPermissionAsked = false
+            if (installQuestion?.id in ids) installQuestion = null
             downloadResult = WebPageCopy.downloadFailed
         } else if (completed) downloadResult = WebPageCopy.downloaded
 
-        val id = readyApk ?: return
-        if (launchingInstaller) return
-        if (!packageManager.canRequestPackageInstalls()) {
-            if (installPermissionAsked) return
+        val apk = readyApk ?: return
+        if (installHandoff || installQuestion != null) return
+        if (packageManager.canRequestPackageInstalls()) launchInstaller(apk.id)
+        else installQuestion = apk
+    }
+
+    private fun answerInstallQuestion(allow: Boolean) {
+        val id = installQuestion?.id ?: return
+        installQuestion = null
+        if (!allow) {
+            leaveApkInDownloads(id, WebPageCopy.savedWithoutInstalling)
+        } else if (packageManager.canRequestPackageInstalls()) {
+            launchInstaller(id)
+        } else {
             val permission = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", packageName, null))
-            if (startExternal(permission)) {
-                installPermissionAsked = true
-                launchingInstaller = true
-                return
+            permissionApk = id
+            if (!launchInstallScreen(requestInstallAccess, permission)) {
+                permissionApk = null
+                leaveApkInDownloads(id, WebPageCopy.installDenied)
             }
         }
-        installPermissionAsked = false
+    }
+
+    private fun leaveApkInDownloads(id: Long, message: String) {
+        pendingApks.remove(id)
+        downloadResult = message
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) checkDownloads()
+    }
+
+    private fun launchInstaller(id: Long) {
         pendingApks.remove(id)
         val uri = downloads.getUriForDownloadedFile(id)
         if (uri == null) {
@@ -415,8 +511,20 @@ class WebPageActivity : WebPageKeyActivity() {
         }
         val installer = Intent(Intent.ACTION_VIEW).setDataAndType(uri, APK_MIME)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        launchingInstaller = startExternal(installer)
-        if (!launchingInstaller) downloadResult = WebPageCopy.installerUnavailable
+        installerOpen = true
+        if (!launchInstallScreen(openApkInstaller, installer)) {
+            installerOpen = false
+            downloadResult = WebPageCopy.installerUnavailable
+        }
+    }
+
+    private fun launchInstallScreen(launcher: ActivityResultLauncher<Intent>, intent: Intent): Boolean = try {
+        launcher.launch(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
     }
 
     override fun onStart() {
@@ -431,8 +539,7 @@ class WebPageActivity : WebPageKeyActivity() {
     override fun onResume() {
         super.onResume()
         webView?.onResume()
-        launchingInstaller = false
-        checkApks()
+        checkDownloads()
     }
 
     override fun onPause() {
@@ -445,7 +552,8 @@ class WebPageActivity : WebPageKeyActivity() {
             unregisterReceiver(downloadReceiver)
             receivingDownloads = false
         }
-        app.settingsPageCovered(this)
+        // Android's install screens are part of this page's handoff. Keep its companion in place.
+        if (!installHandoff) app.settingsPageCovered(this)
         super.onStop()
     }
 
@@ -455,7 +563,8 @@ class WebPageActivity : WebPageKeyActivity() {
         outState.putBundle(DOWNLOADS, Bundle().apply {
             pendingDownloads.forEach { (id, name) -> putString(id.toString(), name) }
         })
-        outState.putBoolean(INSTALL_PERMISSION, installPermissionAsked)
+        permissionApk?.let { outState.putLong(PERMISSION_APK, it) }
+        outState.putBoolean(INSTALLER_OPEN, installerOpen)
         super.onSaveInstanceState(outState)
     }
 
@@ -482,7 +591,8 @@ class WebPageActivity : WebPageKeyActivity() {
         private const val WEB_STATE = "webPageState"
         private const val APK_IDS = "webPageApkIds"
         private const val DOWNLOADS = "webPageDownloads"
-        private const val INSTALL_PERMISSION = "webPageInstallPermission"
+        private const val PERMISSION_APK = "webPagePermissionApk"
+        private const val INSTALLER_OPEN = "webPageInstallerOpen"
         private const val APK_MIME = "application/vnd.android.package-archive"
     }
 }

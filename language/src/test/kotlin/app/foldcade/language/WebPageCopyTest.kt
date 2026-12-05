@@ -12,9 +12,26 @@ class WebPageCopyTest {
     }
 
     @Test fun downloadNoteDropsOnlyTheFinalExtension() {
-        assertEquals("Downloading azahar-android-googleplay-2127.1…", WebPageCopy.downloading("azahar-android-googleplay-2127.1.apk"))
+        assertEquals("Downloading Azahar-Android-2127.1…", WebPageCopy.downloading("Azahar-Android-2127.1.apk"))
         assertEquals("Downloading README…", WebPageCopy.downloading("README"))
         assertEquals("Downloading .nomedia…", WebPageCopy.downloading(".nomedia"))
+        assertEquals("Foldcade needs permission to install Azahar-Android-2127.1.", WebPageCopy.installPermission("Azahar-Android-2127.1.apk"))
+    }
+
+    @Test fun unhandledPlayLinksNameGooglePlay() {
+        assertEquals(WebPageCopy.noGooglePlay, WebPageCopy.unhandledLink("market", "details"))
+        assertEquals(WebPageCopy.noGooglePlay, WebPageCopy.unhandledLink("https", "PLAY.GOOGLE.COM"))
+        assertEquals(WebPageCopy.noGooglePlay, WebPageCopy.unhandledLink("unknown", null, "com.android.vending"))
+        assertEquals(WebPageCopy.noLinkApp, WebPageCopy.unhandledLink("https", "play.google.com.example.org"))
+        assertEquals(WebPageCopy.noLinkApp, WebPageCopy.unhandledLink("mailto", null))
+    }
+
+    @Test fun permissionHintsFollowControllerCalibration() {
+        val faces = FaceMap.standard()
+        assertEquals(
+            listOf(HintKey(PromptKey.FaceA, WebPageCopy.allow), HintKey(PromptKey.FaceB, WebPageCopy.notNow)),
+            webInstallHints(faces),
+        )
     }
 
     @Test fun keyboardDismissalTakesPrecedenceOverHistory() {
