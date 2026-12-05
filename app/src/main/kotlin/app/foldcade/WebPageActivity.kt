@@ -98,6 +98,8 @@ class WebPageActivity : WebPageKeyActivity() {
     }
     private val openApkInstaller = registerForActivityResult(StartActivityForResult()) {
         installerOpen = false
+        // Installed or cancelled, Android doesn't say which. Either way the file stays in Downloads.
+        downloadResult = WebPageCopy.downloaded
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) checkDownloads()
     }
     private var webView by mutableStateOf<WebView?>(null)
@@ -232,7 +234,7 @@ class WebPageActivity : WebPageKeyActivity() {
                             body = WebPageCopy.installPermission(question.fileName),
                             buttons = listOf(WebPageCopy.allow, WebPageCopy.notNow),
                             focused = 0,
-                            hints = webInstallHints(faceMap()).take(1),
+                            hints = emptyList(),
                             backButton = 1,
                             onButton = { answerInstallQuestion(allow = it == 0) },
                         )
@@ -483,7 +485,7 @@ class WebPageActivity : WebPageKeyActivity() {
         val id = installQuestion?.id ?: return
         installQuestion = null
         if (!allow) {
-            leaveApkInDownloads(id, WebPageCopy.savedWithoutInstalling)
+            leaveApkInDownloads(id, WebPageCopy.downloaded)
         } else if (packageManager.canRequestPackageInstalls()) {
             launchInstaller(id)
         } else {
@@ -552,8 +554,9 @@ class WebPageActivity : WebPageKeyActivity() {
             unregisterReceiver(downloadReceiver)
             receivingDownloads = false
         }
-        // Android's install screens are part of this page's handoff. Keep its companion in place.
-        if (!installHandoff) app.settingsPageCovered(this)
+        // Android's permission switch hands back with Back, so its companion stays. The installer can
+        // open the new app on top instead, so that screen is another app's like any other.
+        if (permissionApk == null) app.settingsPageCovered(this)
         super.onStop()
     }
 

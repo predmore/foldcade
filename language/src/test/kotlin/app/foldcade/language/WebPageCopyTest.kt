@@ -15,7 +15,10 @@ class WebPageCopyTest {
         assertEquals("Downloading Azahar-Android-2127.1…", WebPageCopy.downloading("Azahar-Android-2127.1.apk"))
         assertEquals("Downloading README…", WebPageCopy.downloading("README"))
         assertEquals("Downloading .nomedia…", WebPageCopy.downloading(".nomedia"))
-        assertEquals("Foldcade needs permission to install Azahar-Android-2127.1.", WebPageCopy.installPermission("Azahar-Android-2127.1.apk"))
+        assertEquals(
+            "Foldcade needs permission to install Azahar-Android-2127.1. On the next screen, turn on Allow from this source, then go back.",
+            WebPageCopy.installPermission("Azahar-Android-2127.1.apk"),
+        )
     }
 
     @Test fun unhandledPlayLinksNameGooglePlay() {

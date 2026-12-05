@@ -6,13 +6,12 @@ object WebPageCopy {
     const val close = "Close"
     const val hideKeyboard = "Hide keyboard"
     const val browser = "Browser"
-    const val noLinkApp = "No app here opens this link."
+    const val noLinkApp = "No app on this device opens this link."
     const val noGooglePlay = "Google Play isn’t on this device."
     const val pageFailed = "Couldn’t open this page."
     const val pageStalled = "This page isn’t loading. Y opens it in the browser."
     const val downloadFailed = "Couldn’t download this file."
-    const val downloaded = "Saved to Downloads"
-    const val savedWithoutInstalling = "Saved to Downloads."
+    const val downloaded = "Saved to Downloads."
     const val installDenied = "Not allowed. Saved to Downloads."
     const val allowInstalls = "Allow installs?"
     const val allow = "Allow"
@@ -33,7 +32,8 @@ object WebPageCopy {
     fun downloading(fileName: String): String = "Downloading ${downloadDisplayName(fileName)}…"
 
     fun installPermission(fileName: String): String =
-        "Foldcade needs permission to install ${downloadDisplayName(fileName)}."
+        "Foldcade needs permission to install ${downloadDisplayName(fileName)}. " +
+            "On the next screen, turn on Allow from this source, then go back."
 
     private fun downloadDisplayName(fileName: String): String =
         fileName.substringBeforeLast('.').ifEmpty { fileName }
