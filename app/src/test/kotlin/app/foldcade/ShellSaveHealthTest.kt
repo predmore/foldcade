@@ -131,6 +131,32 @@ class ShellSaveHealthTest {
         assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves), shell.saveHealthOf(androidHomeId("example.game")))
     }
 
+    @Test fun aRefreshThatCantSayWhyKeepsTheReasonALaunchFoundAndForgettingGoesBackToUnchecked() {
+        val plugins = PluginHost(Dispatchers.Unconfined, MemoryCredentialStore())
+        plugins.register(LocalFolderEntry())
+        val entry = MelonDsEntry()
+        plugins.register(entry)
+        val player = entry.players.single()
+        (player as SaveFolderHolder).bindSaveFolder("content://test/tree/saves")
+        val shell = ShellController(SessionStore(MemoryPrefs()), plugins)
+        shell.setInstalledApps(emptyList(), player.packageNames.toSet(), player.packageNames.toSet())
+        val game = Game("romm", "12", player.platformId, Availability.Cached, "Tetris")
+        shell.ingestLibrary("romm", listOf(GridEntry(game.remoteKey, game.label, "", game.platformId, null, false, game)), emptyList())
+        val id = homeGameId(game.backendId, game.remoteKey)
+        val unchecked = shell.saveHealthOf(id)
+        val reason = SpotFact.Unresolved(SpotIssue.CardNotFolder, "Pick a folder card.")
+        shell.noteSaveReachable(game, player.id, false, reason)
+        val found = shell.saveHealthOf(id)
+        assertNotEquals(unchecked, found)
+        shell.noteSaveReachable(game, player.id, false, null, keepKnownSpot = true)
+        assertEquals(found, shell.saveHealthOf(id))
+        // A launch with no reason still replaces it.
+        shell.noteSaveReachable(game, player.id, false, null)
+        assertNotEquals(found, shell.saveHealthOf(id))
+        shell.forgetSaveReachable(game, player.id)
+        assertEquals(unchecked, shell.saveHealthOf(id))
+    }
+
     @Test fun aServiceRefreshClearsSignedOutStatusWithoutRestartingAndCanInvalidateAReceipt() {
         val plugins = PluginHost(Dispatchers.Unconfined, MemoryCredentialStore())
         plugins.register(LocalFolderEntry())
