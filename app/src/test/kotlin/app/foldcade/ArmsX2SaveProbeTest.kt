@@ -250,6 +250,13 @@ class ArmsX2SaveProbeTest {
         assertTrue(saves.spots(armed, game, target, forLaunch = false).isEmpty())
         assertEquals(SpotFact.Unresolved(SpotIssue.CardNotFolder, armed.ownCardSteps("SLUS-12345.ps2")),
             saves.unresolvedSpot(armed, game, target))
+
+        // A serial card ARMSX2 made during the session: the shared card held at launch is not read back as this game's.
+        val stored = SaveSpot(ArmsX2Player.SAVE_SLOT, Tree.URI, "Test.zip", search = SaveFolderSearch("memcards/mcd001.ps2", "SLUS-12345"))
+        val pending = LibraryReturn(game.backendId, game, armed, listOf(stored), target.uri)
+        assertTrue(returnSpots(saves, pending).isEmpty())
+        tree.files.remove("memcards/SLUS-12345.ps2")
+        assertEquals("memcards/mcd001.ps2", returnSpots(saves, pending).single().search?.parent)
     }
 
     private fun snapshot(boundRead: RootReading, outsideRead: RootReading?) =

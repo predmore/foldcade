@@ -349,6 +349,14 @@ internal class PlayerSaves(
         } catch (_: Exception) { return app.foldcade.language.SpotFact.Unresolved(app.foldcade.language.SpotIssue.Unreadable) }
     }
 
+    /** ARMSX2 needs the player to settle this game's card, so a card held at launch may not be the one it played on. */
+    fun armsX2CardNeedsSetup(player: app.foldcade.plugins.armsx2.ArmsX2Player, game: Game, uri: String): Boolean = try {
+        val folder = player.saveDeclarations(game).firstOrNull()?.locationUri
+        folder != null && player.gameSaveState(folderAccess(player, folder, allowWrite = false), gameFile(uri)) is
+            app.foldcade.api.plugin.SaveSyncState.NeedsSetup
+    } catch (cancelled: CancellationException) { throw cancelled
+    } catch (_: Exception) { false }
+
     fun romDisplayName(uri: String): String? = docs.displayName(uri)
 
     fun namedGameFile(uri: String): GameFileReader? {

@@ -43,6 +43,12 @@ internal object Ps2Card {
             "Set Type to Folder, tap Create, then tap Slot 1 on the new card. " +
             "Saves on your old card stay there and don’t sync."
 
+    /** [SETUP_STEPS] for a file card picked in one game's own menu. */
+    const val GAME_SETUP_STEPS =
+        "Slot 1 for this game needs a folder card to sync. In ARMSX2, open this game’s menu › Memory Cards and tap ＋. " +
+            "Set Type to Folder, tap Create, then tap Slot 1 on the new card. " +
+            "Saves on your old card stay there and don’t sync."
+
     fun find(slot: String, game: GameFileReader, folder: SaveFolderAccess, forLaunch: Boolean): SaveFolderSearch? {
         if (slot != SLOT) return null
         val serial = ps2Serial(game) ?: return null
@@ -71,7 +77,11 @@ internal object Ps2Card {
     /** For Settings when [serial] is null, and for one game's disc otherwise. */
     fun state(folder: SaveFolderAccess, serial: String? = null): SaveSyncState? = when (val plan = plan(folder, serial)) {
         is Plan.Ready, is Plan.Make, is Plan.Convert -> SaveSyncState.Syncing
-        Plan.NeedsSetup -> SaveSyncState.NeedsSetup(SETUP_STEPS)
+        // A file card picked for this game alone is changed in that game's menu, not in global Slot 1.
+        Plan.NeedsSetup -> SaveSyncState.NeedsSetup(
+            if (serial != null && readPs2CardConfig(folder, serial).cardName != readPs2CardConfig(folder, null).cardName) GAME_SETUP_STEPS
+            else SETUP_STEPS,
+        )
         is Plan.OwnCard -> SaveSyncState.NeedsSetup(ownCardSteps(plan.card))
         Plan.Unavailable -> null
     }
@@ -96,17 +106,17 @@ internal object Ps2Card {
      */
     private fun plan(folder: SaveFolderAccess, serial: String?): Plan {
         val config = readPs2CardConfig(folder, serial)
-        val name = config.cardName ?: return Plan.Unavailable
         val directory = config.directory ?: return Plan.Unavailable
+        // ARMSX2's hidden per-game switch replaces only the default card, with one named after the serial.
+        if (serial != null && config.defaultCard) {
+            folder.list(directory)?.firstOrNull { it.name.equals("$serial.ps2", ignoreCase = true) }?.let { return Plan.OwnCard(it.name) }
+        }
+        val name = config.cardName ?: return Plan.Unavailable
         val parent = listOf(directory, name).filter(String::isNotEmpty).joinToString("/")
         val listed = folder.list(directory)
         if (listed == null) {
             // Only assume a missing path when its nearest readable ancestor shows it absent.
             return if (missingDirectory(folder, directory)) Plan.Make(parent) else Plan.Unavailable
-        }
-        // ARMSX2's hidden per-game switch replaces only the default card, with one named after the serial.
-        if (serial != null && name.equals(DEFAULT_FILE, ignoreCase = true)) {
-            listed.firstOrNull { it.name.equals("$serial.ps2", ignoreCase = true) }?.let { return Plan.OwnCard(it.name) }
         }
         val card = listed.firstOrNull { it.name == name } ?: return Plan.Make(parent)
         val children = if (card.isFolder) folder.list(parent) else null

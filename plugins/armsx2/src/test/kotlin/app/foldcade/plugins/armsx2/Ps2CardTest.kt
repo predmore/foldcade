@@ -212,6 +212,28 @@ class Ps2CardTest {
     }
 
     @Test
+    fun aDisabledDefaultSlotStillMeansTheSerialCard() {
+        val folder = Mem()
+        folder.file(Ps2Card.INI, "[MemoryCards]\nSlot1_Enable = false\nSlot1_Filename = mcd001.ps2\n".toByteArray())
+        folder.file("memcards/SLUS-21065.ps2", ByteArray(16))
+        assertEquals(SaveSyncState.NeedsSetup(Ps2Card.ownCardSteps("SLUS-21065.ps2")), Ps2Card.state(folder, "SLUS-21065"))
+        assertNull(Ps2Card.state(folder))
+    }
+
+    @Test
+    fun aFileCardPickedForOneGameIsFixedInThatGamesMenu() {
+        val folder = Mem()
+        folder.file(Ps2Card.SETTINGS, mirror("", """"SLUS-21065":{"memoryCardSlot1Filename":"Own.ps2"}"""))
+        folder.file("memcards/Own.ps2", ByteArray(16))
+        folder.file("memcards/Shared.ps2", ByteArray(16))
+        assertEquals(SaveSyncState.NeedsSetup(Ps2Card.GAME_SETUP_STEPS), Ps2Card.state(folder, "SLUS-21065"))
+        val global = Mem()
+        global.file(Ps2Card.SETTINGS, mirror(""""memoryCardSlot1Filename":"Shared.ps2""""))
+        global.file("memcards/Shared.ps2", ByteArray(16))
+        assertEquals(SaveSyncState.NeedsSetup(Ps2Card.SETUP_STEPS), Ps2Card.state(global, "SLUS-21065"))
+    }
+
+    @Test
     fun aCardPickedForTheGameIsUsedEvenBesideItsSerialCard() {
         val folder = Mem()
         folder.file(Ps2Card.SETTINGS, mirror("", """"SLUS-21065":{"memoryCardSlot1Filename":"Own.ps2"}"""))

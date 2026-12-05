@@ -13,6 +13,8 @@ class ArmsX2CardConfig internal constructor(
     val outsideDirectoryId: String?,
     val cardName: String?,
     val signals: List<LiveSignal>,
+    /** Slot 1 names `mcd001.ps2`, on or off. ARMSX2's hidden per-game switch replaces only that card, and turns the slot on. */
+    internal val defaultCard: Boolean = false,
 )
 
 internal fun readPs2CardConfig(folder: SaveFolderAccess, serial: String?): ArmsX2CardConfig {
@@ -34,7 +36,8 @@ internal fun readPs2CardConfig(folder: SaveFolderAccess, serial: String?): ArmsX
         if (ini != null) add(LiveSignal(Ps2Card.INI, directory.outsideDocumentId, folder.modifiedAtMillis(Ps2Card.INI), SignalStrength.Supports))
         if (mirroredSlot != null) add(LiveSignal(Ps2Card.SETTINGS, null, folder.modifiedAtMillis(Ps2Card.SETTINGS), SignalStrength.Supports))
     }
-    return ArmsX2CardConfig(ini != null && directory.valid, relative, directory.outsideDocumentId, cardName, signals)
+    val defaultCard = slot?.filename?.trim()?.equals(Ps2Card.DEFAULT_FILE, ignoreCase = true) == true
+    return ArmsX2CardConfig(ini != null && directory.valid, relative, directory.outsideDocumentId, cardName, signals, defaultCard)
 }
 
 internal data class CardDirectory(val relative: String?, val outsideDocumentId: String? = null, val valid: Boolean = true)
