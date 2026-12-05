@@ -104,7 +104,13 @@ RomM sync uses slot 1 with a folder memory card inside the chosen data folder. B
 2. Set **Type** to **Folder**, tap **Create**, then assign **Slot 1** to the new card.
 3. If your old save still lives on the old card, you can put it in **Slot 2**. If the game can read slot 2, load your old save there and save to slot 1.
 
-Some games in the `.chd` format can play with saves kept on the Thor. If you use ARMSX2’s separate-card-per-game option, Foldcade can still say **Save folder not checked yet**.
+Some games in the `.chd` format can play with saves kept on the Thor.
+
+#### A card for one game
+
+To give one game its own card, open that game’s menu in ARMSX2 and choose **Memory Cards**. Tap **+**, set **Type** to **Folder**, tap **Create**, then tap **Slot 1** on the new card. Foldcade syncs that game’s saves from the new card.
+
+ARMSX2 before version 2.6 had a **Per-Game Memory Cards** switch. Newer versions no longer show it but still follow it, so it can stay on without you seeing it. When it is on, a game boots with a card named after its game ID, such as `SLUS-21065.ps2`, instead of the Slot 1 card. If Foldcade finds a card like that, it can’t tell which card the game uses. The game shows **Saves not syncing** with these steps. Saves on the old game ID card stay there and don’t sync.
 
 ### aPS3e: PlayStation 3
 

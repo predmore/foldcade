@@ -323,6 +323,9 @@ internal class PlayerSaves(
                 if (config.directory == null) return app.foldcade.language.SpotFact.Unresolved(app.foldcade.language.SpotIssue.Unreadable,
                     if (config.nativeReadable) app.foldcade.language.SaveProtectionCopy.armsX2CardOutside
                     else app.foldcade.language.SaveProtectionCopy.armsX2ConfigUnavailableDetail)
+                val card = player.gameSaveState(folderAccess(player, folder, allowWrite = false), gameFile(uri))
+                if (card is app.foldcade.api.plugin.SaveSyncState.NeedsSetup)
+                    return app.foldcade.language.SpotFact.Unresolved(app.foldcade.language.SpotIssue.CardNotFolder, card.steps)
             }
             val extension = name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
             if (player is DolphinPlayer && extension !in setOf("iso", "gcm")) return app.foldcade.language.SpotFact.Unresolved(app.foldcade.language.SpotIssue.UnsupportedImage,

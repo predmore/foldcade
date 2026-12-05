@@ -1087,7 +1087,7 @@ These are drafted, not sent; the user approves before anything goes out.
 2. **melonDS Android:** a `save_uri` launch extra resolved through `SramProvider`, plus a provider query for the effective save directory and `use_rom_dir`.
 3. **EX framework (Rakashazi):** one bridge for all five apps: the effective save dir, batteries and clock paths, launch mode, and a session extra for save URI plus no-state boot. Snes9x EX+ would use the author's official build, since the bridge goes upstream.
 4. **Eden:** a provider query for the effective SaveDir, current profile and layout.
-5. **ARMSX2:** a provider query for `currentInitDataRoot()` and the effective slot 1 path at boot, including the serial-named card selected by the private [`memcard.perGame` preference](https://github.com/ARMSX2/ARMSX2/blob/25e7084fdefcf1e9069481a583c38c103b03e8f1/platforms/android/app/src/main/java/com/armsx2/runtime/MainActivityRuntime.kt#L934-L950).
+5. **ARMSX2:** a provider query for `currentInitDataRoot()` and the effective slot 1 path at boot, including the serial-named card selected by the private [`memcard.perGame` preference](https://github.com/ARMSX2/ARMSX2/blob/25e7084fdefcf1e9069481a583c38c103b03e8f1/platforms/android/app/src/main/java/com/armsx2/runtime/MainActivityRuntime.kt#L934-L950). ARMSX2 2.6 and later have no setting for that preference, but still read it. Until a query exists, a `<serial>.ps2` card beside a default `mcd001.ps2` Slot 1 makes that game's card unresolved (`Ps2Card.OwnCard`). A card picked in the game's own menu is mirrored in `armsx2-settings.json` and wins.
 6. **DuckStation:** an *ask*, not a patch, given CC BY-NC-ND. Request an effective-card-path query.
 
 ---

@@ -196,6 +196,31 @@ class Ps2CardTest {
     }
 
     @Test
+    fun aCardNamedForTheGameBesideTheDefaultMeansARMSX2MayUseIt() {
+        val folder = Mem()
+        folder.dir("memcards/mcd001.ps2")
+        folder.file("memcards/mcd001.ps2/_pcsx2_superblock", Ps2Superblock.formatted8Mb())
+        folder.file("memcards/slus-21065.ps2", ByteArray(16))
+        folder.writes = 0
+        // Neither card is placed into or converted. The game may read either one.
+        assertNull(Ps2Card.find(Ps2Card.SLOT, game, folder, forLaunch = true))
+        assertEquals(0, folder.writes)
+        assertEquals(SaveSyncState.NeedsSetup(Ps2Card.ownCardSteps("slus-21065.ps2")), Ps2Card.state(folder, "SLUS-21065"))
+        // Settings has no game, and another game's card is not this one's.
+        assertEquals(SaveSyncState.Syncing, Ps2Card.state(folder))
+        assertEquals(SaveSyncState.Syncing, Ps2Card.state(folder, "SLUS-99999"))
+    }
+
+    @Test
+    fun aCardPickedForTheGameIsUsedEvenBesideItsSerialCard() {
+        val folder = Mem()
+        folder.file(Ps2Card.SETTINGS, mirror("", """"SLUS-21065":{"memoryCardSlot1Filename":"Own.ps2"}"""))
+        folder.file("memcards/SLUS-21065.ps2", ByteArray(16))
+        assertEquals(SaveFolderSearch("memcards/Own.ps2", "SLUS-21065"), Ps2Card.find(Ps2Card.SLOT, game, folder, forLaunch = true))
+        assertEquals(SaveSyncState.Syncing, Ps2Card.state(folder, "SLUS-21065"))
+    }
+
+    @Test
     fun theMirrorNamesTheCardForThisGame() {
         val folder = Mem()
         folder.file(
