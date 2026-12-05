@@ -287,14 +287,21 @@ class StorageLookTest {
         assertEquals(StorageMessageKind.Failed, storageMessageKind(StorageCopy.failed(1, "Fantasy Life is playing")))
         assertEquals(StorageMessageKind.Failed, storageMessageKind(StorageCopy.freed(2_600_000) + " · " + StorageCopy.failed(1, StorageCopy.localRemovalLeftovers)))
         assertEquals(StorageMessageKind.Reason, storageMessageKind("Azahar is still open. Close it, then come back."))
-        assertEquals(StorageMessageKind.Freed, storageMessageKind(StorageCopy.restored("Crash Bandicoot")))
+        assertEquals(StorageMessageKind.Freed, storageMessageKind(StorageCopy.restored("Crash Bandicoot", 2)))
         assertEquals(StorageMessageKind.Failed, storageMessageKind(StorageCopy.restoreFailed("Crash Bandicoot", StorageCopy.nameTaken)))
+    }
+
+    @Test fun aRestoreSaysOnlyWhatItRenamed() {
+        assertEquals("Restored the names of 2 files of Crash Bandicoot", StorageCopy.restored("Crash Bandicoot", 2))
+        assertEquals("Restored the name of 1 file of Crash Bandicoot", StorageCopy.restored("Crash Bandicoot", 1))
+        // An older removal could delete some of a hidden game's files, so nothing promises the game is whole.
+        assertFalse(StorageCopy.hiddenGame.contains("Nothing was deleted"))
     }
 
     @Test fun aFailedRestoreNamesTheGameAndWhyOnItsOwnLine() {
         val note = storageFailureNote(StorageCopy.restoreFailed("Crash Bandicoot", StorageCopy.nameTaken))!!
         assertEquals(StorageFailureNote("Couldn’t restore", "Crash Bandicoot", StorageCopy.nameTaken), note)
-        assertNull(storageFailureNote(StorageCopy.restored("Crash Bandicoot")))
+        assertNull(storageFailureNote(StorageCopy.restored("Crash Bandicoot", 2)))
     }
 
     @Test fun leftoversDeleteOneAtATimeAndAHiddenGameOnlyRestores() {

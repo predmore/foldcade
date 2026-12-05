@@ -158,7 +158,7 @@ fun scanFolderTree(
     val mediaSources = ArrayList<FolderMediaSource>()
     val mediaSystems = LinkedHashMap<Pair<String, String>, FolderMediaSystem>()
     val seen = HashSet<String>()
-    val leftovers = LinkedHashMap<String, LocalRemovalLeftover>()
+    val leftovers = LinkedHashMap<String, Pair<String, LocalRemovalLeftover>>()
     val stack = ArrayDeque<Frame>()
     stack.addLast(Frame(root, folderPlatform = null, folderName = "", droidDeckFolder = false, parent = null, system = null, relativePath = ""))
     var cancelled = false
@@ -201,7 +201,7 @@ fun scanFolderTree(
             val (held, children) = childrenOf(frame.entry).partition { it.displayName.startsWith(LOCAL_REMOVAL_PREFIX) }
             for (file in held) {
                 if (!file.isDirectory() && file.documentUri.isNotBlank()) {
-                    leftovers.putIfAbsent(storageDocumentKey(file.documentUri.trim()), LocalRemovalLeftover(file, frame.entry.displayName))
+                    leftovers.putIfAbsent(storageDocumentKey(file.documentUri.trim()), uri to LocalRemovalLeftover(file, frame.entry.displayName))
                 }
             }
             val listed = ArrayList<ChildRef>(children.size)
@@ -264,7 +264,11 @@ fun scanFolderTree(
         mediaSystems = mediaSystems.values.toList(),
         removalFiles = removal,
         knownFiles = rows.associateWith { sets[it] ?: listOf(it) },
-        removalLeftovers = leftovers.values.toList(),
+        removalLeftovers = leftovers.values.map { (folder, leftover) ->
+            // The folders it sits in, so a removal's done name speaks only for its own folder tree.
+            val chain = generateSequence(folder) { parentOf[it] }.take(MAX_FOLDER_DEPTH).map(::storageDocumentKey).distinct().toList()
+            leftover.copy(folders = chain)
+        },
     )
 }
 
@@ -284,6 +288,8 @@ private class ChildRef(
     val name: String,
     val directory: Boolean,
 )
+
+private const val MAX_FOLDER_DEPTH = 64
 
 private val ES_DE_DATA_FOLDERS = setOf("themes", "custom_systems", "collections", "resources", "scripts", "screensavers", "settings")
 

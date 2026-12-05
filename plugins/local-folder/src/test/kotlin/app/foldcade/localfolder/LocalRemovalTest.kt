@@ -172,7 +172,7 @@ class LocalRemovalTest {
 
     @Test fun leftoversGroupByRemovalAndOneDoneNameCommitsTheGroup() {
         val second = UUID.fromString("7c9e6679-7425-40de-944b-e07fc1f90ae7")
-        fun hidden(name: String) = LocalRemovalLeftover(file(name), "psx")
+        fun hidden(name: String) = LocalRemovalLeftover(file(name), "psx", listOf(system.documentUri, root.documentUri))
         val groups = localRemovalGroups(listOf(
             hidden(localRemovalHoldingName(OPERATION, "Game (Disc 1).cue")),
             hidden(localRemovalDoneName(OPERATION, "Game.m3u")),
@@ -185,6 +185,39 @@ class LocalRemovalTest {
         assertEquals("Game", groups.getValue(OPERATION.toString()).title)
         assertFalse(groups.getValue(second.toString()).committed)
         assertEquals("Other", groups.getValue(second.toString()).title)
+    }
+
+    @Test fun aDoneNameCoversOnlyItsOwnFolderTree() = runBlocking {
+        val discs = FolderEntry("content://roms/psx/discs", "discs", DOCUMENT_DIRECTORY_MIME)
+        val backup = FolderEntry("content://roms/backup", "backup", DOCUMENT_DIRECTORY_MIME)
+        fun at(folder: FolderEntry, name: String) = FolderEntry("${folder.documentUri}/$name", name, "application/octet-stream")
+        val marker = at(system, localRemovalDoneName(OPERATION, "Game.m3u"))
+        val nested = at(discs, localRemovalHoldingName(OPERATION, "Game (Disc 2).chd"))
+        val copied = at(backup, localRemovalHoldingName(OPERATION, "Game (Disc 1).chd"))
+        val scan = scanFolderTree(root) { folder ->
+            when (folder) {
+                root -> listOf(system, backup)
+                system -> listOf(marker, discs)
+                discs -> listOf(nested)
+                backup -> listOf(copied)
+                else -> emptyList()
+            }
+        }
+        assertEquals(listOf(discs.documentUri, system.documentUri, root.documentUri),
+            scan.removalLeftovers.single { it.entry == nested }.folders)
+        val groups = localRemovalGroups(scan.removalLeftovers)
+        // The marker covers a disc in its own subfolder; the same removal's file copied elsewhere only gets its name back.
+        assertEquals(setOf(marker, nested), groups.single { it.committed }.files.map { it.first.entry }.toSet())
+        assertEquals(listOf(copied), groups.single { !it.committed }.files.map { it.first.entry })
+    }
+
+    @Test fun namesTooLongToMarkAreRefusedBeforeAnythingMoves() {
+        val longest = "a".repeat(255 - localRemovalDoneName(OPERATION, "").length - 4) + ".bin"
+        assertTrue(localRemovalNamesFit(longest))
+        assertFalse(localRemovalNamesFit("a$longest"))
+        // The limit is in bytes, as Android's providers count it.
+        assertFalse(localRemovalNamesFit("é".repeat(120) + ".bin"))
+        assertTrue(localRemovalNamesFit("Final Fantasy VII (USA) (Disc 1).cue"))
     }
 
     @Test fun twoEntryPointsCannotDeleteASharedDisc() = runBlocking {

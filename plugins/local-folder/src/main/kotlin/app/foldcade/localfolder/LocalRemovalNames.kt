@@ -23,6 +23,15 @@ fun localRemovalHoldingName(operation: UUID, name: String): String = "$LOCAL_REM
 
 fun localRemovalDoneName(operation: UUID, name: String): String = "$LOCAL_REMOVAL_PREFIX$DONE$operation-$name"
 
+/**
+ * Whether both of a file's removal names fit the 255-byte limit. Android's providers shorten a longer name
+ * in the middle instead of refusing it, and a shortened done name would no longer be the file it marks.
+ */
+fun localRemovalNamesFit(name: String): Boolean =
+    localRemovalDoneName(UUID(0, 0), name).toByteArray(Charsets.UTF_8).size <= MAX_NAME_BYTES
+
+private const val MAX_NAME_BYTES = 255
+
 /** A holding name read back: its removal, the name it had, and whether the removal had committed. */
 data class LocalRemovalName(val operation: String, val original: String, val committed: Boolean)
 
@@ -37,13 +46,21 @@ fun localRemovalName(displayName: String): LocalRemovalName? {
     return LocalRemovalName(operation.dropLast(1), original, committed)
 }
 
-/** A hidden file the folder scan found, with the name of the folder it is in. */
-data class LocalRemovalLeftover(val entry: FolderEntry, val folderName: String)
+/**
+ * A hidden file the folder scan found, with the name of the folder it is in and that folder's
+ * identity followed by its parents', nearest first.
+ */
+data class LocalRemovalLeftover(val entry: FolderEntry, val folderName: String, val folders: List<String> = emptyList())
 
-/** The hidden files of one removal. */
-data class LocalRemovalGroup(val operation: String, val files: List<Pair<LocalRemovalLeftover, LocalRemovalName>>) {
-    /** Some file still carries the done name, so every file of this removal is safe to delete. */
-    val committed: Boolean get() = files.any { it.second.committed }
+/**
+ * The hidden files of one removal. [committed] files are safe to delete: a done name covers them.
+ * Anything else is a game whose names can only go back.
+ */
+data class LocalRemovalGroup(
+    val operation: String,
+    val files: List<Pair<LocalRemovalLeftover, LocalRemovalName>>,
+    val committed: Boolean,
+) {
 
     /** The game's title, read from its playlist or cue sheet when one is here, as the library would show it. */
     val title: String get() = entry.second.original.let { titleFromFileName(it).trim().ifEmpty { it } }
@@ -56,11 +73,22 @@ data class LocalRemovalGroup(val operation: String, val files: List<Pair<LocalRe
             ?: files.minBy { it.second.original.lowercase(Locale.ROOT) }
 }
 
-/** Hidden files whose names Foldcade gave them, by removal. Other names that share the prefix are left alone. */
+/**
+ * Hidden files whose names Foldcade gave them, by removal. Other names that share the prefix are left alone.
+ * A done name covers only its own folder and the folders below it, where a playlist's or cue sheet's files are,
+ * so a copy of hidden files elsewhere stays a game whose names can only go back.
+ */
 fun localRemovalGroups(leftovers: List<LocalRemovalLeftover>): List<LocalRemovalGroup> =
     leftovers.mapNotNull { leftover -> localRemovalName(leftover.entry.displayName)?.let { leftover to it } }
         .groupBy { it.second.operation }
-        .map { (operation, files) -> LocalRemovalGroup(operation, files) }
+        .flatMap { (operation, files) ->
+            val marked = files.filter { it.second.committed }.mapNotNullTo(HashSet()) { it.first.folders.firstOrNull() }
+            val (covered, rest) = files.partition { (leftover, _) -> leftover.folders.any { it in marked } }
+            listOfNotNull(
+                covered.takeIf { it.isNotEmpty() }?.let { LocalRemovalGroup(operation, it, committed = true) },
+                rest.takeIf { it.isNotEmpty() }?.let { LocalRemovalGroup(operation, it, committed = false) },
+            )
+        }
 
 /** A playlist names the game before its discs' cue sheets do. */
 private val ENTRY_POINTS = listOf("m3u", "cue")

@@ -33,7 +33,9 @@ internal class StorageLeftovers(private val app: FoldcadeApp, private val files:
     private fun leftoversRow(groups: List<List<StorageLeftoverFile>>): StorageTarget? {
         val item = storageLeftoversItem(groups, files::volume) ?: return null
         return StorageTarget(item, remove = {
-            app.withStorageFolders { deleteStorageLeftovers(groups) { files.deleteDocument(it) } }
+            app.withStorageFolders {
+                deleteStorageLeftovers(groups, unchanged = { files.document(it.uri) == it }) { files.deleteDocument(it) }
+            }
         })
     }
 
@@ -75,10 +77,13 @@ private fun volumes(documents: List<StorageDocument>, volume: (String) -> Storag
     documents.groupingBy { volume(it.uri) }.fold(0L) { total, doc -> total + (doc.size ?: 0) }
 
 /**
- * Deletes committed leftovers. Within a removal, the file with the done name goes last, and only once
- * everything else of that removal is gone: while anything is left, it is what makes the rest safe to delete.
+ * Deletes committed leftovers. A removal's files go only while its done-named file is still there as measured,
+ * which the player may have renamed back since. That file goes last, and only once everything else of that
+ * removal is gone: while anything is left, it is what makes the rest safe to delete.
  */
-internal fun deleteStorageLeftovers(groups: List<List<StorageLeftoverFile>>, delete: (StorageDocument) -> Boolean): StorageRemoval {
+internal fun deleteStorageLeftovers(
+    groups: List<List<StorageLeftoverFile>>, unchanged: (StorageDocument) -> Boolean, delete: (StorageDocument) -> Boolean,
+): StorageRemoval {
     var bytes = 0L
     var failed = false
     fun gone(file: StorageLeftoverFile): Boolean {
@@ -88,8 +93,8 @@ internal fun deleteStorageLeftovers(groups: List<List<StorageLeftoverFile>>, del
         return true
     }
     for (group in groups) {
-        if (group.none { it.name.committed }) { failed = true; continue }
         val (markers, rest) = group.partition { it.name.committed }
+        if (markers.none { file -> file.document?.let { storageAttempt { unchanged(it) } } == true }) { failed = true; continue }
         if (rest.count { !gone(it) } > 0) { failed = true; continue }
         if (markers.count { !gone(it) } > 0) failed = true
     }
@@ -97,7 +102,7 @@ internal fun deleteStorageLeftovers(groups: List<List<StorageLeftoverFile>>, del
 }
 
 internal sealed interface StorageRestore {
-    data object Restored : StorageRestore
+    data class Restored(val files: Int) : StorageRestore
     data class Refused(val reason: String) : StorageRestore
 }
 
@@ -108,7 +113,7 @@ internal fun restoreStorageLeftovers(
     val documents = parts.map { (it.document ?: return StorageRestore.Refused(StorageCopy.unknownFiles)) to it.name.original }
     if (documents.any { (document, name) -> storageAttempt { free(document, name) } != true }) return StorageRestore.Refused(StorageCopy.nameTaken)
     val failed = documents.count { (document, name) -> storageAttempt { restore(document, name) } != true }
-    return if (failed == 0) StorageRestore.Restored else StorageRestore.Refused(StorageCopy.renameFailed)
+    return if (failed == 0) StorageRestore.Restored(documents.size) else StorageRestore.Refused(StorageCopy.renameFailed)
 }
 
 /** A file call that throws is a call that failed. */

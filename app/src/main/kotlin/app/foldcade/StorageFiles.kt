@@ -13,6 +13,7 @@ import app.foldcade.language.StorageVolume
 import app.foldcade.localfolder.LocalRemovalHold
 import app.foldcade.localfolder.localRemovalDoneName
 import app.foldcade.localfolder.localRemovalHoldingName
+import app.foldcade.localfolder.localRemovalNamesFit
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -123,7 +124,7 @@ internal class StorageFiles(private val app: FoldcadeApp) {
     /** Even an unverified rename keeps its new handle so the caller can put it back. */
     fun holdLocalDocument(expected: StorageDocument, operation: UUID): LocalRemovalHold? {
         val original = document(expected.uri) ?: return null
-        if (original != expected || !original.canRename || !original.canDelete || original.name.isBlank()) return null
+        if (original != expected || !storageCanStage(original) || !original.canDelete) return null
         val holdingName = localRemovalHoldingName(operation, original.name)
         val doneName = localRemovalDoneName(operation, original.name)
         original.disk?.let { disk ->
@@ -157,10 +158,15 @@ internal class StorageFiles(private val app: FoldcadeApp) {
     /** Whether nothing beside a hidden file has [name] yet. Unknown counts as taken. */
     fun localNameFree(held: StorageDocument, name: String): Boolean {
         held.disk?.let { disk -> return storageRead { Files.notExists(disk.path.resolveSibling(name), NOFOLLOW_LINKS) } == true }
-        val target = siblingDocument(held.uri, name) ?: return false
-        // DocumentsProvider answers a missing document with no cursor.
+        // A tree grant refuses a query for a child that doesn't exist, so read the folder's names instead.
+        val parsed = Uri.parse(held.uri)
+        if (parsed.authority != SharedPaths.EXTERNAL_STORAGE_AUTHORITY) return false
+        val folder = documentId(parsed)?.let(::storageSafParentId) ?: return false
         return storageRead {
-            resolver.query(Uri.parse(target), arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { !it.moveToFirst() } ?: true
+            resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(parsed, folder), arrayOf(Document.COLUMN_DISPLAY_NAME),
+                null, null, null)?.use { rows ->
+                storageNameFree(generateSequence { if (rows.moveToNext()) rows.getString(0).orEmpty() else null }, name)
+            }
         } == true
     }
 
@@ -179,13 +185,28 @@ internal class StorageFiles(private val app: FoldcadeApp) {
     private fun siblingDocument(uri: String, name: String): String? = storageRead {
         val parsed = Uri.parse(uri)
         if (parsed.authority != SharedPaths.EXTERNAL_STORAGE_AUTHORITY) return@storageRead null
-        val id = DocumentsContract.getDocumentId(parsed)
-        val folder = id.substring(0, maxOf(id.lastIndexOf('/'), id.indexOf(':')) + 1).takeIf { it.isNotEmpty() } ?: return@storageRead null
-        DocumentsContract.buildDocumentUriUsingTree(parsed, folder + name).toString()
+        val folder = storageSafParentId(DocumentsContract.getDocumentId(parsed)) ?: return@storageRead null
+        DocumentsContract.buildDocumentUriUsingTree(parsed, storageSafChildId(folder, name)).toString()
     }
 
     private fun documentId(uri: Uri): String? = storageRead { DocumentsContract.getDocumentId(uri) }
 }
+
+/** A file of a game with several files can be hidden and marked under names Android keeps whole. */
+internal fun storageCanStage(document: StorageDocument): Boolean =
+    document.canRename && document.name.isNotBlank() && localRemovalNamesFit(document.name)
+
+/** ExternalStorageProvider's folder id for a path id: `primary:Roms/psx/x.cue` is in `primary:Roms/psx`, `primary:x.cue` in `primary:`. */
+internal fun storageSafParentId(id: String): String? {
+    val root = id.indexOf(':').takeIf { it > 0 } ?: return null
+    val slash = id.lastIndexOf('/')
+    return if (slash > root) id.substring(0, slash) else id.substring(0, root + 1)
+}
+
+internal fun storageSafChildId(folder: String, name: String): String = if (folder.endsWith(':')) folder + name else "$folder/$name"
+
+/** Shared storage ignores case, so a name differing only in case is taken too. */
+internal fun storageNameFree(names: Sequence<String>, name: String): Boolean = names.none { it.equals(name, ignoreCase = true) }
 
 /** ExternalStorageProvider uses FileUtils.buildValidFatFilename, including on rollback. */
 internal fun storageSafRenameKeepsCharacters(name: String): Boolean =

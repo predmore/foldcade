@@ -78,7 +78,7 @@ internal suspend fun restoreStorageRow(target: StorageTarget?): StorageRestorati
         StorageRestore.Refused(StorageCopy.renameFailed)
     }
     return when (result) {
-        StorageRestore.Restored -> StorageRestoration(true, StorageCopy.restored(name))
+        is StorageRestore.Restored -> StorageRestoration(true, StorageCopy.restored(name, result.files))
         is StorageRestore.Refused -> StorageRestoration(false, StorageCopy.restoreFailed(name, result.reason))
     }
 }

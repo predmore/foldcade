@@ -811,7 +811,7 @@ class FoldcadeApp : Application() {
             val operation = java.util.UUID.randomUUID()
             val result = backend.removeFiles(game, keys,
                 canDelete = { key -> files.document(key)?.takeIf {
-                    it.canDelete && (keys.size == 1 || it.canRename)
+                    it.canDelete && (keys.size == 1 || storageCanStage(it))
                 }?.let { it == documents[key] } == true },
                 hold = { key -> files.holdLocalDocument(documents.getValue(key), operation) },
                 delete = { key -> files.deleteDocument(documents.getValue(key)) })

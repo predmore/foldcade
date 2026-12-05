@@ -110,7 +110,7 @@ val StorageStrip.nearlyEmpty: Boolean get() = usedBytes * 200 < capacity.totalBy
 enum class StorageMessageKind { Freed, Failed, Reason }
 
 private val FAILED_MARKERS = listOf(StorageCopy.failed(1, "").substringBefore(" 1"), StorageCopy.restoreFailed("", "").substringBefore(':'))
-private val DONE_MARKERS = listOf(StorageCopy.freed(0).substringBefore(' '), StorageCopy.restored("").trimEnd())
+private val DONE_MARKERS = listOf(StorageCopy.freed(0).substringBefore(' '), StorageCopy.restored("", 2).substringBefore(' '))
 
 fun storageMessageKind(message: String): StorageMessageKind = when {
     // "Freed 2.6 MB · Couldn't delete 1: …" is still a failure: what went wrong leads the mark.

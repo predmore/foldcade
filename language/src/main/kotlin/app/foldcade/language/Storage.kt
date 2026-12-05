@@ -388,9 +388,10 @@ object StorageCopy {
     const val localRemovalRollbackFailed = "Nothing was deleted. Restore it from the Foldcade\u00A0tab."
     const val restore = "Restore"
     const val leftovers = "Left from games you removed. No game uses them."
-    const val hiddenGame = "A removal stopped and hid these files. Nothing was deleted. Restore puts their names back."
+    /** An older removal could delete some of a game's files before it stopped, so this promises only the names. */
+    const val hiddenGame = "A removal stopped and hid these files. Restore puts back the names of the files still here."
     const val nameTaken = "Another file already has one of its names."
-    const val renameFailed = "Its files could not be renamed."
+    const val renameFailed = "Not every file could be renamed."
 
     fun saveProblem(health: SaveStatus): StorageLockCopy? = when (health) {
         is SaveStatus.Protected, is SaveStatus.Waiting -> null
@@ -449,7 +450,9 @@ object StorageCopy {
     fun freed(bytes: Long) = "Freed ${size(bytes)}"
     fun itemFailed(name: String, reason: String) = if (reason == playing) "$name is playing" else "$name · $reason"
     fun failed(count: Int, reason: String) = "Couldn’t delete $count: $reason"
-    fun restored(name: String) = "Restored $name"
+    /** Says what happened, renamed files, since a hidden game may not be whole. */
+    fun restored(name: String, files: Int) =
+        if (files == 1) "Restored the name of 1 file of $name" else "Restored the names of $files files of $name"
     fun restoreFailed(name: String, reason: String) = "Couldn’t restore: $name · $reason"
 }
 

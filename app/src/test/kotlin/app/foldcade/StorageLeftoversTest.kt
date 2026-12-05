@@ -26,7 +26,7 @@ class StorageLeftoversTest {
         val cue = held("Game (Disc 1).cue", 200)
         val bin = held("Game (Disc 1).bin", 3_000)
         val deleted = mutableListOf<String>()
-        val result = deleteStorageLeftovers(listOf(listOf(marker, cue, bin))) { deleted += it.name; true }
+        val result = deleteStorageLeftovers(listOf(listOf(marker, cue, bin)), { true }) { deleted += it.name; true }
         assertEquals(StorageRemoval.Removed(3_300), result)
         assertEquals(listOf(cue, bin, marker).map { it.document!!.name }, deleted)
     }
@@ -36,7 +36,7 @@ class StorageLeftoversTest {
         val bin = held("Game.bin", 3_000)
         val other = held("Game (Track 2).bin", 500)
         val deleted = mutableListOf<String>()
-        val result = deleteStorageLeftovers(listOf(listOf(marker, bin, other))) { doc ->
+        val result = deleteStorageLeftovers(listOf(listOf(marker, bin, other)), { true }) { doc ->
             (doc.name != bin.document!!.name).also { if (it) deleted += doc.name }
         }
         assertEquals(StorageRemoval.Refused(StorageCopy.deleteFailed, 500), result)
@@ -46,12 +46,39 @@ class StorageLeftoversTest {
         val unread = StorageLeftoverFile(null, checkNotNull(localRemovalName(localRemovalHoldingName(operation, "Gone.bin"))))
         val kept = mutableListOf<String>()
         assertEquals(StorageRemoval.Refused(StorageCopy.deleteFailed, 0),
-            deleteStorageLeftovers(listOf(listOf(marker, unread))) { kept += it.name; true })
+            deleteStorageLeftovers(listOf(listOf(marker, unread)), { true }) { kept += it.name; true })
         assertTrue(kept.isEmpty())
     }
 
+    @Test fun aMarkerRenamedBackSinceItWasMeasuredDeletesNothing() {
+        val marker = done("Game.cue", 100)
+        val other = done("Other.m3u", 5)
+        val result = deleteStorageLeftovers(listOf(listOf(marker, held("Game.bin", 3_000)), listOf(other, held("Other.chd", 50))),
+            unchanged = { it != marker.document }) { true }
+        // Game's tracks stay: its cue may be the player's game again. Other's marker is still there, so Other goes.
+        assertEquals(StorageRemoval.Refused(StorageCopy.deleteFailed, 55), result)
+    }
+
+    @Test fun safFolderIdsAndNamesForARestore() {
+        assertEquals("primary:Roms/psx", storageSafParentId("primary:Roms/psx/.foldcade-remove-x-Game.cue"))
+        assertEquals("primary:", storageSafParentId("primary:Game.cue"))
+        assertNull(storageSafParentId("Game.cue"))
+        assertEquals("primary:Roms/psx/Game.cue", storageSafChildId("primary:Roms/psx", "Game.cue"))
+        assertEquals("primary:Game.cue", storageSafChildId("primary:", "Game.cue"))
+        // Read from the folder's listing, and case doesn't make a name free on shared storage.
+        assertTrue(storageNameFree(sequenceOf("Other.cue", ".foldcade-remove-x-Game.cue"), "Game.cue"))
+        assertFalse(storageNameFree(sequenceOf("game.CUE"), "Game.cue"))
+    }
+
+    @Test fun aGameWhoseNamesWouldBeShortenedIsNeverStaged() {
+        fun doc(name: String, canRename: Boolean = true) = StorageDocument("content://roms/$name", StorageVolume.Internal, 1, 1L, true, name, canRename)
+        assertTrue(storageCanStage(doc("Game (Disc 1).cue")))
+        assertFalse(storageCanStage(doc("Game.cue", canRename = false)))
+        assertFalse(storageCanStage(doc("a".repeat(220) + ".bin")))
+    }
+
     @Test fun aRemovalThatNeverCommittedIsNeverDeleted() {
-        val result = deleteStorageLeftovers(listOf(listOf(held("Game.cue", 10), held("Game.bin", 20)))) {
+        val result = deleteStorageLeftovers(listOf(listOf(held("Game.cue", 10), held("Game.bin", 20))), { true }) {
             throw AssertionError("Deleted a hidden game")
         }
         assertEquals(StorageRemoval.Refused(StorageCopy.deleteFailed, 0), result)
@@ -64,7 +91,7 @@ class StorageLeftoversTest {
         assertEquals(StorageRestore.Refused(StorageCopy.nameTaken), taken)
         assertTrue(renamed.isEmpty())
 
-        assertEquals(StorageRestore.Restored, restoreStorageLeftovers(parts, { _, _ -> true }) { _, name -> renamed += name; true })
+        assertEquals(StorageRestore.Restored(2), restoreStorageLeftovers(parts, { _, _ -> true }) { _, name -> renamed += name; true })
         assertEquals(listOf("Game.cue", "Game.bin"), renamed)
 
         // One that fails doesn't stop the rest from getting their names back.
@@ -107,8 +134,8 @@ class StorageLeftoversTest {
 
     @Test fun aRestoreSaysWhichGameCameBackOrWhyNot() = runBlocking {
         val item = storageHiddenGameItem("o", "Crash Bandicoot", "psx", listOf(held("Crash.cue", 10))) { StorageVolume.Internal }
-        assertEquals(StorageRestoration(true, "Restored Crash Bandicoot"),
-            restoreStorageRow(StorageTarget(item, restore = { StorageRestore.Restored })))
+        assertEquals(StorageRestoration(true, "Restored the name of 1 file of Crash Bandicoot"),
+            restoreStorageRow(StorageTarget(item, restore = { StorageRestore.Restored(1) })))
         assertEquals(StorageRestoration(false, StorageCopy.restoreFailed("Crash Bandicoot", StorageCopy.nameTaken)),
             restoreStorageRow(StorageTarget(item, restore = { StorageRestore.Refused(StorageCopy.nameTaken) })))
         assertEquals(StorageRestoration(false, StorageCopy.restoreFailed("Crash Bandicoot", StorageCopy.renameFailed)),
