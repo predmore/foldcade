@@ -161,6 +161,7 @@ class WebPageActivity : WebPageKeyActivity() {
         val paint = app.paintFor(app.shell.model.themeIndex)
         val theme = paint.theme
         savedInstanceState?.getLongArray(APK_IDS)?.let { pendingApks.addAll(it.toList()) }
+        savedInstanceState?.getStringArrayList(INTENT_FALLBACKS)?.let(intentFallbacks::addAll)
         savedInstanceState?.getBundle(DOWNLOADS)?.let { names ->
             pendingDownloads = names.keySet().associate { it.toLong() to checkNotNull(names.getString(it)) }
         }
@@ -290,9 +291,8 @@ class WebPageActivity : WebPageKeyActivity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url.toString()
                 val link = webLink(url)
-                if (request.isForMainFrame && request.hasGesture()) intentFallbacks.clear()
                 if (link == WebLink.Page) return false
-                if (request.isForMainFrame) followExternalLink(view, url, link)
+                if (request.isForMainFrame) followExternalLink(view, url, link, tapped = request.hasGesture())
                 return true
             }
 
@@ -362,7 +362,7 @@ class WebPageActivity : WebPageKeyActivity() {
         }
     }
 
-    private fun followExternalLink(view: WebView, url: String, link: WebLink) {
+    private fun followExternalLink(view: WebView, url: String, link: WebLink, tapped: Boolean) {
         note = if (link is WebLink.AndroidIntent) {
             val parsed = try {
                 Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
@@ -380,6 +380,9 @@ class WebPageActivity : WebPageKeyActivity() {
             ) return
             // With no app named, the web address itself is the page to show.
             val fallback = link.fallbackUrl ?: data?.toString()?.takeIf { target == WebLink.Page && parsed.`package` == null }
+            // Each fallback loads once, so a page that redirects to its intent again can't hold Back.
+            // Only a tap on that same link tries it again.
+            if (tapped && fallback != null) intentFallbacks.remove(fallback)
             if (fallback != null && fallback != currentUrl && intentFallbacks.add(fallback)) {
                 // Leave the intercepted navigation before starting the fallback.
                 view.post { if (webView === view && !isFinishing) view.loadUrl(fallback) }
@@ -567,6 +570,7 @@ class WebPageActivity : WebPageKeyActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         webView?.let { view -> outState.putBundle(WEB_STATE, Bundle().apply { view.saveState(this) }) }
         outState.putLongArray(APK_IDS, pendingApks.toLongArray())
+        outState.putStringArrayList(INTENT_FALLBACKS, ArrayList(intentFallbacks))
         outState.putBundle(DOWNLOADS, Bundle().apply {
             pendingDownloads.forEach { (id, name) -> putString(id.toString(), name) }
         })
@@ -597,6 +601,7 @@ class WebPageActivity : WebPageKeyActivity() {
         internal const val URL = "webPageUrl"
         private const val WEB_STATE = "webPageState"
         private const val APK_IDS = "webPageApkIds"
+        private const val INTENT_FALLBACKS = "webPageIntentFallbacks"
         private const val DOWNLOADS = "webPageDownloads"
         private const val PERMISSION_APK = "webPagePermissionApk"
         private const val INSTALLER_OPEN = "webPageInstallerOpen"
