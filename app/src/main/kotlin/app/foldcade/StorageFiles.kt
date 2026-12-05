@@ -189,21 +189,41 @@ internal class StorageFiles(private val app: FoldcadeApp) {
         val held = document(expected.uri) ?: return false
         if (held != expected || !held.canRename || name.isBlank()) return false
         held.disk?.let { disk -> return disk.rename(name) != null }
-        if (!storageSafRenameKeepsCharacters(name)) return false
-        val target = siblingDocument(held.uri, name) ?: return false
-        if (!localNameFree(held, name)) return false
-        return storageRead { DocumentsContract.renameDocument(resolver, Uri.parse(held.uri), name) }?.toString() == target
+        if (!storageSafRenameKeepsCharacters(name) || !localNameFree(held, name)) return false
+        return storageRestoreRename(name,
+            rename = { storageRead { DocumentsContract.renameDocument(resolver, Uri.parse(held.uri), it) }?.toString() },
+            currentName = { renamed -> currentName(renamed, held, name) },
+            rehide = { renamed -> storageRead { DocumentsContract.renameDocument(resolver, Uri.parse(renamed), held.name) } })
     }
 
-    /** ExternalStorageProvider's ids are paths, so a sibling's id is its folder's plus its name. */
-    private fun siblingDocument(uri: String, name: String): String? = storageRead {
-        val parsed = Uri.parse(uri)
-        if (parsed.authority != SharedPaths.EXTERNAL_STORAGE_AUTHORITY) return@storageRead null
-        val folder = storageSafParentId(DocumentsContract.getDocumentId(parsed)) ?: return@storageRead null
-        DocumentsContract.buildDocumentUriUsingTree(parsed, storageSafChildId(folder, name)).toString()
+    /**
+     * The name a renamed file has now, read through the uri the provider returned, which need not be a tree uri,
+     * or else from its folder's listing: [wanted] there, with the holding name gone.
+     */
+    private fun currentName(renamed: String, held: StorageDocument, wanted: String): String? {
+        document(renamed)?.let { return it.name }
+        storageRead {
+            resolver.query(Uri.parse(renamed), arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }?.let { return it }
+        val names = siblingNames(held)?.toList() ?: return null
+        return wanted.takeIf { it in names && held.name !in names }
     }
 
     private fun documentId(uri: Uri): String? = storageRead { DocumentsContract.getDocumentId(uri) }
+}
+
+/**
+ * A restore's rename counts only when the file now has exactly [name]. A provider may return any uri for it, or
+ * pick another name when one is taken; a file under any other name, or one that can't be read, gets its holding
+ * name back, so it is never left in between, visible but not restored.
+ */
+internal fun storageRestoreRename(
+    name: String, rename: (String) -> String?, currentName: (String) -> String?, rehide: (String) -> Unit,
+): Boolean {
+    val renamed = rename(name) ?: return false
+    if (currentName(renamed) == name) return true
+    rehide(renamed)
+    return false
 }
 
 /**
@@ -239,8 +259,6 @@ internal fun storageSafParentId(id: String): String? {
     val slash = id.lastIndexOf('/')
     return if (slash > root) id.substring(0, slash) else id.substring(0, root + 1)
 }
-
-internal fun storageSafChildId(folder: String, name: String): String = if (folder.endsWith(':')) folder + name else "$folder/$name"
 
 /** Shared storage ignores case, so a name differing only in case is taken too. */
 internal fun storageNameFree(names: Sequence<String>, name: String): Boolean = names.none { it.equals(name, ignoreCase = true) }

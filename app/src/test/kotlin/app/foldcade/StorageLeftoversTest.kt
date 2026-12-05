@@ -149,6 +149,29 @@ class StorageLeftoversTest {
         assertEquals(1, sortStorageLeftovers(listOf(found(psx, "Game.bin")), ::placeOf, records::entries).first.size)
     }
 
+    @Test fun aRestoreCountsOnlyWhenTheFileHasExactlyItsName() {
+        // The provider returns a plain document uri, not a tree uri: what counts is the name the file has now.
+        val plain = "content://com.android.externalstorage.documents/document/primary%3AROMs%2Fpsx%2FGame.bin"
+        assertTrue(storageRestoreRename("Game.bin", rename = { plain }, currentName = { if (it == plain) "Game.bin" else null }) {
+            throw AssertionError("Hid a restored file")
+        })
+
+        // It picked another name because one was taken: the file gets its holding name back, and isn't restored.
+        val other = "content://com.android.externalstorage.documents/document/primary%3AROMs%2Fpsx%2FGame%20(1).bin"
+        val hiddenAgain = mutableListOf<String>()
+        assertFalse(storageRestoreRename("Game.bin", rename = { other }, currentName = { "Game (1).bin" }) { hiddenAgain += it })
+        assertEquals(listOf(other), hiddenAgain)
+
+        // A name that can't be read back isn't shown to be restored either.
+        hiddenAgain.clear()
+        assertFalse(storageRestoreRename("Game.bin", rename = { plain }, currentName = { null }) { hiddenAgain += it })
+        assertEquals(listOf(plain), hiddenAgain)
+        // A refused rename changes nothing.
+        assertFalse(storageRestoreRename("Game.bin", rename = { null }, currentName = { error("Read after a refused rename") }) {
+            throw AssertionError("Hid after a refused rename")
+        })
+    }
+
     @Test fun aDeleteCountsOnlyOnceTheFileIsShownGone() {
         assertTrue(storageConfirmedDelete({ true }) { false })
         assertFalse(storageConfirmedDelete({ true }) { true })
@@ -206,8 +229,6 @@ class StorageLeftoversTest {
         assertEquals("primary:Roms/psx", storageSafParentId("primary:Roms/psx/.foldcade-remove-x-Game.cue"))
         assertEquals("primary:", storageSafParentId("primary:Game.cue"))
         assertNull(storageSafParentId("Game.cue"))
-        assertEquals("primary:Roms/psx/Game.cue", storageSafChildId("primary:Roms/psx", "Game.cue"))
-        assertEquals("primary:Game.cue", storageSafChildId("primary:", "Game.cue"))
         // Read from the folder's listing, and case doesn't make a name free on shared storage.
         assertTrue(storageNameFree(sequenceOf("Other.cue", ".foldcade-remove-x-Game.cue"), "Game.cue"))
         assertFalse(storageNameFree(sequenceOf("game.CUE"), "Game.cue"))
