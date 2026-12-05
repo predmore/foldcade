@@ -113,7 +113,7 @@ class UpdatesTest {
         assertFalse(foldcade.contains("versionCode:"))
         assertFalse(foldcade.contains("commit:"))
         assertFalse(foldcade.contains("The release asset is"))
-        assertFalse(foldcade.contains("hardware checklist"))
+        assertFalse(cleanReleaseNotes(fixture("foldcade"), includeKnownIssues = false).contains("hardware checklist"))
         assertTrue(noticeBlocks(foldcade).any { it.heading && it.text == "Thor" })
         assertFalse(foldcade.contains("(#416)"))
         assertFalse(foldcade.contains("The major version stays 0."))
@@ -187,8 +187,16 @@ class UpdatesTest {
         """.trimIndent()
         assertEquals(expected, cleanReleaseNotes("### What changed\n\n$text"))
         assertEquals(
-            "### Library\n\n• Use GOG and Steam shortcut files. The major version stays 2.",
+            "### Library\n\n• The device hardware checklist is open. See the QA pass.\n• Use .gog and .steam files. The major version stays 2.",
             cleanReleaseNotes("Since 2.0.1. The major version stays 2.\n\n### Library\n\n$text"),
+        )
+    }
+
+    @Test fun anyHeadingWithNothingUnderItIsLeftOut() {
+        assertEquals("### Known issues\n• X", cleanReleaseNotes("### What changed\n\n### Fixes\n\n### Known issues\n- X"))
+        assertEquals(
+            listOf("What changed", "Fixes", "• Y"),
+            noticeBlocks(cleanReleaseNotes("### What changed\n\n#### Library\n\n#### Fixes\n- Y\n\n### Known issues")).map { it.text },
         )
     }
 
@@ -202,7 +210,6 @@ class UpdatesTest {
             val text = blocks.joinToString("\n") { it.text }
             assertTrue(file.name, blocks.any { !it.heading && it.text.isNotBlank() })
             assertFalse(file.name, markers.containsMatchIn(text))
-            assertFalse(file.name, text.contains("The Thor hardware checklist is open."))
             assertFalse(file.name, blocks.any { it.heading && it.text.equals("Internal QA", ignoreCase = true) })
             if (body.contains("GameNative's own library is not imported.")) {
                 assertTrue(file.name, blocks.any { it.heading && it.text == "Known issues" })

@@ -102,21 +102,6 @@ private val GITHUB_URL = Regex("""[ 	]*<?https?://github\.com/[^\s<>`)]*[^\s<>`)
 
 private val LEGACY_MAJOR_VERSION = Regex("""(?:^| )The major version stays \d+\.$""")
 private val LEGACY_SINCE_VERSION = Regex("""Since \d+\.\d+\.\d+\.""")
-private val LEGACY_CHECKLIST = Regex("""^The .+ hardware checklist is (?:open|closed)\.""", RegexOption.IGNORE_CASE)
-private val SHORTCUT_EXTENSION = Regex("""`\.([a-z]+)`""")
-private val LEGACY_SHORTCUT_LIST = Regex("""`\.[a-z]+`(?:, `\.[a-z]+`)*,? and `\.[a-z]+` files\b""")
-private val SHORTCUT_NAMES = mapOf("steam" to "Steam", "epic" to "Epic", "gog" to "GOG", "amazon" to "Amazon", "pcgame" to "PC game")
-
-private fun legacyShortcutNames(line: String): String = LEGACY_SHORTCUT_LIST.replace(line) { list ->
-    val extensions = SHORTCUT_EXTENSION.findAll(list.value)
-    if (extensions.all { it.groupValues[1] in SHORTCUT_NAMES }) {
-        SHORTCUT_EXTENSION.replace(list.value.removeSuffix("files")) { SHORTCUT_NAMES.getValue(it.groupValues[1]) } + "shortcut files"
-    } else {
-        list.value
-    }
-}
-
-private fun String.isKnownIssuesHeading() = equals("Known issues", ignoreCase = true)
 
 /** Omit whole private or superseded sections, including their subheadings. */
 private fun playerNoteLines(body: String, includeKnownIssues: Boolean): Sequence<String> = sequence {
@@ -133,7 +118,7 @@ private fun playerNoteLines(body: String, includeKnownIssues: Boolean): Sequence
             val level = marks.length
             if (level <= omittedLevel) {
                 val omit = title.equals("Internal QA", ignoreCase = true) ||
-                    (!includeKnownIssues && title.isKnownIssuesHeading())
+                    (!includeKnownIssues && title.equals("Known issues", ignoreCase = true))
                 omittedLevel = if (omit) level else Int.MAX_VALUE
             }
         }
@@ -146,12 +131,8 @@ private fun playerNoteLines(body: String, includeKnownIssues: Boolean): Sequence
             if (intro.isNotBlank() && !LEGACY_SINCE_VERSION.matches(intro)) yield(intro)
             continue
         }
-        if (legacy) {
-            val bullet = trimmed.trimStart('-', '*', '+', '•').trimStart()
-            if (LEGACY_CHECKLIST.containsMatchIn(bullet)) continue
-            if (trimmed.startsWith("The release asset is ")) continue
-        }
-        yield(if (legacy) legacyShortcutNames(line) else line)
+        if (legacy && trimmed.startsWith("The release asset is ")) continue
+        yield(line)
     }
 }
 
@@ -171,12 +152,10 @@ fun cleanReleaseNotes(body: String, includeKnownIssues: Boolean = true): String 
     return lines.mapIndexedNotNull { index, line ->
         val heading = NOTE_HEADING.matchEntire(line.trimStart()) ?: return@mapIndexedNotNull line
         val (marks, title) = heading.destructured
-        if (title.equals("What changed", ignoreCase = true) || title.isKnownIssuesHeading()) {
-            val next = lines.subList(index + 1, lines.size).firstOrNull { it.isNotBlank() }
-                ?: return@mapIndexedNotNull null
-            val nextHeading = NOTE_HEADING.matchEntire(next.trimStart())
-            if (nextHeading != null && nextHeading.groupValues[1].length <= marks.length) return@mapIndexedNotNull null
-        }
+        // A heading with nothing under it, as an unused template section, is left out.
+        val next = lines.subList(index + 1, lines.size).firstOrNull { it.isNotBlank() } ?: return@mapIndexedNotNull null
+        val nextHeading = NOTE_HEADING.matchEntire(next.trimStart())
+        if (nextHeading != null && nextHeading.groupValues[1].length <= marks.length) return@mapIndexedNotNull null
         // A release's own sections sit under the page's version headings, whatever depth its author used.
         "### $title"
     }.joinToString("\n").trim()
