@@ -262,6 +262,26 @@ class LibraryReturnTest {
         assertTrue(store.pendingSaveReturns().isEmpty())
     }
 
+    @Test fun aReadBackKeepsTheRecordOfALaunchThatStartedMeanwhile() = runBlocking {
+        val store = SessionStore(MemoryPrefs())
+        val returning = BatteryReturn("game.sav")
+        val old = decodeLibraryReturn(returning.encoded, returning::playerById)!!.copy(sessionStartedAtMillis = 1_000L)
+        store.setPendingSaveReturn("romm\u000038", old.encode())
+        val newer = old.copy(sessionStartedAtMillis = 9_000L, sessionEndedAtMillis = null)
+        assertTrue(reconcilePendingSaveReturn(store, old, unreachable = { error("The game is reachable") }) {
+            // The same game launches again while this return is still being read.
+            store.setPendingSaveReturn("romm\u000038", newer.encode())
+            true
+        })
+        assertEquals(listOf(newer.encode()), store.pendingSaveReturns())
+        // Its own record, rewritten during the read-back (as Eden's backup-only path does), still clears.
+        assertTrue(reconcilePendingSaveReturn(store, newer, unreachable = { error("The game is reachable") }) {
+            store.setPendingSaveReturn("romm\u000038", it.copy(preserveAsBackup = true).encode())
+            true
+        })
+        assertTrue(store.pendingSaveReturns().isEmpty())
+    }
+
     private inner class BatteryReturn(vararg names: String) {
         private val root = "content://shared-saves"
         private val target = LaunchTarget.ContentUri("content://roms/game.gbc")

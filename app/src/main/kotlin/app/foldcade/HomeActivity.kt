@@ -5768,7 +5768,10 @@ internal suspend fun reconcilePendingSaveReturn(
     // Keep upload, lock and retry time out of the launch's minimum session duration.
     val returned = pending.copy(sessionEndedAtMillis = pending.sessionEndedAtMillis ?: System.currentTimeMillis())
     store.setPendingSaveReturn(pending.storeKey, returned.encode())
-    reconcile(returned).also { done -> if (done) store.setPendingSaveReturn(pending.storeKey, null) }
+    // A launch of the same game can write its own record while this read-back runs. Keep that one.
+    reconcile(returned).also { done ->
+        if (done) store.clearPendingSaveReturn(pending.storeKey) { storedSessionStart(it) == returned.sessionStartedAtMillis }
+    }
 } catch (_: ReturnSpotUnavailable) {
     unreachable(SpotFact.Unresolved(SpotIssue.Unreadable, "Make the original game file available to finish syncing this save."))
     false
@@ -5833,6 +5836,13 @@ private fun storedReturnKey(text: String): String? = try {
     val json = JSONObject(text)
     "${json.getString("library")}\u0000${json.getString("key")}"
 } catch (_: Exception) {
+    null
+}
+
+/** The session start a stored return records, or null when it has none or cannot be read. */
+internal fun storedSessionStart(stored: String): Long? = try {
+    JSONObject(stored).let { if (it.isNull("sessionStartedAtMillis")) null else it.getLong("sessionStartedAtMillis") }
+} catch (_: org.json.JSONException) {
     null
 }
 
