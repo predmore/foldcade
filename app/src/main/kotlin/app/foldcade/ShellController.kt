@@ -788,9 +788,13 @@ class ShellController(
         refreshSavePickerHealth()
     }
 
-    internal fun noteSaveReachable(game: Game, playerId: String, reachable: Boolean, spot: SpotFact.Unresolved? = null) {
+    /** [keepKnownSpot]: a refresh that could not say why keeps the reason a launch or return found. */
+    internal fun noteSaveReachable(game: Game, playerId: String, reachable: Boolean, spot: SpotFact.Unresolved? = null,
+        keepKnownSpot: Boolean = false) {
         val player = plugins.player(playerId) ?: return
-        reachableSaves[homeGameId(game.backendId, game.remoteKey) to playerId] = SaveReachability(player.saveDeclarations(game), reachable, spot)
+        val key = homeGameId(game.backendId, game.remoteKey) to playerId
+        val known = reachableSaves[key]?.takeIf { keepKnownSpot && !reachable && spot == null && !it.reachable }?.spot
+        reachableSaves[key] = SaveReachability(player.saveDeclarations(game), reachable, spot ?: known)
         saveSupport.remove(playerId to game)
         saveHealthEpoch += 1
         refreshSavePickerHealth()

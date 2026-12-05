@@ -231,3 +231,10 @@ private class JsonParser(private val text: String) {
 private fun fail(): Nothing = throw ParseFail()
 
 private const val DEPTH = 64
+
+/** Whether [serial]'s own settings in the mirror name a slot 1 card. ARMSX2 then keeps it even if global changes. */
+internal fun mirrorPinsCard(text: String, serial: String): Boolean {
+    val root = parseJson(text) as? Json.Obj ?: return false
+    val game = (root.fields["games"] as? Json.Obj)?.fields?.get(serial) as? Json.Obj ?: return false
+    return (game.fields["memoryCardSlot1Filename"] as? Json.Str)?.value?.isNotEmpty() == true
+}

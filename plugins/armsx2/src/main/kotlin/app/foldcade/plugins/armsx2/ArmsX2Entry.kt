@@ -95,6 +95,13 @@ class ArmsX2Player : Player, SaveFolderHolder, SaveLocationProbe {
 
     fun saveSerial(game: GameFileReader): String? = ps2Serial(game)
 
+    /** Like [saveSyncState], for the card [game] boots with. Null when its disc has no serial. */
+    fun gameSaveState(folder: SaveFolderAccess, game: GameFileReader): SaveSyncState? =
+        ps2Serial(game)?.let { Ps2Card.state(folder, it) }
+
+    /** What [gameSaveState] says when [card], named after the game, may be the one it boots with. */
+    fun ownCardSteps(card: String): String = Ps2Card.ownCardSteps(card)
+
     @Volatile
     private var saveFolder: String? = null
 

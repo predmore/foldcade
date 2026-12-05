@@ -129,7 +129,8 @@ private fun SaveRouteFacts.route(): SaveRoute? {
 
 private fun setupStep(status: SaveStatus.NotSyncing, player: String, azahar: Boolean): SaveRouteStep = when {
     // A game file with no save place arrives as NoSlot too, and setup can't fix it: its reason comes first.
-    status.spot != null -> SaveRouteStep(SaveRouteCopy.stepSpot, status.detail ?: SaveProtectionCopy.spot(status.spot, azahar), SaveRouteMark.Now)
+    status.spot != null -> SaveRouteStep(if (status.spot == SpotIssue.CardNotFolder) SaveRouteCopy.stepCard else SaveRouteCopy.stepSpot,
+        status.detail ?: SaveProtectionCopy.spot(status.spot, azahar), SaveRouteMark.Now)
     status.issue != null -> SaveRouteStep(SaveRouteCopy.setUp(player), status.detail, SaveRouteMark.Now, SaveRouteAction.SetUp)
     else -> SaveRouteStep(saveStatusLine(status), null, SaveRouteMark.Now)
 }
@@ -157,6 +158,8 @@ object SaveRouteCopy {
         if (system != null) "Foldcade syncs $player’s saves for $system." else syncs(player)
     fun setUp(player: String) = "Set up $player’s saves"
     const val stepSpot = "Use a game file that syncs"
+    /** The card the game saves to is the thing to change, not its file. */
+    const val stepCard = "Give this game a card that syncs"
     const val stepRomm = "Add this game to RomM"
     const val stepSignInRomm = "Sign in to RomM, then add this game"
     /** The same-name route: RomM must list the same file for the same system (`SameGames.kt`). */

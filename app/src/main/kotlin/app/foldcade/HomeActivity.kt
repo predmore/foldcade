@@ -5565,6 +5565,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     true
                 }
                 else foldcade.saveProbes.preserveArmsX2Return(pending, probeTarget, spots, after) ||
+                    // A fenced return with no card held or found has nothing to stage. The fence stays for the next placement.
+                    pending.player is ArmsX2Player && spots.isEmpty() && pending.spots.isEmpty() &&
+                    (pending.preserveAsBackup || foldcade.saveProtection.pendingBackup(key, pending.game)) ||
                     foldcade.saveIncidentCopies.preserveReturn(pending.game, pending.player, spots, pending.preserveAsBackup || lostProvider, pending.firstLink)
             } catch (cancelled: CancellationException) { throw cancelled
             } catch (_: Exception) {
@@ -5819,6 +5822,9 @@ internal fun returnSpots(saves: PlayerSaves, pending: LibraryReturn): List<SaveS
         if (refreshProvider) throw failure
         return stored
     }
+    // The game may have booted on its own ARMSX2 card. The shared card held at launch would read as this session's.
+    val player = pending.player
+    if (fresh.isEmpty() && player is ArmsX2Player && saves.armsX2CardNeedsSetup(player, pending.game, uri)) return emptyList()
     val safe = fresh.filter { spot -> spot.filter != null || stored.none { it.slot == spot.slot && it.requiresFilter } }
     // An unreadable provider spot follows the usual backup fence before a later placement.
     if (refreshProvider) return safe
