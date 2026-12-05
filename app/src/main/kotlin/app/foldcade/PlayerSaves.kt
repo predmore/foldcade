@@ -515,6 +515,21 @@ internal class PlayerSaves(
         return ObservedSaves(changed)
     }
 
+    /**
+     * What [spots] hold right now, only to tell whether a player is still writing them. Never stages or marks anything.
+     * Null when a spot can't be read: a read that fails proves nothing has settled.
+     */
+    fun settleFingerprint(spots: List<SaveSpot>): String? = buildString {
+        for (spot in spots) {
+            val hash = try {
+                readSpot(spot)?.first?.let(::md5Hex) ?: "-"
+            } catch (_: Exception) {
+                return null
+            }
+            append(hash).append('|')
+        }
+    }
+
     /** True once Foldcade has placed or read [spot] for [game] here, finished or not. */
     fun everHandled(libraryId: String, game: Game, player: Player, spot: SaveSpot): Boolean {
         val key = key(libraryId, game, player, spot)

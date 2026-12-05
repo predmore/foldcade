@@ -279,3 +279,41 @@ internal fun handlesPanelSizeChange(configChanges: Int): Boolean {
     val needed = android.content.pm.ActivityInfo.CONFIG_SCREEN_SIZE or android.content.pm.ActivityInfo.CONFIG_SCREEN_LAYOUT
     return configChanges and needed == needed
 }
+
+/** How often an ordinary return looks at the player's save files again while they may still be written. */
+internal const val RETURN_SETTLE_POLL_MS = 500L
+
+/** A player that keeps writing longer than this is read anyway. A later return or launch hands over the rest. */
+internal const val RETURN_SETTLE_CAP_MS = 8_000L
+
+/**
+ * Waits until a returning player's saves have stopped changing. Some players (EX Plus emulators
+ * such as GBC.emu) flush their battery save from onStop, after Home is already back, so a read
+ * at resume can catch the bytes from before the flush. The wait is at least [CLOSE_SETTLE_MS]
+ * after [endedAtMillis], the same allowance Close gives, and then lasts until two readings of
+ * [fingerprint] taken [RETURN_SETTLE_POLL_MS] apart agree, or [RETURN_SETTLE_CAP_MS] passes. A null reading
+ * (unreadable) never agrees.
+ * Returns true when the saves settled, false when the cap was reached.
+ */
+internal suspend fun awaitReturnSavesSettled(
+    endedAtMillis: Long,
+    fingerprint: () -> String?,
+    now: () -> Long = System::currentTimeMillis,
+    pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+    elapsed: () -> Long = android.os.SystemClock::elapsedRealtime,
+): Boolean {
+    // Only the session's end is wall-clock time. The opening delay is clamped to the Close allowance, so a clock
+    // change can shorten or skip it but never stretch it, and the cap runs on the monotonic clock.
+    val first = (endedAtMillis + CLOSE_SETTLE_MS - now()).coerceIn(0L, CLOSE_SETTLE_MS)
+    val started = elapsed()
+    if (first > 0) pause(first)
+    var last = fingerprint()
+    while (elapsed() - started < RETURN_SETTLE_CAP_MS) {
+        pause(RETURN_SETTLE_POLL_MS)
+        val next = fingerprint()
+        // An unreadable reading (null) never matches, not even another one.
+        if (next != null && next == last) return true
+        last = next
+    }
+    return false
+}

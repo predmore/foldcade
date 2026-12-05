@@ -379,6 +379,15 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
     fun pendingSaveReturns(): List<String> =
         prefs.all.filterKeys { it.startsWith(PENDING_SAVE_RETURN_PREFIX) }.values.filterIsInstance<String>()
 
+    fun pendingSaveReturn(gameKey: String): String? = prefs.getString(PENDING_SAVE_RETURN_PREFIX + gameKey, null)
+
+    /** Clears [gameKey]'s record only while [ours] says it is still the one being read back. A newer launch's record stays. */
+    fun clearPendingSaveReturn(gameKey: String, ours: (String) -> Boolean) {
+        val key = PENDING_SAVE_RETURN_PREFIX + gameKey
+        val stored = prefs.getString(key, null) ?: return
+        if (ours(stored)) prefs.edit().remove(key).commit()
+    }
+
     fun setPendingSaveReturn(gameKey: String, value: String?) {
         val key = PENDING_SAVE_RETURN_PREFIX + gameKey
         prefs.edit().apply { if (value == null) remove(key) else putString(key, value) }.commit()
