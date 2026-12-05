@@ -1223,6 +1223,9 @@ class ShellController(
     }
 
     private fun storageSyncHealth(route: GameRoute, health: SaveStatus): SaveStatus {
+        // The working copy is gone on purpose, so "no RomM copy confirmed" would contradict the restore stop.
+        if (health is SaveStatus.Unconfirmed && health.why == UnconfirmedWhy.RommCopyUnconfirmed && store.storageSaveRestoreDue(route))
+            return SaveStatus.Unconfirmed(UnconfirmedWhy.RestoreDue)
         if (health is SaveStatus.Problem || !store.storageSaveSyncPaused(route)) return health
         val signedOut = store.rommOrigin() == null
         return SaveStatus.NotSyncing(
@@ -1448,7 +1451,7 @@ class ShellController(
         if (swallowsHomeReturnRepeat(repeatCount)) return null
         landHomeReturn()
         if (ignoreReturnRepeats && repeatCount > 0) return null
-        cancelHomeReturnOnInput()
+        noteInput()
         if (!completingDelete && heldActions.swallows(meaning.ordinal, repeatCount, capturing = model.deleteHold?.meaning == meaning)) return null
         if (!completingDelete && model.deleteHold != null) {
             inputKey(meaning, inputWindow, inputKeys[inputWindow])
@@ -1745,7 +1748,7 @@ class ShellController(
             is Effect.ChooseArt -> {
                 if (artPickerAvailable()) {
                     // The picker previews on the game's own tile and hero, so from Find it goes there first.
-                    if (find != null) effect.gameId?.let(::bringForArt)
+                    if (find != null) effect.gameId?.let(::bringTile)
                     val game = actionGame(current, effect.gameId ?: current.tileActions?.game)
                     game?.let(::artQuery)?.let {
                         keptArtTarget = if (current.tileActions?.kept == true) game.id to current.focus else null
@@ -2083,7 +2086,7 @@ class ShellController(
      */
     fun openFind() {
         if (!canOpenFind()) return
-        cancelHomeReturnOnInput()
+        noteInput()
         val tab = if (showingHome() && home.board.allOpen) home.libraryView().tab else null
         find = FindSession(findEntries()) { filters -> if (tab == null) 0 else libraryFindFilter(tab, filters) }
         Log.i("Foldcade", "home-ui find")
@@ -2191,7 +2194,7 @@ class ShellController(
     /** A tap on All games' tab [at]: it opens on its first game, as L2 and R2 do. */
     fun tapLibraryTab(at: Int) {
         if (!libraryBarLive() || !home.chooseLibraryTab(at)) return
-        cancelHomeReturnOnInput()
+        noteInput()
         cue(model.themeIndex, "move")
         showBoard(GridFocus(), keepDialog = true)
     }
@@ -2288,6 +2291,12 @@ class ShellController(
     /** A start that did not go in, or a game that left while the user browsed beside it: nothing to come back to. */
     fun forgetGameLaunch() = cancelHomeReturn()
 
+    /** A key or a touch the player made. A restore after it no longer moves the ring, see [armRestoreReveal]. */
+    private fun noteInput() {
+        restoreReveal = null
+        cancelHomeReturnOnInput()
+    }
+
     private fun cancelHomeReturnOnInput() {
         if (homeReturn?.ready == true) cancelHomeReturn()
     }
@@ -2350,10 +2359,10 @@ class ShellController(
     }
 
     /**
-     * Art chosen from Find's menu: Find closes onto the game's place on Home, as Show on Home
-     * lands there, or onto the game in All when it is nowhere on Home. The picker then opens on it.
+     * Closes Find onto the game's place on Home, as Show on Home lands there, or onto the game in All
+     * when it is nowhere on Home. Art chosen from Find's menu opens its picker there.
      */
-    private fun bringForArt(id: String) {
+    private fun bringTile(id: String) {
         if (showOnHome(id, burst = false)) return
         openHomeAll()
         val at = home.allIndexOf(id).takeIf { it >= 0 } ?: return
@@ -2514,7 +2523,7 @@ class ShellController(
     fun goHome(fromRecall: Boolean = false) {
         // The other Home window can receive the same recall after the game has already landed.
         if (fromRecall && homeLandedAt?.let { nowMillis() - it < HOME_RECALL_ECHO_MS } == true) return
-        cancelHomeReturnOnInput()
+        noteInput()
         artPicker = null
         find = null
         val rootFocus = model.focus.takeIf {
@@ -2931,8 +2940,32 @@ class ShellController(
 
     internal fun noteStorageSaveRestoring(game: Game, restoring: Boolean) {
         val id = homeGameId(game.backendId, game.remoteKey)
-        if (restoring) activity = activity + (id to TileActivity.RestoringSave)
-        else if (activity[id] == TileActivity.RestoringSave) activity = activity - id
+        if (restoring) {
+            activity = activity + (id to TileActivity.RestoringSave)
+            revealRestoring(tileOf(id))
+        } else if (activity[id] == TileActivity.RestoringSave) activity = activity - id
+    }
+
+    /** The tile a launch or Try again just started. Its restore may bring the ring there, until the next key or touch. */
+    private var restoreReveal: String? = null
+
+    /** Called right after a launch or Try again starts for [tileId]. */
+    fun armRestoreReveal(tileId: String) {
+        restoreReveal = tileOf(tileId)
+    }
+
+    /**
+     * The restore's progress is on its game's tile. A launch from Find, or All, can leave Home on another
+     * tile, so the ring goes to that game quietly, as a download from Find does. Nothing moves under an
+     * open menu, page, dialog or save screen, or while Home is being edited.
+     */
+    private fun revealRestoring(tile: String) {
+        if (restoreReveal != tile) return
+        restoreReveal = null
+        if (focusedGame()?.id?.let(::tileOf) == tile) return
+        // The same surfaces that hold back Home's return, save screens and editing included, and Storage.
+        if (!showingHome() || homeReturnBlocked() || model.storage != null) return
+        bringTile(tile)
     }
 
     /** A launch is over, opened or not. Only a finished sync's mark outlives it. */
@@ -3459,7 +3492,7 @@ class ShellController(
 
     fun touchCell(index: Int, screen: HostScreen): Effect? {
         if (!gridTouchable()) return null
-        cancelHomeReturnOnInput()
+        noteInput()
         val current = model.focus
         val already = current.chrome == null && current.cellIndex == index
         if (!already) {
@@ -3484,7 +3517,7 @@ class ShellController(
     /** A finger let the strip go at [first]. It rests there, and the cursor comes onto the screen if it was left behind. */
     fun touchScroll(first: Int) {
         if (!scrollsByTouch()) return
-        cancelHomeReturnOnInput()
+        noteInput()
         val before = model.focus
         val next = scrolledTo(model, first)
         if (next == model) return
@@ -3500,14 +3533,14 @@ class ShellController(
         if (!scrollsByTouch()) return
         val next = draggedTo(model, held)
         if (next == model) return
-        cancelHomeReturnOnInput()
+        noteInput()
         publish(next)
         cue(model.themeIndex, "move")
     }
 
     fun touchChrome(chrome: Chrome, screen: HostScreen) {
         if (find != null || model.dialog != null || model.panel != null || model.connectOpen) return
-        cancelHomeReturnOnInput()
+        noteInput()
         publish(model.copy(focus = model.focus.copy(chrome = chrome)))
         onMeaning(Meaning.Activate, screen)
     }
@@ -3705,7 +3738,7 @@ class ShellController(
     fun touchDialog(index: Int, screen: HostScreen): Effect? {
         val dialog = model.dialog ?: return null
         if (dialog.screen != screen) return null
-        cancelHomeReturnOnInput()
+        noteInput()
         val (next, effect) = focusAndActivateDialog(model, index)
         publish(next)
         if (effect is Effect.SetGamePlayerChoice) {

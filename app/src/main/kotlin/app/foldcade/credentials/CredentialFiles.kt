@@ -260,5 +260,5 @@ internal class SealedCredentialStore(
 
 class AndroidCredentialStore(context: Context) : CredentialStore by SealedCredentialStore(
     blobs = DataStoreBlobs(context.applicationContext.credentialDataStore),
-    box = AndroidKeystoreBox(),
+    box = SteadyBox(AndroidKeystoreBox()),
 )

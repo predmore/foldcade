@@ -585,6 +585,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 launchSubject = foldcade.shell.focusedRunningApp()
                 bloomPress = BloomPress(foldcade.shell.focusedGame()?.id, SystemClock.uptimeMillis())
                 if (foldcade.shell.model.libraryGrid) launchLibraryGame(effect.index) else launchFocused()
+                // Its save restore, if one is due, may bring the ring to the game. A launch from Find read its game first.
+                foldcade.shell.focusedGame()?.id?.let(foldcade.shell::armRestoreReveal)
                 // A launch from Find has read its game; the grid is what to come back to.
                 foldcade.shell.closeFindAfterLaunch()
             }
@@ -3688,6 +3690,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     private fun retryStorageLaunch(pending: PendingBackendLaunch, retryStorageRestore: Boolean = false) {
         launchScreen = pending.screen
+        foldcade.shell.armRestoreReveal(pending.route.tileId)
         launchBackendGame(pending.title, pending.platformId, pending.route, fresh = pending.fresh, retryStorageRestore = retryStorageRestore)
     }
 

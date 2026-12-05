@@ -318,16 +318,23 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         currentStorageSaveRestores().firstOrNull { it.matches(route) }
 
     /** Home reads this for every tile. Decode the settings once, and publish changes after they are saved. */
-    private var pausedStorageSaves by mutableStateOf(readPausedStorageSaves())
+    private var knownStorageRestores by mutableStateOf(readStorageRestores())
 
-    private fun readPausedStorageSaves(): List<StorageRestoreDue> =
-        storageSaveRestores().map { it.second }.filter { it.withoutSync }.toList()
+    private fun readStorageRestores(): List<StorageRestoreDue> = storageSaveRestores().map { it.second }.toList()
 
     internal fun storageSaveSyncPaused(route: GameRoute): Boolean {
-        val paused = pausedStorageSaves
-        if (paused.isEmpty()) return false
+        val known = knownStorageRestores
+        if (known.isEmpty()) return false
         val origin = rommOrigin()
-        return paused.any { (origin == null || it.origin == origin) && it.matches(route) }
+        return known.any { it.withoutSync && (origin == null || it.origin == origin) && it.matches(route) }
+    }
+
+    /** A save Storage removed here is on RomM and comes back on the next launch. Cheap enough for every tile. */
+    internal fun storageSaveRestoreDue(route: GameRoute): Boolean {
+        val known = knownStorageRestores
+        if (known.isEmpty()) return false
+        val origin = rommOrigin() ?: return false
+        return known.any { !it.withoutSync && it.origin == origin && it.matches(route) }
     }
 
     /** With no server, keep fragments fenced. A different server can reuse the same ROM id. */
@@ -349,7 +356,7 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         storageSaveRestores().filter { (_, old) -> old.origin == due.origin && old.ownerId == due.ownerId }
             .forEach { (oldKey, _) -> edit.remove(oldKey) }
         check(edit.putString(key, due.encode()).commit())
-        pausedStorageSaves = readPausedStorageSaves()
+        knownStorageRestores = readStorageRestores()
     }
 
     internal fun clearStorageSaveRestore(due: StorageRestoreDue): Boolean {
@@ -358,7 +365,7 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         val edit = prefs.edit()
         keys.forEach(edit::remove)
         check(edit.commit())
-        if (due.withoutSync) pausedStorageSaves = readPausedStorageSaves()
+        knownStorageRestores = readStorageRestores()
         return true
     }
 
@@ -371,7 +378,7 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         val edit = prefs.edit()
         keys.forEach { edit.putString(it, skipped) }
         check(edit.commit())
-        pausedStorageSaves = readPausedStorageSaves()
+        knownStorageRestores = readStorageRestores()
         return true
     }
 

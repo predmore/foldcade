@@ -319,6 +319,22 @@ class ShellSaveHealthTest {
         assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.GameNotChecked),
             shell.saveHealthOf(homeGameId(other.backendId, other.remoteKey)))
 
+        // Thor #447 UX: after Storage removed the save, the hero must not say RomM has no copy beside "Your save is on RomM".
+        val store = SessionStore(MemoryPrefs())
+        val restoring = ShellController(store, plugins).apply {
+            hostedCardChecked = shell.hostedCardChecked
+            setInstalledApps(emptyList(), duck.packageNames.toSet(), duck.packageNames.toSet())
+            ingestLibrary("romm", listOf(game).map { GridEntry(it.remoteKey, it.label, "", it.platformId, null, true, it) }, emptyList())
+            setSaveProtection(mapOf(key to LocationFact.Verified(root, evidence, 100)), emptyList())
+            setSaveDestination(game, OffDeviceFact.Unknown)
+        }
+        store.setRommOrigin("http://romm.test")
+        store.markStorageSaveRestore(StorageRestoreDue.forRoute(GameRoute(id, game, game), "http://romm.test", duck, "memcard"))
+        restoring.noteStorageSaveSyncChanged()
+        val due = restoring.saveHealthOf(id)
+        assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.RestoreDue), due)
+        assertEquals("Save on RomM · comes back when you play", saveStatusLine(due))
+
         shell.noteSaveReachable(game, duck.id, true)
         assertEquals(status, shell.saveHealthOf(id))
         shell.setSaveDestination(game, OffDeviceFact.NothingYet)

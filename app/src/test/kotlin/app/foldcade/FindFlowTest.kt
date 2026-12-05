@@ -2,6 +2,7 @@ package app.foldcade
 
 import app.foldcade.api.plugin.Availability
 import app.foldcade.api.plugin.Game
+import app.foldcade.language.TileActivity
 import app.foldcade.api.plugin.MemoryCredentialStore
 import app.foldcade.host.PluginHost
 import app.foldcade.language.Copy
@@ -92,6 +93,79 @@ class FindFlowTest {
         assertFalse(before == shell.model.focus)
         // Quietly: no burst and no sound, since the launch already cued.
         assertEquals(0, shell.revealPulse)
+    }
+
+    @Test
+    fun aSaveRestoreAfterFindLandsTheRingOnItsTile() {
+        // Thor #447: Try again on the restore stop, after Find had closed, showed no progress anywhere.
+        val shell = shell()
+        val before = shell.model.focus
+        shell.onMeaning(Meaning.View, HostScreen.Bottom)
+        type(shell, "drift")
+        shell.onMeaning(Meaning.Done, HostScreen.Bottom)
+        shell.onMeaning(Meaning.ActivateBottom, HostScreen.Bottom)
+        // The activity arms the reveal for the launched game, then Find closes.
+        shell.armRestoreReveal(shell.focusedGame()!!.id)
+        shell.closeFindAfterLaunch()
+        assertEquals(before, shell.model.focus)
+        val drift = Game(backendId = "local-folder", remoteKey = "drift", platformId = "nintendo-3ds", availability = Availability.LocalOnly, label = "Drift")
+        shell.noteStorageSaveRestoring(drift, restoring = true)
+        assertEquals("Drift", shell.focusedGame()?.title)
+        assertEquals(TileActivity.RestoringSave, shell.activity[shell.focusedGame()!!.id])
+        assertEquals(0, shell.revealPulse)
+        shell.noteStorageSaveRestoring(drift, restoring = false)
+        assertNull(shell.activity[shell.focusedGame()!!.id])
+    }
+
+    @Test
+    fun aSaveRestoreAfterThePlayerMovedOnLeavesTheRing() {
+        // Review #483: a restore that starts after a download must not undo where the player went meanwhile.
+        val shell = shell()
+        val drift = Game(backendId = "local-folder", remoteKey = "drift", platformId = "nintendo-3ds", availability = Availability.LocalOnly, label = "Drift")
+        shell.armRestoreReveal(app.foldcade.language.homeGameId("local-folder", "drift"))
+        shell.onMeaning(Meaning.View, HostScreen.Bottom)
+        assertNotNull(shell.find)
+        shell.noteStorageSaveRestoring(drift, restoring = true)
+        assertNotNull(shell.find)
+        assertEquals(TileActivity.RestoringSave, shell.activity[app.foldcade.language.homeGameId("local-folder", "drift")])
+    }
+
+    @Test
+    fun aSaveRestoreAfterATapLeavesTheRing() {
+        // Review #483: a tap on another tile also means the player moved on.
+        val shell = shell()
+        val drift = Game(backendId = "local-folder", remoteKey = "drift", platformId = "nintendo-3ds", availability = Availability.LocalOnly, label = "Drift")
+        shell.armRestoreReveal(app.foldcade.language.homeGameId("local-folder", "drift"))
+        val other = if (shell.model.focus.cellIndex == 0) 1 else 0
+        shell.touchCell(other, HostScreen.Bottom)
+        val tapped = shell.model.focus
+        assertFalse(shell.focusedGame()?.title == "Drift")
+        shell.noteStorageSaveRestoring(drift, restoring = true)
+        assertEquals(tapped, shell.model.focus)
+    }
+
+    @Test
+    fun aSaveRestoreNeverMovesTheRingUnderASaveChoice() {
+        // Review #483: a save screen that opened on its own after Try again takes every key; the ring stays.
+        val shell = shell()
+        val before = shell.model.focus
+        shell.armRestoreReveal(app.foldcade.language.homeGameId("local-folder", "drift"))
+        shell.showSaveConflictPreview()
+        assertNotNull(shell.model.saveConflict)
+        val drift = Game(backendId = "local-folder", remoteKey = "drift", platformId = "nintendo-3ds", availability = Availability.LocalOnly, label = "Drift")
+        shell.noteStorageSaveRestoring(drift, restoring = true)
+        assertEquals(before, shell.model.focus)
+    }
+
+    @Test
+    fun aSaveRestoreNeverMovesTheRingUnderADialog() {
+        val shell = shell()
+        val before = shell.model.focus
+        shell.armRestoreReveal(app.foldcade.language.homeGameId("local-folder", "drift"))
+        assertTrue(shell.present(app.foldcade.language.signInAgainPrompt()))
+        val drift = Game(backendId = "local-folder", remoteKey = "drift", platformId = "nintendo-3ds", availability = Availability.LocalOnly, label = "Drift")
+        shell.noteStorageSaveRestoring(drift, restoring = true)
+        assertEquals(before, shell.model.focus)
     }
 
     @Test
