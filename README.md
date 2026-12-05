@@ -62,6 +62,7 @@ These are the default controller buttons. If you changed your button layout, fol
 - **Can Foldcade be my Android home screen?** Yes. Choose **Settings › System › Set as Home**. You can switch back under **Home app**.
 - **A recomp asks for a ROM.** Open the port’s file picker and choose your own ROM. Check the [recomp guide](docs/integrations/recomps.md) for the region and version it expects.
 - **My save is missing.** Check **Y › Open with** and switch back to the emulator or port you saved in. If you use RomM, open **Y › Saves** to check whether that game and emulator can sync, and whether setup is needed.
+- **Something works differently than expected.** Some limits come from Android or another app. [Good to know](docs/good-to-know.md)
 - **A game is missing.** Check **All games** first. If it’s there, use **Y › Add to › Home**. If it’s missing there too, check folder access and the [file formats](docs/integrations/emulators.md#supported-emulators-and-formats).
 
 ## Known issues
