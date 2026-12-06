@@ -28,7 +28,7 @@ class RecompPlayerTest {
     @Test
     fun serviceLoadsCatalogPlayersAsHashOnlyChoices() {
         val entry = ServiceLoader.load(PluginEntry::class.java).filterIsInstance<RecompEntry>().single()
-        assertEquals(RecompCatalog.entries.map { "recomp.${it.id}" }, entry.players.map { it.id })
+        assertEquals(RecompCatalog.allEntries.map { "recomp.${it.id}" }, entry.players.map { it.id })
         assertTrue(entry.players.all { it.platformId.isEmpty() && it.packageNames.size == 1 })
     }
 

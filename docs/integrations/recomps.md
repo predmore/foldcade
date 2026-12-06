@@ -88,16 +88,25 @@ Ports marked **In-app picker**, **Game folder** or **Your folder** can’t take 
 | TotK Native (Switch) **Experimental** | In-app picker | Follow TotK Native’s setup and pick your own game files. Use extracted ExeFS and RomFS folders, or an XCI/NSP, the 1.4.3 update and your prod.keys. Allow all-files access. | User-accessible folder |
 | Peanuts Native (Switch, multi-title) **Experimental** | Sends the file | Add your prod.keys and a firmware dump in Peanuts Native’s first-run setup. Keep your NSP/XCI games in a folder on your device storage, not in Foldcade’s downloads. Allow all-files access. | Keep a backup |
 
-### Xbox 360 / PS2
+### PS2
 
 | Port | ROM handoff | Game setup | Saves |
 | --- | --- | --- | --- |
-| Unleashed Recompiled (Android) | In-app picker | Use Install game in the launcher and pick your dump (zip or folder). | Private app storage |
 | Precursor (Jak and Daxter trilogy, PS2/PS3 era) **Experimental** | In-app picker | Pick your Jak disc ISO in Precursor’s guided start. | Private app storage |
 
 If Foldcade offers to copy your ROM, you can choose **Set up in app** to pick it inside the port instead. If a port is missing from **Open with**, check for the right region and revision and try an unzipped ROM. Foldcade checks the contents of the ROM, so renaming it won’t make it compatible.
 
 Experimental ports can be unstable. Keep a separate save backup. Peanuts Native matches the title IDs in the [published list for the catalog release](https://github.com/igawa6/peanuts-native/blob/v0.1.10-1/peanuts/release-titles.txt).
+
+## Recomp apps you installed yourself
+
+Some recomp apps you install yourself, outside **Settings › Recomps**, are recognised by Foldcade too. Foldcade doesn’t list, download or update them, and it only recognises a copy carrying the signing key it expects.
+
+1. Add the game to Foldcade under its system, for example in an `Xbox 360` folder, with the game’s usual name.
+2. Highlight the game. Its **Opens with** line shows the app under its own name. If another player is the default, press **Y** and choose the app on **Open with**.
+3. Press **A**. The app opens at its own start screen. Pick your game files there the first time. The bottom screen shows where the file is.
+
+The ROM handoff is **In-app picker**: Foldcade can’t give these apps your game. Saves stay inside the app, so Foldcade can’t see, sync or back them up, and clearing the app’s data or uninstalling it erases them. When a matching game is in your library, the app’s own tile leaves **Android Games**. Without one, the app stays there.
 
 ## Keep your saves
 

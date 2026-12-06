@@ -57,7 +57,6 @@ internal fun RecompCatalogEntry.setting(): RecompSetting {
             "totk-native" -> "TotK Native"
             "peanuts-native" -> "Peanuts Native"
             "wwhd-recomp-android" -> "Wind Waker HD Recomp"
-            "unleashed-recomp-android" -> "Unleashed Recompiled"
             "precursor" -> "Precursor (Jak and Daxter)"
             else -> title
         },

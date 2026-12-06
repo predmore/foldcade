@@ -272,7 +272,7 @@ fun recompActionCaption(
 
 private val recompSystems = listOf(
     "Game Boy / Color / Advance", "Nintendo DS", "Nintendo 64", "SNES / Genesis",
-    "GameCube / Wii", "Switch / Wii U", "Xbox 360 / PS2",
+    "GameCube / Wii", "Switch / Wii U", "PS2",
 )
 
 fun recompRows(model: PickerModel): List<Row> = model.recomps

@@ -22,15 +22,33 @@ private const val LAUNCH_GAME = "{game}"
 object RecompCatalog {
     private val json = Json { ignoreUnknownKeys = true }
 
-    val entries: List<RecompCatalogEntry> by lazy {
+    private val catalog: CatalogFile by lazy {
         val source = checkNotNull(javaClass.getResourceAsStream(CATALOG_RESOURCE)) {
             "Missing $CATALOG_RESOURCE"
         }.bufferedReader().use { it.readText() }
-        val catalog = json.decodeFromString<CatalogFile>(source)
-        require(catalog.schemaVersion == 3) { "Unsupported recomp catalog schema ${catalog.schemaVersion}" }
+        json.decodeFromString<CatalogFile>(source).also {
+            require(it.schemaVersion == 3) { "Unsupported recomp catalog schema ${it.schemaVersion}" }
+        }
+    }
+
+    val entries: List<RecompCatalogEntry> by lazy {
         catalog.entries.map { RecompCatalogEntry(it, catalog.pickerLocation, catalog.pickerWithoutLocation) }
             .sortedWith(compareBy({ it.experimental }, { it.rank }))
     }
+
+    /**
+     * Recomp apps a player installs themselves. They have no release here and no Settings page:
+     * Foldcade only offers one for its game once it is installed with the expected signer.
+     */
+    val ownApps: List<RecompCatalogEntry> by lazy {
+        ownRecompApps.map { RecompCatalogEntry(it.catalogEntry(), catalog.pickerLocation, catalog.pickerWithoutLocation, own = it) }
+    }
+
+    /** Every app the recomp players launch: [entries], then [ownApps]. */
+    val allEntries: List<RecompCatalogEntry> by lazy { entries + ownApps }
+
+    /** Packages of [allEntries]. Home files these apps under Android Games. */
+    val packageIds: Set<String> by lazy { allEntries.mapTo(mutableSetOf()) { it.packageId } }
 
     /** Hide only installed players whose package is represented in the visible game catalog. */
     fun hiddenPackageIds(
@@ -38,7 +56,7 @@ object RecompCatalog {
         games: Sequence<Game>,
         playersClaiming: (Game, (Player) -> Boolean) -> List<Player>,
     ): Set<String> {
-        val pending = entries.map { it.packageId }.filterTo(mutableSetOf(), installedPackages::contains)
+        val pending = allEntries.map { it.packageId }.filterTo(mutableSetOf(), installedPackages::contains)
         if (pending.isEmpty()) return emptySet()
         return buildSet {
             for (game in games) {
@@ -66,7 +84,10 @@ class RecompCatalogEntry internal constructor(
     entry: CatalogEntry,
     private val pickerLocation: String?,
     private val pickerWithoutLocation: String?,
+    own: OwnRecompApp? = null,
 ) {
+    /** One a player installed themselves, outside the catalog. See [RecompCatalog.ownApps]. */
+    val ownApp = own != null
     val id = entry.id
     val title = entry.title
     val platformId = entry.platform
@@ -132,14 +153,13 @@ class RecompCatalogEntry internal constructor(
         null, "HASH", "GAME_ID" -> platforms
         else -> emptySet()
     }
-    private val titleTerms = when (id) {
+    private val titleTerms = own?.titles?.map(::listOf) ?: when (id) {
         "sonic3air" -> listOf(listOf("sonic 3", "knuckles"), listOf("sonic the hedgehog 3", "knuckles"),
             listOf("sonic", "knuckles", "wsonic3"))
         "dusklight" -> listOf(listOf("twilight princess"))
         "mareshine" -> listOf(listOf("super mario sunshine"))
         "las-recomp" -> listOf(listOf("link s awakening"), listOf("links awakening"))
         "wwhd-recomp-android" -> listOf(listOf("wind waker hd"))
-        "unleashed-recomp-android" -> listOf(listOf("sonic unleashed"))
         "precursor" -> listOf(listOf("jak and daxter", "precursor legacy"), listOf("jak ii"), listOf("jak 3"))
         else -> emptyList()
     }
@@ -217,7 +237,8 @@ class RecompCatalogEntry internal constructor(
         }
     }
 
-    fun guidance(romLocation: String? = null): RecompGuidance {
+    /** [portName] is what the player sees the app called, which for [ownApp] is its own label. */
+    fun guidance(romLocation: String? = null, portName: String = title): RecompGuidance {
         val location = romLocation?.takeIf(String::isNotBlank)
         val rom = when {
             romRating == RecompRomRating.PICKER -> {
@@ -230,7 +251,7 @@ class RecompCatalogEntry internal constructor(
             else -> copy.romPlaced?.replace(ROM_LOCATION, location) ?: copy.rom
         }
         return RecompGuidance(
-            portName = title,
+            portName = portName,
             rom = rom,
             saves = when (id) {
                 "gsrecomp" -> "Saves are in the Saves folder next to ROMs."

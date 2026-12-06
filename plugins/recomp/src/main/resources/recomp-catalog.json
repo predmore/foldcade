@@ -2136,87 +2136,9 @@
       "flags": []
     },
     {
-      "id": "unleashed-recomp-android",
-      "title": "Unleashed Recompiled (Android)",
-      "system": "Xbox 360 / PS2",
-      "platform": "xbox360",
-      "platforms": [
-        "xbox360"
-      ],
-      "kind": "static recompilation (XenonRecomp)",
-      "repository": "SansNope/UnleashedRecomp-Android",
-      "games": [
-        "Sonic Unleashed (Xbox 360 base game, TU, DLC)"
-      ],
-      "release": {
-        "tag": "v0.6.1",
-        "publishedAt": "2026-10-10T02:06:44Z",
-        "prerelease": false,
-        "asset": "UnleashedRecomp_0.6.1.apk",
-        "sha256": "05717f167db907ca0d0f8e45112613c7e24ef0737ecdc5e192a430a047f74c34",
-        "signerSha256": "a7856dc08093f92e9187d0d3bcb88e8cdfc1d104ff137a42e9855b897fa70eb0",
-        "assetGlob": "UnleashedRecomp_*.apk",
-        "publisherChecksum": false,
-        "apiDigestMatches": true,
-        "previous": {
-          "tag": "v0.6.0",
-          "asset": "UnleashedRecomp_0.6.0.apk",
-          "sha256": "15206423132686387abf8faa6447ec3aee940caa0896b469759bd2ee3aac15fe",
-          "signerSha256": "a7856dc08093f92e9187d0d3bcb88e8cdfc1d104ff137a42e9855b897fa70eb0"
-        },
-        "sameSignerAsPrevious": true,
-        "releasesLatestEndpointWorks": true
-      },
-      "android": {
-        "packageId": "com.sega.sonicunr",
-        "versionName": "0.6.1",
-        "versionCode": 22,
-        "minSdk": 29,
-        "targetSdk": 34,
-        "abis": [
-          "arm64-v8a"
-        ],
-        "mainActivity": "com.sega.sonicunr/org.libsdl.app.LauncherActivity",
-        "signingSchemes": [
-          "v2"
-        ],
-        "sizeBytes": 70169911
-      },
-      "match": {
-        "mode": "PLATFORM_TITLE",
-        "note": "Xbox 360 dumps in RomM are rarely hashable; match by name “Sonic Unleashed” on xbox360."
-      },
-      "rom": {
-        "rating": "PICKER",
-        "hashes": {},
-        "details": "Install game / DLC (.zip or extracted folder) from the launcher’s Game files section; the dump is verified and installed into app storage. Extracted folders also work, so a pre-extracted directory in Android/media is possible."
-      },
-      "saves": {
-        "rating": "UNREACHABLE",
-        "details": "Private storage; no export documented."
-      },
-      "launch": "",
-      "launchNotes": "",
-      "license": "GPL-3.0",
-      "licenseNote": null,
-      "shipsGameCodeOrAssets": false,
-      "confidence": "medium",
-      "confidenceNote": "Last release 2026-10-10; Android port of the PC project; multi-GB install step.",
-      "thorTested": false,
-      "tier": "keeper",
-      "guidance": {
-        "rom": "Use Install game in the launcher and pick your dump (zip or folder).",
-        "saves": "Saves live inside the app.",
-        "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
-        "saveRecoveryUnavailable": true
-      },
-      "rank": 110,
-      "flags": []
-    },
-    {
       "id": "precursor",
       "title": "Precursor (Jak and Daxter trilogy, PS2/PS3 era)",
-      "system": "Xbox 360 / PS2",
+      "system": "PS2",
       "platform": "ps2",
       "platforms": [
         "ps2"
