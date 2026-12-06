@@ -144,7 +144,9 @@ fun setupSteps(entry: EmulatorShelfEntry, model: PickerModel): List<SetupStep> {
             SetupStep.Folder(row.playerId, it.pick, it.findable, done)
         }
         is Row.HostedSaves -> SetupStep.InApp(row.playerId, InAppStep.HostedFolder, setting(row.playerId)?.hostedSteps, done)
-        is Row.SaveSync -> SetupStep.InApp(row.playerId, InAppStep.MemoryCard, setting(row.playerId)?.saveSyncSteps, done)
+        // A player that names its own saves row has no memory card to switch: its steps are its setup.
+        is Row.SaveSync -> SetupStep.InApp(row.playerId,
+            if (setting(row.playerId)?.saveSyncLabel != null) InAppStep.Setup else InAppStep.MemoryCard, setting(row.playerId)?.saveSyncSteps, done)
         is Row.PlayerSetup -> SetupStep.InApp(row.playerId, InAppStep.Setup, setting(row.playerId)?.setupSteps, done)
         Row.RetroArchCores -> SetupStep.Cores(done)
         Row.EdenFolder -> SetupStep.EdenFolder(done)
@@ -459,6 +461,8 @@ object SaveSetupCopy {
     const val hostedFolder = "Point Memory Cards at Foldcade"
     const val memoryCard = "Switch to a folder card"
     const val finishSetup = "Finish its setup"
+    /** Under a saves row that waits on the player's own setup. */
+    fun finishSetupToSync(name: String) = "Finish $name’s setup to start syncing."
     const val edenUser = "Add a user in Eden"
     const val findOwn = "Foldcade finds the folders"
     const val findOwnBody = "Turn on Allow access, then come back."

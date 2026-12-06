@@ -237,6 +237,7 @@ class ShellHostTest {
                 "app.foldcade.plugins.recomp.RecompEntry",
                 "app.foldcade.plugins.retroarch.RetroArchEntry",
                 "app.foldcade.plugins.romm.RommEntry",
+                "app.foldcade.plugins.xendroid.XendroidEntry",
             ),
             loaded,
         )
@@ -297,6 +298,7 @@ class ShellHostTest {
                 "app.foldcade.plugins.recomp.RecompEntry",
                 "app.foldcade.plugins.retroarch.RetroArchEntry",
                 "app.foldcade.plugins.romm.RommEntry",
+                "app.foldcade.plugins.xendroid.XendroidEntry",
             ),
             loaded.map { it.javaClass.name }.toSet(),
         )

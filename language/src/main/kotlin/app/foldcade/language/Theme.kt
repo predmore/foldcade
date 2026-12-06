@@ -267,6 +267,8 @@ object Copy {
     const val savesWaiting = "Saves waiting to upload"
     const val savesDeviceOnly = "Saves only on this device"
     const val notSyncing = "Not syncing"
+    /** A one-time setup still to do, beside the saves row that says Not syncing for it. */
+    const val notDone = "Not done"
     fun savesNotSyncingTitle(player: String) = "$player saves aren’t syncing"
     const val savesFoundTitle = "Saves found"
 
@@ -306,8 +308,9 @@ object Copy {
     const val hostedSavesUnset = "Set up"
     /** The row under a player's folder, on its page. */
     const val memoryCard = "Memory card"
-    const val saveSync = "Save sync"
     const val saveSyncReady = "Ready"
+    /** A saves row waiting on the player's own setup, which its Setup row asks for. */
+    const val afterSetup = "After setup"
     /** The row under a player's folder for one-time setup, on its page. */
     const val setup = "Setup"
     /** The dialog for that setup: "Set up aPS3e". */

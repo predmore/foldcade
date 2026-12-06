@@ -19,6 +19,8 @@ class UnleashedRecompPlayer internal constructor(entry: RecompCatalogEntry) : Re
     override val suggestedSaveFolder = "content://$PROVIDER/document/game%3A"
     // Listing the provider's roots creates the save directory and its .config parent, even before installation.
     override val saveFolderMarkers = setOf(".config")
+    // Its saves are the game's own files, not a memory card.
+    override val saveSyncLabel = "Save sync"
 
     override fun bindSaveFolder(contentUri: String) {
         saveFolder = contentUri.takeIf(::isGameRoot)

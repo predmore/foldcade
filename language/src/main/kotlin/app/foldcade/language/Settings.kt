@@ -387,8 +387,9 @@ fun emulatorShelf(model: PickerModel): List<EmulatorShelfEntry> {
                 if (setting.incident != null || boundFolderLabel(setting.location) != null || setting.chosen || setting.hostedInUse || setting.saveSyncing)
                     add(Row.SaveCheck(setting.playerId))
                 if (setting.saveConfigReadable != null) add(Row.SaveConfig(setting.playerId))
-                if (setting.saveSyncing || setting.saveSyncSteps != null) add(Row.SaveSync(setting.playerId))
+                // The player's own setup before the saves it starts: the action comes before its result.
                 if (setting.setupSteps != null) add(Row.PlayerSetup(setting.playerId))
+                if (setting.saveSyncing || setting.saveSyncSteps != null) add(Row.SaveSync(setting.playerId))
                 if (setting.thorSetup != null) add(Row.ThorSetup(setting.playerId))
                 if (setting === retroArchOwner) add(Row.RetroArchCores)
                 if (setting === edenOwner) {
@@ -482,6 +483,14 @@ fun settingsRowCaption(row: Row, model: PickerModel, dateStyle: DateStyle = Date
     is Row.RecompAutoUpdate -> RecompCopy.autoUpdateCaption(model.recompRelease(row.packageName).autoUpdate)
     is Row.EmulatorRelease -> model.emulatorApp(row.packageName)?.let { emulatorActionCaption(it, model.emulatorRelease(row.packageName), dateStyle) }
     is Row.EmulatorAutoUpdate -> RecompCopy.autoUpdateCaption(model.emulatorRelease(row.packageName).autoUpdate)
+    is Row.SaveSync -> model.playerSaves.firstOrNull { it.playerId == row.playerId }?.let { setting ->
+        when {
+            setting.incident?.kind == IncidentKind.LostAccess -> SaveProtectionCopy.lostFolderChooseAgain(setting.label)
+            setting.chosen && setting.setupSteps != null -> setting.saveSyncScopePending ?: SaveSetupCopy.finishSetupToSync(setting.label)
+            setting.saveSyncing -> setting.saveSyncScope
+            else -> null
+        }
+    }
     is Row.EmulatorAlternative -> model.emulatorApp(row.packageName)?.let { app ->
         model.emulatorAlternative(app)?.let { EmulatorAppCopy.insteadCaption(app.shortTitle, it.shortTitle, reason = app.linkTarget == null) }
     }
@@ -846,6 +855,7 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
 private fun emulatorRowAttention(row: Row, model: PickerModel, value: String): Boolean = when (row) {
     Row.RetroArchCores -> model.retroArch?.cores == null
     is Row.ThorSetup -> false
+    is Row.PlayerSetup -> value == Copy.notDone || value == Copy.notSyncing
     // An incident lights the folder and what the check found, each in its own words.
     is Row.PlayerSave, is Row.HostedSaves, is Row.SaveCheck -> value == Copy.notSyncing ||
         model.playerSaves.firstOrNull { it.playerId == emulatorRowPlayer(row) }?.incident != null
@@ -913,6 +923,7 @@ fun settingsInnerDetail(inner: SettingsInner, model: PickerModel): String? = whe
     }
     is SettingsInner.EmulatorApp -> model.emulatorApp(inner.packageName)?.let {
         it.unavailableReason ?: EmulatorAppCopy.otherEdition(it.shortTitle).takeIf { _ -> it.otherBuildOnly(model) }
+            ?: EmulatorAppCopy.experimental(it.systems).takeIf { _ -> it.experimental }
             ?: it.systems.ifBlank { null }
     }
     is SettingsInner.ApkPlugin -> when {

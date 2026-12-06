@@ -23,6 +23,7 @@ include(
     ":baselineprofile",
     ":host",
     ":plugins:aps3e",
+    ":plugins:xendroid",
     ":plugins:armsx2",
     ":plugins:azahar",
     ":plugins:droiddeck",

@@ -478,4 +478,21 @@ class EmulatorAppSettingsTest {
         val github = model(azahar.packageName to held.copy(onlyNewestRelease = false))
         assertTrue(settingsRowCaption(release, github)!!.startsWith("All its releases so far are less than 2 days old."))
     }
+
+    @Test fun anExperimentalEmulatorSaysSoOnItsCardAndPage() {
+        val xendroid = EmulatorAppSetting("xendroid.compose.fork", "Xendroid+", systems = "Xbox 360",
+            repository = "phforner0/Xendroid-Plus", experimental = true)
+        val model = PickerModel(count = 4, rowsPerPage = 1, emulatorApps = listOf(xendroid, azahar))
+        val xbox = SettingsInner.EmulatorApp(xendroid.packageName)
+        assertEquals("Xbox 360 emulation is experimental. Many games don’t run yet.", settingsInnerDetail(xbox, model))
+        assertEquals(PageChip("Experimental", attention = true), emulatorAppChips(xendroid.packageName, model).first())
+        assertEquals("Xbox 360 · Experimental", pluginListing(xbox, model)!!.line)
+        // Installed, it keeps saying so beside its version.
+        val installed = model.copy(pluginCatalogs = mapOf(xendroid.packageName to PluginCatalogSetting(PluginCatalogStatus.Current, installed = true,
+            installedVersion = "0.4.0", installedSignerMatches = true, latest = "0.4.0")))
+        assertEquals("0.4.0 · Experimental", pluginListing(xbox, installed)!!.line)
+        // Others say nothing of the kind.
+        assertEquals("Nintendo 3DS", settingsInnerDetail(page, model))
+        assertTrue(emulatorAppChips(azahar.packageName, model).none { it.text == "Experimental" })
+    }
 }

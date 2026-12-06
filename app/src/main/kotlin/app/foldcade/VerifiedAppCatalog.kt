@@ -30,6 +30,16 @@ internal fun verifiedAssetPattern(glob: String): Regex {
     return Regex(glob.split('*').joinToString("[A-Za-z0-9._-]*") { Regex.escape(it) })
 }
 
+/**
+ * The version in a GitHub release named for its app, as `Xendroid+ 0.4.0` names 0.4.0, for an
+ * emulator whose tags say something else. Null for any other name: the tag is shown then.
+ */
+internal fun releaseNameVersion(releaseName: String, title: String): String? =
+    releaseName.trim().removePrefix("$title ").takeIf { it.length < releaseName.trim().length }
+        ?.removePrefix("v")?.takeIf { RELEASE_NAME_VERSION.matches(it) }
+
+private val RELEASE_NAME_VERSION = Regex("""[0-9]+(\.[0-9]+)+([-+][0-9A-Za-z.]+)?""")
+
 internal fun verifiedHoldUntil(published: Instant, nowMillis: Long): Long? =
     (published.toEpochMilli() + VERIFIED_APP_HOLD_MILLIS).takeIf { nowMillis < it }
 
@@ -142,6 +152,11 @@ internal object VerifiedAppCatalog {
 
     val packageIds by lazy { emulatorPackageIds + RecompCatalog.entries.map { it.packageId } }
 
+    /** Emulators the catalog marks experimental: many of their system's games don't run yet. */
+    val experimentalPackageIds by lazy {
+        emulators.filter { it.experimental }.flatMap { listOf(it.packageId) + it.otherPackageIds }.toSet()
+    }
+
     val installable by lazy {
         RecompCatalog.entries.map { VerifiedApp(it.updateSource(), recomp = it) } +
             emulators.filter { it.mode == "install" }.map { VerifiedApp(it.updateSource(), emulator = it) }
@@ -213,6 +228,8 @@ internal data class EmulatorCatalogEntry(
     val signerSha256: String? = null,
     val minSdk: Int = 1,
     val abis: List<String> = emptyList(),
+    val license: String? = null,
+    val experimental: Boolean = false,
     /** Opts in to a download larger than [MAX_VERIFIED_APP_APK_BYTES], up to [MAX_LARGE_VERIFIED_APP_APK_BYTES]. */
     val maxApkMegabytes: Int? = null,
     val fdroidBuild: FDroidBuild? = null,

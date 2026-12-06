@@ -246,7 +246,7 @@ internal class SaveProbes(
             player is ArmsX2Player && (snapshot.configUnavailable || snapshot.configSavePath != null) ->
                 LocationFact.Bound(bound, (last as? LocationFact.Bound)?.setAtMillis, configUnavailable = snapshot.configUnavailable,
                     cardOutside = snapshot.configSavePath != null)
-            (player is Aps3ePlayer || player is DolphinPlayer) && (snapshot.configUnavailable || snapshot.configDetail != null) ->
+            player.checksProviderSaveRoot && (snapshot.configUnavailable || snapshot.configDetail != null) ->
                 LocationFact.Bound(bound, configUnavailable = snapshot.configUnavailable, configDetail = snapshot.configDetail)
             last is LocationFact.Bound && snapshot.configUnavailable -> last.copy(configUnavailable = true)
             else -> last

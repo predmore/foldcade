@@ -964,6 +964,7 @@ class FoldcadeApp : Application() {
                 alternativePackage = entry.alternativeId?.let { id -> VerifiedAppCatalog.emulators.firstOrNull { it.id == id }?.packageId },
                 fdroidBuild = entry.fdroidBuild != null,
                 largeDownload = entry.maxApkBytes > MAX_VERIFIED_APP_APK_BYTES,
+                experimental = entry.experimental,
             )
         })
     }
@@ -2323,6 +2324,43 @@ class FoldcadeApp : Application() {
         }
     }
 
+    /**
+     * One player's notes, read now from its own folder: what a pick or a fix just changed shows on its
+     * page, and its fix card, at once, before the slower read of every folder. Main thread.
+     */
+    internal suspend fun refreshPlayerNotes(player: Player) {
+        if (player !is SaveFolderHolder) {
+            withContext(Dispatchers.Main.immediate) { shell.clearAwaitingCheck(player.id) }
+            return
+        }
+        val folder = playerSaveFolder(player)
+        val (sync, setup) = withContext(Dispatchers.IO) {
+            if (folder == null) null to null else playerSaves.saveSync(player, folder) to playerSaves.setupSteps(player, folder)
+        }
+        withContext(Dispatchers.Main.immediate) {
+            shell.notePlayerNotes(player.id, sync, setup)
+            shell.refreshPlayerSaves()
+        }
+    }
+
+    /** The players opened for their own setup, read now that Foldcade is back. Main thread. */
+    internal fun checkAwaitedPlayers() {
+        for (id in shell.awaitingCheck()) {
+            val player = plugins.player(id) ?: run { shell.clearAwaitingCheck(id); continue }
+            scope.launch(Dispatchers.Main.immediate) {
+                try { refreshPlayerNotes(player) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { shell.clearAwaitingCheck(id) }
+            }
+        }
+    }
+
+    /**
+     * The bound folders' notes alone, with no search for others: what a pick or a player's own setup just
+     * changed shows on its page and its games at once, before a slower discovery that follows. Main thread.
+     */
+    internal fun refreshSaveFolderNotes(): kotlinx.coroutines.Deferred<Unit> = saveRefreshes.request(discover = false)
+
     /** A changed grant must be read even if it arrives during another discovery. Main thread. */
     internal fun refreshFoundSaveFolders(changed: Boolean = true): kotlinx.coroutines.Deferred<Unit> =
         saveRefreshes.request(discover = true, changed = changed)
@@ -2363,14 +2401,18 @@ class FoldcadeApp : Application() {
     internal fun noteHomePaused() = homeSaveReturns.notePaused()
 
     internal fun refreshSavesOnReturn(returnedFromGame: Boolean) {
-        if (homeSaveReturns.needsRefresh(returnedFromGame)) refreshFoundSaveFolders()
+        if (homeSaveReturns.needsRefresh(returnedFromGame)) {
+            // A player's own setup, as Xendroid+'s first run, changes its notes: read those first.
+            refreshSaveFolderNotes()
+            refreshFoundSaveFolders()
+        }
     }
 
     internal fun saveFolderStart(player: Player?): String? = (player as? SaveFolderHolder)?.let {
         (when (player) {
             is app.foldcade.plugins.retroarch.RetroArchPlayer -> app.foldcade.plugins.retroarch.DEFAULT_SAVE_FOLDER
             is app.foldcade.plugins.aps3e.Aps3ePlayer -> player.packageNames.firstOrNull(::packageInstalled)?.let { "content://$it.provider/root/root" }
-            is app.foldcade.plugins.dolphin.DolphinPlayer -> it.suggestedSaveFolder
+            is app.foldcade.plugins.dolphin.DolphinPlayer, is app.foldcade.plugins.xendroid.XendroidPlayer -> it.suggestedSaveFolder
             is app.foldcade.plugins.recomp.UnleashedRecompPlayer -> app.foldcade.plugins.recomp.UnleashedRecompPlayer.PICKER_ROOT
             else -> null
         })

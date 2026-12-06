@@ -16,6 +16,8 @@ data class PlayerChoiceRow(
     /** A hash-specific player can be pinned even when it is the only installed option. */
     val showSingleChoice: Boolean = false,
     val selectedUnverified: Boolean = false,
+    /** Options whose emulator the catalog marks experimental, so a port made for the game reads apart. */
+    val experimental: Set<String> = emptySet(),
 ) {
     val visible: Boolean get() = selected != null || options.size >= 2 ||
         (showSingleChoice && options.size == 1) || (!system && options.singleOrNull()?.let { it.playerId != inherited?.playerId ||

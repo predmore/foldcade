@@ -791,7 +791,11 @@ class ContractTest {
         assertEquals(RowControl.Value(Copy.notSyncing, attention = true, opens = true), rowControl(Row.SaveSync("armsx2"), asking))
         val (closed, effect) = reduce(asking.onSetting(Row.SaveSync("armsx2")), Meaning.Activate)
         assertEquals(Effect.ShowSaveSync("armsx2"), effect)
-        assertNull(closed.settings)
+        // The dialog opens over the page it was asked from; Not now returns to this row.
+        assertEquals(asking.onSetting(Row.SaveSync("armsx2")).settings, closed.settings)
+        // A player that names its saves row is read by that name.
+        assertEquals("Saves  Not syncing", rowLabel(Row.SaveSync("armsx2"),
+            asking.copy(playerSaves = listOf(syncing.copy(saveSyncing = false, saveSyncSteps = steps, saveSyncLabel = "Saves")))))
         val dialog = saveSyncDialog("ARMSX2", steps, HostScreen.Top)
         assertEquals("Sync ARMSX2 saves?", dialog.title)
         assertEquals(steps, dialog.body)
@@ -816,8 +820,10 @@ class ContractTest {
                 "armsx2" -> Row.SaveSync(setting.playerId)
                 else -> Row.PlayerSetup(setting.playerId)
             }
-            assertEquals(Copy.notSyncing, rowText(fix, model).value)
-            assertEquals(RowControl.Value(Copy.notSyncing, attention = true, opens = true), rowControl(fix, model))
+            // Setup's own row says what is left; the saves rows say Not syncing for it.
+            val pending = if (fix is Row.PlayerSetup) Copy.notDone else Copy.notSyncing
+            assertEquals(pending, rowText(fix, model).value)
+            assertEquals(RowControl.Value(pending, attention = true, opens = true), rowControl(fix, model))
         }
     }
 
@@ -831,6 +837,50 @@ class ContractTest {
             assertEquals(if (inUse) Copy.playerSavesSet else Copy.notSyncing, rowText(Row.HostedSaves(setting.playerId), model).value)
             assertEquals(Effect.ChoosePlayerSave(setting.playerId), reduce(model.onSetting(Row.PlayerSave(setting.playerId)), Meaning.Activate).second)
         }
+    }
+
+    @Test
+    fun aSavesRowWaitsQuietlyOnSetupAndSaysWhichGamesSync() {
+        val scope = "Only .iso games sync. Extracted games and packages don’t yet."
+        val pending = PlayerSaveSetting("xendroid", "Xendroid+", chosen = true, saveSyncSteps = "Open Xendroid+ once", saveSyncLabel = "Saves",
+            saveSyncScope = scope, setupSteps = "Open Xendroid+ once", installed = true)
+        val model = PickerModel(count = 1, rowsPerPage = 1, playerSaves = listOf(pending), boardEmulators = setOf("xendroid"))
+        // The folder is set; the player's own setup is what is left. Setup says so in amber; Saves waits, neutral.
+        assertEquals("Saves  After setup", rowLabel(Row.SaveSync("xendroid"), model))
+        assertEquals(RowControl.Value(Copy.afterSetup, opens = true), rowControl(Row.SaveSync("xendroid"), model))
+        // A player without its own scope wording gets the generic line.
+        assertEquals("Finish Xendroid+’s setup to start syncing.", settingsRowCaption(Row.SaveSync("xendroid"), model))
+        val scoped = model.copy(playerSaves = listOf(pending.copy(saveSyncScopePending = "Only .iso games sync. Finish Xendroid+’s setup to start.")))
+        assertEquals("Only .iso games sync. Finish Xendroid+’s setup to start.", settingsRowCaption(Row.SaveSync("xendroid"), scoped))
+        // The action before its result: Setup, then Saves.
+        assertEquals(listOf(Row.PlayerSave("xendroid"), Row.SaveCheck("xendroid"), Row.PlayerSetup("xendroid"), Row.SaveSync("xendroid")),
+            settingsInnerRows(SettingsInner.Emulator("xendroid"), model))
+        // Folder access lost: the row says so and what to do.
+        val lostAccess = SaveIncident("LostAccess:xendroid", IncidentKind.LostAccess, "xendroid", "Xendroid+", emptyList(),
+            FolderRef("x:root", "Xendroid+"), null, Evidence(EvidenceKind.OwnProvider, ""), 0)
+        assertEquals("Foldcade lost access to Xendroid+’s folder. Choose it again.",
+            settingsRowCaption(Row.SaveSync("xendroid"), model.copy(playerSaves = listOf(pending.copy(incident = lostAccess)))))
+        assertEquals(RowControl.Value(Copy.notDone, attention = true, opens = true), rowControl(Row.PlayerSetup("xendroid"), model))
+        // Once it syncs, the row says so, and which games.
+        val syncing = model.copy(playerSaves = listOf(pending.copy(saveSyncSteps = null, setupSteps = null, saveSyncing = true)))
+        assertEquals("Saves  Set", rowLabel(Row.SaveSync("xendroid"), syncing))
+        assertEquals(scope, settingsRowCaption(Row.SaveSync("xendroid"), syncing))
+        // Everyone else is unchanged: no caption.
+        val card = syncing.copy(playerSaves = listOf(pending.copy(playerId = "armsx2", label = "ARMSX2", saveSyncLabel = null, saveSyncScope = null,
+            saveSyncSteps = null, setupSteps = null, saveSyncing = true)))
+        assertNull(settingsRowCaption(Row.SaveSync("armsx2"), card))
+    }
+
+    @Test
+    fun aPlayerThatNamesItsSavesRowHasSetupNotACardOnSetUpSaves() {
+        val named = PlayerSaveSetting("xendroid", "Xendroid+", true, saveSyncSteps = "Sign in a profile", saveSyncLabel = "Saves", installed = true)
+        val model = PickerModel(count = 1, rowsPerPage = 1, playerSaves = listOf(named), boardEmulators = setOf("xendroid"))
+        val tile = saveSetupTiles(model, SaveSetupPage()).single { it.key == "xendroid" }
+        assertEquals(SaveSetupCopy.finishSetup, SaveSetupCopy.stepTitle(tile.steps.first { it is SetupStep.InApp }))
+        val card = named.copy(playerId = "armsx2", label = "ARMSX2", saveSyncLabel = null)
+        val cards = model.copy(playerSaves = listOf(card), boardEmulators = setOf("armsx2"))
+        assertEquals(SaveSetupCopy.memoryCard,
+            SaveSetupCopy.stepTitle(saveSetupTiles(cards, SaveSetupPage()).single { it.key == "armsx2" }.steps.first { it is SetupStep.InApp }))
     }
 
     @Test
@@ -854,11 +904,17 @@ class ContractTest {
             listOf(Row.PlayerSave("aps3e"), Row.SaveCheck("aps3e"), Row.PlayerSetup("aps3e")),
             settingsInnerRows(SettingsInner.Emulator("aps3e"), model),
         )
-        assertEquals("Setup  Not syncing", rowLabel(Row.PlayerSetup("aps3e"), model))
-        assertEquals(RowControl.Value(Copy.notSyncing, attention = true, opens = true), rowControl(Row.PlayerSetup("aps3e"), model))
+        assertEquals("Setup  Not done", rowLabel(Row.PlayerSetup("aps3e"), model))
+        assertEquals(RowControl.Value(Copy.notDone, attention = true, opens = true), rowControl(Row.PlayerSetup("aps3e"), model))
+        assertTrue(rowNeedsYou(Row.PlayerSetup("aps3e"), model))
         val (closed, effect) = reduce(model.onSetting(Row.PlayerSetup("aps3e")), Meaning.Activate)
         assertEquals(Effect.ShowPlayerSetup("aps3e"), effect)
-        assertNull(closed.settings)
+        assertEquals(model.onSetting(Row.PlayerSetup("aps3e")).settings, closed.settings)
+        // Not now closes only the dialog: the page is still there with the row in focus.
+        val asked = closed.copy(dialog = playerSetupDialog("aPS3e", steps, HostScreen.Top))
+        val (back, _) = reduce(asked, Meaning.Back)
+        assertNull(back.dialog)
+        assertEquals(closed.settings, back.settings)
         val dialog = playerSetupDialog("aPS3e", steps, HostScreen.Top)
         assertEquals(DialogKind.HostedSaves, dialog.kind)
         assertEquals("Set up aPS3e", dialog.title)

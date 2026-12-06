@@ -1146,6 +1146,8 @@ sealed interface Row {
         val label: String,
         val detail: String? = null,
         val otherEmulator: Boolean = false,
+        /** A small line under the name, as Experimental under an emulator the catalog marks so. */
+        val caption: String? = null,
     ) : Row
     data object Systems : Row
     data class SystemPlayer(val platformId: String) : Row
@@ -1347,6 +1349,15 @@ data class PlayerSaveSetting(
     val saveSyncing: Boolean = false,
     /** What the user does once, in the player, when the memory card is not syncing. */
     val saveSyncSteps: String? = null,
+    /** What the player calls the row for [saveSyncing], such as "Saves". Null reads "Memory card". */
+    val saveSyncLabel: String? = null,
+    /** Which of its games sync, when only some do, under that row once it syncs. */
+    val saveSyncScope: String? = null,
+    /** The same, short, under the player's own tile. */
+    val saveSyncScopeCaption: String? = null,
+    /** [saveSyncScope] and [saveSyncScopeCaption] while the folder is set and only the player's own setup is left. */
+    val saveSyncScopePending: String? = null,
+    val saveSyncScopePendingCaption: String? = null,
     /** What the user does once in the player before it can start a game, or null when it can. */
     val setupSteps: String? = null,
     /** False until the host knows one of this player's packages is installed. */
@@ -1365,6 +1376,7 @@ data class PlayerSaveSetting(
     val location: LocationFact? = null,
     val incident: SaveIncident? = null,
     val saveConfigReadable: Boolean? = null,
+    /** False reads Ready, not Syncing, once the check proves the slot: Unleashed Recomp's game files. */
     val saveSyncUsesCard: Boolean = true,
 )
 
@@ -1808,7 +1820,9 @@ private fun livePanelRows(panel: SidePanel, model: PickerModel): List<Row> = whe
             add(Row.LaunchChoice(null, PlayerChoiceCopy.default, choice.inherited?.label))
             if (choice.options.isNotEmpty()) {
                 add(Row.LaunchSection(PlayerChoiceCopy.playsThisGame))
-                choice.options.forEach { add(Row.LaunchChoice(it, it.label)) }
+                choice.options.forEach {
+                    add(Row.LaunchChoice(it, it.label, caption = RecompCopy.experimental.takeIf { _ -> it.playerId in choice.experimental }))
+                }
             }
             val (emulators, apps) = tile.installedAppChoices.partition { it.otherEmulator }
             if (emulators.isNotEmpty()) {
@@ -1993,18 +2007,25 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
         val setting = model.playerSaves.firstOrNull { it.playerId == row.playerId }
         val usesCard = setting?.saveSyncUsesCard != false
         val state = when {
+            // The folder is set and only the player's own setup is left: Setup says Not done, this waits on it.
+            setting?.chosen == true && setting.setupSteps != null -> Copy.afterSetup
             setting?.saveSyncing == true && setting.location is LocationFact.Verified ->
                 if (usesCard) Copy.hostedSavesSet else Copy.saveSyncReady
             setting?.saveSyncing == true -> Copy.playerSavesSet
             setting?.installed == true -> unsetSaves(row.playerId, model)
             else -> Copy.hostedSavesUnset
         }
-        RowText(if (usesCard) Copy.memoryCard else Copy.saveSync, state)
+        RowText(setting?.saveSyncLabel ?: Copy.memoryCard, state)
     }
     is Row.ThorSetup -> RowText(ThorSetupCopy.title, model.playerSaves.firstOrNull { it.playerId == row.playerId }?.thorSetup?.status?.let(ThorSetupCopy::status).orEmpty())
     is Row.PlayerSetup -> {
         val setting = model.playerSaves.firstOrNull { it.playerId == row.playerId }
-        RowText(Copy.setup, if (setting?.installed == true) unsetSaves(row.playerId, model) else Copy.hostedSavesUnset)
+        // The saves row already says Not syncing for the same cause: this one says what is left.
+        RowText(Copy.setup, when {
+            setting?.installed != true -> Copy.hostedSavesUnset
+            row.playerId in model.boardEmulators -> Copy.notDone
+            else -> SaveSetupCopy.notSetUp
+        })
     }
     Row.RetroArchCores -> RowText(
         Copy.retroArchCores,
@@ -2191,7 +2212,8 @@ sealed interface Effect {
     data class ChooseRepairSave(val incidentId: String) : Effect
     data class RetrySaveRepair(val incidentId: String) : Effect
     data class PickFixFolder(val incidentId: String) : Effect
-    data class FinishSaveFix(val incidentId: String, val openSaves: Boolean = true) : Effect
+    /** [setUp] then shows the player's own setup steps, the next thing a folder fix leaves. */
+    data class FinishSaveFix(val incidentId: String, val openSaves: Boolean = true, val setUp: Boolean = false) : Effect
     data object CancelSaveFix : Effect
     data class ShowSaveCheck(val playerId: String) : Effect
     data class ConfirmSaveLocation(val incidentId: String) : Effect
@@ -3598,9 +3620,9 @@ private fun activateRow(
         is Row.SaveSync -> {
             val setting = model.playerSaves.firstOrNull { it.playerId == row.playerId }
             when {
-                // Not syncing yet: the steps, and Open on that dialog starts the player.
+                // Not syncing yet: the steps, over the page they were asked from, and Open on that dialog starts the player.
                 setting?.saveSyncSteps != null && !setting.saveSyncing ->
-                    model.copy(panel = null, focus = panel.grid) to Effect.ShowSaveSync(row.playerId)
+                    model.copy(panel = panel) to Effect.ShowSaveSync(row.playerId)
                 // Already syncing: A opens the player directly, as that dialog's Open does.
                 setting?.saveSyncing == true ->
                     model.copy(panel = null, focus = panel.grid) to Effect.OpenPlayer(row.playerId)
@@ -3608,7 +3630,8 @@ private fun activateRow(
             }
         }
         is Row.ThorSetup -> model.copy(panel = panel) to Effect.ShowThorSetup(row.playerId)
-        is Row.PlayerSetup -> model.copy(panel = null, focus = panel.grid) to Effect.ShowPlayerSetup(row.playerId)
+        // Over the page it was asked from: Not now goes back to this row.
+        is Row.PlayerSetup -> model.copy(panel = panel) to Effect.ShowPlayerSetup(row.playerId)
         Row.RetroArchCores -> model.copy(panel = panel) to Effect.ShowRetroArchCores
         Row.EdenFolder -> model.copy(panel = panel) to Effect.ShowEdenFolder
         Row.EdenUser -> model.copy(panel = null, focus = panel.grid) to Effect.OpenPlayer(EDEN_SHELF_KEY)

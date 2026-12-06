@@ -94,6 +94,8 @@ Ports marked **In-app picker**, **Game folder** or **Your folder** can’t take 
 | --- | --- | --- | --- |
 | Skate 3 Mobile | In-app picker | Pick your Skate 3 ISO on the app’s first-run screen. The app then downloads Title Update 3 from a third-party site, or you can pick that file yourself. | Private app storage |
 
+With [Xendroid+](emulators.md#xendroid-xbox-360) installed too, a port made for the game stays its default. Choose Xendroid+ on **Open with** to play the game there instead. Other Xbox 360 games open in Xendroid+.
+
 ### PS2
 
 | Port | ROM handoff | Game setup | Saves |

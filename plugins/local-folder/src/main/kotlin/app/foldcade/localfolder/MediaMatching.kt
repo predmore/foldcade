@@ -59,12 +59,14 @@ private class PlatformMedia(entries: List<MediaEntry>) {
     fun match(game: FolderGame): MediaEntry? {
         val path = mediaPath(game.relativePath)?.lowercase(Locale.ROOT) ?: return null
         val stem = path.substringBeforeLast('.', path)
+        // Every extracted Xbox 360 game starts from a default.xex: only its whole path or its folder's title name it.
+        val sharedName = game.platformId == "xbox360" && isXbox360FolderGameFile(game.fileName)
         stems[stem]?.let { return choose(it, game.fileName) }
-        names[stem.substringAfterLast('/')]?.let { return choose(it, game.fileName) }
+        if (!sharedName) names[stem.substringAfterLast('/')]?.let { return choose(it, game.fileName) }
         paths[path]?.let { return choose(it, game.fileName) }
-        fileNames[game.fileName.lowercase(Locale.ROOT)]?.let { return choose(it, game.fileName) }
+        if (!sharedName) fileNames[game.fileName.lowercase(Locale.ROOT)]?.let { return choose(it, game.fileName) }
         val matches = (titles[normalizeMediaTitle(game.title)].orEmpty() +
-            titles[normalizeMediaTitle(fileStem(game.fileName))].orEmpty()).distinct()
+            titles[normalizeMediaTitle(fileStem(game.fileName))].orEmpty().takeUnless { sharedName }.orEmpty()).distinct()
         return choose(matches, game.fileName)
     }
 }

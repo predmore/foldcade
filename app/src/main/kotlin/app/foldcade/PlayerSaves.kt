@@ -30,6 +30,7 @@ import app.foldcade.plugins.dolphin.gameCubeDisc
 import app.foldcade.plugins.dolphin.readDolphinCard
 import app.foldcade.plugins.aps3e.Aps3ePlayer
 import app.foldcade.plugins.aps3e.readAps3eSavePath
+import app.foldcade.plugins.xendroid.XendroidPlayer
 import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.eden.EdenProfile
 import app.foldcade.plugins.eden.edenAccountSave
@@ -325,6 +326,16 @@ internal class PlayerSaves(
                     readAps3eSavePath(folderAccess(player, folder, allowWrite = false)) else null
                 aps3eSaveConfigDetail(path)?.let { return SpotFact.Unresolved(SpotIssue.Unreadable, it) }
             }
+            if (player is XendroidPlayer && folder != null) {
+                if (providerSaveRootPackage(player, folder) == null)
+                    return SpotFact.Unresolved(SpotIssue.Unreadable, app.foldcade.language.SaveProtectionCopy.xendroidOwnFolder)
+                // A profile or content folder is Xendroid+'s for every game. Otherwise only this game's file is left.
+                (saveSync(player, folder) as? app.foldcade.api.plugin.SaveSyncState.NeedsSetup)?.let {
+                    return SpotFact.Unresolved(SpotIssue.PlayerSetup, it.steps)
+                }
+                fileSpotIssue(player, name)?.let { return it }
+                return SpotFact.Unresolved(SpotIssue.NoTitleId, app.foldcade.language.SaveRouteCopy.noXbox360TitleId)
+            }
             if (folder != null && player is app.foldcade.plugins.armsx2.ArmsX2Player) {
                 val config = player.cardConfig(folderAccess(player, folder, allowWrite = false))
                 if (config.directory == null) return app.foldcade.language.SpotFact.Unresolved(app.foldcade.language.SpotIssue.Unreadable,
@@ -468,7 +479,7 @@ internal class PlayerSaves(
         }
         return player.saveDeclarations(game).mapNotNull { declaration ->
             val folder = declaration.locationUri ?: return@mapNotNull null
-            if (player is Aps3ePlayer && providerSaveRootPackage(player, folder) == null) return@mapNotNull null
+            if (ownProviderOnly(player) && providerSaveRootPackage(player, folder) == null) return@mapNotNull null
             val access = folderAccess(player, folder, forLaunch)
             val filter = player.saveArchiveFilter(declaration.slot, namedReader)
             val layoutAccess = saveLayoutAccess(player, folder, folderAccess(player, folder, allowWrite = false))

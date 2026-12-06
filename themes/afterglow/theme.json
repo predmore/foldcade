@@ -1333,6 +1333,11 @@
       "tint": false,
       "accent": "#8FDFFF"
     },
+    "mark.xbox360": {
+      "file": "icons/mark_xbox360.xml",
+      "tint": false,
+      "accent": "#7FE0B4"
+    },
     "status.battery.0": {
       "file": "icons/ic_status_battery_0.xml",
       "tint": true
@@ -1871,6 +1876,10 @@
     },
     "symbol.wii": {
       "file": "icons/symbol_wii.xml",
+      "tint": true
+    },
+    "symbol.xbox360": {
+      "file": "icons/symbol_xbox360.xml",
       "tint": true
     }
   },

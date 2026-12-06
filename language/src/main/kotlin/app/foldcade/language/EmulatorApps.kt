@@ -53,6 +53,8 @@ data class EmulatorAppSetting(
     val fdroidBuild: Boolean = false,
     /** Its download is larger than most, so its size is shown before it starts. */
     val largeDownload: Boolean = false,
+    /** Many of its system's games don't run yet: its page and card say so. */
+    val experimental: Boolean = false,
 ) {
     val linked: Boolean get() = linkOutUrl != null
     val storeListingUnavailable: Boolean
@@ -88,6 +90,8 @@ object EmulatorAppCopy {
     /** A linked emulator's one action, installed or not: its store or site has it, and its updates. */
     const val getIt = "Get it"
     const val notInstalled = "Not installed"
+    /** Under an experimental emulator's page title. */
+    fun experimental(systems: String) = "$systems emulation is experimental. Many games don’t run yet."
     const val installed = "Installed"
     const val otherSource = "Other source"
     const val replace = "Replace"
@@ -304,7 +308,9 @@ fun emulatorAppListing(packageName: String, model: PickerModel, style: DateStyle
     val app = model.emulatorApp(packageName) ?: return null
     val name = app.shortTitle
     if (app.unavailableReason != null) return PluginListing(name, "Unavailable", null)
-    val waiting = app.systems.ifBlank { EmulatorAppCopy.notInstalled }
+    // An experimental one says so on its card, installed or not.
+    fun marked(line: String) = if (app.experimental) "$line · ${RecompCopy.experimental}" else line
+    val waiting = marked(app.systems.ifBlank { EmulatorAppCopy.notInstalled })
     if (app.linked) {
         val line = if (app.installed) app.installedVersion ?: EmulatorAppCopy.installed else waiting
         val status = when {
@@ -321,7 +327,7 @@ fun emulatorAppListing(packageName: String, model: PickerModel, style: DateStyle
     }
     val verified = catalog.recompInstalled && catalog.installedSignerMatches == true
     val line = if (catalog.recompInstalled) {
-        catalog.installedVersion ?: EmulatorAppCopy.installed
+        marked(catalog.installedVersion ?: EmulatorAppCopy.installed)
     } else waiting
     val action = emulatorAction(app, catalog, style)
     return when {
@@ -382,11 +388,13 @@ fun emulatorAppFacts(packageName: String, model: PickerModel): List<PageFact> {
     )
 }
 
-/** Beside its page title: Verified for a copy signed as the catalog pins, Other source for one that isn't. */
+/** Beside its page title: Experimental, Verified for a copy signed as the catalog pins, Other source for one that isn't. */
 fun emulatorAppChips(packageName: String, model: PickerModel): List<PageChip> {
-    if (model.emulatorApp(packageName)?.linked != false) return emptyList()
+    val app = model.emulatorApp(packageName) ?: return emptyList()
+    if (app.linked) return emptyList()
     val catalog = model.emulatorRelease(packageName)
     return listOfNotNull(
+        PageChip(RecompCopy.experimental, attention = true).takeIf { app.experimental },
         PageChip(ApkPluginCopy.verified, verified = true).takeIf { catalog.recompInstalled && catalog.installedSignerMatches == true },
         PageChip(EmulatorAppCopy.otherSource).takeIf { catalog.differentKey },
     )

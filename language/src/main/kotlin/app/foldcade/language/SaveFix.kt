@@ -21,7 +21,16 @@ data class SaveFixPage(
     val hasRommDestination: Boolean = false,
     val playerManagesFolder: Boolean = false,
     val stagedDestinations: Map<String, SaveFixCopyDestination>? = null,
-)
+    /** Opened from Settings or Set up saves, to fix the folder itself, whatever game the incident remembers. */
+    val fromSettings: Boolean = false,
+    /** The player still has its own setup to finish once the folder is set, as Xendroid+'s first run. */
+    val setupPending: Boolean = false,
+    /** Android's picker opens in the folder the fix ends on, as at an emulator's own provider root: there is nothing to find. */
+    val pickerOpensThere: Boolean = false,
+) {
+    /** No game is in hand: the fix is the folder alone, with no save to choose or copy to keep for one. */
+    val folderOnly: Boolean get() = fromSettings || game == null
+}
 
 /** A destination read from the staged file's sidecar. A missing entry stays unchecked. */
 enum class SaveFixCopyDestination { Romm, Device }
@@ -30,7 +39,7 @@ enum class SaveFixCopyDestination { Romm, Device }
 data class SaveFixSafe(val game: String, val atMillis: Long?)
 
 /** What each of the Fix page's buttons does, in the order they sit. */
-enum class SaveFixAction { ChooseFolder, OpenEmulator, ConfirmClosed, ChooseSave, ChooseProgress, OpenSaves, Retry, Close }
+enum class SaveFixAction { ChooseFolder, OpenEmulator, ConfirmClosed, ChooseSave, ChooseProgress, OpenSaves, Retry, Close, SetUp }
 
 fun saveFixHeading(incident: SaveIncident): String = if (incident.kind == IncidentKind.MaybeNewSave && !incident.hostedCardMismatch) SaveProtectionCopy.twoSaves
     else SaveProtectionCopy.fixTitle(incident.playerName)
@@ -52,8 +61,12 @@ val SaveIncident.dolphinCustomCard: Boolean get() = playerKey == "dolphin" && ki
  */
 fun saveFixActions(incident: SaveIncident, page: SaveFixPage): List<SaveFixAction> {
     val repair = saveFixRepair(incident, page)
-    val finish = if (page.hasRommDestination && page.game != null && !page.offline)
-        SaveFixAction.ChooseSave else SaveFixAction.Close
+    val finish = when {
+        page.hasRommDestination && !page.folderOnly && !page.offline -> SaveFixAction.ChooseSave
+        // The folder is set and the player's own setup is next: that is the one thing to do now.
+        page.folderOnly && page.setupPending -> SaveFixAction.SetUp
+        else -> SaveFixAction.Close
+    }
     return when {
         repair == RepairState.Done -> listOf(finish)
         incident.isEdenSessionChange -> listOf(SaveFixAction.OpenEmulator, finish)
@@ -83,7 +96,12 @@ fun saveFixLabel(action: SaveFixAction, incident: SaveIncident): String = when (
     SaveFixAction.OpenSaves -> SaveProtectionCopy.openSaves
     SaveFixAction.Retry -> SaveProtectionCopy.tryAgain
     SaveFixAction.Close -> SaveSetupCopy.done
+    SaveFixAction.SetUp -> Copy.hostedSavesUnset
 }
+
+/** A folder fixed from Settings: what is left, the player's own setup, or nothing. */
+private fun folderSetCopy(incident: SaveIncident, page: SaveFixPage): String =
+    if (page.setupPending) SaveProtectionCopy.folderSetSetupNext(incident.playerName) else SaveProtectionCopy.guidedDoneNoGame(incident.playerName)
 
 /** The bottom card's words: the one thing to do now. [SaveFixCard.detail] follows any steps. */
 data class SaveFixCard(val body: String, val detail: String?)
@@ -116,14 +134,21 @@ fun saveFixCard(incident: SaveIncident, page: SaveFixPage): SaveFixCard {
         return SaveFixCard(when {
             !page.hasRommDestination && incident.besideSource == BesideSaveSource.Progress && incident.bound != null ->
                 SaveProtectionCopy.besideDoneLocal(incident.bound.label)
-            destinations == null && (!page.hasRommDestination || page.game == null) -> "${SaveProtectionCopy.folderSet}."
+            // Nothing staged to read: the folder alone, and what is left after it.
+            destinations == null && page.folderOnly && incident.staged.isEmpty() -> folderSetCopy(incident, page)
+            destinations == null && !page.hasRommDestination -> "${SaveProtectionCopy.folderSet}."
+            destinations == null && page.folderOnly -> folderSetCopy(incident, page)
             (!page.hasRommDestination || page.game == null) &&
                 incident.staged.any { destinations?.get(it) == SaveFixCopyDestination.Device } -> SaveProtectionCopy.guidedDoneLocal
             !page.hasRommDestination && incident.staged.any { destinations?.get(it) == SaveFixCopyDestination.Romm } -> SaveProtectionCopy.guidedDoneRommWaiting
             !page.hasRommDestination && incident.staged.isNotEmpty() -> SaveProtectionCopy.guidedDoneCopiesUnchecked
             !page.hasRommDestination && incident.kept.isNotEmpty() -> SaveProtectionCopy.guidedDoneKeptOnRomm
+            // Asked from Settings with nothing to keep: the folder is the whole fix.
+            page.folderOnly && incident.staged.isEmpty() -> folderSetCopy(incident, page)
             !page.hasRommDestination -> SaveProtectionCopy.guidedDoneWithoutLocalCopy
             incident.hasBesideBackup && incident.kept.isNotEmpty() -> SaveProtectionCopy.besideNoHead
+            // Asked from Settings: there is no game's save to choose.
+            page.folderOnly -> folderSetCopy(incident, page)
             page.offline -> SaveProtectionCopy.guidedDoneOffline
             else -> SaveProtectionCopy.guidedDone
         }, page.note)
@@ -137,7 +162,9 @@ fun saveFixCard(incident: SaveIncident, page: SaveFixPage): SaveFixCard {
     if (incident.besideGame && incident.bound != null)
         return SaveFixCard(SaveProtectionCopy.besideLocationSteps(incident).orEmpty(),
             listOfNotNull(SaveProtectionCopy.chooseThere(incident.bound.label), page.note).joinToString(" "))
-    saveFixTarget(incident)?.let { return SaveFixCard(SaveProtectionCopy.chooseThere(it.label), page.note) }
+    saveFixTarget(incident)?.let {
+        return SaveFixCard(if (page.pickerOpensThere) SaveSetupCopy.useThisFolder else SaveProtectionCopy.chooseThere(it.label), page.note)
+    }
     val steps = page.steps ?: return SaveFixCard(SaveProtectionCopy.findFolder(incident.playerName), page.note)
     return SaveFixCard(steps, listOfNotNull(SaveProtectionCopy.thenChoose, page.note).joinToString(" "))
 }
@@ -193,6 +220,8 @@ fun saveFixSteps(incident: SaveIncident, page: SaveFixPage): List<SaveFixStep> {
         rommCopies > 0 -> SaveFixStep(rommTitle, SaveFixStepState.Now, SaveProtectionCopy.stepWaiting)
         incident.kept.isNotEmpty() -> SaveFixStep(rommTitle, SaveFixStepState.Done, SaveProtectionCopy.stepKept(incident.kept.size))
         otherCopies.isNotEmpty() -> null
+        // From Settings, with no game and nothing kept, there is no copy to speak of, on RomM or here.
+        page.folderOnly && incident.staged.isEmpty() -> null
         !page.hasRommDestination -> SaveFixStep(SaveProtectionCopy.stepKeepLocal, SaveFixStepState.Later, SaveProtectionCopy.stepNotKeptYet)
         incident.isEdenGrant -> SaveFixStep(rommTitle, SaveFixStepState.Later)
         else -> SaveFixStep(rommTitle, SaveFixStepState.Later, SaveProtectionCopy.stepNotKeptYet)
@@ -208,11 +237,20 @@ fun saveFixSteps(incident: SaveIncident, page: SaveFixPage): List<SaveFixStep> {
     )
     return copySteps + listOfNotNull(
         SaveFixStep(folderStep, if (bound) SaveFixStepState.Done else SaveFixStepState.Now),
-        choose,
+        // The player's own setup is still to do once the folder is set: the fix isn't the end of it.
+        SaveFixStep(SaveProtectionCopy.stepFinishSetup(incident.playerName), if (bound) SaveFixStepState.Now else SaveFixStepState.Later)
+            .takeIf { page.setupPending },
+        // Asked from Settings, with no game in hand, there is no save to choose.
+        choose?.takeIf { !page.folderOnly },
     )
 }
 
 /** The folder Foldcade watches once the fix is done, as the player's setting now reads it. */
+/** The top screen's line once the fix is done: the folder watched now, or, with setup left, what starts its saves. */
+fun saveFixDoneLine(model: PickerModel, page: SaveFixPage, incident: SaveIncident): String? =
+    if (page.setupPending) SaveProtectionCopy.savesAfterSetup(incident.playerName)
+    else saveFixWatching(model, page, incident)?.let(SaveProtectionCopy::nowWatches)
+
 fun saveFixWatching(model: PickerModel, page: SaveFixPage, incident: SaveIncident): String? =
     when (val location = model.playerSaves.firstOrNull { it.playerId == page.playerId }?.location) {
         is LocationFact.Bound -> location.root.label
@@ -250,7 +288,9 @@ fun applySaveFix(model: PickerModel, page: SaveFixPage, meaning: Meaning, repeat
     val last = actions.lastIndex.coerceAtLeast(0)
     return when (meaning) {
         Meaning.Options -> model to Effect.ConfirmSaveLocation(incident.id).takeIf { canConfirmSaveLocation(incident) }
-        Meaning.Back -> model.copy(saveFix = null) to Effect.CancelSaveFix
+        // A finished fix has nothing to put off: B closes it, as Done does.
+        Meaning.Back -> if (incident.repair == RepairState.Done) model to Effect.FinishSaveFix(incident.id, openSaves = false)
+            else model.copy(saveFix = null) to Effect.CancelSaveFix
         Meaning.MoveUp, Meaning.MoveLeft -> model.copy(saveFix = page.copy(index = (page.index - 1).coerceAtLeast(0))) to null
         Meaning.MoveDown, Meaning.MoveRight -> model.copy(saveFix = page.copy(index = (page.index + 1).coerceAtMost(last))) to null
         Meaning.Activate -> model to when (actions.getOrNull(page.index.coerceIn(0, last))) {
@@ -262,6 +302,7 @@ fun applySaveFix(model: PickerModel, page: SaveFixPage, meaning: Meaning, repeat
             SaveFixAction.OpenSaves -> return model.copy(saveFix = null) to incident.subject?.let { Effect.OpenSaves(homeGameId(it.libraryId, it.gameId)) }
             SaveFixAction.Retry -> Effect.RetrySaveRepair(incident.id)
             SaveFixAction.Close -> Effect.FinishSaveFix(incident.id, openSaves = false)
+            SaveFixAction.SetUp -> Effect.FinishSaveFix(incident.id, openSaves = false, setUp = true)
             null -> null
         }
         else -> model to null
@@ -302,3 +343,7 @@ fun saveFolderFineDialog(incident: SaveIncident, screen: HostScreen): DialogStat
     buttons = listOf(DialogButton.KeepWatchingSaveFolder, DialogButton.NotNow), index = 1, safeIndex = 1,
     screen = screen, subject = incident.id,
 )
+
+/** The emulator's own provider folder, which this installation no longer lets Foldcade read. */
+fun lostProviderFolder(incident: SaveIncident): Boolean =
+    incident.kind == IncidentKind.LostAccess && incident.evidence.kind == EvidenceKind.OwnProvider

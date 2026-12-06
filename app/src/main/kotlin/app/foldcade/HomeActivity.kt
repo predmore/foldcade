@@ -449,13 +449,20 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             foldcade.refreshSaveProtection(player)
                             // The finished page reads offline or not as of now: offline it only closes.
                             foldcade.shell.updateSaveFix(incident.id) { it.copy(offline = !foldcade.hasValidatedNetwork()) }
+                            // What the new folder says now, so the card can name the player's own setup as what is next.
+                            foldcade.refreshPlayerNotes(player)
                         } catch (cancelled: CancellationException) { throw cancelled
                         } catch (_: Exception) { foldcade.shell.noteSaveFix(Copy.saveNotPlacedBody) }
                     } else pickedSaveFolder(uri, player, ask = false)?.let { folder ->
-                        foldcade.saveFlow.withLock { rememberSaveFolder(folder, player) }
+                        if (foldcade.saveFlow.withLock { rememberSaveFolder(folder, player) } && player != null) {
+                            // Its Saves and Setup rows at once, before the slower read of every folder.
+                            foldcade.refreshPlayerNotes(player)
+                        }
                     }
                 }
             }
+            // The picked folder's own rows first, so its page shows them at once; then the search for the rest.
+            foldcade.refreshSaveFolderNotes()
             foldcade.refreshFoundSaveFolders()
         }
     }
@@ -746,7 +753,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is Effect.ChooseRepairSave -> chooseRepairSave(effect.incidentId)
             is Effect.RetrySaveRepair -> retrySaveRepair(effect.incidentId)
             is Effect.PickFixFolder -> pickFixFolder(effect.incidentId)
-            is Effect.FinishSaveFix -> finishSaveFix(effect.incidentId, effect.openSaves)
+            is Effect.FinishSaveFix -> finishSaveFix(effect.incidentId, effect.openSaves, effect.setUp)
             Effect.CancelSaveFix -> { foldcade.hostedAsk = null; cancelLaunches() }
             is Effect.ShowSaveCheck -> showSaveCheck(effect.playerId)
             is Effect.ConfirmSaveLocation -> foldcade.saveProtection.incidents().firstOrNull { it.id == effect.incidentId }?.let {
@@ -1101,6 +1108,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val returned = displayId != null && foldcade.externalPlay.endIfDisplayHome(foldcade.plays, displayId) && !leftAndroidGame
         // A companion resume (lid, Move) can have consumed the pause while the game was still open.
         foldcade.refreshSavesOnReturn(returnedFromGame = returned)
+        // A player opened for its setup is read first, on its own: its games' labels wait for that read.
+        foldcade.checkAwaitedPlayers()
         val homeRecalled = foldcade.homeRecalledOn == displayId
         val leftRun = foldcade.runningGames.forPackage(leftPlayer)
         if (leftPlayer != null && forgetsRunOnReturn(
@@ -1613,7 +1622,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 val steps = playerSetupSteps(player, target)
                 if (steps != null) {
                     withContext(Dispatchers.Main.immediate) {
-                        if (launchCurrent(generation)) showPlayerSetup(player.id, steps)
+                        if (launchCurrent(generation)) showPlayerSetup(player.id, steps, returnTo = game.id)
                     }
                     return@launch
                 }
@@ -1732,7 +1741,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         withContext(Dispatchers.Main.immediate) {
                             if (!launchCurrent(generation)) return@withContext
                             if (steps != null) {
-                                showPlayerSetup(player.id, steps)
+                                showPlayerSetup(player.id, steps, returnTo = game.id)
                                 return@withContext
                             }
                             clearPendingLaunch()
@@ -2299,7 +2308,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val steps = playerSetupSteps(first, local)
             if (steps != null) {
                 withContext(Dispatchers.Main.immediate) {
-                    if (launchCurrent(generation)) showPlayerSetup(first.id, steps)
+                    if (launchCurrent(generation)) showPlayerSetup(first.id, steps, returnTo = route.tileId)
                 }
                 return
             }
@@ -2395,7 +2404,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val steps = playerSetupSteps(plan.player)
             if (steps != null) {
                 withContext(Dispatchers.Main.immediate) {
-                    if (launchCurrent(generation)) showPlayerSetup(plan.player.id, steps)
+                    if (launchCurrent(generation)) showPlayerSetup(plan.player.id, steps, returnTo = route.tileId)
                 }
                 return
             }
@@ -2407,6 +2416,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 throw cancelled
             } catch (fatal: VirtualMachineError) {
                 throw fatal
+            } catch (refused: PluginException) {
+                // The player is installed but can't start this file, as Xendroid+ with a zip: say why, as a local game does.
+                withContext(Dispatchers.Main.immediate) {
+                    if (launchCurrent(generation)) foldcade.shell.present(
+                        playerNotice(plan.player.displayName, refused.message ?: Copy.missingPlayerBody, hostScreen()),
+                    )
+                }
+                return
             } catch (_: Exception) {
                 null
             }
@@ -2966,12 +2983,18 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
-    /** Opens the player [playerId] names on a screen of its own, as Home opens any app. */
-    private fun openPlayerApp(playerId: String) {
+    /**
+     * Opens the player [playerId] names on a screen of its own, as Home opens any app. Back from
+     * it, Home focuses [returnTo], the game that asked, rather than the player's own tile.
+     */
+    private fun openPlayerApp(playerId: String, returnTo: String? = null) {
         val packageName = foldcade.plugins.player(playerId)?.packageNames?.firstOrNull { name ->
             packageManager.getLaunchIntentForPackage(name) != null
         } ?: return
         openAppForSetup(packageName)
+        if (returnTo != null) foldcade.shell.returnToAfter("android:$packageName", returnTo)
+        // Its setup can change its saves: their labels wait, neutral, for the read when it comes back.
+        if (foldcade.plugins.player(playerId) is SaveFolderHolder) foldcade.shell.noteAwaitingCheck(playerId)
     }
 
     /** X, including Find's X and Y's Close, asks about the exact run shown now. */
@@ -3982,7 +4005,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 when {
                     effect.button == DialogButton.OpenPlayer || effect.button == DialogButton.SetUpSaves -> {
                         cancelLaunches()
-                        playerId?.let(::openPlayerApp)
+                        // Asked by a game: back from the player, Home returns to that game, not the player's tile.
+                        playerId?.let { openPlayerApp(it, returnTo = setupReturnTile(ask)) }
                     }
                     // Back stops the launch. Only Play without syncing starts it.
                     effect.button == DialogButton.Dismiss -> cancelLaunches()
@@ -4288,8 +4312,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             ?: incident.gameIds.singleOrNull()
                 ?.takeIf { incident.hostedCardMismatch || incident.armsX2OutsideCard || incident.besideGame || incident.dolphinCustomCard }
                 ?.let(foldcade.shell::saveGame)
+        // Settings and Set up saves fix the folder itself, even when the incident remembers the game that found it.
+        val fromSettings = foldcade.shell.model.let { it.settings != null || it.saveSetup != null }
         val page = foldcade.shell.openSaveFix(incident, steps ?: app.foldcade.language.SaveProtectionCopy.locationSteps(incident.playerKey), player?.id,
-            owner = owner, offline = !foldcade.hasValidatedNetwork(), playerManagesFolder = hosted)
+            owner = owner, offline = !foldcade.hasValidatedNetwork(), playerManagesFolder = hosted, fromSettings = fromSettings,
+            // The picker opens at a provider emulator's own root, and at the folder a fix ends on: nothing to find.
+            pickerOpensThere = player?.checksProviderSaveRoot == true)
         foldcade.scope.launch { foldcade.refreshSaveFixDetails(incident) }
         if (!hosted && !incident.isEdenGrant && !incident.isEdenSessionChange && !incident.dolphinCustomCard) {
             if (page.hasRommDestination && incident.kind == app.foldcade.language.IncidentKind.MaybeNewSave && incident.repair is app.foldcade.language.RepairState.Choosing)
@@ -4516,7 +4544,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.shell.updateSaveFix(incident.id) { it.copy(offline = !foldcade.hasValidatedNetwork(), note = if (granted) null else it.note) }
     }
 
-    private fun finishSaveFix(id: String, openSaves: Boolean = true) {
+    private fun finishSaveFix(id: String, openSaves: Boolean = true, setUp: Boolean = false) {
         val incident = foldcade.saveProtection.incidents().firstOrNull {
             it.id == id && (it.repair == app.foldcade.language.RepairState.Done || it.isEdenSessionChange)
         }
@@ -4538,6 +4566,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 foldcade.hostedAsk = null
                 clearPendingLaunch()
                 foldcade.shell.closeSaveFix()
+                // The folder is set; the player's own setup is next, on the page the fix was opened from.
+                val player = foldcade.plugins.playerIds().mapNotNull(foldcade.plugins::player).firstOrNull { it.saveFolderId() == incident.playerKey }
+                // Its setup is next: the page the fix came from has the focus on it.
+                player?.let { foldcade.shell.focusSetupRow(it.id) }
+                if (setUp) player?.let { showPlayerSetup(it.id) }
             }
             foldcade.refreshSaveProtection()
             // Offline the page only closes: Saves would just say it can't reach RomM.
@@ -5051,7 +5084,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (player is EdenPlayer) return uri
         val narrowed = withContext(Dispatchers.IO) {
             val holder = player as? SaveFolderHolder ?: return@withContext uri
-            if (player is Aps3ePlayer || player is UnleashedRecompPlayer) {
+            if (player != null && ownProviderOnly(player)) {
                 val pkg = player.packageNames.firstOrNull(::packageInstalled)
                 return@withContext uri.takeIf { pkg != null && providerSaveRootPackage(player, it.toString()) == pkg }
             }
@@ -5138,10 +5171,28 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     /** The steps for a memory card that is not syncing, and Open for the player that keeps it. */
+    /** Lost folder access stops every save step: the player's own steps can't bring it back. */
+    private fun lostSaveFolder(playerId: String): app.foldcade.language.SaveIncident? =
+        foldcade.shell.model.playerSaves.firstOrNull { it.playerId == playerId }?.incident?.takeIf { it.kind == IncidentKind.LostAccess }
+
+    /** A lost folder goes straight to its Fix, which picks it again and fences what it held: one ask, not two. */
+    private fun showChooseFolderAgain(player: Player): Boolean {
+        val lost = lostSaveFolder(player.id) ?: return false
+        openSaveFix(lost.id)
+        return true
+    }
+
+    /** Steps asked from Settings or a fix, where no game waits: Xendroid+'s first run ends on its saves, not on play. */
+    private fun outsideGame(player: Player, steps: String): String {
+        val settings = foldcade.shell.model.let { it.settings != null || it.saveSetup != null }
+        return if (settings && player is app.foldcade.plugins.xendroid.XendroidPlayer) app.foldcade.plugins.xendroid.XendroidPlayer.stepsOutsideGame(steps) else steps
+    }
+
     private fun showSaveSync(playerId: String) {
         val player = foldcade.plugins.player(playerId) ?: return
+        if (showChooseFolderAgain(player)) return
         val steps = foldcade.shell.model.playerSaves.firstOrNull { it.playerId == playerId }?.saveSyncSteps ?: return
-        val shown = foldcade.shell.present(app.foldcade.language.saveSyncDialog(player.displayName, steps, hostScreen()))
+        val shown = foldcade.shell.present(app.foldcade.language.saveSyncDialog(player.displayName, outsideGame(player, steps), hostScreen()))
         if (shown) foldcade.hostedAsk = HostedAsk(player.id, null)
     }
 
@@ -5191,11 +5242,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * launch just read them; Settings uses the row's copy. Open starts the player.
      * Not now only closes.
      */
-    private fun showPlayerSetup(playerId: String, steps: String? = null) {
+    private fun showPlayerSetup(playerId: String, steps: String? = null, returnTo: String? = null) {
         val player = foldcade.plugins.player(playerId) ?: return
+        if (steps == null && showChooseFolderAgain(player)) return
         val body = steps ?: foldcade.shell.model.playerSaves.firstOrNull { it.playerId == playerId }?.setupSteps ?: return
-        val shown = foldcade.shell.present(playerSetupDialog(player.displayName, body, hostScreen()))
-        if (shown) foldcade.hostedAsk = HostedAsk(player.id, null)
+        val shown = foldcade.shell.present(playerSetupDialog(player.displayName, if (returnTo == null) outsideGame(player, body) else body, hostScreen()))
+        if (shown) foldcade.hostedAsk = HostedAsk(player.id, null, returnTo = returnTo)
     }
 
     private fun requestHome() {
@@ -5389,7 +5441,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         },
                         preserveOutside = foldcade.saveIncidentCopies::preserveBeforeLaunch,
                         protectionGate = { player, game, local ->
-                            if (player is Aps3ePlayer || player is DolphinPlayer) withContext(Dispatchers.IO) {
+                            if (player.checksProviderSaveRoot) withContext(Dispatchers.IO) {
                                 var reading: ProbeSnapshot? = null
                                 try { foldcade.saveProbes.gate(player, game, local) { reading = it } }
                                 finally {
@@ -5695,7 +5747,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 }
 
 /** The player [askHostedSaves] asked about, and the library launch [pending] on the answer, if any. */
-internal class HostedAsk(val playerId: String, val pending: PendingBackendLaunch?, val storageRestore: StorageRestoreProblem? = null)
+/** [returnTo] is the game a launch-time setup message was shown for, when no launch waits on the answer. */
+internal class HostedAsk(val playerId: String, val pending: PendingBackendLaunch?, val storageRestore: StorageRestoreProblem? = null,
+    val returnTo: String? = null)
+
+/** The game Home goes back to after the player a setup message opened: the game that asked, if any. */
+internal fun setupReturnTile(ask: HostedAsk?): String? = ask?.pending?.route?.tileId ?: ask?.returnTo
 
 /**
  * Firmware download progress on one game's tile, the same pulse and fraction a game download uses.

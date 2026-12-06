@@ -879,7 +879,10 @@ class ShellController(
             apkMoonlightPlayer(gameId)?.takeIf { it.packageNames.any(installed) }
         } else null
         val platformPlayers = plugins.playersFor(platformId)
-        val needsFallback = apk == null && platformPlayers.none { it.packageNames.any(installed) }
+        val usable = platformPlayers.filter { it.packageNames.any(installed) }
+        // An experimental emulator doesn't displace a port the player installed for this game.
+        val portsFirst = apk == null && usable.isNotEmpty() && usable.all(::experimentalEmulator)
+        val needsFallback = apk == null && usable.isEmpty() || portsFirst
         val needsSavedClaim = gameChoice != null && platformPlayers.none { it.id == gameChoice.playerId }
         val record = if (needsFallback || needsSavedClaim) {
             game ?: gameId?.let { launchRoute(tileOf(it))?.play }
@@ -899,6 +902,7 @@ class ShellController(
             rank = { playerRankForGame(it, platformId) },
             coreFiles = { player -> (player as? RetroArchPlayer)?.let { it.packageNames.firstOrNull(installed)?.let(it.cores::coreFiles) } },
             gameClaimants = listOfNotNull(apk) + claimants,
+            portsFirst = portsFirst,
         )
         return if (apk != null && result.source != PlayerChoiceSource.Game) result.copy(player = apk) else result
     }
@@ -997,6 +1001,7 @@ class ShellController(
             selectedIncompatible = selected?.let { !usable && gameChoiceIncompatible(it, platform) } == true,
             selectedUnverified = appPackage != null && appPackage !in VerifiedAppCatalog.packageIds,
             showSingleChoice = options.singleOrNull()?.let { plugins.player(it.playerId) is RecompPlayer } == true,
+            experimental = options.mapNotNullTo(HashSet()) { option -> option.playerId.takeIf { plugins.player(it)?.let(::experimentalEmulator) == true } },
         ).takeIf { it.visible || installedAppChoices.isNotEmpty() }
     }
 
@@ -1159,14 +1164,15 @@ class ShellController(
     }
 
     internal fun openSaveFix(incident: SaveIncident, steps: String?, playerId: String?, owner: Game? = null, offline: Boolean = false,
-        playerManagesFolder: Boolean = false): SaveFixPage {
+        playerManagesFolder: Boolean = false, fromSettings: Boolean = false, pickerOpensThere: Boolean = false): SaveFixPage {
         val origin = store.rommOrigin()
         val subject = incident.subject
         // With no game in hand, an emulator-wide incident covers the RomM games it plays whenever RomM is set up.
         val hasRommDestination = origin != null && (subject == null || subject.origin == origin) &&
             (owner?.backendId == RommCredentials.PLUGIN_ID || owner == null && !incident.hostedCardMismatch)
         val page = SaveFixPage(incident.id, model.layout.gridScreen, steps, playerId = playerId, game = owner?.label, offline = offline,
-            hasRommDestination = hasRommDestination, playerManagesFolder = playerManagesFolder)
+            hasRommDestination = hasRommDestination, playerManagesFolder = playerManagesFolder, fromSettings = fromSettings,
+            setupPending = playerId != null && setupSteps[playerId] != null, pickerOpensThere = pickerOpensThere)
         publish(model.copy(panel = null, dialog = null, saveFix = page))
         return page
     }
@@ -1186,13 +1192,30 @@ class ShellController(
     internal fun saveHealthOf(id: String, pressed: Game? = null): SaveStatus {
         val homeId = pressed?.let { homeGameId(it.backendId, it.remoteKey) } ?: id
         val route = launchRoute(tileOf(homeId), pressed) ?: return when (home.item(tileOf(homeId))?.kind) {
-            HomeKind.AndroidApp, HomeKind.AndroidGame, HomeKind.Emulator -> SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves)
+            HomeKind.AndroidApp, HomeKind.AndroidGame -> SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves)
+            // An emulator whose games' saves Foldcade syncs doesn't keep them to itself.
+            HomeKind.Emulator -> emulatorTileStatus(tileOf(homeId))
             HomeKind.Moonlight -> SaveStatus.Unconfirmed(UnconfirmedWhy.HostComputer)
             HomeKind.GameNative -> SaveStatus.Unconfirmed(UnconfirmedWhy.PartnerCloud, keeper = SaveKeeper.Partner("GameNative", null))
             HomeKind.DroidDeck -> SaveStatus.Unconfirmed(UnconfirmedWhy.PartnerCloud, keeper = SaveKeeper.Partner("DroidDeck", "Steam Cloud"))
             else -> SaveStatus.Unconfirmed(UnconfirmedWhy.NoPlayer)
         }
         return saveHealthOf(route, savePlayer(route))
+    }
+
+    /** An emulator's own tile ([androidHomeId]) whose player keeps its saves where Foldcade syncs them. */
+    /**
+     * An emulator's own tile: which of its games sync when its rows say Syncing, the same once its
+     * folder is set and only its own setup is left for a player that says which, else that it keeps them.
+     */
+    private fun emulatorTileStatus(tile: String): SaveStatus {
+        val packageName = tile.removePrefix("android:").takeIf { it != tile } ?: return SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves)
+        val settings = model.playerSaves.filter { packageName in it.packages }
+        settings.firstOrNull(::emulatorSavesSync)?.let { return SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs, scope = it.saveSyncScopeCaption) }
+        settings.firstNotNullOfOrNull { setting ->
+            setting.saveSyncScopePendingCaption?.takeIf { setting.incident == null && setting.chosen && setting.setupSteps != null }
+        }?.let { return SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs, scope = it) }
+        return SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves)
     }
 
     private fun saveHealthOf(route: GameRoute, player: Player?): SaveStatus {
@@ -1217,6 +1240,8 @@ class ShellController(
             incidents = saveIncidents.filter { it.affectsSaveUse(player, route.saves) && it.repair != app.foldcade.language.RepairState.Done },
             playedHere = lastPlayedMillis(route.tileId) != null,
         )
+        // Back from its own setup, its read not yet in: Not syncing may be what the setup just fixed.
+        if (player.id in awaitingChecks && health is SaveStatus.NotSyncing) return SaveStatus.Unconfirmed(UnconfirmedWhy.GameNotChecked)
         return storageSyncHealth(route, health)
     }
 
@@ -2258,9 +2283,29 @@ class ShellController(
         ignoreReturnRepeats = false
     }
 
+    /**
+     * An app opened for a game's sake, as an emulator's first setup from that game's message:
+     * back from [appId], Home returns to [gameId] instead of the app's own tile. Any app's return clears it.
+     */
+    fun returnToAfter(appId: String, gameId: String) {
+        appReturn = appId to tileOf(gameId)
+    }
+
+    private var appReturn: Pair<String, String>? = null
+
+    /** The game an app opened for it returns to, until that app or another comes back. */
+    internal val appReturnGame: String? get() = appReturn?.second
+
     /** A Home recall or a player leaving its panel gives the launched tile the cursor once. */
     fun noteHomeReturned(returnedId: String? = null) {
-        val tile = returnedId?.let(::tileOf)?.takeIf { id ->
+        val asked = appReturn?.takeIf { it.first == returnedId }?.second
+        if (returnedId != null) appReturn = null
+        // The game that asked is the return, as if it had been launched: the app it opened was for it.
+        if (asked != null && homeReturn?.id?.let(::tileOf) != asked) {
+            homeReturn = HomeReturn(asked, false, Long.MAX_VALUE)
+            store.setPendingHomeGame(asked)
+        }
+        val tile = (asked ?: returnedId)?.let(::tileOf)?.takeIf { id ->
             id == homeReturn?.id?.let(::tileOf) || id == store.pendingHomeGame()?.let(::tileOf) ||
                 home.catalog().any { it.id == id }
         }
@@ -4923,6 +4968,40 @@ class ShellController(
     private var setupSteps: Map<String, String> = emptyMap()
 
     /** Replaces the cached card state and redraws the emulator rows. */
+    /** Players opened for their own setup whose notes haven't been read since. See [noteAwaitingCheck]. */
+    private val awaitingChecks = linkedSetOf<String>()
+
+    /**
+     * [playerId] was opened for its setup. Until its notes are read again its games' labels don't
+     * say Saves not syncing, which the setup may already have changed: they read as not checked yet.
+     */
+    fun noteAwaitingCheck(playerId: String) {
+        if (awaitingChecks.add(playerId)) { saveHealthEpoch += 1; refreshSavePickerHealth() }
+    }
+
+    fun awaitingCheck(): List<String> = awaitingChecks.toList()
+
+    fun clearAwaitingCheck(playerId: String) {
+        if (awaitingChecks.remove(playerId)) { saveHealthEpoch += 1; refreshSavePickerHealth() }
+    }
+
+    /** The Setup row of [playerId]'s open page takes the focus, when it has one: the next thing to do. */
+    fun focusSetupRow(playerId: String) {
+        val page = model.settings?.takeIf { it.inner == SettingsInner.Emulator(playerId) } ?: return
+        val row = settingsInnerRows(SettingsInner.Emulator(playerId), model).indexOf(Row.PlayerSetup(playerId)).takeIf { it >= 0 } ?: return
+        publish(model.copy(settings = page.copy(row = row, onRows = true)))
+    }
+
+    /** One player's notes, read just now, as after its folder is picked: the others keep theirs. */
+    fun notePlayerNotes(playerId: String, sync: SaveSyncState?, setup: String?) {
+        clearAwaitingCheck(playerId)
+        setSaveSync(if (sync == null) saveSync - playerId else saveSync + (playerId to sync),
+            if (setup == null) setupSteps - playerId else setupSteps + (playerId to setup))
+        model.saveFix?.takeIf { it.playerId == playerId && it.setupPending != (setup != null) }?.let {
+            publish(model.copy(saveFix = it.copy(setupPending = setup != null)))
+        }
+    }
+
     fun setSaveSync(states: Map<String, SaveSyncState>, setup: Map<String, String> = setupSteps) {
         if (states == saveSync && setup == setupSteps) return
         val changed = (states.keys + saveSync.keys + setup.keys + setupSteps.keys).filter {
@@ -4976,6 +5055,11 @@ class ShellController(
                 hostedInUse = (player as? HostedSaveFolder)?.hostedFolderInUse() == true,
                 saveSyncing = sync is SaveSyncState.Syncing,
                 saveSyncSteps = (sync as? SaveSyncState.NeedsSetup)?.steps,
+                saveSyncLabel = player.saveSyncLabel,
+                saveSyncScope = player.saveSyncScope?.detail,
+                saveSyncScopeCaption = player.saveSyncScope?.caption,
+                saveSyncScopePending = player.saveSyncScope?.pendingDetail,
+                saveSyncScopePendingCaption = player.saveSyncScope?.pendingCaption,
                 saveSyncUsesCard = player !is app.foldcade.plugins.recomp.UnleashedRecompPlayer,
                 setupSteps = setupSteps[player.id],
                 installed = player.packageNames.any(installedPlayers::contains),
@@ -5529,3 +5613,16 @@ private val pageHolds = setOf(Row.RemoveSession, Row.MovePlay)
 
 /** A RomM address as its page names it: no scheme, no trailing slash. */
 internal fun rommHostLabel(origin: String?): String? = origin?.substringAfter("://")?.trimEnd('/')?.ifBlank { null }
+
+/**
+ * True when Settings › Emulators' rows for [setting] all read as syncing: a folder set (or the hosted
+ * one in use), the player's own save state syncing where it has one, no setup left, and no incident.
+ * An emulator's tile says Foldcade syncs its saves only then, so it never contradicts that page.
+ */
+internal fun emulatorSavesSync(setting: app.foldcade.language.PlayerSaveSetting): Boolean = setting.incident == null &&
+    setting.setupSteps == null && when {
+        setting.hostedTitle != null -> setting.hostedInUse
+        !setting.chosen -> false
+        setting.saveSyncSteps != null -> false
+        else -> true
+    }

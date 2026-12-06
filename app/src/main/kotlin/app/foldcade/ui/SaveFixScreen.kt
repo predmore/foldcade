@@ -33,7 +33,8 @@ internal fun SaveFixScreen(app: FoldcadeApp, page: SaveFixPage, controls: Boolea
     val back = promptKeyOf(model.faceMap.backKey) ?: PromptKey.FaceB
     val hints = listOfNotNull(
         HintKey(faces.optionsGlyph, SaveProtectionCopy.itsFine).takeIf { canConfirmSaveLocation(incident) },
-        HintKey(back, SaveProtectionCopy.later),
+        // A finished fix has nothing to put off: B just closes it.
+        HintKey(back, SaveProtectionCopy.later).takeIf { incident.repair != RepairState.Done },
     )
     Box(Modifier.fillMaxSize().background(theme.background)) {
         DialogFrame(
@@ -61,7 +62,7 @@ private fun SaveFixTop(model: PickerModel, page: SaveFixPage, incident: SaveInci
         BasicText(if (incident.isEdenSessionChange) "Check Eden’s user" else saveFixHeading(incident),
             style = body.copy(fontFamily = theme.displayFont, fontSize = design.type.heroTitle, fontWeight = design.type.strongWeight))
         if (done) {
-            saveFixWatching(model, page, incident)?.let { BasicText(SaveProtectionCopy.nowWatches(it), style = body) }
+            saveFixDoneLine(model, page, incident)?.let { BasicText(it, style = body) }
         } else {
             BasicText(SaveProtectionCopy.title(incident), style = body.copy(color = design.colors.attention))
         }
@@ -120,6 +121,11 @@ private fun FolderRows(incident: SaveIncident) {
     val value = label.copy(color = theme.onBackground, fontWeight = design.type.strongWeight)
     if (incident.saveLayoutChanged) {
         BasicText(SaveProtectionCopy.title(incident), style = label)
+        return
+    }
+    // The emulator's own folder, lost to a reinstall: one line says it, with no folder to set beside another.
+    if (lostProviderFolder(incident)) {
+        BasicText(SaveProtectionCopy.lostProviderFolder(incident.playerName), style = label)
         return
     }
     val rows = listOfNotNull(

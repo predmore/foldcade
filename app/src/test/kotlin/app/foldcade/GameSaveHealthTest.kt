@@ -71,6 +71,32 @@ class GameSaveHealthTest {
         assertEquals(SaveRouteCopy.nextTime, cardRoute.note)
     }
 
+    @Test fun xendroidSaysWhichXbox360GamesCantSync() {
+        val xendroid = app.foldcade.plugins.xendroid.XendroidPlayer().apply { bindSaveFolder("content://saves") }
+        val local = game(xendroid).copy(backendId = "local-folder", availability = Availability.LocalOnly)
+        // A compressed .zar names no title Foldcade can read, before any launch.
+        val zar = gameSaveHealth(local, xendroid, false, false, fileName = "Halo 3.ZAR")
+        assertEquals(SaveStatus.NotSyncing(spot = SpotIssue.UnsupportedImage, detail = SaveRouteCopy.zar, badge = false), zar)
+        assertEquals(SaveRouteStep(SaveRouteCopy.stepSpot, "Use an .iso copy of this game instead. Foldcade can’t sync .zar files yet.", SaveRouteMark.Now),
+            saveRoute(SaveRouteFacts(zar, onRomm = false, rommConnected = true, player = "Xendroid+", playerSyncs = true, playerId = xendroid.id))!!.steps[1])
+        assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.FolderNotChecked), gameSaveHealth(local, xendroid, true, false, fileName = "Halo 3.iso"))
+        // An extracted game or a package lists no file name of its own; its document says which it is.
+        val tree = "content://com.android.externalstorage.documents/tree/primary%3AROMs/document/primary%3AROMs%2FXbox%20360%2F"
+        for (path in listOf("Halo%203%2Fdefault.xex", "4D5307E6%2F00007000%2F0123456789ABCDEF0123456789ABCDEF01234567")) {
+            val folder = gameSaveHealth(local.copy(remoteKey = tree + path), xendroid, false, false)
+            assertEquals(path, SaveStatus.NotSyncing(spot = SpotIssue.UnsupportedImage, detail = SaveRouteCopy.xbox360FolderGame, badge = false), folder)
+            assertEquals("Saves not syncing", saveStatusLine(folder))
+        }
+        assertEquals("Use an .iso copy of this game instead. Foldcade can’t sync extracted games or packages yet.", SaveRouteCopy.xbox360FolderGame)
+        // No profile signed in stops every game, so its step is Xendroid+'s own setup.
+        val profile = gameSaveHealth(local, xendroid, false, false, sync = SaveSyncState.NeedsSetup(app.foldcade.plugins.xendroid.XendroidPlayer.NO_PROFILE),
+            reachable = false, spotIssue = SpotIssue.PlayerSetup, spotDetail = app.foldcade.plugins.xendroid.XendroidPlayer.NO_PROFILE, fileName = "Halo 3.iso")
+        val route = saveRoute(SaveRouteFacts(profile, onRomm = false, rommConnected = true, player = "Xendroid+", playerSyncs = true, playerId = xendroid.id))!!
+        assertEquals(SaveRouteStep("Set up Xendroid+’s saves", "Sign in a profile in Xendroid+, then come back to Foldcade.", SaveRouteMark.Now,
+            SaveRouteAction.SetUp), route.steps[1])
+        assertEquals(SaveRouteCopy.nextTime, route.note)
+    }
+
     @Test fun configuredPlayersAreFineUntilTheLedgerHasProgressWaiting() {
         for (player in players()) {
             (player as SaveFolderHolder).bindSaveFolder("content://saves")

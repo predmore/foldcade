@@ -57,7 +57,7 @@ class VerifiedAppCatalogTest {
             .mapNotNull { queries.childNodes.item(it).attributes?.getNamedItemNS(namespace, "name")?.nodeValue }
             .toSet()
         val emulatorApps = VerifiedAppCatalog.installable.mapNotNull { it.emulator }
-        assertEquals(11, emulatorApps.size)
+        assertEquals(12, emulatorApps.size)
         assertEquals(9, entries.values.count { it.mode == "link-out" })
         assertEquals(emulatorApps.toSet(), entries.values.filter { it.linkOutUrl == null }.toSet())
         assertTrue(entries.getValue("eden").installCandidate)
@@ -438,7 +438,7 @@ class VerifiedAppCatalogTest {
             "3f746fa67737b2dc30cbc99c6ab67560e28bd17d21265e820610d61edf4671c6",
         )
         val pins = entries.values.mapNotNull { it.signerSha256 }
-        assertEquals(11, pins.size)
+        assertEquals(12, pins.size)
         assertTrue(pins.none(known::contains))
     }
 }

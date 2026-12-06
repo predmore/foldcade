@@ -38,6 +38,7 @@ A file ending helps Foldcade identify the game. Some endings, like `.iso`, need 
 | PlayStation | `ps1` | `.cue`, `.chd`, `.pbp`, `.img`, `.iso`, `.m3u` | [DuckStation](https://downloads.duckstation.org/android-testing/) |
 | PlayStation 2 | `ps2` | `.iso`, `.chd`, `.m3u` | [ARMSX2](https://github.com/ARMSX2/ARMSX2/releases/latest), EmuCoreX |
 | PlayStation 3 | `ps3` | `.iso` (decrypted) | [aPS3e](https://github.com/aenu1/aps3e/releases/latest) |
+| Xbox 360 | `xbox360` | `.iso`, `.zar`, an extracted game folder with `default.xex`, Games on Demand and arcade packages | [Xendroid+](https://github.com/phforner0/Xendroid-Plus/releases/latest) (experimental) |
 | PSP | `psp` | `.cso`, `.iso`, `.pbp` | [PPSSPP](https://www.ppsspp.org/download/) |
 | Sega CD | `segacd` | `.cue`, `.chd`, `.iso`, `.m3u` | MD.emu |
 | Genesis / Mega Drive | `genesis` | `.gen`, `.smd`, `.md` | MD.emu, Pizza Boy SC |
@@ -60,7 +61,7 @@ Open **Settings › Emulators › Set up saves** when available. Each emulator m
 
 On Android 17, the folder picker blocks folders under `Android/data`. If your emulator keeps its data or saves there, move that folder to shared storage in the emulator first, then choose the same folder in Foldcade. Your emulator’s steps are below. Some emulators offer their own entry in the folder picker. If your emulator keeps saves in a shared folder, choose that same folder in Foldcade.
 
-[Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Eden](#eden-nintendo-switch) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube)
+[Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Eden](#eden-nintendo-switch) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube)
 
 ### Azahar: Nintendo 3DS
 
@@ -119,6 +120,31 @@ ARMSX2 before version 2.6 had a **Per-Game Memory Cards** switch. Newer versions
 Use a decrypted `.iso` and finish aPS3e’s setup. In **Settings › Emulators › aPS3e › Save folder**, open the aPS3e entry in Android’s picker if it hasn’t opened there already. Tap **Use this folder**, then **Allow** on the first screen of that entry, before opening any folder inside it. After reinstalling aPS3e, allow the folder again.
 
 With that access, Foldcade can place your RomM copy of `PS3UPDAT.PUP` for you to install in aPS3e. Keep the default storage path and account for save sync.
+
+### Xendroid+: Xbox 360
+
+Xendroid+ is experimental. Many Xbox 360 games don’t run yet, and some that start have glitches. Foldcade installs its release APK from GitHub, checks its signing key, and holds each new release for two days. Xendroid+ also has its own updater. Updates taken there don’t come through Foldcade.
+
+Open Xendroid+ once before your first game. Give it **All files access** when it asks: it reads your games from storage. On first open it also makes a profile called **XenDroid**. The Thor’s stock graphics driver is enough to start games. If a game draws badly, a Turnip driver from **Xendroid+ › Drivers** may help.
+
+Use your own dumps of games you own. In your `xbox360` folder, Foldcade lists each of these as one game:
+
+- a disc image, `.iso`
+- a compressed `.zar`
+- an extracted game: a folder holding `default.xex`
+- a Games on Demand package, in its `<title ID>/00007000` folder with its `.data` folder beside it
+- an arcade package, usually one file in its `<title ID>/000D0000` folder
+
+**Storage** doesn’t offer to remove an extracted game or a package. Delete it in a file manager.
+
+For RomM saves, choose **Settings › Emulators › Xendroid+ › Save folder**. Open Xendroid+’s entry in Android’s picker if it hasn’t opened there already, then tap **Use this folder** and **Allow** before opening any folder inside it. After reinstalling Xendroid+, allow the folder again.
+
+Foldcade syncs the saves of the profile signed in as player 1, for disc images (`.iso`) whose title ID it can read. On another Thor, the save goes to the profile signed in there. These stay with Xendroid+:
+
+- saves of `.zar` games, extracted games and packages
+- saves of other profiles, and the profiles themselves
+- title updates and downloadable content
+- everything, if you move Xendroid+’s content folder in its settings
 
 ### Eden (Nintendo Switch)
 

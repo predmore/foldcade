@@ -209,6 +209,20 @@ interface Player {
     fun saveSyncState(folder: SaveFolderAccess): SaveSyncState? = null
 
     /**
+     * What Settings calls the row that shows [saveSyncState], such as `Saves`. Null keeps
+     * `Memory card`, as the card emulators that came first read. Added in API minor 32.
+     */
+    val saveSyncLabel: String?
+        get() = null
+
+    /**
+     * Which of this player's games sync, when only some do, such as only disc images. Null means
+     * every game whose save Foldcade can place. Added in API minor 32.
+     */
+    val saveSyncScope: SaveSyncScope?
+        get() = null
+
+    /**
      * What the user does once in the player before it can start any game, such as
      * finishing its first-run setup and installing the console's firmware, or null
      * when it can start. [folder] is the folder the user picked for it, read only,
@@ -255,6 +269,18 @@ data class SaveDeclaration(
 data class SaveFolderPart(
     val name: String,
     val path: String,
+)
+
+/**
+ * Which games' saves a player syncs, in its own words: [caption] under its own tile, as "Syncs .iso
+ * game saves", and [detail] under its saves row in Settings. [pendingCaption] and [pendingDetail]
+ * say the same while its folder is set and only its own setup is left. Added in API minor 32.
+ */
+data class SaveSyncScope(
+    val caption: String,
+    val detail: String,
+    val pendingCaption: String,
+    val pendingDetail: String,
 )
 
 /** A pure file selector. [path] is the zip entry name; [header] holds up to [headerSize] bytes. */

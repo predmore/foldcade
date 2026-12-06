@@ -206,15 +206,16 @@ private fun Overview(state: SavePickerState, theme: Theme, scale: Float, modifie
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // The badge sits by the first line; a status too long for one wraps under it rather than being cut.
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val (badge, tint) = healthBadge(state.health, theme)
             val icon = themeIcon(badge)
-            Image(icon.painter, contentDescription = null, colorFilter = icon.tint(tint), modifier = Modifier.size(28.dp))
+            Image(icon.painter, contentDescription = null, colorFilter = icon.tint(tint), modifier = Modifier.padding(top = 2.dp).size(28.dp))
             BasicText(
                 SavePickerCopy.header(state.health),
                 // Device-only reads amber even before it earns a tile badge (§10.1).
                 style = saveStyle(if (state.health.attentionLine) design.colors.attention else theme.onBackground, design.type.heroMeta, theme, bold = true),
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

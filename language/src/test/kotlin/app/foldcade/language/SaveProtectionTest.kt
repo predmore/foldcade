@@ -471,6 +471,87 @@ class SaveProtectionTest {
             saveFixSteps(waiting, page.copy(hasRommDestination = true)).map { it.title })
     }
 
+    @Test fun aFolderFixFromSettingsHasNoSaveToChoose() {
+        val lost = incident.copy(kind = IncidentKind.LostAccess, repair = RepairState.Done,
+            evidence = Evidence(EvidenceKind.OwnProvider, SaveProtectionCopy.lostProviderFolder("Azahar")))
+        val settings = SaveFixPage(lost.id, HostScreen.Bottom, null, hasRommDestination = true, stagedDestinations = emptyMap())
+        assertEquals("Folder set. Foldcade can see Azahar’s saves now.", saveFixCard(lost, settings).body)
+        assertTrue(saveFixSteps(lost, settings).none { it.title == SaveProtectionCopy.stepChoose })
+        // Nor any copy step, before the folder is set or after: nothing was kept, and no game is in hand.
+        assertEquals(listOf(SaveFixStep("Use the folder Azahar uses", SaveFixStepState.Done)), saveFixSteps(lost, settings))
+        assertEquals(listOf(SaveFixStep("Use the folder Azahar uses", SaveFixStepState.Now)),
+            saveFixSteps(lost.copy(repair = RepairState.Guided), settings))
+        // Copies already kept on RomM still say so.
+        assertEquals(SaveProtectionCopy.stepKeep, saveFixSteps(lost.copy(kept = listOf("131")), settings).first().title)
+        assertEquals("Folder set. Foldcade can see Azahar’s saves now.", saveFixCard(lost, settings.copy(stagedDestinations = null)).body)
+        // With a game in hand, the save to play is still the next step.
+        val game = settings.copy(game = "Puzzle")
+        assertEquals(SaveProtectionCopy.guidedDone, saveFixCard(lost, game).body)
+        assertEquals(SaveProtectionCopy.stepChoose, saveFixSteps(lost, game).last().title)
+        assertTrue(lostProviderFolder(lost))
+        assertFalse(lostProviderFolder(lost.copy(evidence = Evidence(EvidenceKind.Config, "The emulator no longer holds this folder"))))
+        assertEquals("Foldcade lost access to Xendroid+’s folder.", SaveProtectionCopy.lostProviderFolder("Xendroid+"))
+        // With no RomM to keep copies on, the same: the folder is set, and no copy step stands under it.
+        val local = settings.copy(hasRommDestination = false)
+        assertEquals("Folder set. Foldcade can see Azahar’s saves now.", saveFixCard(lost, local).body)
+        assertEquals(listOf(SaveFixStep("Use the folder Azahar uses", SaveFixStepState.Done)), saveFixSteps(lost, local))
+        // A game's own fix still says no copy is kept on this device yet.
+        assertEquals(SaveProtectionCopy.guidedDoneWithoutLocalCopy, saveFixCard(lost, local.copy(game = "Puzzle")).body)
+    }
+
+    @Test fun aFolderFixFromSettingsIsTheFolderAloneEvenWhenTheIncidentRemembersAGame() {
+        // QA's repro: Xendroid+ set up and the Disc launched once, then reinstalled, then fixed from Settings › Xendroid+ › Saves.
+        val lost = incident.copy(kind = IncidentKind.LostAccess, playerName = "Xendroid+",
+            evidence = Evidence(EvidenceKind.OwnProvider, SaveProtectionCopy.lostProviderFolder("Xendroid+")), repair = RepairState.Guided)
+        val settings = SaveFixPage(lost.id, HostScreen.Bottom, null, game = "Foldcade Test Disc", stagedDestinations = emptyMap(), fromSettings = true)
+        assertTrue(settings.folderOnly)
+        // Before the pick: the folder step alone, with no copy step and no save to choose.
+        assertEquals(listOf(SaveFixStepState.Now), saveFixSteps(lost, settings).map { it.state })
+        assertTrue(saveFixSteps(lost, settings).none { it.title == SaveProtectionCopy.stepKeepLocal || it.title == SaveProtectionCopy.stepChoose })
+        val done = lost.copy(repair = RepairState.Done)
+        assertEquals("Folder set. Foldcade can see Xendroid+’s saves now.", saveFixCard(done, settings).body)
+        assertEquals(1, saveFixSteps(done, settings).size)
+        assertEquals(listOf(SaveFixAction.Close), saveFixActions(done, settings))
+        // With RomM set up, the same: no copy to keep and no save to choose from Settings.
+        val romm = settings.copy(hasRommDestination = true)
+        assertEquals("Folder set. Foldcade can see Xendroid+’s saves now.", saveFixCard(done, romm).body)
+        assertEquals(1, saveFixSteps(done, romm).size)
+        assertEquals(listOf(SaveFixAction.Close), saveFixActions(done, romm))
+        // Started from the game, today's wording stays.
+        val game = settings.copy(fromSettings = false)
+        assertEquals(SaveProtectionCopy.guidedDoneWithoutLocalCopy, saveFixCard(done, game).body)
+        assertEquals(SaveProtectionCopy.stepKeepLocal, saveFixSteps(lost, game).first().title)
+    }
+
+    @Test fun aSettingsFolderFixLeadsIntoThePlayersOwnSetup() {
+        val lost = incident.copy(kind = IncidentKind.LostAccess, playerName = "Xendroid+",
+            evidence = Evidence(EvidenceKind.OwnProvider, SaveProtectionCopy.lostProviderFolder("Xendroid+")), repair = RepairState.Guided)
+        val page = SaveFixPage(lost.id, HostScreen.Bottom, null, playerId = "xendroid", fromSettings = true, pickerOpensThere = true)
+        // The picker opens inside Xendroid+'s folder: nothing to find there.
+        assertEquals("Tap Use this folder, then Allow.", saveFixCard(lost, page).body)
+        assertEquals("Choose Azahar, then tap Use this folder › Allow.", saveFixCard(incident.copy(kind = IncidentKind.LostAccess, repair = RepairState.Guided),
+            SaveFixPage(incident.id, HostScreen.Bottom, null)).body)
+        val done = lost.copy(repair = RepairState.Done)
+        val next = page.copy(setupPending = true)
+        assertEquals("Folder set. Next, finish Xendroid+’s setup.", saveFixCard(done, next).body)
+        // The top screen doesn't look finished: the setup is its next, unticked step, and the line says what starts the saves.
+        assertEquals(listOf(SaveFixStep("Use the folder Xendroid+ uses", SaveFixStepState.Done), SaveFixStep("Finish Xendroid+’s setup", SaveFixStepState.Now)),
+            saveFixSteps(done, next))
+        val shown = PickerModel(count = 1, rowsPerPage = 1)
+        assertEquals("Saves start after Xendroid+’s setup.", saveFixDoneLine(shown, next, done))
+        assertEquals("Foldcade now watches Azahar.", saveFixDoneLine(shown, page, done))
+        assertEquals(listOf(SaveFixAction.SetUp), saveFixActions(done, next))
+        assertEquals("Set up", saveFixLabel(SaveFixAction.SetUp, done))
+        val model = PickerModel(count = 1, rowsPerPage = 1, saveIncidents = listOf(done), saveFix = next)
+        assertEquals(Effect.FinishSaveFix(done.id, openSaves = false, setUp = true), applySaveFix(model, next, Meaning.Activate, 0).second)
+        // With no setup left, Done, and B on a finished card closes it as Done does.
+        assertEquals("Folder set. Foldcade can see Xendroid+’s saves now.", saveFixCard(done, page).body)
+        assertEquals(listOf(SaveFixAction.Close), saveFixActions(done, page))
+        assertEquals(Effect.FinishSaveFix(done.id, openSaves = false), applySaveFix(model, next, Meaning.Back, 0).second)
+        // An unfinished card's B still puts it off.
+        assertEquals(Effect.CancelSaveFix, applySaveFix(model.copy(saveIncidents = listOf(lost)), page, Meaning.Back, 0).second)
+    }
+
     @Test fun emulatorWideFixWithoutADestinationReportsMissingLocalCopies() {
         val page = SaveFixPage(incident.id, HostScreen.Bottom, null, game = "Local game", stagedDestinations = emptyMap())
         // An earlier repair can still be recorded after its RomM origin goes away.

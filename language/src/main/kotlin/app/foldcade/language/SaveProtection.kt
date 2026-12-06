@@ -54,7 +54,7 @@ enum class EvidenceKind {
     FreshLog,
     /** The game's save in this folder changed during a session Foldcade started. Every adapter. */
     SessionWrite,
-    /** The folder is the root of the installed emulator's own DocumentsProvider. aPS3e, Dolphin, Eden. */
+    /** The folder is the root of the installed emulator's own DocumentsProvider. aPS3e, Dolphin, Eden, Xendroid+. */
     OwnProvider,
     /** The emulator opened this save through Foldcade's hosted provider during the session. DuckStation. */
     HostedOpen,
@@ -72,7 +72,8 @@ sealed interface SpotFact {
 }
 
 /** Why a game's save has no place. Each one has its own sentence (§6.3). */
-enum class SpotIssue { NoTitleId, UnsupportedImage, UnsupportedSaveFormat, NoProfile, CardNotFolder, ArchiveName, Unreadable, EdenLocation, EdenGrant, EdenProfile }
+/** [PlayerSetup]: the emulator's own settings keep every game's saves from syncing; its detail says what to change there. */
+enum class SpotIssue { NoTitleId, UnsupportedImage, UnsupportedSaveFormat, NoProfile, CardNotFolder, ArchiveName, Unreadable, EdenLocation, EdenGrant, EdenProfile, PlayerSetup }
 
 sealed interface OffDeviceFact {
     /** RomM accepted the bytes the working copy holds now. [atMillis] null for ledgers older than this design. */
@@ -100,12 +101,15 @@ sealed interface SaveStatus {
         val badge: Boolean = true, val needsRommSaveChoice: Boolean = false) : SaveStatus
     data class Waiting(val sinceMillis: Long) : SaveStatus
     data class DeviceOnly(val why: NoDestinationWhy, val playedHere: Boolean = false, val emulator: String? = null) : SaveStatus
-    data class Unconfirmed(val why: UnconfirmedWhy, val lastReceiptMillis: Long? = null, val keeper: SaveKeeper? = null) : SaveStatus
+    /** [scope] narrows [UnconfirmedWhy.EmulatorSyncs] to the games that sync, as "Syncs .iso game saves". */
+    data class Unconfirmed(val why: UnconfirmedWhy, val lastReceiptMillis: Long? = null, val keeper: SaveKeeper? = null,
+        val scope: String? = null) : SaveStatus
     data object NothingYet : SaveStatus
     data class Protected(val receiptMillis: Long?, val checkedMillis: Long) : SaveStatus
 }
 
-enum class UnconfirmedWhy { FolderNotChecked, GameNotChecked, RommCopyUnconfirmed, RestoreDue, RommUnreachable, PartnerCloud, HostComputer, AppKeepsSaves, NoPlayer }
+/** [EmulatorSyncs]: an emulator's own tile, when Foldcade syncs the saves of games started from Foldcade in it. */
+enum class UnconfirmedWhy { FolderNotChecked, GameNotChecked, RommCopyUnconfirmed, RestoreDue, RommUnreachable, PartnerCloud, HostComputer, AppKeepsSaves, EmulatorSyncs, NoPlayer }
 
 
 
@@ -274,6 +278,7 @@ fun saveStatusLine(status: SaveStatus, now: Long = System.currentTimeMillis()): 
         UnconfirmedWhy.PartnerCloud -> (status.keeper as? SaveKeeper.Partner).let { "Saves in ${it?.cloud ?: it?.name ?: "the player"} · not confirmed" }
         UnconfirmedWhy.HostComputer -> "Saves on your computer"
         UnconfirmedWhy.AppKeepsSaves -> "This app keeps its own saves"
+        UnconfirmedWhy.EmulatorSyncs -> status.scope ?: "Foldcade syncs its saves"
         UnconfirmedWhy.NoPlayer -> "No emulator for these saves"
     }
     SaveStatus.NothingYet -> "No saves yet"
@@ -357,6 +362,18 @@ object SaveProtectionCopy {
     fun besideDoneLocal(folder: String) = "Folder set. Your save beside the ROM is still there. Move it into $folder to keep playing it."
     /** The Fix page once the folder is set and a save can be chosen now. */
     const val guidedDone = "Folder set. Choose your RomM save in Y › Saves."
+    /** The same, asked from Settings, with no game to choose a save for. */
+    fun guidedDoneNoGame(name: String) = "Folder set. Foldcade can see $name’s saves now."
+    /** The same, when the player's own setup is still to do. */
+    fun folderSetSetupNext(name: String) = "Folder set. Next, finish $name’s setup."
+    /** Under a saves row while that folder's grant is gone. */
+    fun lostFolderChooseAgain(name: String) = "Foldcade lost access to $name’s folder. Choose it again."
+    /** The fix's top screen once the folder is set, while the player's own setup is left. */
+    fun savesAfterSetup(name: String) = "Saves start after $name’s setup."
+    /** The fix's step for that setup. */
+    fun stepFinishSetup(name: String) = "Finish $name’s setup"
+    /** A provider folder whose grant this installation doesn't have, as after a reinstall. See [lostProviderFolder]. */
+    fun lostProviderFolder(name: String) = "Foldcade lost access to $name’s folder."
     /** The same, offline: Saves would only say it can't reach RomM, so the page just closes. */
     const val guidedDoneOffline = "Folder set. Join Wi-Fi, then choose your save in Y › Saves."
     const val guidedDoneLocal = "Folder set. A copy of your save is kept on this device."
@@ -378,6 +395,7 @@ object SaveProtectionCopy {
     const val aps3eVfsUnsupported = "Foldcade can’t confirm aPS3e’s dev_hdd0 mapping."
     const val aps3eOwnFolder = "Choose aPS3e’s own folder."
     const val dolphinOwnFolder = "Choose Dolphin’s own folder."
+    const val xendroidOwnFolder = "Choose Xendroid+’s own folder."
     const val later = "Later"
     const val itsFine = "It’s fine"
     const val checkWhere = "Check where they save before you play."
@@ -552,6 +570,7 @@ object SaveProtectionCopy {
         SpotIssue.EdenGrant -> "Allow access to Eden’s folder in Foldcade."
         SpotIssue.EdenProfile -> "Foldcade couldn’t read Eden’s selected user. Check Eden’s Profile Manager."
         SpotIssue.CardNotFolder -> "Choose a folder memory card in the emulator."
+        SpotIssue.PlayerSetup -> "Finish the emulator’s setup, then start the game again."
         SpotIssue.ArchiveName -> SavePickerCopy.incompatible
         SpotIssue.Unreadable -> "Foldcade couldn’t read the game file. Try again once it’s downloaded."
     }

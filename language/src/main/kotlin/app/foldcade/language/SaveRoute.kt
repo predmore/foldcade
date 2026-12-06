@@ -73,6 +73,7 @@ private fun SaveRouteFacts.route(): SaveRoute? {
             UnconfirmedWhy.PartnerCloud -> return SaveRoute(SaveRouteCopy.partner(status.keeper as? SaveKeeper.Partner), emptyList())
             UnconfirmedWhy.HostComputer -> return SaveRoute(SaveRouteCopy.hostComputer, emptyList())
             UnconfirmedWhy.AppKeepsSaves -> return SaveRoute(SaveRouteCopy.appKeepsSaves, emptyList())
+            UnconfirmedWhy.EmulatorSyncs -> return SaveRoute(SaveRouteCopy.emulatorSyncs, emptyList())
             else -> Unit
         }
         else -> Unit
@@ -104,9 +105,12 @@ private fun SaveRouteFacts.route(): SaveRoute? {
             if (none { it.mark == SaveRouteMark.Now }) SaveRouteMark.Now else SaveRouteMark.Next,
         ))
     }
+    val fileStops = steps.firstOrNull { it.mark == SaveRouteMark.Now }?.title == SaveRouteCopy.stepSpot
     val summary = when {
         launchOnly -> SaveRouteCopy.cantSync(player!!)
         player == null -> SaveRouteCopy.noPlayer
+        // The file is what stops it: adding the game to RomM wouldn't help.
+        fileStops -> SaveRouteCopy.cantSyncFile
         // Signed out, Foldcade can't know whether RomM has the game.
         !rommConnected -> SaveRouteCopy.signedOut
         else -> SaveRouteCopy.notOnRomm
@@ -116,7 +120,7 @@ private fun SaveRouteFacts.route(): SaveRoute? {
     val note = when {
         launchOnly -> SaveRouteCopy.staysIn(player!!, supported?.label ?: installable!!)
         needsRommSaveChoice -> null
-        steps.firstOrNull { it.mark == SaveRouteMark.Now }?.title == SaveRouteCopy.stepSpot -> null
+        fileStops -> null
         else -> SaveRouteCopy.nextTime
     }
     val banner = if (!launchOnly) null else when {
@@ -128,6 +132,9 @@ private fun SaveRouteFacts.route(): SaveRoute? {
 }
 
 private fun setupStep(status: SaveStatus.NotSyncing, player: String, azahar: Boolean): SaveRouteStep = when {
+    // The emulator's own setup stands in the way of every game, not this game's file.
+    status.spot == SpotIssue.PlayerSetup -> SaveRouteStep(SaveRouteCopy.setUp(player),
+        status.detail ?: SaveProtectionCopy.spot(SpotIssue.PlayerSetup), SaveRouteMark.Now, SaveRouteAction.SetUp)
     // A game file with no save place arrives as NoSlot too, and setup can't fix it: its reason comes first.
     status.spot != null -> SaveRouteStep(if (status.spot == SpotIssue.CardNotFolder) SaveRouteCopy.stepCard else SaveRouteCopy.stepSpot,
         status.detail ?: SaveProtectionCopy.spot(status.spot, azahar), SaveRouteMark.Now)
@@ -145,6 +152,8 @@ fun savesOnlyHere(emulator: Boolean, syncs: Boolean, onRomm: Boolean): Boolean =
 /** Y › Saves' words for saves that stay on this device. The voice is [SaveSetupCopy]'s. */
 object SaveRouteCopy {
     const val notOnRomm = "RomM doesn’t have this game, so its saves stay on this device."
+    /** This file's saves can't sync whatever RomM has: its own step says which file would. */
+    const val cantSyncFile = "Foldcade can’t sync saves for this game file yet."
     fun cantSync(player: String) = "Foldcade can’t sync $player, so its saves stay on this device."
     fun cantSyncYet(player: String) = "Foldcade can’t sync $player yet, so its saves stay on this device."
     const val noPlayer = "No emulator Foldcade syncs is installed for this game."
@@ -177,6 +186,12 @@ object SaveRouteCopy {
     const val signedOut = "Foldcade isn’t signed in to RomM, so this game’s saves stay on this device."
     /** An Azahar `.zcci` has no title id to place its save by. */
     const val zcci = "Use a .cci copy of this game instead. Foldcade can’t sync .zcci files yet."
+    /** A `.zar` is compressed, so Foldcade can't read the title id its saves are kept under. */
+    const val zar = "Use an .iso copy of this game instead. Foldcade can’t sync .zar files yet."
+    /** An extracted Xbox 360 game or a package: RomM serves it as a zip, so no RomM copy matches it. */
+    const val xbox360FolderGame = "Use an .iso copy of this game instead. Foldcade can’t sync extracted games or packages yet."
+    /** An Xbox 360 game whose title id Foldcade can't read from the file. */
+    const val noXbox360TitleId = "Foldcade can’t read this game’s title ID, so it can’t find its saves."
     /** Progress made in [old] stays with it; [new] starts without it. Names such as "My Boy!" never end these sentences. */
     fun staysIn(old: String, new: String) = "Your progress in $old stays there. $new starts without it."
 
@@ -188,6 +203,8 @@ object SaveRouteCopy {
     }
     const val hostComputer = "These saves stay on your computer, or with the game’s own cloud."
     const val appKeepsSaves = "This app keeps its own saves. Foldcade can’t see them."
+    /** An emulator's own tile: its saves sync game by game, for the games started from Foldcade. */
+    const val emulatorSyncs = "Foldcade syncs the saves of games you start from Foldcade."
 
     // The confirmation before switching emulators.
     fun switchTitle(player: String) = "Play with $player?"

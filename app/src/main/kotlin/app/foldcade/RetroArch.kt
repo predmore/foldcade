@@ -176,6 +176,9 @@ internal fun runnableWith(player: Player, installedPackage: String?): Boolean {
  * whichever plugin loaded first ahead. ARMSX2's own rank puts it ahead of that
  * table whichever plugin is registered first. DuckStation does not need this:
  * the PlayStation row left the table, and RetroArch gives way there.
+ *
+ * An emulator the catalog marks experimental comes after every port made for the game,
+ * so a port the player installed stays first, see [experimentalEmulator].
  */
 internal fun playerRank(player: Player): Int = when {
     player is app.foldcade.plugins.recomp.RecompPlayer -> 10 + player.entry.rank +
@@ -186,5 +189,10 @@ internal fun playerRank(player: Player): Int = when {
     player.id.startsWith("md-emu.") -> 1
     player.id.startsWith("gba-emu.") || player.id.startsWith("gbc-emu.") -> 3
     player is RetroArchPlayer -> 4
+    experimentalEmulator(player) -> 5000
     else -> 2
 }
+
+/** An emulator the catalog marks experimental, such as Xendroid+: a game's own installed port opens it by default. */
+internal fun experimentalEmulator(player: Player): Boolean =
+    player !is app.foldcade.plugins.recomp.RecompPlayer && player.packageNames.any(VerifiedAppCatalog.experimentalPackageIds::contains)
