@@ -1164,14 +1164,14 @@ class ShellController(
     }
 
     internal fun openSaveFix(incident: SaveIncident, steps: String?, playerId: String?, owner: Game? = null, offline: Boolean = false,
-        playerManagesFolder: Boolean = false): SaveFixPage {
+        playerManagesFolder: Boolean = false, fromSettings: Boolean = false): SaveFixPage {
         val origin = store.rommOrigin()
         val subject = incident.subject
         // With no game in hand, an emulator-wide incident covers the RomM games it plays whenever RomM is set up.
         val hasRommDestination = origin != null && (subject == null || subject.origin == origin) &&
             (owner?.backendId == RommCredentials.PLUGIN_ID || owner == null && !incident.hostedCardMismatch)
         val page = SaveFixPage(incident.id, model.layout.gridScreen, steps, playerId = playerId, game = owner?.label, offline = offline,
-            hasRommDestination = hasRommDestination, playerManagesFolder = playerManagesFolder)
+            hasRommDestination = hasRommDestination, playerManagesFolder = playerManagesFolder, fromSettings = fromSettings)
         publish(model.copy(panel = null, dialog = null, saveFix = page))
         return page
     }

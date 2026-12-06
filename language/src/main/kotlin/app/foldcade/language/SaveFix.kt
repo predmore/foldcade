@@ -21,7 +21,12 @@ data class SaveFixPage(
     val hasRommDestination: Boolean = false,
     val playerManagesFolder: Boolean = false,
     val stagedDestinations: Map<String, SaveFixCopyDestination>? = null,
-)
+    /** Opened from Settings or Set up saves, to fix the folder itself, whatever game the incident remembers. */
+    val fromSettings: Boolean = false,
+) {
+    /** No game is in hand: the fix is the folder alone, with no save to choose or copy to keep for one. */
+    val folderOnly: Boolean get() = fromSettings || game == null
+}
 
 /** A destination read from the staged file's sidecar. A missing entry stays unchecked. */
 enum class SaveFixCopyDestination { Romm, Device }
@@ -52,7 +57,7 @@ val SaveIncident.dolphinCustomCard: Boolean get() = playerKey == "dolphin" && ki
  */
 fun saveFixActions(incident: SaveIncident, page: SaveFixPage): List<SaveFixAction> {
     val repair = saveFixRepair(incident, page)
-    val finish = if (page.hasRommDestination && page.game != null && !page.offline)
+    val finish = if (page.hasRommDestination && !page.folderOnly && !page.offline)
         SaveFixAction.ChooseSave else SaveFixAction.Close
     return when {
         repair == RepairState.Done -> listOf(finish)
@@ -117,18 +122,18 @@ fun saveFixCard(incident: SaveIncident, page: SaveFixPage): SaveFixCard {
             !page.hasRommDestination && incident.besideSource == BesideSaveSource.Progress && incident.bound != null ->
                 SaveProtectionCopy.besideDoneLocal(incident.bound.label)
             destinations == null && !page.hasRommDestination -> "${SaveProtectionCopy.folderSet}."
-            destinations == null && page.game == null -> SaveProtectionCopy.guidedDoneNoGame(incident.playerName)
+            destinations == null && page.folderOnly -> SaveProtectionCopy.guidedDoneNoGame(incident.playerName)
             (!page.hasRommDestination || page.game == null) &&
                 incident.staged.any { destinations?.get(it) == SaveFixCopyDestination.Device } -> SaveProtectionCopy.guidedDoneLocal
             !page.hasRommDestination && incident.staged.any { destinations?.get(it) == SaveFixCopyDestination.Romm } -> SaveProtectionCopy.guidedDoneRommWaiting
             !page.hasRommDestination && incident.staged.isNotEmpty() -> SaveProtectionCopy.guidedDoneCopiesUnchecked
             !page.hasRommDestination && incident.kept.isNotEmpty() -> SaveProtectionCopy.guidedDoneKeptOnRomm
             // Asked from Settings with nothing to keep: the folder is the whole fix.
-            page.game == null && incident.staged.isEmpty() -> SaveProtectionCopy.guidedDoneNoGame(incident.playerName)
+            page.folderOnly && incident.staged.isEmpty() -> SaveProtectionCopy.guidedDoneNoGame(incident.playerName)
             !page.hasRommDestination -> SaveProtectionCopy.guidedDoneWithoutLocalCopy
             incident.hasBesideBackup && incident.kept.isNotEmpty() -> SaveProtectionCopy.besideNoHead
             // Asked from Settings: there is no game's save to choose.
-            page.game == null -> SaveProtectionCopy.guidedDoneNoGame(incident.playerName)
+            page.folderOnly -> SaveProtectionCopy.guidedDoneNoGame(incident.playerName)
             page.offline -> SaveProtectionCopy.guidedDoneOffline
             else -> SaveProtectionCopy.guidedDone
         }, page.note)
@@ -199,7 +204,7 @@ fun saveFixSteps(incident: SaveIncident, page: SaveFixPage): List<SaveFixStep> {
         incident.kept.isNotEmpty() -> SaveFixStep(rommTitle, SaveFixStepState.Done, SaveProtectionCopy.stepKept(incident.kept.size))
         otherCopies.isNotEmpty() -> null
         // From Settings, with no game and nothing kept, there is no copy to speak of, on RomM or here.
-        page.game == null && incident.staged.isEmpty() -> null
+        page.folderOnly && incident.staged.isEmpty() -> null
         !page.hasRommDestination -> SaveFixStep(SaveProtectionCopy.stepKeepLocal, SaveFixStepState.Later, SaveProtectionCopy.stepNotKeptYet)
         incident.isEdenGrant -> SaveFixStep(rommTitle, SaveFixStepState.Later)
         else -> SaveFixStep(rommTitle, SaveFixStepState.Later, SaveProtectionCopy.stepNotKeptYet)
@@ -216,7 +221,7 @@ fun saveFixSteps(incident: SaveIncident, page: SaveFixPage): List<SaveFixStep> {
     return copySteps + listOfNotNull(
         SaveFixStep(folderStep, if (bound) SaveFixStepState.Done else SaveFixStepState.Now),
         // Asked from Settings, with no game in hand, there is no save to choose.
-        choose?.takeIf { page.game != null },
+        choose?.takeIf { !page.folderOnly },
     )
 }
 

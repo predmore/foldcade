@@ -4295,8 +4295,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             ?: incident.gameIds.singleOrNull()
                 ?.takeIf { incident.hostedCardMismatch || incident.armsX2OutsideCard || incident.besideGame || incident.dolphinCustomCard }
                 ?.let(foldcade.shell::saveGame)
+        // Settings and Set up saves fix the folder itself, even when the incident remembers the game that found it.
+        val fromSettings = foldcade.shell.model.let { it.settings != null || it.saveSetup != null }
         val page = foldcade.shell.openSaveFix(incident, steps ?: app.foldcade.language.SaveProtectionCopy.locationSteps(incident.playerKey), player?.id,
-            owner = owner, offline = !foldcade.hasValidatedNetwork(), playerManagesFolder = hosted)
+            owner = owner, offline = !foldcade.hasValidatedNetwork(), playerManagesFolder = hosted, fromSettings = fromSettings)
         foldcade.scope.launch { foldcade.refreshSaveFixDetails(incident) }
         if (!hosted && !incident.isEdenGrant && !incident.isEdenSessionChange && !incident.dolphinCustomCard) {
             if (page.hasRommDestination && incident.kind == app.foldcade.language.IncidentKind.MaybeNewSave && incident.repair is app.foldcade.language.RepairState.Choosing)

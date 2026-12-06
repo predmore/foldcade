@@ -499,6 +499,30 @@ class SaveProtectionTest {
         assertEquals(SaveProtectionCopy.guidedDoneWithoutLocalCopy, saveFixCard(lost, local.copy(game = "Puzzle")).body)
     }
 
+    @Test fun aFolderFixFromSettingsIsTheFolderAloneEvenWhenTheIncidentRemembersAGame() {
+        // QA's repro: Xendroid+ set up and the Disc launched once, then reinstalled, then fixed from Settings › Xendroid+ › Saves.
+        val lost = incident.copy(kind = IncidentKind.LostAccess, playerName = "Xendroid+",
+            evidence = Evidence(EvidenceKind.OwnProvider, SaveProtectionCopy.lostProviderFolder("Xendroid+")), repair = RepairState.Guided)
+        val settings = SaveFixPage(lost.id, HostScreen.Bottom, null, game = "Foldcade Test Disc", stagedDestinations = emptyMap(), fromSettings = true)
+        assertTrue(settings.folderOnly)
+        // Before the pick: the folder step alone, with no copy step and no save to choose.
+        assertEquals(listOf(SaveFixStepState.Now), saveFixSteps(lost, settings).map { it.state })
+        assertTrue(saveFixSteps(lost, settings).none { it.title == SaveProtectionCopy.stepKeepLocal || it.title == SaveProtectionCopy.stepChoose })
+        val done = lost.copy(repair = RepairState.Done)
+        assertEquals("Folder set. Foldcade can see Xendroid+’s saves now.", saveFixCard(done, settings).body)
+        assertEquals(1, saveFixSteps(done, settings).size)
+        assertEquals(listOf(SaveFixAction.Close), saveFixActions(done, settings))
+        // With RomM set up, the same: no copy to keep and no save to choose from Settings.
+        val romm = settings.copy(hasRommDestination = true)
+        assertEquals("Folder set. Foldcade can see Xendroid+’s saves now.", saveFixCard(done, romm).body)
+        assertEquals(1, saveFixSteps(done, romm).size)
+        assertEquals(listOf(SaveFixAction.Close), saveFixActions(done, romm))
+        // Started from the game, today's wording stays.
+        val game = settings.copy(fromSettings = false)
+        assertEquals(SaveProtectionCopy.guidedDoneWithoutLocalCopy, saveFixCard(done, game).body)
+        assertEquals(SaveProtectionCopy.stepKeepLocal, saveFixSteps(lost, game).first().title)
+    }
+
     @Test fun emulatorWideFixWithoutADestinationReportsMissingLocalCopies() {
         val page = SaveFixPage(incident.id, HostScreen.Bottom, null, game = "Local game", stagedDestinations = emptyMap())
         // An earlier repair can still be recorded after its RomM origin goes away.
