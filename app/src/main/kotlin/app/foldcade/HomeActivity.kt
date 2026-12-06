@@ -2409,6 +2409,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 throw cancelled
             } catch (fatal: VirtualMachineError) {
                 throw fatal
+            } catch (refused: PluginException) {
+                // The player is installed but can't start this file, as Xendroid+ with a zip: say why, as a local game does.
+                withContext(Dispatchers.Main.immediate) {
+                    if (launchCurrent(generation)) foldcade.shell.present(
+                        playerNotice(plan.player.displayName, refused.message ?: Copy.missingPlayerBody, hostScreen()),
+                    )
+                }
+                return
             } catch (_: Exception) {
                 null
             }
