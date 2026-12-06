@@ -964,6 +964,7 @@ class FoldcadeApp : Application() {
                 alternativePackage = entry.alternativeId?.let { id -> VerifiedAppCatalog.emulators.firstOrNull { it.id == id }?.packageId },
                 fdroidBuild = entry.fdroidBuild != null,
                 largeDownload = entry.maxApkBytes > MAX_VERIFIED_APP_APK_BYTES,
+                experimental = entry.experimental,
             )
         })
     }

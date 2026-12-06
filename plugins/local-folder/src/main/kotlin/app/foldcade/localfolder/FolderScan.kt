@@ -20,6 +20,7 @@ data class FolderEntry(
     val isScanRoot: Boolean = false,
     val sizeBytes: Long? = null,
     val lastModifiedMillis: Long? = null,
+    val xbox360PackageHeader: Xbox360PackageHeader? = null,
 )
 
 /** `DocumentsContract.Document.MIME_TYPE_DIR`. */
@@ -150,6 +151,7 @@ fun scanFolderTree(
     childrenOf: (FolderEntry) -> List<FolderEntry>,
 ): FolderScan {
     val found = LinkedHashMap<String, FolderGame>()
+    val folderGames = HashSet<String>()
     val steam = LinkedHashMap<String, SteamShortcut>()
     val playlists = LinkedHashMap<String, String>()
     val descriptors = LinkedHashMap<String, FolderEntry>()
@@ -197,8 +199,22 @@ fun scanFolderTree(
             if (system != null && folderPlatform != null) {
                 mediaSystems[folderPlatform.id to system.documentUri] = FolderMediaSystem(folderPlatform.id, system)
             }
+            if (folderPlatform?.id == "xbox360" && name.endsWith(".data") &&
+                xbox360PackageTitle(relative, frame.folderName) != null) continue
             // A failed cleanup or interrupted removal can leave hidden holding files behind. Storage lists them.
             val (held, children) = childrenOf(frame.entry).partition { it.displayName.startsWith(LOCAL_REMOVAL_PREFIX) }
+            if (folderPlatform?.id == "xbox360" && system != null && relative.isNotEmpty()) {
+                val executable = children.firstOrNull {
+                    !it.isDirectory() && it.documentUri.isNotBlank() && it.displayName.equals("default.xex", ignoreCase = true)
+                }
+                if (executable != null) {
+                    val game = xbox360FolderGame(executable, titleFromStem(frame.entry.displayName.trim()),
+                        frame.entry.displayName, "$relative/${executable.displayName}", system)
+                    found.putIfAbsent(game.documentUri, game)
+                    folderGames.add(game.documentUri)
+                    continue
+                }
+            }
             for (file in held) {
                 if (!file.isDirectory() && file.documentUri.isNotBlank()) {
                     leftovers.putIfAbsent(storageDocumentKey(file.documentUri.trim()),
@@ -221,6 +237,16 @@ fun scanFolderTree(
                     if (system == null || relative.isEmpty()) child.displayName else "$relative/${child.displayName}"))
             }
         } else {
+            if (frame.folderPlatform?.id == "xbox360" && frame.system != null &&
+                isXbox360PackageCandidate(frame.entry.displayName, frame.folderName)) {
+                val fallback = xbox360PackageTitle(frame.relativePath, frame.folderName) ?: continue
+                val header = frame.entry.xbox360PackageHeader?.takeIf { it.hasPackageMagic() } ?: continue
+                val game = xbox360FolderGame(frame.entry, header.displayName() ?: fallback,
+                    frame.folderName, frame.relativePath, frame.system)
+                found.putIfAbsent(uri, game)
+                folderGames.add(uri)
+                continue
+            }
             val shortcut = steamShortcutOf(frame.entry, frame.droidDeckFolder)
             if (shortcut != null) {
                 steam.putIfAbsent(uri, shortcut)
@@ -256,7 +282,7 @@ fun scanFolderTree(
     val uncertainTrees = unresolved.mapTo(HashSet()) { it.substringBefore("/document/") }
     val removal = sets.filter { (uri, files) ->
         val disc = fileExtension(found[uri]?.fileName.orEmpty()) in DISC_FILES
-        uri in rows && files.none { shared.getValue(storageDocumentKey(it)) > 1 } &&
+        uri in rows && uri !in folderGames && files.none { shared.getValue(storageDocumentKey(it)) > 1 } &&
             !(uri.substringBefore("/document/") in uncertainTrees && (disc || files.size > 1))
     }
     return finish(found.values, cancelled).copy(
@@ -264,10 +290,15 @@ fun scanFolderTree(
         mediaSources = mediaSources,
         mediaSystems = mediaSystems.values.toList(),
         removalFiles = removal,
-        knownFiles = rows.associateWith { sets[it] ?: listOf(it) },
+        // The executable or package header is only the launch document, not the game's file set.
+        knownFiles = rows.associateWith { if (it in folderGames) emptyList() else sets[it] ?: listOf(it) },
         removalLeftovers = leftovers.values.toList(),
     )
 }
+
+private fun xbox360FolderGame(entry: FolderEntry, title: String, parent: String, relative: String, system: FolderEntry): FolderGame =
+    FolderGame(entry.documentUri.trim(), entry.displayName.trim(), title, "xbox360", parent,
+        displayName = entry.displayName, relativePath = relative, systemUri = system.documentUri)
 
 private class Frame(
     val entry: FolderEntry,

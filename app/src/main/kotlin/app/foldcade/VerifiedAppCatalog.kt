@@ -213,6 +213,8 @@ internal data class EmulatorCatalogEntry(
     val signerSha256: String? = null,
     val minSdk: Int = 1,
     val abis: List<String> = emptyList(),
+    val license: String? = null,
+    val experimental: Boolean = false,
     /** Opts in to a download larger than [MAX_VERIFIED_APP_APK_BYTES], up to [MAX_LARGE_VERIFIED_APP_APK_BYTES]. */
     val maxApkMegabytes: Int? = null,
     val fdroidBuild: FDroidBuild? = null,

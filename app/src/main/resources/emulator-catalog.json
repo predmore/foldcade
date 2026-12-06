@@ -57,6 +57,21 @@
       "systems": "PlayStation 2"
     },
     {
+      "id": "xendroid",
+      "title": "Xendroid+",
+      "mode": "install",
+      "packageId": "xendroid.compose.fork",
+      "source": "github-release",
+      "repository": "phforner0/Xendroid-Plus",
+      "assetGlob": "XenDroid_Release_*.apk",
+      "signerSha256": "244a056f07aa5412c65544ab94048f560a4a95f8ac2ff6f0934d93cd43ae0ee9",
+      "minSdk": 29,
+      "abis": ["arm64-v8a"],
+      "systems": "Xbox 360",
+      "license": "AGPL-3.0",
+      "experimental": true
+    },
+    {
       "id": "aps3e",
       "title": "aPS3e",
       "mode": "install",

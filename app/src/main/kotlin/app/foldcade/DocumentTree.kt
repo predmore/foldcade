@@ -7,6 +7,9 @@ import android.provider.DocumentsContract
 import app.foldcade.api.plugin.PluginException
 import app.foldcade.localfolder.DOCUMENT_DIRECTORY_MIME
 import app.foldcade.localfolder.FolderEntry
+import app.foldcade.localfolder.XBOX_360_PACKAGE_HEADER_BYTES
+import app.foldcade.localfolder.Xbox360PackageHeader
+import app.foldcade.localfolder.isXbox360PackageCandidate
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 
@@ -65,6 +68,7 @@ internal class DocumentTree(
                     document,
                     rows.getString(nameColumn).orEmpty(),
                     rows.getString(mimeColumn).orEmpty(),
+                    parentName = parent.displayName,
                     sizeBytes = rows.optionalLong(sizeColumn)?.takeIf { it >= 0L },
                     lastModifiedMillis = rows.optionalLong(modifiedColumn)?.takeIf { it > 0L },
                 )
@@ -88,6 +92,7 @@ internal class DocumentTree(
         document: Uri,
         displayName: String,
         mimeType: String,
+        parentName: String = "",
         sizeBytes: Long? = null,
         lastModifiedMillis: Long? = null,
     ): FolderEntry =
@@ -98,7 +103,17 @@ internal class DocumentTree(
             text = bodyText(document, displayName, mimeType),
             sizeBytes = sizeBytes,
             lastModifiedMillis = lastModifiedMillis,
+            xbox360PackageHeader = if (mimeType != DOCUMENT_DIRECTORY_MIME && mimeType != "inode/directory" &&
+                isXbox360PackageCandidate(displayName, parentName)) packageHeader(document) else null,
         )
+
+    private fun packageHeader(document: Uri): Xbox360PackageHeader? = try {
+        resolver.openInputStream(document)?.use { Xbox360PackageHeader(it.readNBytes(XBOX_360_PACKAGE_HEADER_BYTES)) }
+    } catch (_: IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    }
 
     /** A playlist or store-export body, or null for any other document or one that cannot be read. */
     private fun bodyText(document: Uri, displayName: String, mimeType: String): String? {

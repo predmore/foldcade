@@ -94,7 +94,7 @@ internal object PlatformCatalog {
             id = "xbox360",
             name = "Xbox 360",
             folders = setOf("xbox360", "xbox 360"),
-            folderOnlyExtensions = setOf("iso"),
+            folderOnlyExtensions = setOf("iso", "zar"),
         ),
         spec(
             id = "nintendo-switch",
@@ -495,8 +495,9 @@ internal fun fileExtension(displayName: String): String? {
  * reads "The Legend of Zelda - …". A name with no spaces turns underscores
  * into spaces. The whole name stays on [FolderGame.fileName].
  */
-internal fun titleFromFileName(displayName: String): String {
-    val stem = fileStem(displayName)
+internal fun titleFromFileName(displayName: String): String = titleFromStem(fileStem(displayName))
+
+internal fun titleFromStem(stem: String): String {
     val cut = TAG_GROUP.find(stem)?.range?.first?.takeIf { it > 0 }
     var title = (if (cut != null) stem.substring(0, cut) else stem).trim()
     if (' ' !in title) title = title.replace('_', ' ')
@@ -561,7 +562,7 @@ internal fun resolvePlatform(extension: String, folder: FolderPlatform?): Folder
 private fun PlatformSpec.accepts(extension: String): Boolean =
     extension in extensions ||
         extension in folderOnlyExtensions ||
-        extension in SHARED_ARCHIVES
+        (extension in SHARED_ARCHIVES && platform.id != "xbox360")
 
 private fun spec(
     id: String,

@@ -53,6 +53,7 @@ data class EmulatorAppSetting(
     val fdroidBuild: Boolean = false,
     /** Its download is larger than most, so its size is shown before it starts. */
     val largeDownload: Boolean = false,
+    val experimental: Boolean = false,
 ) {
     val linked: Boolean get() = linkOutUrl != null
     val storeListingUnavailable: Boolean
@@ -384,9 +385,11 @@ fun emulatorAppFacts(packageName: String, model: PickerModel): List<PageFact> {
 
 /** Beside its page title: Verified for a copy signed as the catalog pins, Other source for one that isn't. */
 fun emulatorAppChips(packageName: String, model: PickerModel): List<PageChip> {
-    if (model.emulatorApp(packageName)?.linked != false) return emptyList()
+    val app = model.emulatorApp(packageName) ?: return emptyList()
+    if (app.linked) return emptyList()
     val catalog = model.emulatorRelease(packageName)
     return listOfNotNull(
+        PageChip(RecompCopy.experimental, attention = true).takeIf { app.experimental },
         PageChip(ApkPluginCopy.verified, verified = true).takeIf { catalog.recompInstalled && catalog.installedSignerMatches == true },
         PageChip(EmulatorAppCopy.otherSource).takeIf { catalog.differentKey },
     )
