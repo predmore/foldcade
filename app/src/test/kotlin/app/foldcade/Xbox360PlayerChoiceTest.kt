@@ -146,10 +146,15 @@ class Xbox360PlayerChoiceTest {
     }
 
     @Test fun anEmulatorWhoseSavesFoldcadeSyncsSaysSoOnItsTile() {
-        val shell = ShellController(SessionStore(MemoryPrefs()), host)
         val apps = listOf(app.foldcade.language.LaunchableApp(XendroidPlayer.PACKAGE, "Xendroid+", false),
             app.foldcade.language.LaunchableApp("com.example.viewer", "Viewer", false))
-        shell.setInstalledApps(apps, host.playerPackageNames(), setOf(XendroidPlayer.PACKAGE))
+        fun shell() = ShellController(SessionStore(MemoryPrefs()), host).apply {
+            setInstalledApps(apps, host.playerPackageNames(), setOf(XendroidPlayer.PACKAGE))
+        }
+        // Until its folder is set, Foldcade doesn't sync its saves, so the tile doesn't claim it.
+        assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves), shell().saveHealthOf("android:${XendroidPlayer.PACKAGE}"))
+        (host.player(xendroid) as app.foldcade.api.plugin.SaveFolderHolder).bindSaveFolder(XendroidPlayer.DATA_FOLDER)
+        val shell = shell()
         assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs), shell.saveHealthOf("android:${XendroidPlayer.PACKAGE}"))
         assertEquals("Foldcade syncs its saves", saveStatusLine(SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs)))
         // Any other app still keeps its own.

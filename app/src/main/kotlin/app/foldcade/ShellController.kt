@@ -1206,7 +1206,8 @@ class ShellController(
     private fun syncsEmulatorSaves(tile: String): Boolean {
         val packageName = tile.removePrefix("android:").takeIf { it != tile } ?: return false
         return plugins.playerIds().mapNotNull(plugins::player).any { player ->
-            packageName in player.packageNames && (player is SaveFolderHolder || player is HostedSaveFolder)
+            // A folder emulator counts once its folder is set; until then its saves stay inside it.
+            packageName in player.packageNames && ((player is SaveFolderHolder && player.hasSaveFolder()) || player is HostedSaveFolder)
         }
     }
 
