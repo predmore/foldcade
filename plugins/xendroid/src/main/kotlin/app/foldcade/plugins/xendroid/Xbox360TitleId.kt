@@ -131,9 +131,9 @@ private fun rootTitleId(game: GameFileReader, base: Long, root: ByteArray): Stri
             if (found != null) return null
             found = at
         }
-        // XDVDFS writes 0xFFFF for a missing child, so a leaf is 0xFFFF on both sides. Only entries
-        // reached through the tree are read, so the 0xFF padding after a sector's last entry never is.
-        // 0 is the first entry, so it is never a child either.
+        // A missing child is 0 in the images Xendroid+ plays (its reader follows any other link).
+        // 0xFFFF, the padding value, is taken as none too, so a tool that writes it still reads.
+        // Only entries reached through the tree are read, so a sector's padding never is.
         if (left != 0 && left != NO_CHILD) pending.addLast(left * 4)
         if (right != 0 && right != NO_CHILD) pending.addLast(right * 4)
     }

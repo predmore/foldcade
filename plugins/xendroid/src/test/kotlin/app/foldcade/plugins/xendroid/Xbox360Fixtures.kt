@@ -28,8 +28,12 @@ internal object Xbox360Fixtures {
         return bytes
     }
 
-    /** XDVDFS writes 0xFFFF for a missing child, so a leaf is 0xFFFF on both sides. */
-    const val NO_CHILD = 0xFFFF
+    /**
+     * A missing child, as the images Xendroid+ plays write it: its reader (Xenia's) follows any
+     * non-zero link, and on the Thor it couldn't find default.xex behind a 0xFFFF one. Foldcade
+     * also takes 0xFFFF as none, see aMissingChildMayAlsoBeFfff.
+     */
+    const val NO_CHILD = 0
 
     class Entry(val name: String, val sector: Int, val size: Int, val left: Int = NO_CHILD, val right: Int = NO_CHILD, val attributes: Int = 0x20)
 

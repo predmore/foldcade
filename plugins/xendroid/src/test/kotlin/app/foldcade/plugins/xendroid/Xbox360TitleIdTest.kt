@@ -97,7 +97,7 @@ class Xbox360TitleIdTest {
     }
 
     @Test
-    fun aMissingChildIsFfffAsXdvdfsWritesIt() {
+    fun aMissingChildMayAlsoBeFfff() {
         // default.xex alone in the root: a leaf, 0xFFFF on both sides.
         assertEquals("46430002", id(xiso(0x46430002, entries = listOf(Entry("default.xex", 34, 0x400, left = 0xFFFF, right = 0xFFFF)))))
         // The root entry has a child on one side and 0xFFFF on the other; default.xex is either side's leaf.
