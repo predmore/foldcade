@@ -65,4 +65,21 @@ class MediaMatchingTest {
             assertNull(path, mediaPath(path))
         }
     }
+
+    @Test fun extractedXbox360GamesNeverShareArtThroughDefaultXex() {
+        fun xbox(folder: String) = FolderGame("content://$folder", "default.xex", titleFromStem(folder), "xbox360",
+            relativePath = "$folder/default.xex")
+        val halo = entry("Halo 3/default", "xbox360")
+        val other = entry("Fable II/default", "xbox360", romPath = "./Fable II/default.xex")
+        // Each game's own path still finds its media.
+        assertEquals(halo, matchMedia(xbox("Halo 3"), listOf(halo, other)))
+        assertEquals(other, matchMedia(xbox("Fable II"), listOf(halo, other)))
+        // A game with none takes no other game's by the shared default.xex name.
+        assertNull(matchMedia(xbox("Gears"), listOf(halo)))
+        assertNull(matchMedia(xbox("Gears"), listOf(other)))
+        assertNull(matchMedia(xbox("Gears"), listOf(entry("default", "xbox360"), entry("x", "xbox360", title = "default"))))
+        // Its folder's title still matches a gamelist entry.
+        val named = entry("Gears of War", "xbox360", title = "Gears of War")
+        assertEquals(named, matchMedia(xbox("Gears of War (USA)"), listOf(named, halo)))
+    }
 }
