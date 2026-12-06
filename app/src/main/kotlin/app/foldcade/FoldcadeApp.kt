@@ -1276,7 +1276,7 @@ class FoldcadeApp : Application() {
                         if (!intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) storageHub.refresh()
                     }
                     if (changed in GameNativePlayer.PACKAGES || changed == DroidDeckPlayer.PACKAGE) rerouteSteamFiles()
-                    if (app.foldcade.plugins.recomp.RecompCatalog.entries.any { it.packageId == changed } &&
+                    if (changed in app.foldcade.plugins.recomp.RecompCatalog.packageIds &&
                         !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false) && libraryTrees().isNotEmpty()
                     ) reloadFolder(startup = true)
                     if (changed in RETROARCH_PACKAGES) refreshRetroArchCores()
@@ -1779,6 +1779,7 @@ class FoldcadeApp : Application() {
             val (apps, players) = scanInstalledApps()
             // Checked as a launch checks them: an emulator may hide its launcher entry.
             val installedPlayers = players.filterTo(HashSet(), ::packageInstalled)
+            nameOwnRecompApps(plugins.playerIds().mapNotNull(plugins::player), installedPlayers)
             withContext(Dispatchers.Main.immediate) {
                 if (::shell.isInitialized) {
                     shell.setInstalledApps(apps, players, installedPlayers)
@@ -1996,13 +1997,7 @@ class FoldcadeApp : Application() {
     private fun gameNativePackagePresent(): Boolean =
         GameNativePlayer.PACKAGES.any(::packageInstalled)
 
-    private fun packageInstalled(name: String): Boolean =
-        try {
-            packageManager.getPackageInfo(name, 0)
-            true
-        } catch (_: PackageManager.NameNotFoundException) {
-            false
-        }
+    private fun packageInstalled(name: String): Boolean = playerPackageInstalled(name)
 
     private suspend fun restorePlayerSaveFolders() {
         for (id in plugins.playerIds()) {
@@ -3500,7 +3495,7 @@ class FoldcadeApp : Application() {
         if (ticket != libraryTicket.get()) return@withLock FolderRead(null)
         try {
             val forest = FolderForest(contentResolver, saved.map(Uri::parse))
-            val probePlatforms = app.foldcade.plugins.recomp.RecompCatalog.entries.asSequence()
+            val probePlatforms = app.foldcade.plugins.recomp.RecompCatalog.allEntries.asSequence()
                 .filter { packageInstalled(it.packageId) }.flatMap { it.localProbePlatforms }
                 .toSet()
             val openRom: ((String) -> java.io.InputStream?)? =

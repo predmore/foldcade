@@ -20,7 +20,7 @@ class RecompCatalogTest {
         LocalDate.parse(catalog.getString("verifiedOn"))
         assertTrue(catalog.getString("pickerLocation").contains("{location}"))
         val entries = catalog.getJSONArray("entries")
-        assertEquals(28, entries.length())
+        assertEquals(27, entries.length())
 
         val ids = mutableSetOf<String>()
         val packages = mutableSetOf<String>()

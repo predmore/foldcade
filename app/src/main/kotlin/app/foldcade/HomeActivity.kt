@@ -2466,7 +2466,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val rom = requireNotNull(target)
         val guidance = if (entry.romFolder == null || entry.romRating == RecompRomRating.PICKER) {
             val path = rom.saveReadUri()?.let(foldcade.sharedPaths::pathFor)
-            entry.guidance(path?.recompStorageLabel())
+            entry.guidance(path?.recompStorageLabel(), portName = player.displayName)
         } else {
             prepareRecompRom(player, game, rom, generation) ?: return
         }
@@ -2512,7 +2512,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     }
                 } catch (failure: RuntimeException) {
                     foldcade.store.update { it.clearIfCurrent(Panel.Top, id) }
-                    Log.w("Foldcade", "Could not open ${entry.title}", failure)
+                    Log.w("Foldcade", "Could not open ${player.displayName}", failure)
                     showMissing(player.displayName, emptyList())
                 }
             }
@@ -3567,13 +3567,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private fun installedPackages(packageNames: List<String>): Set<String> =
         packageNames.filter(::packageInstalled).toSet()
 
-    private fun packageInstalled(name: String): Boolean =
-        try {
-            packageManager.getPackageInfo(name, 0)
-            true
-        } catch (_: PackageManager.NameNotFoundException) {
-            false
-        }
+    private fun packageInstalled(name: String): Boolean = playerPackageInstalled(name)
 
     /** Several emulators can serve one platform. See [FoldcadeApp.playerFor]. */
     private fun playerFor(game: ShelfGame): Player? = game.platformId?.let { foldcade.playerFor(game.id, it) }

@@ -23,12 +23,19 @@ import app.foldcade.api.plugin.StartDisplay
 class RecompEntry : PluginEntry {
     override val apiVersion = PLUGIN_API_VERSION
     override val apiMinor = PLUGIN_API_MINOR
-    override val players: List<Player> = RecompCatalog.entries.map(::RecompPlayer)
+    override val players: List<Player> = RecompCatalog.allEntries.map(::RecompPlayer)
 }
 
 class RecompPlayer(val entry: RecompCatalogEntry) : GameIdentityPlayer {
     override val id = "recomp.${entry.id}"
-    override val displayName = entry.title
+    override val displayName: String get() = installedLabel ?: entry.title
+
+    /**
+     * The installed app's own label, which names an app the player installed themselves
+     * ([RecompCatalogEntry.ownApp]). The host sets it each time it reads installed apps.
+     */
+    @Volatile
+    var installedLabel: String? = null
     override val platformId = ""
     override val packageNames = listOf(entry.packageId)
     // The shell makes the ROM available for folder placement or manual pickup.
@@ -53,7 +60,7 @@ class RecompPlayer(val entry: RecompCatalogEntry) : GameIdentityPlayer {
      */
     fun launchIntent(request: LaunchRequest, romSha1: String?): PlayerIntent {
         if (request.resolvedPackage != entry.packageId) {
-            throw PluginException.NotFound("${entry.title} is not installed.")
+            throw PluginException.NotFound("$displayName is not installed.")
         }
         val main = PlayerIntent(
             packageName = entry.packageId,

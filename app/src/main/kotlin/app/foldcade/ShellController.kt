@@ -5354,7 +5354,7 @@ class ShellController(
      */
     private fun appKind(app: LaunchableApp, players: Set<String> = playerPackages): HomeKind {
         return when {
-            RecompCatalog.entries.any { it.packageId == app.packageName } -> HomeKind.AndroidGame
+            app.packageName in RecompCatalog.packageIds -> HomeKind.AndroidGame
             app.packageName in players || app.packageName in EMULATOR_APPS -> HomeKind.Emulator
             else -> when (androidFolderOf(home.board, androidHomeId(app.packageName))) {
                 HOME_ANDROID_GAMES -> HomeKind.AndroidGame
