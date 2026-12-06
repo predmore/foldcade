@@ -30,6 +30,16 @@ internal fun verifiedAssetPattern(glob: String): Regex {
     return Regex(glob.split('*').joinToString("[A-Za-z0-9._-]*") { Regex.escape(it) })
 }
 
+/**
+ * The version in a GitHub release named for its app, as `Xendroid+ 0.4.0` names 0.4.0, for an
+ * emulator whose tags say something else. Null for any other name: the tag is shown then.
+ */
+internal fun releaseNameVersion(releaseName: String, title: String): String? =
+    releaseName.trim().removePrefix("$title ").takeIf { it.length < releaseName.trim().length }
+        ?.removePrefix("v")?.takeIf { RELEASE_NAME_VERSION.matches(it) }
+
+private val RELEASE_NAME_VERSION = Regex("""[0-9]+(\.[0-9]+)+([-+][0-9A-Za-z.]+)?""")
+
 internal fun verifiedHoldUntil(published: Instant, nowMillis: Long): Long? =
     (published.toEpochMilli() + VERIFIED_APP_HOLD_MILLIS).takeIf { nowMillis < it }
 

@@ -22,7 +22,7 @@ class XendroidCatalogTest {
 
     private fun release(tag: String, published: String, asset: String, digest: String?, prerelease: Boolean = false): JSONObject {
         val base = "https://github.com/phforner0/Xendroid-Plus/releases/download/$tag"
-        return JSONObject().put("tag_name", tag).put("name", tag).put("draft", false).put("prerelease", prerelease)
+        return JSONObject().put("tag_name", tag).put("name", "Xendroid+ " + tag.substringAfter("-v").substringBefore('-').let { "0.4.$it" }).put("draft", false).put("prerelease", prerelease)
             .put("published_at", published)
             .put("assets", JSONArray().put(JSONObject().put("name", asset).put("size", 45_489_841)
                 .put("browser_download_url", "$base/$asset").put("digest", digest?.let { "sha256:$it" } ?: JSONObject.NULL)))
@@ -55,6 +55,14 @@ class XendroidCatalogTest {
         assertEquals(listOf("xendroid"), VerifiedAppCatalog.emulators.filter { it.license != null }.map { it.id })
     }
 
+    @Test fun aReleaseNamedForItsAppGivesItsVersion() {
+        assertEquals("0.4.0", releaseNameVersion("Xendroid+ 0.4.0", "Xendroid+"))
+        assertEquals("0.5.0-preview.185", releaseNameVersion("Xendroid+ v0.5.0-preview.185", "Xendroid+"))
+        for (name in listOf("0.4.0", "XenDroid-v183-37d0c53f", "Xendroid+ build 183", "Xendroid+", "Xendroid+ 0", "Other 0.4.0", "Xendroid+ 0.4.0 hotfix", "")) {
+            assertNull(name, releaseNameVersion(name, "Xendroid+"))
+        }
+    }
+
     @Test fun theReleaseAssetGlobMatchesOnlyTheReleaseApk() {
         assertTrue(entry.matchesAsset("XenDroid_Release_37d0c53f.apk", 36))
         assertTrue(entry.matchesAsset("XenDroid_Release_20c4aabb.apk", 29))
@@ -70,6 +78,8 @@ class XendroidCatalogTest {
         val newest = found.releases.first()
         assertEquals("XenDroid_Release_37d0c53f.apk", newest.asset)
         assertEquals(digest183, newest.digest)
+        // The page shows the version the release is named for, not its tag.
+        assertEquals("0.4.183", newest.name)
         assertEquals("https://github.com/phforner0/Xendroid-Plus/releases/download/XenDroid-v183-37d0c53f/XenDroid_Release_37d0c53f.apk", newest.url)
     }
 

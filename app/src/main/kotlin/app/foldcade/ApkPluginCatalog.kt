@@ -185,7 +185,8 @@ internal fun parseCatalogRelease(
     val name = body.lineSequence().firstOrNull { it.startsWith("versionName:") }?.substringAfter(':')?.trim()?.ifBlank { null }
     return PluginRelease(
         tag, url, bytes, snapshot?.versionCode ?: releaseVersionCode(body).takeIf { recomp == null }, body,
-        snapshot?.versionName ?: name ?: tag.removePrefix("v").removeSuffix("-stable").takeIf { recomp?.sameCodeRelease == true },
+        snapshot?.versionName ?: name ?: verifiedApp?.emulator?.let { releaseNameVersion(root.optString("name"), it.title) }
+            ?: tag.removePrefix("v").removeSuffix("-stable").takeIf { recomp?.sameCodeRelease == true },
         published = verifiedApp?.let { Instant.parse(root.getString("published_at")) },
         asset = assetName, digest = snapshot?.releaseSha256 ?: digest, checksumUrl = checksumUrl,
         assetUpdated = verifiedApp?.let { listOfNotNull(asset.updatedAt(), checksum?.updatedAt()).maxOrNull() },
