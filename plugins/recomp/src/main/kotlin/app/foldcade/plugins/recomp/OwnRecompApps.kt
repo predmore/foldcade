@@ -49,9 +49,9 @@ internal fun OwnRecompApp.catalogEntry() = CatalogEntry(
     android = CatalogAndroid(packageId = packageId, versionCode = 0, versionName = "", mainActivity = "$packageId/$activity"),
     rom = CatalogRom(rating = RecompRomRating.PICKER, hashes = emptyMap()),
     guidance = CatalogGuidance(
-        rom = "Foldcade can’t hand this app the game. Pick it in the app the first time:",
-        saves = "Foldcade can’t back these saves up.",
-        saveWarning = "Saves stay in this app and won’t sync with RomM. Clearing its data or uninstalling it erases them.",
+        rom = "Foldcade can’t hand this app the game. Pick it in the app the first time.",
+        saves = "Clearing the app’s data or uninstalling it erases them.",
+        saveWarning = "Saves stay in this app. Foldcade can’t sync or back them up.",
         saveRecoveryUnavailable = true,
     ),
     saves = CatalogSaves("UNREACHABLE"),

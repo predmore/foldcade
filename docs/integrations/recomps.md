@@ -106,7 +106,7 @@ Some recomp apps you install yourself, outside **Settings › Recomps**, are rec
 2. Highlight the game. Its **Opens with** line shows the app under its own name. If another player is the default, press **Y** and choose the app on **Open with**.
 3. Press **A**. The app opens at its own start screen. Pick your game files there the first time. The bottom screen shows where the file is.
 
-The ROM handoff is **In-app picker**: Foldcade can’t give these apps your game. Saves stay inside the app, so Foldcade can’t see, sync or back them up. When a matching game is in your library, the app’s own tile leaves **Android Games**. Without one, the app stays there.
+The ROM handoff is **In-app picker**: Foldcade can’t give these apps your game. Saves stay inside the app, so Foldcade can’t see, sync or back them up, and clearing the app’s data or uninstalling it erases them. When a matching game is in your library, the app’s own tile leaves **Android Games**. Without one, the app stays there.
 
 ## Keep your saves
 

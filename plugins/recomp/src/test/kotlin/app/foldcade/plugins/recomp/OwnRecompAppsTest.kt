@@ -80,7 +80,7 @@ class OwnRecompAppsTest {
         assertEquals("Label From Android", guide.portName)
         assertTrue(guide.rom.startsWith("Foldcade can’t hand this app the game."))
         assertTrue(guide.rom.contains("File: game.iso"))
-        assertTrue(guide.saves.contains("can’t back these saves up"))
-        assertTrue(guide.saveWarning.orEmpty().contains("won’t sync"))
+        assertTrue(guide.saves.contains("erases them"))
+        assertTrue(guide.saveWarning.orEmpty().contains("can’t sync or back them up"))
     }
 }
