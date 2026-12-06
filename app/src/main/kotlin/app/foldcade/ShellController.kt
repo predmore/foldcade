@@ -1205,10 +1205,7 @@ class ShellController(
     /** An emulator's own tile ([androidHomeId]) whose player keeps its saves where Foldcade syncs them. */
     private fun syncsEmulatorSaves(tile: String): Boolean {
         val packageName = tile.removePrefix("android:").takeIf { it != tile } ?: return false
-        return plugins.playerIds().mapNotNull(plugins::player).any { player ->
-            // A folder emulator counts once its folder is set; until then its saves stay inside it.
-            packageName in player.packageNames && ((player is SaveFolderHolder && player.hasSaveFolder()) || player is HostedSaveFolder)
-        }
+        return model.playerSaves.any { packageName in it.packages && emulatorSavesSync(it) }
     }
 
     private fun saveHealthOf(route: GameRoute, player: Player?): SaveStatus {
@@ -5565,3 +5562,16 @@ private val pageHolds = setOf(Row.RemoveSession, Row.MovePlay)
 
 /** A RomM address as its page names it: no scheme, no trailing slash. */
 internal fun rommHostLabel(origin: String?): String? = origin?.substringAfter("://")?.trimEnd('/')?.ifBlank { null }
+
+/**
+ * True when Settings › Emulators' rows for [setting] all read as syncing: a folder set (or the hosted
+ * one in use), the player's own save state syncing where it has one, no setup left, and no incident.
+ * An emulator's tile says Foldcade syncs its saves only then, so it never contradicts that page.
+ */
+internal fun emulatorSavesSync(setting: app.foldcade.language.PlayerSaveSetting): Boolean = setting.incident == null &&
+    setting.setupSteps == null && when {
+        setting.hostedTitle != null -> setting.hostedInUse
+        !setting.chosen -> false
+        setting.saveSyncSteps != null -> false
+        else -> true
+    }

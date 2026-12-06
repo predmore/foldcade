@@ -8,6 +8,7 @@ import app.foldcade.language.HostScreen
 import app.foldcade.language.Meaning
 import app.foldcade.language.PlayerChoiceCopy
 import app.foldcade.language.Row
+import app.foldcade.api.plugin.SaveSyncState
 import app.foldcade.language.SaveStatus
 import app.foldcade.language.UnconfirmedWhy
 import app.foldcade.language.saveStatusLine
@@ -157,6 +158,11 @@ class Xbox360PlayerChoiceTest {
         val shell = shell()
         assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs), shell.saveHealthOf("android:${XendroidPlayer.PACKAGE}"))
         assertEquals("Foldcade syncs its saves", saveStatusLine(SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs)))
+        // With the folder set but Xendroid+ never opened, its page says Saves · Not syncing and Setup · Not done: so does the tile.
+        shell.setSaveSync(mapOf(xendroid to SaveSyncState.NeedsSetup(XendroidPlayer.FIRST_RUN)), mapOf(xendroid to XendroidPlayer.FIRST_RUN))
+        assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves), shell.saveHealthOf("android:${XendroidPlayer.PACKAGE}"))
+        shell.setSaveSync(mapOf(xendroid to SaveSyncState.Syncing), emptyMap())
+        assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs), shell.saveHealthOf("android:${XendroidPlayer.PACKAGE}"))
         // Any other app still keeps its own.
         assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves), shell.saveHealthOf("android:com.example.viewer"))
     }
