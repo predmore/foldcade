@@ -32,7 +32,7 @@ object RecompCatalog {
     }
 
     val entries: List<RecompCatalogEntry> by lazy {
-        catalog.entries.map { RecompCatalogEntry(it, catalog.pickerLocation, catalog.pickerWithoutLocation) }
+        requireListable(catalog.entries).map { RecompCatalogEntry(it, catalog.pickerLocation, catalog.pickerWithoutLocation) }
             .sortedWith(compareBy({ it.experimental }, { it.rank }))
     }
 
@@ -68,6 +68,14 @@ object RecompCatalog {
             }
         }
     }
+}
+
+/**
+ * A port that bundles original game assets, or original code verbatim, is never listed: it gets
+ * bring-your-own-app support only. Recompiled code is fine. See docs/recomp-catalog.md.
+ */
+internal fun requireListable(entries: List<CatalogEntry>): List<CatalogEntry> = entries.onEach {
+    require(!it.shipsOriginalAssetsOrCode) { "${it.id} bundles original game assets or code" }
 }
 
 enum class RecompRomRating { AUTO, FOLDER, PICKER }
@@ -160,6 +168,7 @@ class RecompCatalogEntry internal constructor(
         "mareshine" -> listOf(listOf("super mario sunshine"))
         "las-recomp" -> listOf(listOf("link s awakening"), listOf("links awakening"))
         "wwhd-recomp-android" -> listOf(listOf("wind waker hd"))
+        "skate3-mobile" -> listOf(listOf("skate 3"))
         "precursor" -> listOf(listOf("jak and daxter", "precursor legacy"), listOf("jak ii"), listOf("jak 3"))
         else -> emptyList()
     }
@@ -302,6 +311,10 @@ internal data class CatalogEntry(
     val tier: String = "keeper",
     val flags: List<String> = emptyList(),
     val match: CatalogMatch? = null,
+    /** The APK carries game code recompiled from the original binary. Allowed. */
+    val shipsRecompiledCode: Boolean = false,
+    /** The APK bundles original game assets, or original code or executables verbatim. Never allowed in the catalog. */
+    val shipsOriginalAssetsOrCode: Boolean = false,
 )
 
 @Serializable
