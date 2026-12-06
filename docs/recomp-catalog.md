@@ -17,7 +17,7 @@ No N64 port in this snapshot takes a ROM from another app. Three later entries d
 
 ## What the catalog lists
 
-A port can ship code recompiled or decompiled from the original game. That is derivative code, and it is fine. A port that bundles original game assets (art, audio, models or archives), or original code or executables copied as they are, stays out of the catalog. Foldcade gives such a port bring-your-own-app support only: it recognises the app when you installed it yourself, and never names or links it. Each entry records this in `shipsRecompiledCode` and `shipsOriginalAssetsOrCode`, and the build fails if a listed entry sets `shipsOriginalAssetsOrCode`.
+A port can ship code recompiled or decompiled from the original game. That is derivative code, and it is fine. A port that bundles original game assets (art, audio, models or archives), or original code or executables copied as they are, stays out of the catalog. Foldcade gives such a port bring-your-own-app support only: it recognises the app when you installed it yourself, shows it only under the app’s own name, and never lists or links it. Each entry records this in `shipsRecompiledCode` and `shipsOriginalAssetsOrCode`, and the build fails if a listed entry sets `shipsOriginalAssetsOrCode` to true.
 
 Confidence is high when the shipped manifest and relevant source trace agree, medium when storage conditions or the source-to-release mapping need confirmation, and low when the behavior can only be inferred. Signer continuity here covers one comparison per title.
 
@@ -159,6 +159,6 @@ Public path ratings assume Foldcade has a tree grant for the named folder and th
 
 **Saves.** Private app storage. No export is documented.
 
-**Launch.** The release also ships a debug APK. Foldcade lists only `Skate3-Mobile-Android.apk`, by its exact name.
+**Launch.** Not yet run on a Thor, so controller and second-screen support are unconfirmed. The release also ships a debug APK; Foldcade lists only `Skate3-Mobile-Android.apk`.
 
 **Evidence.** Low-medium confidence from a static audit of the v2.1.0 APK. Nothing was run. The game library holds generated ARM code, with no Xbox 360 executable image and no big-endian PowerPC code. The only bundled assets are a community character mod. The APK SHA-256 matches the GitHub API digest, and the v2 signer is the same as v2.0.17’s. The repository has no license file; the upstream recompilation project is BSD-3-Clause. [Current release](https://github.com/Buku313/Skate3-Mobile/releases/tag/v2.1.0), [previous release](https://github.com/Buku313/Skate3-Mobile/releases/tag/v2.0.17).
