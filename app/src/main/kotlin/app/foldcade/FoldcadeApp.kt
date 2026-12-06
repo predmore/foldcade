@@ -2324,6 +2324,12 @@ class FoldcadeApp : Application() {
         }
     }
 
+    /**
+     * The bound folders' notes alone, with no search for others: what a pick or a player's own setup just
+     * changed shows on its page and its games at once, before a slower discovery that follows. Main thread.
+     */
+    internal fun refreshSaveFolderNotes(): kotlinx.coroutines.Deferred<Unit> = saveRefreshes.request(discover = false)
+
     /** A changed grant must be read even if it arrives during another discovery. Main thread. */
     internal fun refreshFoundSaveFolders(changed: Boolean = true): kotlinx.coroutines.Deferred<Unit> =
         saveRefreshes.request(discover = true, changed = changed)
@@ -2364,7 +2370,11 @@ class FoldcadeApp : Application() {
     internal fun noteHomePaused() = homeSaveReturns.notePaused()
 
     internal fun refreshSavesOnReturn(returnedFromGame: Boolean) {
-        if (homeSaveReturns.needsRefresh(returnedFromGame)) refreshFoundSaveFolders()
+        if (homeSaveReturns.needsRefresh(returnedFromGame)) {
+            // A player's own setup, as Xendroid+'s first run, changes its notes: read those first.
+            refreshSaveFolderNotes()
+            refreshFoundSaveFolders()
+        }
     }
 
     internal fun saveFolderStart(player: Player?): String? = (player as? SaveFolderHolder)?.let {

@@ -454,6 +454,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     }
                 }
             }
+            // The picked folder's own rows first, so its page shows them at once; then the search for the rest.
+            foldcade.refreshSaveFolderNotes()
             foldcade.refreshFoundSaveFolders()
         }
     }
