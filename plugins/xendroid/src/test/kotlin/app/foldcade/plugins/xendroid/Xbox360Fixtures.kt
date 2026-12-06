@@ -28,7 +28,10 @@ internal object Xbox360Fixtures {
         return bytes
     }
 
-    class Entry(val name: String, val sector: Int, val size: Int, val left: Int = 0, val right: Int = 0, val attributes: Int = 0x20)
+    /** XDVDFS writes 0xFFFF for a missing child, so a leaf is 0xFFFF on both sides. */
+    const val NO_CHILD = 0xFFFF
+
+    class Entry(val name: String, val sector: Int, val size: Int, val left: Int = NO_CHILD, val right: Int = NO_CHILD, val attributes: Int = 0x20)
 
     /**
      * An XDVDFS image whose game partition starts at [base], with root entries at the

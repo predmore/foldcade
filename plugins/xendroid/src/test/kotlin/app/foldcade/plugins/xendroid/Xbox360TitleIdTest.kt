@@ -97,6 +97,31 @@ class Xbox360TitleIdTest {
     }
 
     @Test
+    fun aMissingChildIsFfffAsXdvdfsWritesIt() {
+        // default.xex alone in the root: a leaf, 0xFFFF on both sides.
+        assertEquals("46430002", id(xiso(0x46430002, entries = listOf(Entry("default.xex", 34, 0x400, left = 0xFFFF, right = 0xFFFF)))))
+        // The root entry has a child on one side and 0xFFFF on the other; default.xex is either side's leaf.
+        val leftOnly = listOf(
+            Entry("media", 36, SECTOR, left = 5, right = 0xFFFF, attributes = 0x10),
+            Entry("default.xex", 34, 0x400, left = 0xFFFF, right = 0xFFFF),
+        )
+        assertEquals("46430002", id(xiso(0x46430002, entries = leftOnly)))
+        val rightOnly = listOf(
+            Entry("audio", 36, SECTOR, left = 0xFFFF, right = 5, attributes = 0x10),
+            Entry("default.xex", 34, 0x400, left = 0xFFFF, right = 0xFFFF),
+        )
+        assertEquals("46430002", id(xiso(0x46430002, entries = rightOnly)))
+        // default.xex at the root with 0xFFFF on one side and a child on the other.
+        val rootXex = listOf(
+            Entry("default.xex", 34, 0x400, left = 0xFFFF, right = 7),
+            Entry("zzz.bin", 37, 4, left = 0xFFFF, right = 0xFFFF),
+        )
+        assertEquals("46430002", id(xiso(0x46430002, entries = rootXex)))
+        // 0 points back at the root entry, so it is never followed.
+        assertEquals("46430002", id(xiso(0x46430002, entries = listOf(Entry("default.xex", 34, 0x400, left = 0, right = 0)))))
+    }
+
+    @Test
     fun xgdPartitionsAreFoundWhereXeniaLooks() {
         for (base in listOf(0x02080000L, 0x0FD90000L, 0x18300000L, 0xFB20L, 0x20600L)) {
             val partition = xiso(0x46430002)

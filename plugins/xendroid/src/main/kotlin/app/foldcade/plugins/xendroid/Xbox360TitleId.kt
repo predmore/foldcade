@@ -89,6 +89,7 @@ private const val DISC_MAGIC = "MICROSOFT*XBOX*MEDIA"
 
 /** A directory entry: left and right child (u16, in 4-byte units), sector, size, attributes, name length, name. */
 private const val ENTRY_HEADER = 14
+private const val NO_CHILD = 0xFFFF
 private const val DIRECTORY_ATTRIBUTE = 0x10
 
 /** A game's root directory takes a sector or two. A larger one is not read. */
@@ -123,8 +124,6 @@ private fun rootTitleId(game: GameFileReader, base: Long, root: ByteArray): Stri
         if (at > root.size - ENTRY_HEADER) return null
         val left = root.u16le(at)
         val right = root.u16le(at + 2)
-        // 0xFFFF fills a sector after its last entry: there is no entry here.
-        if (left == 0xFFFF && right == 0xFFFF) return null
         val length = root.unsigned(at + 13)
         if (length == 0 || length > root.size - at - ENTRY_HEADER) return null
         val name = String(root, at + ENTRY_HEADER, length, Charsets.ISO_8859_1)
@@ -132,9 +131,11 @@ private fun rootTitleId(game: GameFileReader, base: Long, root: ByteArray): Stri
             if (found != null) return null
             found = at
         }
-        // 0 is the first entry, so it is never a child.
-        if (left != 0) pending.addLast(left * 4)
-        if (right != 0) pending.addLast(right * 4)
+        // XDVDFS writes 0xFFFF for a missing child, so a leaf is 0xFFFF on both sides. Only entries
+        // reached through the tree are read, so the 0xFF padding after a sector's last entry never is.
+        // 0 is the first entry, so it is never a child either.
+        if (left != 0 && left != NO_CHILD) pending.addLast(left * 4)
+        if (right != 0 && right != NO_CHILD) pending.addLast(right * 4)
     }
     val entry = found ?: return null
     val fileSector = root.u32le(entry + 4)
