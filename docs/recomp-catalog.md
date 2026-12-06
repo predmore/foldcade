@@ -155,7 +155,7 @@ Public path ratings assume Foldcade has a tree grant for the named folder and th
 
 ### Skate 3 Mobile
 
-**ROM.** Pick your Skate 3 ISO on the app’s first-run screen. The app then downloads the official Title Update 3, or you can pick that file. Foldcade can’t hand the game over.
+**ROM.** Pick your Skate 3 ISO on the app’s first-run screen. The app then downloads Title Update 3 from a third-party site, or you can pick that file yourself. Foldcade can’t hand the game over.
 
 **Saves.** Private app storage. No export is documented.
 
