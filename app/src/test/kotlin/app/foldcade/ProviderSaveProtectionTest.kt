@@ -51,6 +51,18 @@ class ProviderSaveProtectionTest {
         assertEquals(pkg, providerSaveRootPackage(dolphin, treeUri(DolphinPlayer.PROVIDER, "root/")))
         assertNull(providerSaveRootPackage(dolphin, treeUri(DolphinPlayer.PROVIDER, "root/GC")))
         assertNull(providerSaveRootPackage(dolphin, treeUri("org.dolphinemu.mmjr.user", "root")))
+        val xbox = app.foldcade.plugins.xendroid.XendroidPlayer()
+        val data = "/storage/emulated/0/Android/data/xendroid.compose.fork/files/compose"
+        val xendroidRoot = treeUri("xendroid.compose.fork.DocumentsProvider", data)
+        assertEquals("xendroid.compose.fork", providerSaveRootPackage(xbox, xendroidRoot))
+        assertEquals("Xendroid+", folderPathLabel(xendroidRoot))
+        assertNull(providerSaveRootPackage(xbox, folderDocumentUri(xendroidRoot, "$data/content")))
+        assertNull(providerSaveRootPackage(xbox, treeUri("xendroid.compose.fork.DocumentsProvider", "$data/../compose")))
+        assertNull(providerSaveRootPackage(xbox, treeUri("xendroid.compose.DocumentsProvider", data)))
+        assertNull(providerSaveRootPackage(xbox, treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, "primary:Android/data/xendroid.compose.fork/files/compose")))
+        // Only an emulator whose files are all in Android/data must be picked at its own root.
+        assertTrue(ownProviderOnly(xbox) && ownProviderOnly(Aps3ePlayer()) && !ownProviderOnly(dolphin))
+        assertTrue(ownProviderSaves(xbox) && ownProviderSaves(dolphin) && !ownProviderSaves(null))
     }
 
     @Test fun reinstallInvalidatesPriorProofEvenIfTheUriStillListsAndRegrantCanRestoreIt() {

@@ -7,10 +7,12 @@ import app.foldcade.language.SaveSetupCopy
 import app.foldcade.language.wrongSaveFolderBody
 import app.foldcade.plugins.aps3e.Aps3ePlayer
 import app.foldcade.plugins.dolphin.DolphinPlayer
+import app.foldcade.plugins.xendroid.XendroidPlayer
 
 internal fun rejectedSaveFolderCopy(player: Player?, inSetup: Boolean = false): String = when (player) {
     is Aps3ePlayer -> SaveProtectionCopy.aps3eOwnFolder
     is DolphinPlayer -> SaveProtectionCopy.dolphinOwnFolder
+    is XendroidPlayer -> SaveProtectionCopy.xendroidOwnFolder
     else -> {
         val name = player?.displayName.orEmpty()
         val markers = (player as? SaveFolderHolder)?.saveFolderMarkers.orEmpty()

@@ -10,7 +10,14 @@ import app.foldcade.language.SaveProtectionCopy
 import app.foldcade.plugins.aps3e.Aps3ePlayer
 import app.foldcade.plugins.aps3e.Aps3eSavePath
 import app.foldcade.plugins.dolphin.DolphinPlayer
+import app.foldcade.plugins.xendroid.XendroidPlayer
 import java.net.URI
+
+/** Saves Foldcade reaches only through the emulator's own DocumentsProvider root: its files are in `Android/data`. */
+internal fun ownProviderOnly(player: Player?): Boolean = player is Aps3ePlayer || player is XendroidPlayer
+
+/** A save folder Foldcade checks as the root of the emulator's own DocumentsProvider, and fences on reinstall. */
+internal fun ownProviderSaves(player: Player?): Boolean = ownProviderOnly(player) || player is DolphinPlayer
 
 /** A null mapping means the selected folder isn't the supported provider root. */
 internal fun aps3eSaveConfigDetail(path: Aps3eSavePath?): String? = when (path) {
@@ -22,7 +29,8 @@ internal fun aps3eSaveConfigDetail(path: Aps3eSavePath?): String? = when (path) 
 }
 
 /** The supported providers use different document IDs. An authority or provider descendant alone
- * does not prove the data root. aPS3e publishes the exact path of getExternalFilesDir("aps3e"). */
+ * does not prove the data root. aPS3e publishes the exact path of getExternalFilesDir("aps3e"), and
+ * Xendroid+ that of getExternalFilesDir("compose"). */
 internal fun providerSaveRootPackage(player: Player, uri: String): String? = runCatching {
     val parsed = URI(uri)
     if (parsed.scheme != "content") return null
@@ -33,6 +41,10 @@ internal fun providerSaveRootPackage(player: Player, uri: String): String? = run
                 Regex("/storage/emulated/[0-9]+/Android/data/${Regex.escape(name)}/files/aps3e").matches(id)
         }
         is DolphinPlayer -> player.packageNames.single().takeIf { parsed.authority == DolphinPlayer.PROVIDER && id == "root" }
+        is XendroidPlayer -> XendroidPlayer.PACKAGE.takeIf { name ->
+            parsed.authority == XendroidPlayer.PROVIDER &&
+                Regex("/storage/emulated/[0-9]+/Android/data/${Regex.escape(name)}/files/compose").matches(id)
+        }
         else -> null
     }
 }.getOrNull()

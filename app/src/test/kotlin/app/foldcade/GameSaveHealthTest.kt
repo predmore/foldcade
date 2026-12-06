@@ -71,6 +71,24 @@ class GameSaveHealthTest {
         assertEquals(SaveRouteCopy.nextTime, cardRoute.note)
     }
 
+    @Test fun xendroidSaysWhichXbox360GamesCantSync() {
+        val xendroid = app.foldcade.plugins.xendroid.XendroidPlayer().apply { bindSaveFolder("content://saves") }
+        val local = game(xendroid).copy(backendId = "local-folder", availability = Availability.LocalOnly)
+        // A compressed .zar names no title Foldcade can read, before any launch.
+        val zar = gameSaveHealth(local, xendroid, false, false, fileName = "Halo 3.ZAR")
+        assertEquals(SaveStatus.NotSyncing(spot = SpotIssue.UnsupportedImage, detail = SaveRouteCopy.zar, badge = false), zar)
+        assertEquals(SaveRouteStep(SaveRouteCopy.stepSpot, "Use an .iso copy of this game instead. Foldcade can’t sync .zar files yet.", SaveRouteMark.Now),
+            saveRoute(SaveRouteFacts(zar, onRomm = false, rommConnected = true, player = "Xendroid+", playerSyncs = true, playerId = xendroid.id))!!.steps[1])
+        assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.FolderNotChecked), gameSaveHealth(local, xendroid, true, false, fileName = "Halo 3.iso"))
+        // No profile signed in stops every game, so its step is Xendroid+'s own setup.
+        val profile = gameSaveHealth(local, xendroid, false, false, sync = SaveSyncState.NeedsSetup(app.foldcade.plugins.xendroid.XendroidPlayer.NO_PROFILE),
+            reachable = false, spotIssue = SpotIssue.PlayerSetup, spotDetail = app.foldcade.plugins.xendroid.XendroidPlayer.NO_PROFILE, fileName = "Halo 3.iso")
+        val route = saveRoute(SaveRouteFacts(profile, onRomm = false, rommConnected = true, player = "Xendroid+", playerSyncs = true, playerId = xendroid.id))!!
+        assertEquals(SaveRouteStep("Set up Xendroid+’s saves", "Sign in a profile in Xendroid+, then start the game again.", SaveRouteMark.Now,
+            SaveRouteAction.SetUp), route.steps[1])
+        assertEquals(SaveRouteCopy.nextTime, route.note)
+    }
+
     @Test fun configuredPlayersAreFineUntilTheLedgerHasProgressWaiting() {
         for (player in players()) {
             (player as SaveFolderHolder).bindSaveFolder("content://saves")

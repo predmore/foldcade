@@ -2225,7 +2225,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
         }
         if (first is HostedSaveFolder) foldcade.refreshHostedFolders()
-        if ((first is Aps3ePlayer || first is DolphinPlayer) &&
+        if (ownProviderSaves(first) && first is SaveFolderHolder &&
             !first.hasSaveFolder() && saveSyncForLaunch(first, saveSyncDeclinedFor)) {
             // A revoked provider grant is a Fix, even before the generic folder offer or ROM download.
             foldcade.refreshSaveProtection(first)
@@ -5000,7 +5000,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (player is EdenPlayer) return uri
         val narrowed = withContext(Dispatchers.IO) {
             val holder = player as? SaveFolderHolder ?: return@withContext uri
-            if (player is Aps3ePlayer) {
+            if (player != null && ownProviderOnly(player)) {
                 val pkg = player.packageNames.firstOrNull(::packageInstalled)
                 return@withContext uri.takeIf { pkg != null && providerSaveRootPackage(player, it.toString()) == pkg }
             }
@@ -5052,7 +5052,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val previous = foldcade.store.playerSaveFolder(key)
             val changed = beside.isNotEmpty() && previous?.let { storageIdentity(it, packageName) } != identity
             if (changed) foldcade.saveProtection.rebound(key)
-            if (previous != null && (player is Aps3ePlayer || player is DolphinPlayer)) {
+            if (previous != null && ownProviderSaves(player)) {
                 // Another install can have the same document ID. Fence its working bytes before the binding changes.
                 val old = FolderRef(storageIdentity(previous, packageName), folderPathLabel(previous))
                 val pkg = providerSaveRootPackage(player, previous)?.let { name ->
@@ -5331,7 +5331,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         },
                         preserveOutside = foldcade.saveIncidentCopies::preserveBeforeLaunch,
                         protectionGate = { player, game, local ->
-                            if (player is Aps3ePlayer || player is DolphinPlayer) withContext(Dispatchers.IO) {
+                            if (ownProviderSaves(player)) withContext(Dispatchers.IO) {
                                 var reading: ProbeSnapshot? = null
                                 try { foldcade.saveProbes.gate(player, game, local) { reading = it } }
                                 finally {
@@ -5562,7 +5562,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             foldcade.saveProbes.stageDuckStationReturn(pending.player, pending.game, spots, pending.sessionStartedAtMillis, endedAtMillis,
                 startedByFoldcade = pending.startedByFoldcade)
             val preserved = try {
-                val providerPlayer = pending.player is Aps3ePlayer || pending.player is DolphinPlayer
+                val providerPlayer = ownProviderSaves(pending.player)
                 val lostProvider = providerPlayer &&
                     foldcade.saveProtection.incidents().any { it.playerKey == key && it.kind == IncidentKind.LostAccess && it.blocksLaunch }
                 // A legacy Backup does not complete the fence for a compatible working slot.
@@ -5812,7 +5812,7 @@ internal fun returnSpots(saves: PlayerSaves, pending: LibraryReturn): List<SaveS
     if (unsupportedRetroArchReturn(saves, pending)) return emptyList()
     val stored = pending.spots
     // Slot A / VFS config can change during play. A cached launch spot still points to the old card.
-    val refreshProvider = pending.player is DolphinPlayer || pending.player is Aps3ePlayer
+    val refreshProvider = ownProviderSaves(pending.player)
     val restoreFilters = stored.any { it.missingFilter }
     if (!refreshProvider && !restoreFilters && !pending.unprotectedSession && stored.none { it.search != null }) return stored
     val uri = pending.targetUri

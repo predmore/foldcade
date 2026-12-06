@@ -35,7 +35,8 @@ internal fun readGameSaveSupport(game: Game, player: Player?): GameSaveSupport =
 
 /**
  * What a game file's type alone says about its save, before Foldcade reads it: an Azahar `.zcci`
- * names no title, and Dolphin syncs only ISO and GCM. Null when only the file's contents can tell.
+ * names no title, Dolphin syncs only ISO and GCM, and Xendroid+ can't read a compressed `.zar`.
+ * Null when only the file's contents can tell.
  */
 internal fun fileSpotIssue(player: Player, fileName: String?): SpotFact.Unresolved? {
     val extension = fileName?.substringAfterLast('.', "")?.lowercase(java.util.Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return null
@@ -43,6 +44,7 @@ internal fun fileSpotIssue(player: Player, fileName: String?): SpotFact.Unresolv
         player is app.foldcade.plugins.azahar.AzaharPlayer && extension == "zcci" -> SpotFact.Unresolved(SpotIssue.NoTitleId, SaveRouteCopy.zcci)
         player is app.foldcade.plugins.dolphin.DolphinPlayer && extension !in setOf("iso", "gcm") -> SpotFact.Unresolved(SpotIssue.UnsupportedImage,
             SaveProtectionCopy.unsupportedFormat(extension.uppercase(java.util.Locale.ROOT), "ISO and GCM"))
+        player is app.foldcade.plugins.xendroid.XendroidPlayer && extension == "zar" -> SpotFact.Unresolved(SpotIssue.UnsupportedImage, SaveRouteCopy.zar)
         else -> null
     }
 }

@@ -54,7 +54,7 @@ enum class EvidenceKind {
     FreshLog,
     /** The game's save in this folder changed during a session Foldcade started. Every adapter. */
     SessionWrite,
-    /** The folder is the root of the installed emulator's own DocumentsProvider. aPS3e, Dolphin, Eden. */
+    /** The folder is the root of the installed emulator's own DocumentsProvider. aPS3e, Dolphin, Eden, Xendroid+. */
     OwnProvider,
     /** The emulator opened this save through Foldcade's hosted provider during the session. DuckStation. */
     HostedOpen,
@@ -72,7 +72,8 @@ sealed interface SpotFact {
 }
 
 /** Why a game's save has no place. Each one has its own sentence (§6.3). */
-enum class SpotIssue { NoTitleId, UnsupportedImage, UnsupportedSaveFormat, NoProfile, CardNotFolder, ArchiveName, Unreadable, EdenLocation, EdenGrant, EdenProfile }
+/** [PlayerSetup]: the emulator's own settings keep every game's saves from syncing; its detail says what to change there. */
+enum class SpotIssue { NoTitleId, UnsupportedImage, UnsupportedSaveFormat, NoProfile, CardNotFolder, ArchiveName, Unreadable, EdenLocation, EdenGrant, EdenProfile, PlayerSetup }
 
 sealed interface OffDeviceFact {
     /** RomM accepted the bytes the working copy holds now. [atMillis] null for ledgers older than this design. */
@@ -378,6 +379,7 @@ object SaveProtectionCopy {
     const val aps3eVfsUnsupported = "Foldcade can’t confirm aPS3e’s dev_hdd0 mapping."
     const val aps3eOwnFolder = "Choose aPS3e’s own folder."
     const val dolphinOwnFolder = "Choose Dolphin’s own folder."
+    const val xendroidOwnFolder = "Choose Xendroid+’s own folder."
     const val later = "Later"
     const val itsFine = "It’s fine"
     const val checkWhere = "Check where they save before you play."
@@ -552,6 +554,7 @@ object SaveProtectionCopy {
         SpotIssue.EdenGrant -> "Allow access to Eden’s folder in Foldcade."
         SpotIssue.EdenProfile -> "Foldcade couldn’t read Eden’s selected user. Check Eden’s Profile Manager."
         SpotIssue.CardNotFolder -> "Choose a folder memory card in the emulator."
+        SpotIssue.PlayerSetup -> "Finish the emulator’s setup, then start the game again."
         SpotIssue.ArchiveName -> SavePickerCopy.incompatible
         SpotIssue.Unreadable -> "Foldcade couldn’t read the game file. Try again once it’s downloaded."
     }

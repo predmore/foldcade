@@ -6,8 +6,6 @@ import app.foldcade.api.plugin.LibraryBackend
 import app.foldcade.api.plugin.Player
 import app.foldcade.language.OffDeviceFact
 import app.foldcade.plugins.eden.EdenPlayer
-import app.foldcade.plugins.aps3e.Aps3ePlayer
-import app.foldcade.plugins.dolphin.DolphinPlayer
 
 /** No launch or setup: only games with held saves need their readable local ROM resolved. */
 internal suspend fun resolveReceiptSpots(saves: PlayerSaves, backend: LibraryBackend, game: Game, player: Player,
@@ -15,8 +13,8 @@ internal suspend fun resolveReceiptSpots(saves: PlayerSaves, backend: LibraryBac
     local: suspend () -> LaunchTarget?): List<SaveSpot>? {
     if (backend.saves(game).slots.isEmpty()) {
         val known = cached ?: return null
-        // A profile, card or VFS mapping can change while the grant stays the same.
-        if (player is EdenPlayer || player is Aps3ePlayer || player is DolphinPlayer || player is app.foldcade.plugins.armsx2.ArmsX2Player)
+        // A profile, card, content folder or VFS mapping can change while the grant stays the same.
+        if (player is EdenPlayer || ownProviderSaves(player) || player is app.foldcade.plugins.armsx2.ArmsX2Player)
             return local()?.let { saves.spots(player, game, it) }
         val declarations = player.saveDeclarations(game)
         return known.takeIf { spots -> spots.all { spot -> declarations.any { declaration ->
