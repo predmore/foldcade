@@ -19,25 +19,55 @@ import app.foldcade.api.plugin.SaveFolderPart
 import app.foldcade.api.plugin.SaveSyncState
 import app.foldcade.api.plugin.StartDisplay
 
-/** The bundled player for Xendroid+. The local-folder library declares Xbox 360. */
+/**
+ * Xbox 360 player for Xendroid+. The platform id is the local-folder catalog's
+ * `xbox360`. This entry does not declare that platform again, and does not scan a folder.
+ *
+ * This bundled entry is licensed under MIT. Xendroid+ itself is AGPL-3.0; Foldcade
+ * only starts the installed app by intent and reads the files it writes.
+ */
 class XendroidEntry : PluginEntry {
     override val apiVersion: Int = PLUGIN_API_VERSION
     override val apiMinor: Int = PLUGIN_API_MINOR
-    override val players: List<Player> = listOf(XendroidPlayer())
+
+    val player: XendroidPlayer = XendroidPlayer()
+
+    override val players: List<Player> = listOf(player)
 }
 
 /**
- * Xendroid+ 0.4.0 reads the absolute path in `game_uri` in EmulatorHostActivity.
- * The explicit start uses the verified action and needs no URI grant.
+ * Xendroid+ (read from 0.4.0, `xendroid.compose.fork`).
  *
- * The host sends NewTask, ClearTop and ClearTask on a fresh start to replace the
- * emulator task, and removes the two clears when SameStartResumes replays the
- * same intent. Replace and resume behavior in Xendroid+ still needs device verification.
+ * Verified on a device: the launch starts `xendroid.compose.EmulatorHostActivity`
+ * with action `xendroid.intent.action.xendroid` and the game's absolute path as
+ * the string extra `game_uri`. Xendroid+ reads the file by that path with its
+ * All Files Access, so no URI is granted. It runs the game in its `:emu` process.
+ * A file that isn't an Xbox 360 game leaves it on "Starting the game" with no
+ * error, so the library only offers real layouts.
+ *
+ * The flags are aPS3e's. [LaunchFlag.NewTask] with [LaunchFlag.ClearTask] and
+ * [LaunchFlag.ClearTop] is meant to replace a game that is already running, and
+ * [LaunchFlag.SameStartResumes] has the shell resume it by sending this start
+ * again without the clears. EmulatorHostActivity is `singleTask`, so that resend
+ * reaches the running instance. Assumed, not yet seen on a device: that the clears
+ * start the new game cleanly in the same `:emu` process, and that the resend brings
+ * the running game back rather than booting it again.
+ *
+ * Its data folder is `Android/data/xendroid.compose.fork/files/compose`, which
+ * Xendroid+ publishes through its own documents provider, where the picker opens,
+ * see [suggestedSaveFolder]. A game's saves are
+ * `content/<player 1's XUID>/<title id>/00000001`, the saved-game content of the
+ * profile signed in to slot 0, read from `xenia-canary.config.toml`. The title id
+ * comes from the game itself, see [xbox360TitleId]. When either can't be read,
+ * or the config moves content elsewhere, that game's saves are not synced.
+ * Profiles, title updates and downloadable content are not part of the slot.
+ *
+ * Xendroid+ draws on one screen. The game opens on the screen the picker targets.
  */
 class XendroidPlayer : Player, SaveFolderHolder {
-    override val id: String = "xendroid"
-    override val displayName: String = "Xendroid+"
-    override val platformId: String = "xbox360"
+    override val id: String = ID
+    override val displayName: String = DISPLAY_NAME
+    override val platformId: String = PLATFORM_ID
     override val packageNames: List<String> = listOf(PACKAGE)
     override val needsLocalFile: Boolean = true
     override val opensByPath: Boolean = true
@@ -54,49 +84,87 @@ class XendroidPlayer : Player, SaveFolderHolder {
 
     override fun hasSaveFolder(): Boolean = saveFolder != null
 
-    override val suggestedSaveFolder: String = "content://$PROVIDER/root/root"
-    override val saveFolderMarkers: Set<String> = setOf("default_config.toml", CONFIG, "content")
+    /** Xendroid+'s own data folder, as a document the picker opens at. */
+    override val suggestedSaveFolder: String = DATA_FOLDER
 
+    /**
+     * A fresh install's data folder holds `default_config.toml`. Once Xendroid+
+     * has been opened it holds its config too.
+     */
+    override val saveFolderMarkers: Set<String> = setOf(DEFAULT_CONFIG, CONFIG)
+
+    /** The game's save folder, once the data folder is picked. Found in [findSaveFolderParts]. */
     override fun saveDeclarations(game: Game): List<SaveDeclaration> =
         saveFolder?.let { listOf(SaveDeclaration(SLOT, it)) }.orEmpty()
 
+    /**
+     * The saved-game folder of player 1's profile for this game's title id, with its
+     * files at the root of the zip. Xendroid+ makes the folder at the game's first save;
+     * the shell makes it when it places one first. Null, so nothing is read or written,
+     * unless the config is Xendroid+'s own, keeps content in the data folder, and names
+     * a profile, and the game's title id can be read.
+     */
     override fun findSaveFolderParts(slot: String, game: GameFileReader, folder: SaveFolderAccess): List<SaveFolderPart>? {
         if (slot != SLOT) return null
         val config = readSaveConfig(folder) as? SaveConfig.Profile ?: return null
         val titleId = xbox360TitleId(game) ?: return null
-        return listOf(SaveFolderPart("", "content/${config.xuid}/$titleId/00000001"))
+        return listOf(SaveFolderPart("", savePath(config.xuid, titleId)))
     }
 
     override fun saveSyncState(folder: SaveFolderAccess): SaveSyncState = when (readSaveConfig(folder)) {
         is SaveConfig.Profile -> SaveSyncState.Syncing
-        SaveConfig.Remapped -> SaveSyncState.NeedsSetup("Xendroid+ keeps its content in another folder, so Foldcade can’t find its saves.")
-        SaveConfig.NoProfile -> SaveSyncState.NeedsSetup("Sign in a profile in Xendroid+, then start the game again.")
-        SaveConfig.Unreadable -> SaveSyncState.NeedsSetup(setupSteps(folder) ?: "Foldcade can’t read Xendroid+’s save settings.")
+        SaveConfig.Remapped -> SaveSyncState.NeedsSetup(REMAPPED)
+        SaveConfig.NoProfile -> SaveSyncState.NeedsSetup(NO_PROFILE)
+        SaveConfig.Unreadable -> SaveSyncState.NeedsSetup(setupSteps(folder) ?: UNREADABLE)
     }
 
+    /**
+     * Xendroid+ needs its first run, where it asks for All Files Access, before it can
+     * read a game by path. That run writes its config, so a picked folder without one
+     * hasn't had it. With no folder picked, nothing is checked: saves that don't sync
+     * never stop a game.
+     */
     override fun setupSteps(folder: SaveFolderAccess?): String? =
-        if (folder?.list("")?.none { it.name == CONFIG && !it.isFolder } == true)
-            "Open Xendroid+ once and finish its setup. It needs All Files Access to read your games. Then start the game again."
-        else null
+        if (folder?.list("")?.none { it.name == CONFIG && !it.isFolder } == true) FIRST_RUN else null
 
     override fun launchIntent(request: LaunchRequest): PlayerIntent {
-        if (request.resolvedPackage !in packageNames) throw PluginException.NotFound("Xendroid+ isn’t installed.")
+        if (request.resolvedPackage !in packageNames) throw PluginException.NotFound("$DISPLAY_NAME isn’t installed.")
         val path = (request.target as? LaunchTarget.SharedFile)?.path?.takeIf { it.startsWith('/') }
-            ?: throw PluginException.NotFound("Xendroid+ needs the game in shared storage.")
+            ?: throw PluginException.NotFound("$DISPLAY_NAME opens games by their place in shared storage.")
         return PlayerIntent(
             packageName = request.resolvedPackage,
-            componentClass = "xendroid.compose.EmulatorHostActivity",
-            action = "xendroid.intent.action.xendroid",
-            extras = listOf(PlayerExtra.Text("game_uri", path)),
+            componentClass = EMULATOR_ACTIVITY,
+            action = ACTION,
+            extras = listOf(PlayerExtra.Text(GAME_EXTRA, path)),
             flags = setOf(LaunchFlag.NewTask, LaunchFlag.ClearTop, LaunchFlag.ClearTask, LaunchFlag.SameStartResumes),
         )
     }
 
     companion object {
-        const val PACKAGE = "xendroid.compose.fork"
-        const val PROVIDER = "$PACKAGE.DocumentsProvider"
+        const val ID: String = "xendroid"
+        const val DISPLAY_NAME: String = "Xendroid+"
+        const val PLATFORM_ID: String = "xbox360"
+        const val PACKAGE: String = "xendroid.compose.fork"
 
-        internal const val CONFIG = "xenia-canary.config.toml"
-        internal const val SLOT = "saves"
+        const val EMULATOR_ACTIVITY: String = "xendroid.compose.EmulatorHostActivity"
+        const val ACTION: String = "xendroid.intent.action.xendroid"
+        const val GAME_EXTRA: String = "game_uri"
+
+        /** Xendroid+'s documents provider. Its root document is the data folder, by its absolute path. */
+        const val PROVIDER: String = "$PACKAGE.DocumentsProvider"
+        const val DATA_FOLDER: String = "content://$PROVIDER/root/root"
+
+        const val DEFAULT_CONFIG: String = "default_config.toml"
+        const val CONFIG: String = "xenia-canary.config.toml"
+        const val SLOT: String = "saves"
+
+        /** Saved-game content (type 00000001) of [xuid] for [titleId], below the data folder. */
+        fun savePath(xuid: String, titleId: String): String = "content/$xuid/$titleId/00000001"
+
+        const val FIRST_RUN: String =
+            "Open Xendroid+ once and finish its setup. It needs All Files Access to read your games. Then start the game again."
+        const val REMAPPED: String = "Xendroid+ keeps its content in another folder, so Foldcade can’t find its saves."
+        const val NO_PROFILE: String = "Sign in a profile in Xendroid+, then start the game again."
+        const val UNREADABLE: String = "Foldcade can’t read Xendroid+’s settings, so it can’t find its saves."
     }
 }

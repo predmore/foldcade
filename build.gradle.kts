@@ -34,6 +34,7 @@ tasks.register("testDebugUnitTest") {
         ":gamestream:test",
         ":host:test",
         ":plugins:aps3e:test",
+        ":plugins:xendroid:test",
         ":plugins:armsx2:test",
         ":plugins:azahar:test",
         ":plugins:droiddeck:test",
