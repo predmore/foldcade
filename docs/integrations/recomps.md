@@ -92,7 +92,7 @@ Ports marked **In-app picker**, **Game folder** or **Your folder** can’t take 
 
 | Port | ROM handoff | Game setup | Saves |
 | --- | --- | --- | --- |
-| Skate 3 Mobile | In-app picker | Pick your own Skate 3 ISO on the first-run screen. The app downloads the official Title Update 3, or you can pick that file. | Private app storage |
+| Skate 3 Mobile | In-app picker | Pick your Skate 3 ISO on the app’s first-run screen. The app then downloads the official Title Update 3, or you can pick that file. | Private app storage |
 
 ### PS2
 
@@ -106,7 +106,7 @@ Experimental ports can be unstable. Keep a separate save backup. Peanuts Native 
 
 ## Recomp apps you installed yourself
 
-Foldcade lists ports that ship recompiled or decompiled code. A port that bundles original game art, audio or other assets, or original code copied as it is, isn’t listed. Some of those apps, installed yourself outside **Settings › Recomps**, are recognised by Foldcade too. Foldcade doesn’t list, download or update them, and it only recognises a copy carrying the signing key it expects.
+Foldcade lists ports that ship recompiled or decompiled code. It doesn’t list a port that bundles the original game’s art, audio or other files, or copies its original code as is. If you install one of those apps yourself, Foldcade may still recognise it. It doesn’t download or update it, and it only recognises a copy signed with the key it expects.
 
 1. Add the game to Foldcade under its system, for example in an `Xbox 360` folder, with the game’s usual name.
 2. Highlight the game. Its **Opens with** line shows the app under its own name. If another player is the default, press **Y** and choose the app on **Open with**.

@@ -2241,7 +2241,7 @@
       "thorTested": false,
       "tier": "keeper",
       "guidance": {
-        "rom": "Pick your own Skate 3 disc image (ISO) on the app’s first-run screen. The app then downloads the official Title Update 3, or you can pick that file yourself.",
+        "rom": "Pick your Skate 3 ISO on the app’s first-run screen. The app then downloads the official Title Update 3, or you can pick that file.",
         "saves": "Saves live inside the app.",
         "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
         "saveRecoveryUnavailable": true

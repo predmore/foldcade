@@ -47,7 +47,7 @@ Confidence is high when the shipped manifest and relevant source trace agree, me
 | `rom`, `saves` | Rating and source-derived details. `rom.hashes` contains lowercase `sha1` and/or `md5` arrays where verified. `rom.placementFolder` gives the destination for public-folder setup. `rom.placementFileName` records a fixed name when the port expects one. An empty hash object prevents the player from claiming games. Digests identify ROM bytes, not archives or renamed byte orders. |
 | `launchNotes`, `upstreamAsk`, `maintainerActivity` | Controller, display and extra notes, the smallest proposed one-tap change and dated public activity. |
 | `confidence`, `thorTested` | Static evidence confidence and device validation status. |
-| `shipsRecompiledCode`, `shipsOriginalAssetsOrCode` | Whether the APK carries game code recompiled from the original binary (allowed), and whether it bundles original game assets or verbatim original code or executables (never allowed in the catalog). See [What the catalog lists](#what-the-catalog-lists). |
+| `shipsRecompiledCode`, `shipsOriginalAssetsOrCode` | Whether the APK carries game code produced by static recompilation of the original binary (decompilation ports set this false; both are allowed), and whether it bundles original game assets or verbatim original code or executables (never allowed in the catalog). See [What the catalog lists](#what-the-catalog-lists). |
 | `license`, `licenseNote` | The port's stated license, and anything Foldcade should know about it, such as a repository with no license file. |
 | `guidance` | Short `rom` and `saves` strings. Optional `romPlaced` uses the placed file location, `folderAccess` and `placementFailure` describe folder setup and recovery, `signerWarning` records signing-key changes, and `saveRecovery` gives extra backup steps and `saveRecoveryUnavailable` flags ports without a verified export path. `openAppForSaves` indicates an in-app export path. `saveWarning` is set for BACKUP-ONLY and UNREACHABLE. |
 
@@ -155,7 +155,7 @@ Public path ratings assume Foldcade has a tree grant for the named folder and th
 
 ### Skate 3 Mobile
 
-**ROM.** Pick your own Skate 3 disc image (ISO) on the app’s first-run screen. The app then fetches the official Title Update 3 package, or you can pick that file yourself. Foldcade can’t hand the game over.
+**ROM.** Pick your Skate 3 ISO on the app’s first-run screen. The app then downloads the official Title Update 3, or you can pick that file. Foldcade can’t hand the game over.
 
 **Saves.** Private app storage. No export is documented.
 
