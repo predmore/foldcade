@@ -15,6 +15,7 @@ import app.foldcade.api.plugin.ObservedSaves
 import app.foldcade.api.plugin.ObservedSlot
 import app.foldcade.api.plugin.PlacedSave
 import app.foldcade.api.plugin.Player
+import app.foldcade.api.plugin.SaveFolderAccess
 import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.api.plugin.SaveFolderPart
 import app.foldcade.api.plugin.SaveFolderSearch
@@ -34,6 +35,7 @@ import app.foldcade.plugins.eden.EdenProfile
 import app.foldcade.plugins.eden.edenAccountSave
 import app.foldcade.plugins.explus.ExPlusPlayer
 import app.foldcade.plugins.melonds.MelonDsPlayer
+import app.foldcade.plugins.recomp.UnleashedRecompPlayer
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.FileInputStream
@@ -469,7 +471,8 @@ internal class PlayerSaves(
             if (player is Aps3ePlayer && providerSaveRootPackage(player, folder) == null) return@mapNotNull null
             val access = folderAccess(player, folder, forLaunch)
             val filter = player.saveArchiveFilter(declaration.slot, namedReader)
-            val resolved = player.findSaveFolderParts(declaration.slot, namedReader, folderAccess(player, folder, allowWrite = false))
+            val layoutAccess = saveLayoutAccess(player, folder, folderAccess(player, folder, allowWrite = false))
+            val resolved = player.findSaveFolderParts(declaration.slot, namedReader, layoutAccess)
             if (resolved != null) {
                 if (!validFolders(resolved)) return@mapNotNull null
                 val zipName = romName.substringBeforeLast('.').ifEmpty { romName } + ".zip"
@@ -937,7 +940,7 @@ internal class PlayerSaves(
     /** What Settings shows for [player], read from [folderUri]. Never writes. */
     fun saveSync(player: Player, folderUri: String): app.foldcade.api.plugin.SaveSyncState? = try {
         DocumentSaveFolder(docs, folderUri, allowWrite = false, reuseReads = true, sharedStorageAuthority = sharedStorageAuthority, backup = { _, _ -> })
-            .use { player.saveSyncState(it) }?.let { state ->
+            .use { player.saveSyncState(saveLayoutAccess(player, folderUri, it)) }?.let { state ->
                 if (state is app.foldcade.api.plugin.SaveSyncState.NeedsSetup && state.steps == DolphinPlayer.SETUP)
                     app.foldcade.api.plugin.SaveSyncState.NeedsSetup(app.foldcade.language.Copy.dolphinFolderCard) else state
             }
@@ -997,6 +1000,13 @@ internal class PlayerSaves(
 
     internal fun folderAccess(player: Player, folderUri: String, allowWrite: Boolean) =
         DocumentSaveFolder(docs, folderUri, allowWrite, sharedStorageAuthority = sharedStorageAuthority) { name, bytes -> backup(player, name, bytes) }
+
+    private fun saveLayoutAccess(player: Player, uri: String, access: SaveFolderAccess): SaveFolderAccess {
+        if (player !is UnleashedRecompPlayer || !UnleashedRecompPlayer.isGameRoot(uri)) return access
+        return object : UnleashedRecompPlayer.GameFiles, SaveFolderAccess by access {
+            override fun absolutePath(path: String): String? = docs.find(uri, path)?.let(docs::absolutePath)
+        }
+    }
 
     internal fun probeSpotHash(player: Player, spot: SaveSpot, bound: Boolean, limit: Long): String? {
         val batteryProgressOnly = bound && player is ExPlusPlayer && player.initializesBlankBattery

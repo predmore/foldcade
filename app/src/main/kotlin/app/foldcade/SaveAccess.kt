@@ -6,7 +6,6 @@ import android.os.ParcelFileDescriptor
 import app.foldcade.api.plugin.GameFileReader
 import app.foldcade.api.plugin.SaveFolderAccess
 import app.foldcade.api.plugin.SaveFolderEntry
-import app.foldcade.plugins.recomp.UnleashedRecompPlayer
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 
@@ -100,18 +99,13 @@ internal class DocumentSaveFolder(
     private val reuseReads: Boolean = false,
     private val sharedStorageAuthority: String? = null,
     private val backup: (String, ByteArray) -> Unit,
-) : UnleashedRecompPlayer.GameFiles, java.io.Closeable {
+) : SaveFolderAccess, java.io.Closeable {
     init { require(!reuseReads || !allowWrite) }
 
     override val storageDocumentId: String? get() = runCatching {
         val authority = java.net.URI(folderUri).authority ?: return@runCatching null
         if (authority == SharedPaths.EXTERNAL_STORAGE_AUTHORITY || authority == sharedStorageAuthority) folderDocumentId(folderUri) else null
     }.getOrNull()
-
-    override fun absolutePath(path: String): String? =
-        if (UnleashedRecompPlayer.isGameRoot(folderUri) && savePathParts(path) != null)
-            docs.find(folderUri, path)?.let(docs::absolutePath)
-        else null
 
     private val reads = mutableMapOf<String, SaveDocumentRead?>()
 

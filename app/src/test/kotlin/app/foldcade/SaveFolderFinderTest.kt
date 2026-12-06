@@ -82,7 +82,9 @@ class SaveFolderFinderTest {
         val uri = "content://com.sega.sonicunr.documents/tree/game%3A"
         directories += "game:"
         names["game:"] = listOf(".config")
-        assertEquals(folderDocumentUri(uri, "game:"), finder(grant(uri)).find(player).folder)
+        val found = finder(grant(uri)).find(player)
+        assertEquals(folderDocumentUri(uri, "game:"), found.folder)
+        assertEquals("content://com.sega.sonicunr.documents/document/game%3A", found.startingFolder)
         assertNull(finder(SaveFolderGrant(uri, true, false)).find(player).folder)
         assertNull(finder(grant("${uri}default"), grant(uri.replace("game", "save"))).find(player).folder)
     }

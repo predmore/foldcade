@@ -38,7 +38,7 @@ Use a supported player, meet its [save setup requirements](emulators.md), and ch
 
 For Unleashed Recomp, allow **Unleashed Recomp game files** through **Settings › Emulators › UnleashedRecomp › Save folder**. To use shared storage, choose an **Android/media folder** in the app. Mods can redirect all three save files (SYS-DATA, ACH-DATA, and EXT-DATA). Foldcade pauses sync when it detects save redirection.
 
-The grant follows the app’s **Game storage** choice. Return to Foldcade and finish syncing before switching storage. Foldcade may otherwise upload the saves from the newly selected folder when you return.
+The grant follows the app’s **Game storage** choice. Finish syncing in Foldcade before switching storage. After any switch, check the saves in the newly selected folder before launching from Foldcade. The next sync can upload progress from that folder, even if you switched with the game closed.
 
 1. Save inside the game, then return to Foldcade while online.
 2. Check **Y › Saves** on the game for the save it’s using and any setup or upload notice.

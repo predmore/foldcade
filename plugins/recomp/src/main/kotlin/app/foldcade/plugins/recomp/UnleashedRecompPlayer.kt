@@ -16,7 +16,7 @@ class UnleashedRecompPlayer internal constructor(entry: RecompCatalogEntry) : Re
     @Volatile
     private var saveFolder: String? = null
 
-    override val suggestedSaveFolder = "content://$PROVIDER/root/game"
+    override val suggestedSaveFolder = "content://$PROVIDER/document/game%3A"
     // Listing the provider's roots creates the save directory and its .config parent, even before installation.
     override val saveFolderMarkers = setOf(".config")
 
@@ -60,6 +60,8 @@ class UnleashedRecompPlayer internal constructor(entry: RecompCatalogEntry) : Re
     companion object {
         const val PACKAGE = "com.sega.sonicunr"
         private const val PROVIDER = "$PACKAGE.documents"
+        // DocumentsUI can open this provider's root directly. It cannot find a document's path.
+        const val PICKER_ROOT = "content://$PROVIDER/root/game"
         private const val SLOT = "unleashed"
         private const val SAVE_PATH = "$UNLEASHED_USER_PATH/save"
         const val INSTALL_STEPS =
