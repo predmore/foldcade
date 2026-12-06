@@ -1191,13 +1191,23 @@ class ShellController(
     internal fun saveHealthOf(id: String, pressed: Game? = null): SaveStatus {
         val homeId = pressed?.let { homeGameId(it.backendId, it.remoteKey) } ?: id
         val route = launchRoute(tileOf(homeId), pressed) ?: return when (home.item(tileOf(homeId))?.kind) {
-            HomeKind.AndroidApp, HomeKind.AndroidGame, HomeKind.Emulator -> SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves)
+            HomeKind.AndroidApp, HomeKind.AndroidGame -> SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves)
+            // An emulator whose games' saves Foldcade syncs doesn't keep them to itself.
+            HomeKind.Emulator -> SaveStatus.Unconfirmed(if (syncsEmulatorSaves(tileOf(homeId))) UnconfirmedWhy.EmulatorSyncs else UnconfirmedWhy.AppKeepsSaves)
             HomeKind.Moonlight -> SaveStatus.Unconfirmed(UnconfirmedWhy.HostComputer)
             HomeKind.GameNative -> SaveStatus.Unconfirmed(UnconfirmedWhy.PartnerCloud, keeper = SaveKeeper.Partner("GameNative", null))
             HomeKind.DroidDeck -> SaveStatus.Unconfirmed(UnconfirmedWhy.PartnerCloud, keeper = SaveKeeper.Partner("DroidDeck", "Steam Cloud"))
             else -> SaveStatus.Unconfirmed(UnconfirmedWhy.NoPlayer)
         }
         return saveHealthOf(route, savePlayer(route))
+    }
+
+    /** An emulator's own tile ([androidHomeId]) whose player keeps its saves where Foldcade syncs them. */
+    private fun syncsEmulatorSaves(tile: String): Boolean {
+        val packageName = tile.removePrefix("android:").takeIf { it != tile } ?: return false
+        return plugins.playerIds().mapNotNull(plugins::player).any { player ->
+            packageName in player.packageNames && (player is SaveFolderHolder || player is HostedSaveFolder)
+        }
     }
 
     private fun saveHealthOf(route: GameRoute, player: Player?): SaveStatus {

@@ -1723,7 +1723,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         withContext(Dispatchers.Main.immediate) {
                             if (!launchCurrent(generation)) return@withContext
                             if (steps != null) {
-                                showPlayerSetup(player.id, steps)
+                                showPlayerSetup(player.id, steps, returnTo = game.id)
                                 return@withContext
                             }
                             clearPendingLaunch()
@@ -2351,7 +2351,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val steps = playerSetupSteps(plan.player)
             if (steps != null) {
                 withContext(Dispatchers.Main.immediate) {
-                    if (launchCurrent(generation)) showPlayerSetup(plan.player.id, steps)
+                    if (launchCurrent(generation)) showPlayerSetup(plan.player.id, steps, returnTo = route.tileId)
                 }
                 return
             }
@@ -3936,11 +3936,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     effect.button == DialogButton.OpenPlayer || effect.button == DialogButton.SetUpSaves -> {
                         cancelLaunches()
                         // Asked by a game: back from the player, Home returns to that game, not the player's tile.
-                        playerId?.let { openPlayerApp(it, returnTo = pending?.route?.tileId) }
-                    }
-                    // The folder was lost: its Fix picks it again and fences what it held, as the Save folder row does.
-                    effect.button == DialogButton.ChooseSaveFolder -> playerId?.let { id ->
-                        lostSaveFolder(id)?.let { openSaveFix(it.id) } ?: choosePlayerSave(id)
+                        playerId?.let { openPlayerApp(it, returnTo = setupReturnTile(ask)) }
                     }
                     // Back stops the launch. Only Play without syncing starts it.
                     effect.button == DialogButton.Dismiss -> cancelLaunches()
@@ -5096,11 +5092,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private fun lostSaveFolder(playerId: String): app.foldcade.language.SaveIncident? =
         foldcade.shell.model.playerSaves.firstOrNull { it.playerId == playerId }?.incident?.takeIf { it.kind == IncidentKind.LostAccess }
 
+    /** A lost folder goes straight to its Fix, which picks it again and fences what it held: one ask, not two. */
     private fun showChooseFolderAgain(player: Player): Boolean {
-        if (lostSaveFolder(player.id) == null) return false
-        if (foldcade.shell.present(app.foldcade.language.chooseFolderAgainDialog(player.displayName, hostScreen()))) {
-            foldcade.hostedAsk = HostedAsk(player.id, null)
-        }
+        val lost = lostSaveFolder(player.id) ?: return false
+        openSaveFix(lost.id)
         return true
     }
 
@@ -5155,12 +5150,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * launch just read them; Settings uses the row's copy. Open starts the player.
      * Not now only closes.
      */
-    private fun showPlayerSetup(playerId: String, steps: String? = null) {
+    private fun showPlayerSetup(playerId: String, steps: String? = null, returnTo: String? = null) {
         val player = foldcade.plugins.player(playerId) ?: return
         if (steps == null && showChooseFolderAgain(player)) return
         val body = steps ?: foldcade.shell.model.playerSaves.firstOrNull { it.playerId == playerId }?.setupSteps ?: return
         val shown = foldcade.shell.present(playerSetupDialog(player.displayName, body, hostScreen()))
-        if (shown) foldcade.hostedAsk = HostedAsk(player.id, null)
+        if (shown) foldcade.hostedAsk = HostedAsk(player.id, null, returnTo = returnTo)
     }
 
     private fun requestHome() {
@@ -5660,7 +5655,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 }
 
 /** The player [askHostedSaves] asked about, and the library launch [pending] on the answer, if any. */
-internal class HostedAsk(val playerId: String, val pending: PendingBackendLaunch?, val storageRestore: StorageRestoreProblem? = null)
+/** [returnTo] is the game a launch-time setup message was shown for, when no launch waits on the answer. */
+internal class HostedAsk(val playerId: String, val pending: PendingBackendLaunch?, val storageRestore: StorageRestoreProblem? = null,
+    val returnTo: String? = null)
+
+/** The game Home goes back to after the player a setup message opened: the game that asked, if any. */
+internal fun setupReturnTile(ask: HostedAsk?): String? = ask?.pending?.route?.tileId ?: ask?.returnTo
 
 /**
  * Firmware download progress on one game's tile, the same pulse and fraction a game download uses.

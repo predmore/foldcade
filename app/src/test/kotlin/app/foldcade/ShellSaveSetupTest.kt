@@ -43,6 +43,18 @@ class ShellSaveSetupTest {
         }
     }
 
+    @Test fun anEmulatorReinstalledWhileFoldcadeRunsIsOneHomesGamesPlayOnAgain() {
+        val rig = Rig()
+        assertTrue("melonds" in rig.shell.model.boardEmulators)
+        val duck = rig.duck.players.map { it.packageNames.first() }.toSet()
+        rig.shell.setInstalledApps(emptyList(), rig.plugins.playerPackageNames(), installedPlayers = duck)
+        assertFalse("melonds" in rig.shell.model.boardEmulators)
+        rig.shell.setInstalledApps(emptyList(), rig.plugins.playerPackageNames(),
+            installedPlayers = duck + rig.melon.players.map { it.packageNames.first() })
+        // Its rows read Not syncing again, as they did before it was removed, not the quiet Not set up.
+        assertTrue("melonds" in rig.shell.model.boardEmulators)
+    }
+
     @Test fun eachEmulatorsSettingCarriesHowItsPickerOpensAndWhetherAllFilesCouldFindIt() {
         val rig = Rig()
         val saves = rig.shell.model.playerSaves.associateBy { it.playerId }

@@ -8,6 +8,9 @@ import app.foldcade.language.HostScreen
 import app.foldcade.language.Meaning
 import app.foldcade.language.PlayerChoiceCopy
 import app.foldcade.language.Row
+import app.foldcade.language.SaveStatus
+import app.foldcade.language.UnconfirmedWhy
+import app.foldcade.language.saveStatusLine
 import app.foldcade.language.homeGameId
 import app.foldcade.language.panelRows
 import app.foldcade.localfolder.LocalFolderBackend
@@ -124,5 +127,43 @@ class Xbox360PlayerChoiceTest {
         shell.returnToAfter("android:${XendroidPlayer.PACKAGE}", id)
         shell.noteHomeReturned("android:other.app")
         assertNull(shell.appReturnGame)
+    }
+
+    @Test fun xendroidNeedsYouOnlyWhileARommGameOnHomeOpensInIt() {
+        fun board(vararg installed: String): Set<String> {
+            val shell = shell(*installed)
+            // A copy that can reach RomM, as a RomM download is. Its library is one the claims can read.
+            val romm = Game(LocalFolderBackend.ID, "s3", "xbox360", Availability.Cached, "Skate 3")
+            shell.ingestLibrary(LocalFolderBackend.ID, listOf(skate, sonic, halo, romm).map { GridEntry(it.remoteKey, it.label, "", it.platformId, null, false, it) },
+                emptyList())
+            return shell.model.boardEmulators
+        }
+        // RomM's Skate 3 opens in Xendroid+, so its rows and tile say Not syncing until it syncs.
+        assertTrue(xendroid in board(XendroidPlayer.PACKAGE))
+        // With the port installed, RomM's Skate 3 opens there. A folder game's saves can't reach RomM,
+        // so no game on Home needs Xendroid+: its rows read the quiet Not set up.
+        assertFalse(xendroid in board(XendroidPlayer.PACKAGE, skatePackage))
+    }
+
+    @Test fun anEmulatorWhoseSavesFoldcadeSyncsSaysSoOnItsTile() {
+        val shell = ShellController(SessionStore(MemoryPrefs()), host)
+        val apps = listOf(app.foldcade.language.LaunchableApp(XendroidPlayer.PACKAGE, "Xendroid+", false),
+            app.foldcade.language.LaunchableApp("com.example.viewer", "Viewer", false))
+        shell.setInstalledApps(apps, host.playerPackageNames(), setOf(XendroidPlayer.PACKAGE))
+        assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs), shell.saveHealthOf("android:${XendroidPlayer.PACKAGE}"))
+        assertEquals("Foldcade syncs its saves", saveStatusLine(SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs)))
+        // Any other app still keeps its own.
+        assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves), shell.saveHealthOf("android:com.example.viewer"))
+    }
+
+    @Test fun aSetupMessageRemembersTheGameItWasShownFor() {
+        // Launch-time setup: no launch waits on the answer, but the game it was for is still the way back.
+        assertEquals("lib:local-folder:halo", setupReturnTile(HostedAsk(xendroid, null, returnTo = "lib:local-folder:halo")))
+        // A launch that waits on the answer names its own game.
+        val route = GameRoute("lib:local-folder:skate", skate, skate)
+        assertEquals("lib:local-folder:skate", setupReturnTile(HostedAsk(xendroid, PendingBackendLaunch("Skate 3", "xbox360", route, xendroid, Panel.Top))))
+        // From Settings, there is no game to go back to.
+        assertNull(setupReturnTile(HostedAsk(xendroid, null)))
+        assertNull(setupReturnTile(null))
     }
 }

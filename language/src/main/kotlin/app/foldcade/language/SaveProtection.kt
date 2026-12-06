@@ -106,7 +106,8 @@ sealed interface SaveStatus {
     data class Protected(val receiptMillis: Long?, val checkedMillis: Long) : SaveStatus
 }
 
-enum class UnconfirmedWhy { FolderNotChecked, GameNotChecked, RommCopyUnconfirmed, RestoreDue, RommUnreachable, PartnerCloud, HostComputer, AppKeepsSaves, NoPlayer }
+/** [EmulatorSyncs]: an emulator's own tile, when Foldcade syncs the saves of games started from Foldcade in it. */
+enum class UnconfirmedWhy { FolderNotChecked, GameNotChecked, RommCopyUnconfirmed, RestoreDue, RommUnreachable, PartnerCloud, HostComputer, AppKeepsSaves, EmulatorSyncs, NoPlayer }
 
 
 
@@ -275,6 +276,7 @@ fun saveStatusLine(status: SaveStatus, now: Long = System.currentTimeMillis()): 
         UnconfirmedWhy.PartnerCloud -> (status.keeper as? SaveKeeper.Partner).let { "Saves in ${it?.cloud ?: it?.name ?: "the player"} · not confirmed" }
         UnconfirmedWhy.HostComputer -> "Saves on your computer"
         UnconfirmedWhy.AppKeepsSaves -> "This app keeps its own saves"
+        UnconfirmedWhy.EmulatorSyncs -> "Foldcade syncs its saves"
         UnconfirmedWhy.NoPlayer -> "No emulator for these saves"
     }
     SaveStatus.NothingYet -> "No saves yet"
@@ -362,8 +364,6 @@ object SaveProtectionCopy {
     fun guidedDoneNoGame(name: String) = "Folder set. Foldcade can see $name’s saves now."
     /** A provider folder whose grant this installation doesn't have, as after a reinstall. See [lostProviderFolder]. */
     fun lostProviderFolder(name: String) = "Foldcade lost access to $name’s folder."
-    /** A save setup row's dialog when the folder itself is gone from Foldcade: choosing it again is the fix. */
-    fun chooseFolderAgain(name: String) = "Foldcade can’t see $name’s folder. Choose it again, then tap Use this folder › Allow."
     /** The same, offline: Saves would only say it can't reach RomM, so the page just closes. */
     const val guidedDoneOffline = "Folder set. Join Wi-Fi, then choose your save in Y › Saves."
     const val guidedDoneLocal = "Folder set. A copy of your save is kept on this device."

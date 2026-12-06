@@ -682,21 +682,6 @@ fun hostedSavesDialog(playerName: String, steps: String, beforeLaunch: Boolean, 
 fun saveSyncDialog(playerName: String, steps: String, screen: HostScreen, beforeLaunch: Boolean = false): DialogState =
     hostedSavesDialog(playerName, steps, beforeLaunch, screen)
 
-/**
- * A save setup row asked while Foldcade has lost the player's folder, as after a reinstall: the
- * player's own steps can't help, so Choose folder picks it again. Not now closes.
- */
-fun chooseFolderAgainDialog(playerName: String, screen: HostScreen): DialogState = DialogState(
-    kind = DialogKind.HostedSaves,
-    title = Copy.syncSavesTitle(playerName),
-    body = SaveProtectionCopy.chooseFolderAgain(playerName),
-    buttons = listOf(DialogButton.ChooseSaveFolder, DialogButton.NotNow),
-    index = 0,
-    safeIndex = 1,
-    screen = screen,
-    subject = playerName,
-)
-
 /** What [playerName] needs once before it can start a game. Open opens the player; Not now closes. */
 fun playerSetupDialog(playerName: String, steps: String, screen: HostScreen): DialogState = DialogState(
     kind = DialogKind.HostedSaves,

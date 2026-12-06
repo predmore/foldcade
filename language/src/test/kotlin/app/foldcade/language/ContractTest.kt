@@ -840,17 +840,6 @@ class ContractTest {
     }
 
     @Test
-    fun aLostFolderAsksForTheFolderNotThePlayer() {
-        val dialog = chooseFolderAgainDialog("Xendroid+", HostScreen.Top)
-        assertEquals(DialogKind.HostedSaves, dialog.kind)
-        assertEquals("Sync Xendroid+ saves?", dialog.title)
-        assertEquals("Foldcade can’t see Xendroid+’s folder. Choose it again, then tap Use this folder › Allow.", dialog.body)
-        assertEquals(listOf(DialogButton.ChooseSaveFolder, DialogButton.NotNow), dialog.buttons)
-        assertEquals("Choose folder", dialogButtonLabel(DialogButton.ChooseSaveFolder))
-        assertEquals(1, dialog.safeIndex)
-    }
-
-    @Test
     fun aPlayerThatNamesItsSavesRowHasSetupNotACardOnSetUpSaves() {
         val named = PlayerSaveSetting("xendroid", "Xendroid+", true, saveSyncSteps = "Sign in a profile", saveSyncLabel = "Saves", installed = true)
         val model = PickerModel(count = 1, rowsPerPage = 1, playerSaves = listOf(named), boardEmulators = setOf("xendroid"))

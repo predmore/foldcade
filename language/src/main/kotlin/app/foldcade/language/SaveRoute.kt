@@ -73,6 +73,7 @@ private fun SaveRouteFacts.route(): SaveRoute? {
             UnconfirmedWhy.PartnerCloud -> return SaveRoute(SaveRouteCopy.partner(status.keeper as? SaveKeeper.Partner), emptyList())
             UnconfirmedWhy.HostComputer -> return SaveRoute(SaveRouteCopy.hostComputer, emptyList())
             UnconfirmedWhy.AppKeepsSaves -> return SaveRoute(SaveRouteCopy.appKeepsSaves, emptyList())
+            UnconfirmedWhy.EmulatorSyncs -> return SaveRoute(SaveRouteCopy.emulatorSyncs, emptyList())
             else -> Unit
         }
         else -> Unit
@@ -202,6 +203,8 @@ object SaveRouteCopy {
     }
     const val hostComputer = "These saves stay on your computer, or with the game’s own cloud."
     const val appKeepsSaves = "This app keeps its own saves. Foldcade can’t see them."
+    /** An emulator's own tile: its saves sync game by game, for the games started from Foldcade. */
+    const val emulatorSyncs = "Foldcade syncs the saves of games you start from Foldcade."
 
     // The confirmation before switching emulators.
     fun switchTitle(player: String) = "Play with $player?"
