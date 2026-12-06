@@ -3,6 +3,7 @@
 package app.foldcade.plugins.recomp
 
 import app.foldcade.api.plugin.Game
+import app.foldcade.api.plugin.GameFileReader
 import app.foldcade.api.plugin.SaveDeclaration
 import app.foldcade.api.plugin.SaveFolderAccess
 import app.foldcade.api.plugin.SaveFolderHolder
@@ -10,10 +11,7 @@ import app.foldcade.api.plugin.SaveFolderPart
 import app.foldcade.api.plugin.SaveSyncState
 import java.net.URI
 
-/**
- * The app’s provider follows its active Game storage location.
- * The archive covers the standard save directory. Mods can redirect SYS-DATA.
- */
+/** The app’s provider follows its active Game storage location. */
 class UnleashedRecompPlayer internal constructor(entry: RecompCatalogEntry) : RecompPlayer(entry), SaveFolderHolder {
     @Volatile
     private var saveFolder: String? = null
@@ -31,8 +29,8 @@ class UnleashedRecompPlayer internal constructor(entry: RecompCatalogEntry) : Re
     override fun saveDeclarations(game: Game): List<SaveDeclaration> =
         saveFolder?.takeIf { playsGame(game, emptyList()) }?.let { listOf(SaveDeclaration(SLOT, it)) }.orEmpty()
 
-    override fun saveFolders(slot: String, romFileName: String, romHeader: ByteArray): List<SaveFolderPart>? =
-        if (slot == SLOT) listOf(SaveFolderPart("", SAVE_PATH)) else null
+    override fun findSaveFolderParts(slot: String, game: GameFileReader, folder: SaveFolderAccess): List<SaveFolderPart>? =
+        if (slot == SLOT && unleashedSaveSetup(folder) == null) listOf(SaveFolderPart("", SAVE_PATH)) else null
 
     override fun setupSteps(folder: SaveFolderAccess?): String? = when {
         folder == null -> null // Users can open the launcher and install the game before granting save access.
@@ -41,8 +39,16 @@ class UnleashedRecompPlayer internal constructor(entry: RecompCatalogEntry) : Re
         else -> null
     }
 
-    override fun saveSyncState(folder: SaveFolderAccess): SaveSyncState? =
-        SaveSyncState.Syncing.takeIf { hasSaveFolder() && hasGameFiles(folder) && folder.list(SAVE_PATH) != null }
+    override fun saveSyncState(folder: SaveFolderAccess): SaveSyncState? {
+        if (!hasSaveFolder() || !hasGameFiles(folder)) return null
+        return unleashedSaveSetup(folder)?.let { SaveSyncState.NeedsSetup(it) }
+            ?: SaveSyncState.Syncing.takeIf { folder.list(SAVE_PATH) != null }
+    }
+
+    /** Physical path of a file opened through the game grant, when available. */
+    interface GameFiles : SaveFolderAccess {
+        fun absolutePath(path: String): String?
+    }
 
     private fun hasGameFiles(folder: SaveFolderAccess): Boolean =
         hasFile(folder, "game", "default.xex") && hasFile(folder, "update", "default.xexp")
@@ -55,8 +61,8 @@ class UnleashedRecompPlayer internal constructor(entry: RecompCatalogEntry) : Re
         const val PACKAGE = "com.sega.sonicunr"
         private const val PROVIDER = "$PACKAGE.documents"
         private const val SLOT = "unleashed"
-        private const val SAVE_PATH = ".config/UnleashedRecomp/save"
-        internal const val INSTALL_STEPS =
+        private const val SAVE_PATH = "$UNLEASHED_USER_PATH/save"
+        const val INSTALL_STEPS =
             "In Unleashed Recomp, open Install game / DLC › ISO / update / DLC packages. Select the game ISO, its title update, and any DLC files together. Then choose Launch game."
         const val GAME_FILES = "Unleashed Recomp game files"
         const val PICK_GAME_FILES = "Choose $GAME_FILES in the folder picker."

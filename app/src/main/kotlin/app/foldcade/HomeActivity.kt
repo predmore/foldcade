@@ -60,6 +60,7 @@ import app.foldcade.api.plugin.HostedSaveFolder
 import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.api.plugin.SaveFolderPart
 import app.foldcade.api.plugin.SaveFolderSearch
+import app.foldcade.api.plugin.SaveSyncState
 import app.foldcade.api.plugin.StartDisplay
 import app.foldcade.plugins.recomp.RecompGuidance
 import app.foldcade.plugins.recomp.RecompHandoff
@@ -1609,7 +1610,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (!launchCurrent(generation)) return
         if (player is RecompPlayer) {
             foldcade.launchWork.job = foldcade.scope.launch {
-                val steps = playerSetupSteps(player)
+                val steps = playerSetupSteps(player, target)
                 if (steps != null) {
                     withContext(Dispatchers.Main.immediate) {
                         if (launchCurrent(generation)) showPlayerSetup(player.id, steps)
@@ -2295,7 +2296,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 return
             }
             // Installation needs the downloaded files. Check before writing a save into this root.
-            val steps = playerSetupSteps(first)
+            val steps = playerSetupSteps(first, local)
             if (steps != null) {
                 withContext(Dispatchers.Main.immediate) {
                     if (launchCurrent(generation)) showPlayerSetup(first.id, steps)
@@ -2323,7 +2324,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         var saveBaseline: app.foldcade.language.ProbeSnapshot? = null
         var edenSession: EdenSaveSession? = null
         var storageRestoreSkipped = false
-        val spots = if (plan is GameLaunch.Installed) {
+        val unleashedSaveSetup = (syncState as? SaveSyncState.NeedsSetup)?.steps.takeIf {
+            plan is GameLaunch.Installed && plan.player is UnleashedRecompPlayer
+        }
+        val spots = if (plan is GameLaunch.Installed && unleashedSaveSetup == null) {
             try {
                 val prepared = foldcade.launchWork.prepareFiles(
                     generation, game,
@@ -2369,7 +2373,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         // A player that still needs its own setup, such as firmware, does not start.
         suspend fun libraryReturn(player: Player, startedAt: Long): LibraryReturn? {
-            if (storageRestoreSkipped) return null
+            if (storageRestoreSkipped || unleashedSaveSetup != null) return null
             val bypass = !saveSyncForLaunch(player, saveSyncDeclinedFor)
             return LibraryReturn(
                 owner.backendId, owner, player, spots, target.saveReadUri(), saveBaseline, bypass,
@@ -2380,7 +2384,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             )
         }
         if (plan is GameLaunch.Installed && plan.player is RecompPlayer) {
-            startRecomp(id, title, game, plan.player, target, generation) { startedAt -> libraryReturn(plan.player, startedAt) }
+            val syncing = syncState == SaveSyncState.Syncing && owner in route.servers && spots.isNotEmpty() &&
+                saveSyncForLaunch(plan.player, saveSyncDeclinedFor) && !storageRestoreSkipped
+            startRecomp(id, title, game, plan.player, target, generation, syncing, unleashedSaveSetup) { startedAt ->
+                libraryReturn(plan.player, startedAt)
+            }
             return
         }
         if (plan is GameLaunch.Installed) {
@@ -2458,6 +2466,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         player: RecompPlayer,
         target: LaunchTarget?,
         generation: Int,
+        syncing: Boolean = false,
+        saveSetup: String? = null,
         returnForStart: suspend (Long) -> LibraryReturn? = { null },
     ) {
         val entry = player.entry
@@ -2491,11 +2501,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (!withContext(Dispatchers.Main.immediate) { launchCurrent(generation) }) return
         val rom = requireNotNull(target)
         val guidance = if (entry.romFolder == null || entry.romRating == RecompRomRating.PICKER) {
-            val path = rom.saveReadUri()?.let(foldcade.sharedPaths::pathFor)
-            val guide = entry.guidance(path?.recompStorageLabel(), portName = player.displayName)
+            val guide = recompPickerGuidance(player, rom)
             if (player is UnleashedRecompPlayer && player.hasSaveFolder()) {
                 guide.copy(rom = "Choose Launch game in Unleashed Recomp.",
-                    saves = "Save sync uses the game files folder you allowed in Foldcade.")
+                    saves = when {
+                        syncing -> "Save sync uses the game files folder you allowed in Foldcade."
+                        saveSetup != null -> "Save sync is paused. $saveSetup"
+                        else -> "Save sync was skipped for this launch."
+                    })
             } else guide
         } else {
             prepareRecompRom(player, game, rom, generation) ?: return
@@ -2572,6 +2585,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             listOfNotNull(guide.saveWarning, guide.signerWarning, guide.rom, guide.saves).joinToString("\n\n"),
             listOf(DialogButton.PlayRecomp),
         ) == DialogButton.PlayRecomp
+
+    private fun recompPickerGuidance(player: RecompPlayer, target: LaunchTarget): RecompGuidance {
+        val path = target.saveReadUri()?.let(foldcade.sharedPaths::pathFor)
+        return player.entry.guidance(path?.recompStorageLabel(), portName = player.displayName)
+    }
 
     private fun String.recompStorageLabel(): String =
         when {
@@ -5158,11 +5176,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * folder the user picked for it, or asked with none when none is picked.
      * Null for a player that keeps no folder.
      */
-    private suspend fun playerSetupSteps(player: Player): String? {
+    private suspend fun playerSetupSteps(player: Player, target: LaunchTarget? = null): String? {
         if (player !is SaveFolderHolder) return null
         val folder = foldcade.playerSaveFolder(player)
         foldcade.applyThorPreset(player)
-        return withContext(Dispatchers.IO) { foldcade.playerSaves.setupSteps(player, folder) }
+        val steps = withContext(Dispatchers.IO) { foldcade.playerSaves.setupSteps(player, folder) }
+        return if (player is UnleashedRecompPlayer && steps == UnleashedRecompPlayer.INSTALL_STEPS && target != null)
+            recompPickerGuidance(player, target).rom
+        else steps
     }
 
     /**

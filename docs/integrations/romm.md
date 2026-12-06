@@ -36,7 +36,9 @@ If your local copy has the same system and file name as your RomM copy, Foldcade
 
 Use a supported player, meet its [save setup requirements](emulators.md), and check **Settings › Emulators › Set up saves** if offered. Foldcade brings supported in-game saves down before you start and uploads progress when you return to Foldcade. An open game you resume keeps its running session. Save states (snapshots made by an emulator) stay outside RomM sync.
 
-For Unleashed Recomp, allow **Unleashed Recomp game files** through **Settings › Emulators › UnleashedRecomp › Save folder**. The grant follows the app’s **Game storage** choice. To use shared storage, choose an **Android/media folder** in the app. Foldcade syncs the standard save folder. Mods can redirect the main save file to a different folder.
+For Unleashed Recomp, allow **Unleashed Recomp game files** through **Settings › Emulators › UnleashedRecomp › Save folder**. To use shared storage, choose an **Android/media folder** in the app. Mods can redirect all three save files (SYS-DATA, ACH-DATA, and EXT-DATA). Foldcade pauses sync when it detects save redirection.
+
+The grant follows the app’s **Game storage** choice. Return to Foldcade and finish syncing before switching storage. Foldcade may otherwise upload the saves from the newly selected folder when you return.
 
 1. Save inside the game, then return to Foldcade while online.
 2. Check **Y › Saves** on the game for the save it’s using and any setup or upload notice.

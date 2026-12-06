@@ -1,6 +1,7 @@
 package app.foldcade
 
 import app.foldcade.api.plugin.SaveFolderHolder
+import app.foldcade.plugins.recomp.UnleashedRecompPlayer
 
 internal data class SaveFolderGrant(val uri: String, val read: Boolean, val write: Boolean, val allFiles: Boolean = false)
 /** [placeStart] is a place that is there; [startingFolder] falls back to hints that may not be. */
@@ -37,8 +38,11 @@ internal class SaveFolderFinder(
         val provider = holder.suggestedSaveFolder?.takeIf {
             java.net.URI(it).authority != "com.android.externalstorage.documents"
         }?.let { suggested ->
-            grants.filter { it.read && it.write && java.net.URI(it.uri).authority == java.net.URI(suggested).authority &&
-                folderTreeId(it.uri).trimEnd('/') == folderDocumentId(suggested).trimEnd('/') }
+            grants.filter {
+                it.read && it.write && if (holder is UnleashedRecompPlayer) UnleashedRecompPlayer.isGameRoot(it.uri)
+                else java.net.URI(it.uri).authority == java.net.URI(suggested).authority &&
+                    folderTreeId(it.uri).trimEnd('/') == folderDocumentId(suggested).trimEnd('/')
+            }
                 // Dolphin's picker returns root/ although its root hint is root.
                 // Keep the actual granted id in the document URI.
                 .map { folderDocumentUri(it.uri, folderTreeId(it.uri)) }

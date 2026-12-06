@@ -65,12 +65,22 @@ class PlayerSavesTest {
         player.bindSaveFolder(root)
         docs.names[ROM_URI] = "Sonic Unleashed.iso"
         val savesInApp = mapOf("SYS-DATA" to "profile", "ACH-DATA" to "achievements", "EXT-DATA" to "extra progress")
+        val configPath = "cpkredir.ini"
+        val configUri = "$root/$configPath"
+        var redirect = false
         val documents = object : SaveDocuments by docs {
+            override fun children(folderUri: String, path: String): List<SaveChild>? = if (folderUri == root) when (path) {
+                "" -> if (redirect) listOf(SaveChild(configPath, configUri, false, 50)) else emptyList()
+                else -> null
+            } else null
+            override fun find(folderUri: String, name: String): String? =
+                if (folderUri == root && name == configPath && redirect) configUri else docs.find(folderUri, name)
             override fun list(folderUri: String, name: String): List<SaveEntry>? =
                 if (folderUri == root && name == ".config/UnleashedRecomp/save") savesInApp.keys.map {
                     SaveEntry(it, "content://save/$it", false)
                 } else null
         }
+        docs.library[configUri] = "[CPKREDIR]\nEnableSaveFileRedirection=true".encodeToByteArray()
         for ((name, contents) in savesInApp) docs.library["content://save/$name"] = contents.toByteArray()
         val working = PlayerSaves(documents, marks, backups, backups.resolve("handover"))
         val spot = working.spots(player, game, LaunchTarget.ContentUri(ROM_URI)).single()
@@ -79,6 +89,9 @@ class PlayerSavesTest {
             generateSequence { zip.nextEntry }.associate { it.name to zip.readBytes().decodeToString() }
         }
         assertEquals(savesInApp, archive)
+        redirect = true
+        assertTrue(working.spots(player, game, LaunchTarget.ContentUri(ROM_URI), forLaunch = true).isEmpty())
+        assertTrue(returnSpots(working, LibraryReturn("romm", game, player, listOf(spot), ROM_URI)).isEmpty())
     }
 
     @Test fun unresolvedReasonsComeFromTheFileAndExistingAdapterChecks() {

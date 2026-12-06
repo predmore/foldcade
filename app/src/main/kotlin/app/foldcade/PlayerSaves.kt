@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import androidx.core.net.toUri
 import app.foldcade.api.plugin.Availability
 import app.foldcade.api.plugin.FirmwareOffer
 import app.foldcade.api.plugin.Game
@@ -129,6 +130,9 @@ internal interface SaveDocuments {
     fun create(folderUri: String, name: String): String?
 
     fun read(uri: String): ByteArray?
+
+    /** Path of a regular file opened by a provider, when the descriptor exposes it. */
+    fun absolutePath(uri: String): String? = null
 
     /** Whole-file read within a caller's limit, including when the provider has no size. */
     fun readBounded(uri: String, limit: Int): ByteArray? = read(uri)?.takeIf { it.size <= limit }
@@ -1533,6 +1537,12 @@ internal fun readSaveStream(input: InputStream, limit: Int): ByteArray? {
 /** [SaveDocuments] over a [ContentResolver] and the tree grants the user gave. */
 internal class AndroidSaveDocuments(private val resolver: ContentResolver) : SaveDocuments {
     override val firmwareNewOnly = true
+    override fun absolutePath(uri: String): String? = try {
+        resolver.openFileDescriptor(uri.toUri(), "r")?.use {
+            android.system.Os.readlink("/proc/self/fd/${it.fd}").takeIf { path -> path.startsWith('/') }
+        }
+    } catch (_: Exception) { null }
+
     override fun readBounded(uri: String, limit: Int): ByteArray? = try {
         if (limit < 0) null else resolver.openInputStream(Uri.parse(uri))?.use { readSaveStream(it, limit) }
     } catch (_: Exception) { null }

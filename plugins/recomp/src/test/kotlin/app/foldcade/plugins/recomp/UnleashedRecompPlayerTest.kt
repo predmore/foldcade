@@ -4,8 +4,8 @@ package app.foldcade.plugins.recomp
 
 import app.foldcade.api.plugin.Availability
 import app.foldcade.api.plugin.Game
+import app.foldcade.api.plugin.GameFileReader
 import app.foldcade.api.plugin.SaveDeclaration
-import app.foldcade.api.plugin.SaveFolderAccess
 import app.foldcade.api.plugin.SaveFolderEntry
 import app.foldcade.api.plugin.SaveFolderPart
 import app.foldcade.api.plugin.SaveSyncState
@@ -19,9 +19,14 @@ class UnleashedRecompPlayerTest {
     private val player = RecompEntry().players.filterIsInstance<UnleashedRecompPlayer>().single()
     private val game = Game("romm", "62", "xbox360", Availability.Cached, "Sonic Unleashed (USA)")
     private val tree = "content://com.sega.sonicunr.documents/tree/game%3A"
-    private val savePath = ".config/UnleashedRecomp/save"
+    private val userPath = ".config/UnleashedRecomp"
+    private val savePath = "$userPath/save"
+    private val reader = object : GameFileReader {
+        override fun read(offset: Long, length: Int): ByteArray? = null
+    }
     private val installed = mapOf(
         "" to listOf(SaveFolderEntry(".config", true, 0)),
+        userPath to listOf(SaveFolderEntry("save", true, 0)),
         "game" to listOf(SaveFolderEntry("default.xex", false, 1)),
         "update" to listOf(SaveFolderEntry("default.xexp", false, 1)),
         savePath to emptyList(),
@@ -48,8 +53,9 @@ class UnleashedRecompPlayerTest {
 
     @Test
     fun allStandardSaveFilesShareOneFlatZipSlot() {
-        assertEquals(listOf(SaveFolderPart("", savePath)), player.saveFolders("unleashed", "Game.iso", byteArrayOf()))
-        assertNull(player.saveFolders("another-slot", "Game.iso", byteArrayOf()))
+        val folder = Folder(installed)
+        assertEquals(listOf(SaveFolderPart("", savePath)), player.findSaveFolderParts("unleashed", reader, folder))
+        assertNull(player.findSaveFolderParts("another-slot", reader, folder))
     }
 
     @Test
@@ -79,9 +85,90 @@ class UnleashedRecompPlayerTest {
         assertNull(player.saveSyncState(Folder(installed)))
     }
 
-    private class Folder(private val listings: Map<String, List<SaveFolderEntry>>) : SaveFolderAccess {
-        override fun list(path: String) = listings[path]
-        override fun read(path: String, limit: Int): ByteArray? = null
+    @Test
+    fun disabledModLoaderIgnoresRedirectionAndTakesPrecedenceOverTheGameRoot() {
+        val files = mapOf(
+            "$userPath/cpkredir.ini" to "[CPKREDIR]\nEnabled=false\nEnableSaveFileRedirection=true",
+            "cpkredir.ini" to "[CPKREDIR]\nEnableSaveFileRedirection=true",
+        )
+        assertSyncs(Folder(installed, files))
+    }
+
+    @Test
+    fun globalRedirectionInTheGameRootPausesSyncWithoutBlockingPlay() {
+        assertNeedsSetup(Folder(installed, mapOf("cpkredir.ini" to "[CPKREDIR]\nEnableSaveFileRedirection=true")),
+            "EnableSaveFileRedirection=false")
+    }
+
+    @Test
+    fun activeUmmAndHmmModsCanRedirectSaves() {
+        for (mod in listOf("[Details]\nSave=alternate.dat", "[Filesystem]\nSave=alternate.dat", "[Main]\nSaveFile=alt")) {
+            assertNeedsSetup(Folder(installed, modFiles(mod)), "disable that mod")
+        }
+    }
+
+    @Test
+    fun cosmeticModsFromTheAndroidManagerKeepSyncing() {
+        val root = "/storage/emulated/0/Android/media/com.sega.sonicunr/UnleashedRecomp"
+        assertSyncs(Folder(installed, modFiles("[Details]\nMerge=true", root), root))
+        assertSyncs(Folder(installed, modFiles("[Main]\nIncludeDirCount=1"), root))
+    }
+
+    @Test
+    fun activeModPathsOutsideTheGrantPauseSync() {
+        val files = modFiles("[Details]\nMerge=true") +
+            ("$userPath/android_mods_db.ini" to "[Main]\nActiveModCount=1\nActiveMod0=mod0\n[Mods]\nmod0=../../../mods/mod.ini")
+        assertNeedsSetup(Folder(installed, files), "mods outside the game files folder")
+        val root = "/storage/emulated/0/Android/media/com.sega.sonicunr/UnleashedRecomp"
+        assertNeedsSetup(Folder(installed, modFiles("[Details]\nMerge=true", "$root-old"), root), "mods outside the game files folder")
+    }
+
+    private fun modFiles(mod: String, root: String? = null): Map<String, String> {
+        val db = root?.let { "$it/$userPath/android_mods_db.ini" } ?: "android_mods_db.ini"
+        val modPath = root?.let { "$it/mods/Fancy textures/mod.ini" } ?: "../../mods/Fancy textures/mod.ini"
+        return mapOf(
+            "$userPath/cpkredir.ini" to "; Android Mod Manager\n[CPKREDIR]\nModsDbIni=\"$db\"",
+            "$userPath/android_mods_db.ini" to """
+                [Main]
+                ActiveMod0=mod0
+                ActiveModCount=1
+
+                [Mods]
+                mod0="$modPath"
+                mod1="../../mods/inactive/mod.ini"
+            """.trimIndent(),
+            "mods/Fancy textures/mod.ini" to mod,
+            "mods/inactive/mod.ini" to "[Details]\nSave=alt.dat",
+        )
+    }
+
+    private fun assertSyncs(folder: Folder) {
+        player.bindSaveFolder(tree)
+        assertEquals(SaveSyncState.Syncing, player.saveSyncState(folder))
+        assertEquals(listOf(SaveFolderPart("", savePath)), player.findSaveFolderParts("unleashed", reader, folder))
+    }
+
+    private fun assertNeedsSetup(folder: Folder, expected: String) {
+        player.bindSaveFolder(tree)
+        val state = player.saveSyncState(folder) as SaveSyncState.NeedsSetup
+        assertTrue(state.steps.contains(expected))
+        assertNull(player.findSaveFolderParts("unleashed", reader, folder))
+        assertNull(player.setupSteps(folder))
+    }
+
+    private class Folder(
+        private val listings: Map<String, List<SaveFolderEntry>>,
+        private val files: Map<String, String> = emptyMap(),
+        private val root: String? = null,
+    ) : UnleashedRecompPlayer.GameFiles {
+        override fun list(path: String): List<SaveFolderEntry>? {
+            val extra = files.filterKeys { it.substringBeforeLast('/', "") == path }.map { (name, text) ->
+                SaveFolderEntry(name.substringAfterLast('/'), false, text.encodeToByteArray().size.toLong())
+            }
+            return listings[path]?.plus(extra) ?: extra.takeIf { it.isNotEmpty() }
+        }
+        override fun absolutePath(path: String): String? = root?.let { "$it/$path" }
+        override fun read(path: String, limit: Int): ByteArray? = files[path]?.encodeToByteArray()?.takeIf { it.size <= limit }
         override fun read(path: String, offset: Long, length: Int): ByteArray? = null
         override fun write(path: String, bytes: ByteArray) = error("Read-only")
         override fun createFolder(path: String) = error("Read-only")
