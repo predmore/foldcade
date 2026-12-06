@@ -267,6 +267,8 @@ object Copy {
     const val savesWaiting = "Saves waiting to upload"
     const val savesDeviceOnly = "Saves only on this device"
     const val notSyncing = "Not syncing"
+    /** A one-time setup still to do, beside the saves row that says Not syncing for it. */
+    const val notDone = "Not done"
     fun savesNotSyncingTitle(player: String) = "$player saves aren’t syncing"
     const val savesFoundTitle = "Saves found"
 

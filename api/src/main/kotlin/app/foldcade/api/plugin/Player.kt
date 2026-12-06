@@ -209,6 +209,13 @@ interface Player {
     fun saveSyncState(folder: SaveFolderAccess): SaveSyncState? = null
 
     /**
+     * What Settings calls the row that shows [saveSyncState], such as `Saves`. Null keeps
+     * `Memory card`, as the card emulators that came first read. Added in API minor 32.
+     */
+    val saveSyncLabel: String?
+        get() = null
+
+    /**
      * What the user does once in the player before it can start any game, such as
      * finishing its first-run setup and installing the console's firmware, or null
      * when it can start. [folder] is the folder the user picked for it, read only,

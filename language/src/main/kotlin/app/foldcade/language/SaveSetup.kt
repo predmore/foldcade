@@ -144,7 +144,9 @@ fun setupSteps(entry: EmulatorShelfEntry, model: PickerModel): List<SetupStep> {
             SetupStep.Folder(row.playerId, it.pick, it.findable, done)
         }
         is Row.HostedSaves -> SetupStep.InApp(row.playerId, InAppStep.HostedFolder, setting(row.playerId)?.hostedSteps, done)
-        is Row.SaveSync -> SetupStep.InApp(row.playerId, InAppStep.MemoryCard, setting(row.playerId)?.saveSyncSteps, done)
+        // A player that names its own saves row has no memory card to switch: its steps are its setup.
+        is Row.SaveSync -> SetupStep.InApp(row.playerId,
+            if (setting(row.playerId)?.saveSyncLabel != null) InAppStep.Setup else InAppStep.MemoryCard, setting(row.playerId)?.saveSyncSteps, done)
         is Row.PlayerSetup -> SetupStep.InApp(row.playerId, InAppStep.Setup, setting(row.playerId)?.setupSteps, done)
         Row.RetroArchCores -> SetupStep.Cores(done)
         Row.EdenFolder -> SetupStep.EdenFolder(done)

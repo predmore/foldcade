@@ -846,6 +846,7 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
 private fun emulatorRowAttention(row: Row, model: PickerModel, value: String): Boolean = when (row) {
     Row.RetroArchCores -> model.retroArch?.cores == null
     is Row.ThorSetup -> false
+    is Row.PlayerSetup -> value == Copy.notDone || value == Copy.notSyncing
     // An incident lights the folder and what the check found, each in its own words.
     is Row.PlayerSave, is Row.HostedSaves, is Row.SaveCheck -> value == Copy.notSyncing ||
         model.playerSaves.firstOrNull { it.playerId == emulatorRowPlayer(row) }?.incident != null

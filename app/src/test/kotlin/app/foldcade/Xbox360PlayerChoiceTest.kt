@@ -41,7 +41,7 @@ class Xbox360PlayerChoiceTest {
     private val sonic = game("sonic", "Sonic Unleashed")
     private val halo = game("halo", "Halo 3")
 
-    private fun shell(vararg installed: String) = ShellController(SessionStore(MemoryPrefs()), host).apply {
+    private fun shell(vararg installed: String, store: SessionStore = SessionStore(MemoryPrefs())) = ShellController(store, host).apply {
         setInstalledApps(emptyList(), host.playerPackageNames(), installed.toSet())
         ingestLibrary(LocalFolderBackend.ID, listOf(skate, sonic, halo).map { GridEntry(it.remoteKey, it.label, "", it.platformId, null, false, it) },
             emptyList())
@@ -102,7 +102,27 @@ class Xbox360PlayerChoiceTest {
         assertTrue(rows.toString(), section >= 0)
         val choices = rows.drop(section + 1).takeWhile { it is Row.LaunchChoice }.map { (it as Row.LaunchChoice).choice?.playerId }
         assertEquals(listOf(skatePort, xendroid), choices)
+        // The emulator reads apart from the port made for the game.
+        val captions = rows.drop(section + 1).takeWhile { it is Row.LaunchChoice }.map { (it as Row.LaunchChoice).caption }
+        assertEquals(listOf(null, "Experimental"), captions)
         // Default names the port.
         assertEquals("Skate 3 Mobile", (rows.first() as Row.LaunchChoice).detail)
+    }
+
+    @Test fun backFromAPlayerOpenedForAGameHomeReturnsToThatGame() {
+        val store = SessionStore(MemoryPrefs())
+        val shell = shell(XendroidPlayer.PACKAGE, store = store)
+        val id = homeGameId(halo.backendId, halo.remoteKey)
+        shell.returnToAfter("android:${XendroidPlayer.PACKAGE}", id)
+        assertEquals(shell.tileOf(id), shell.appReturnGame)
+        // A return with no app named, as a Home recall, doesn't use it up.
+        shell.noteHomeReturned(null)
+        assertEquals(shell.tileOf(id), shell.appReturnGame)
+        shell.noteHomeReturned("android:${XendroidPlayer.PACKAGE}")
+        assertNull(shell.appReturnGame)
+        // Any app's return forgets it: the player opened later on its own isn't sent to the game.
+        shell.returnToAfter("android:${XendroidPlayer.PACKAGE}", id)
+        shell.noteHomeReturned("android:other.app")
+        assertNull(shell.appReturnGame)
     }
 }

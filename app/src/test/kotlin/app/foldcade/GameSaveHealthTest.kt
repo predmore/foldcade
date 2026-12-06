@@ -92,7 +92,7 @@ class GameSaveHealthTest {
         val profile = gameSaveHealth(local, xendroid, false, false, sync = SaveSyncState.NeedsSetup(app.foldcade.plugins.xendroid.XendroidPlayer.NO_PROFILE),
             reachable = false, spotIssue = SpotIssue.PlayerSetup, spotDetail = app.foldcade.plugins.xendroid.XendroidPlayer.NO_PROFILE, fileName = "Halo 3.iso")
         val route = saveRoute(SaveRouteFacts(profile, onRomm = false, rommConnected = true, player = "Xendroid+", playerSyncs = true, playerId = xendroid.id))!!
-        assertEquals(SaveRouteStep("Set up Xendroid+’s saves", "Sign in a profile in Xendroid+, then start the game again.", SaveRouteMark.Now,
+        assertEquals(SaveRouteStep("Set up Xendroid+’s saves", "Sign in a profile in Xendroid+, then come back to Foldcade.", SaveRouteMark.Now,
             SaveRouteAction.SetUp), route.steps[1])
         assertEquals(SaveRouteCopy.nextTime, route.note)
     }

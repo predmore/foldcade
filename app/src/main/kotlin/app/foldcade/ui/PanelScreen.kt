@@ -3277,7 +3277,7 @@ internal fun PanelRows(
                 .then(if (island == null) Modifier.keepInView(focused) else Modifier)
                 .then(if (row is Row.LaunchChoice || row is Row.LaunchSection) Modifier else Modifier.cascade(index + 1, progress))
             val parts = rowText(row, model)
-            val caption = parts.value.takeIf { row == Row.OpenWith }
+            val caption = parts.value.takeIf { row == Row.OpenWith } ?: (row as? Row.LaunchChoice)?.caption
             val notice = (row as? Row.Notice)?.let { item -> model.notices.firstOrNull { it.id == item.id } }
             when {
                 row is Row.LaunchSection -> Column(place.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 2.dp)) {

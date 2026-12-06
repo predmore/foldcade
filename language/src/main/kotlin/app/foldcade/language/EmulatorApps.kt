@@ -308,8 +308,9 @@ fun emulatorAppListing(packageName: String, model: PickerModel, style: DateStyle
     val app = model.emulatorApp(packageName) ?: return null
     val name = app.shortTitle
     if (app.unavailableReason != null) return PluginListing(name, "Unavailable", null)
-    val waiting = app.systems.ifBlank { EmulatorAppCopy.notInstalled }
-        .let { if (app.experimental) "$it · ${RecompCopy.experimental}" else it }
+    // An experimental one says so on its card, installed or not.
+    fun marked(line: String) = if (app.experimental) "$line · ${RecompCopy.experimental}" else line
+    val waiting = marked(app.systems.ifBlank { EmulatorAppCopy.notInstalled })
     if (app.linked) {
         val line = if (app.installed) app.installedVersion ?: EmulatorAppCopy.installed else waiting
         val status = when {
@@ -326,7 +327,7 @@ fun emulatorAppListing(packageName: String, model: PickerModel, style: DateStyle
     }
     val verified = catalog.recompInstalled && catalog.installedSignerMatches == true
     val line = if (catalog.recompInstalled) {
-        catalog.installedVersion ?: EmulatorAppCopy.installed
+        marked(catalog.installedVersion ?: EmulatorAppCopy.installed)
     } else waiting
     val action = emulatorAction(app, catalog, style)
     return when {

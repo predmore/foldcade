@@ -487,6 +487,10 @@ class EmulatorAppSettingsTest {
         assertEquals("Xbox 360 emulation is experimental. Many games don’t run yet.", settingsInnerDetail(xbox, model))
         assertEquals(PageChip("Experimental", attention = true), emulatorAppChips(xendroid.packageName, model).first())
         assertEquals("Xbox 360 · Experimental", pluginListing(xbox, model)!!.line)
+        // Installed, it keeps saying so beside its version.
+        val installed = model.copy(pluginCatalogs = mapOf(xendroid.packageName to PluginCatalogSetting(PluginCatalogStatus.Current, installed = true,
+            installedVersion = "0.4.0", installedSignerMatches = true, latest = "0.4.0")))
+        assertEquals("0.4.0 · Experimental", pluginListing(xbox, installed)!!.line)
         // Others say nothing of the kind.
         assertEquals("Nintendo 3DS", settingsInnerDetail(page, model))
         assertTrue(emulatorAppChips(azahar.packageName, model).none { it.text == "Experimental" })

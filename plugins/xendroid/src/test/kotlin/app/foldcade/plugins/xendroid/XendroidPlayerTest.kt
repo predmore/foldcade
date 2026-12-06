@@ -87,6 +87,7 @@ class XendroidPlayerTest {
         assertTrue(player.opensByPath)
         assertFalse(player.occupiesBothDisplays)
         assertFalse(player.requiresImportedGame)
+        assertEquals("Saves", player.saveSyncLabel)
     }
 
     @Test
@@ -201,14 +202,14 @@ class XendroidPlayerTest {
         assertEquals(SaveSyncState.NeedsSetup(XendroidPlayer.FIRST_RUN), player.saveSyncState(fresh))
         assertEquals(SaveSyncState.NeedsSetup(XendroidPlayer.UNREADABLE), player.saveSyncState(used("[Storage]\ncontent_root = 1")))
         assertEquals("Xendroid+ keeps its content in another folder, so Foldcade can’t find its saves.", XendroidPlayer.REMAPPED)
-        assertEquals("Sign in a profile in Xendroid+, then start the game again.", XendroidPlayer.NO_PROFILE)
+        assertEquals("Sign in a profile in Xendroid+, then come back to Foldcade.", XendroidPlayer.NO_PROFILE)
     }
 
     @Test
     fun setupAsksForTheFirstRunOnlyWhenTheFolderIsPicked() {
         assertNull(player.setupSteps(null))
         assertEquals(
-            "Open Xendroid+ once and finish its setup. It needs All Files Access to read your games. Then start the game again.",
+            "Open Xendroid+ once and finish its setup. It needs All Files Access to read your games. You can skip its game folder. Then come back to Foldcade.",
             player.setupSteps(fresh),
         )
         assertNull(player.setupSteps(used()))

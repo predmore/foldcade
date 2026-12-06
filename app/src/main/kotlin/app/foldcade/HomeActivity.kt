@@ -2915,12 +2915,16 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
-    /** Opens the player [playerId] names on a screen of its own, as Home opens any app. */
-    private fun openPlayerApp(playerId: String) {
+    /**
+     * Opens the player [playerId] names on a screen of its own, as Home opens any app. Back from
+     * it, Home focuses [returnTo], the game that asked, rather than the player's own tile.
+     */
+    private fun openPlayerApp(playerId: String, returnTo: String? = null) {
         val packageName = foldcade.plugins.player(playerId)?.packageNames?.firstOrNull { name ->
             packageManager.getLaunchIntentForPackage(name) != null
         } ?: return
         openAppForSetup(packageName)
+        if (returnTo != null) foldcade.shell.returnToAfter("android:$packageName", returnTo)
     }
 
     /** X, including Find's X and Y's Close, asks about the exact run shown now. */
@@ -3931,7 +3935,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 when {
                     effect.button == DialogButton.OpenPlayer || effect.button == DialogButton.SetUpSaves -> {
                         cancelLaunches()
-                        playerId?.let(::openPlayerApp)
+                        // Asked by a game: back from the player, Home returns to that game, not the player's tile.
+                        playerId?.let { openPlayerApp(it, returnTo = pending?.route?.tileId) }
+                    }
+                    // The folder was lost: its Fix picks it again and fences what it held, as the Save folder row does.
+                    effect.button == DialogButton.ChooseSaveFolder -> playerId?.let { id ->
+                        lostSaveFolder(id)?.let { openSaveFix(it.id) } ?: choosePlayerSave(id)
                     }
                     // Back stops the launch. Only Play without syncing starts it.
                     effect.button == DialogButton.Dismiss -> cancelLaunches()
@@ -5083,8 +5092,21 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     /** The steps for a memory card that is not syncing, and Open for the player that keeps it. */
+    /** Lost folder access stops every save step: the player's own steps can't bring it back. */
+    private fun lostSaveFolder(playerId: String): app.foldcade.language.SaveIncident? =
+        foldcade.shell.model.playerSaves.firstOrNull { it.playerId == playerId }?.incident?.takeIf { it.kind == IncidentKind.LostAccess }
+
+    private fun showChooseFolderAgain(player: Player): Boolean {
+        if (lostSaveFolder(player.id) == null) return false
+        if (foldcade.shell.present(app.foldcade.language.chooseFolderAgainDialog(player.displayName, hostScreen()))) {
+            foldcade.hostedAsk = HostedAsk(player.id, null)
+        }
+        return true
+    }
+
     private fun showSaveSync(playerId: String) {
         val player = foldcade.plugins.player(playerId) ?: return
+        if (showChooseFolderAgain(player)) return
         val steps = foldcade.shell.model.playerSaves.firstOrNull { it.playerId == playerId }?.saveSyncSteps ?: return
         val shown = foldcade.shell.present(app.foldcade.language.saveSyncDialog(player.displayName, steps, hostScreen()))
         if (shown) foldcade.hostedAsk = HostedAsk(player.id, null)
@@ -5135,6 +5157,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      */
     private fun showPlayerSetup(playerId: String, steps: String? = null) {
         val player = foldcade.plugins.player(playerId) ?: return
+        if (steps == null && showChooseFolderAgain(player)) return
         val body = steps ?: foldcade.shell.model.playerSaves.firstOrNull { it.playerId == playerId }?.setupSteps ?: return
         val shown = foldcade.shell.present(playerSetupDialog(player.displayName, body, hostScreen()))
         if (shown) foldcade.hostedAsk = HostedAsk(player.id, null)
