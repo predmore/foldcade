@@ -5010,6 +5010,7 @@ class ShellController(
                 saveSyncing = sync is SaveSyncState.Syncing,
                 saveSyncSteps = (sync as? SaveSyncState.NeedsSetup)?.steps,
                 saveSyncLabel = player.saveSyncLabel,
+                saveSyncUsesCard = player !is app.foldcade.plugins.recomp.UnleashedRecompPlayer,
                 setupSteps = setupSteps[player.id],
                 installed = player.packageNames.any(installedPlayers::contains),
                 packages = player.packageNames.filter(installedPlayers::contains),

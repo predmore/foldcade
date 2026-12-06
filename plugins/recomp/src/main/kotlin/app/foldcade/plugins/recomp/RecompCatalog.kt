@@ -150,7 +150,7 @@ class RecompCatalogEntry internal constructor(
         return launch?.uri?.replace(LAUNCH_GAME, game)
     }
     val romRating = entry.rom.rating
-    private val hasNewSaveRating = entry.saves?.rating == "SYNC" && entry.match != null
+    private val hasNewSaveRating = !ownApp && entry.saves?.rating == "SYNC" && entry.match != null
     val romFolder = entry.rom.placementFolder
     val romFileName = entry.rom.placementFileName
     private val hashIndex = entry.rom.hashes.mapValues { it.value.hashValues() }

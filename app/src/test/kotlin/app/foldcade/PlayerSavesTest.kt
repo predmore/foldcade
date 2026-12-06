@@ -12,11 +12,14 @@ import app.foldcade.api.plugin.SaveDeclaration
 import app.foldcade.api.plugin.StartDisplay
 import app.foldcade.language.FolderRef
 import app.foldcade.language.RegressionContext
+import app.foldcade.plugins.recomp.RecompEntry
+import app.foldcade.plugins.recomp.UnleashedRecompPlayer
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipInputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,6 +55,43 @@ class PlayerSavesTest {
         assertTrue(saves.spots(Melon(null), GAME, LaunchTarget.ContentUri(ROM_URI)).isEmpty())
         assertTrue(saves.spots(Melon(FOLDER), GAME, LaunchTarget.AppRef(mapOf("id" to "1"))).isEmpty())
         assertTrue(saves.spots(Melon(FOLDER, named = false), GAME, LaunchTarget.ContentUri(ROM_URI)).isEmpty())
+    }
+
+    @Test
+    fun unleashedRecompReadBackZipsTheStandardSaveDirectory() {
+        val game = Game("romm", "62", "xbox360", Availability.Cached, "Sonic Unleashed")
+        val player = RecompEntry().players.filterIsInstance<UnleashedRecompPlayer>().single()
+        val root = "content://com.sega.sonicunr.documents/tree/game%3A"
+        player.bindSaveFolder(root)
+        docs.names[ROM_URI] = "Sonic Unleashed.iso"
+        val savesInApp = mapOf("SYS-DATA" to "profile", "ACH-DATA" to "achievements", "EXT-DATA" to "extra progress")
+        val configPath = "cpkredir.ini"
+        val configUri = "$root/$configPath"
+        var redirect = false
+        val documents = object : SaveDocuments by docs {
+            override fun children(folderUri: String, path: String): List<SaveChild>? = if (folderUri == root) when (path) {
+                "" -> if (redirect) listOf(SaveChild(configPath, configUri, false, 50)) else emptyList()
+                else -> null
+            } else null
+            override fun find(folderUri: String, name: String): String? =
+                if (folderUri == root && name == configPath && redirect) configUri else docs.find(folderUri, name)
+            override fun list(folderUri: String, name: String): List<SaveEntry>? =
+                if (folderUri == root && name == ".config/UnleashedRecomp/save") savesInApp.keys.map {
+                    SaveEntry(it, "content://save/$it", false)
+                } else null
+        }
+        docs.library[configUri] = "[CPKREDIR]\nEnableSaveFileRedirection=true".encodeToByteArray()
+        for ((name, contents) in savesInApp) docs.library["content://save/$name"] = contents.toByteArray()
+        val working = PlayerSaves(documents, marks, backups, backups.resolve("handover"))
+        val spot = working.spots(player, game, LaunchTarget.ContentUri(ROM_URI)).single()
+        val bytes = requireNotNull(working.readSpot(spot)).first
+        val archive = ZipInputStream(bytes.inputStream()).use { zip ->
+            generateSequence { zip.nextEntry }.associate { it.name to zip.readBytes().decodeToString() }
+        }
+        assertEquals(savesInApp, archive)
+        redirect = true
+        assertTrue(working.spots(player, game, LaunchTarget.ContentUri(ROM_URI), forLaunch = true).isEmpty())
+        assertTrue(returnSpots(working, LibraryReturn("romm", game, player, listOf(spot), ROM_URI)).isEmpty())
     }
 
     @Test fun unresolvedReasonsComeFromTheFileAndExistingAdapterChecks() {

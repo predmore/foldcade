@@ -62,7 +62,7 @@ class ProviderSaveProtectionTest {
         assertNull(providerSaveRootPackage(xbox, treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, "primary:Android/data/xendroid.compose.fork/files/compose")))
         // Only an emulator whose files are all in Android/data must be picked at its own root.
         assertTrue(ownProviderOnly(xbox) && ownProviderOnly(Aps3ePlayer()) && !ownProviderOnly(dolphin))
-        assertTrue(ownProviderSaves(xbox) && ownProviderSaves(dolphin) && !ownProviderSaves(null))
+        assertTrue(xbox.checksProviderSaveRoot && dolphin.checksProviderSaveRoot && !ownProviderOnly(null))
     }
 
     @Test fun reinstallInvalidatesPriorProofEvenIfTheUriStillListsAndRegrantCanRestoreIt() {

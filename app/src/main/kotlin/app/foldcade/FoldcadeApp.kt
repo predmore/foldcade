@@ -2382,6 +2382,7 @@ class FoldcadeApp : Application() {
             is app.foldcade.plugins.retroarch.RetroArchPlayer -> app.foldcade.plugins.retroarch.DEFAULT_SAVE_FOLDER
             is app.foldcade.plugins.aps3e.Aps3ePlayer -> player.packageNames.firstOrNull(::packageInstalled)?.let { "content://$it.provider/root/root" }
             is app.foldcade.plugins.dolphin.DolphinPlayer, is app.foldcade.plugins.xendroid.XendroidPlayer -> it.suggestedSaveFolder
+            is app.foldcade.plugins.recomp.UnleashedRecompPlayer -> app.foldcade.plugins.recomp.UnleashedRecompPlayer.PICKER_ROOT
             else -> null
         })
             ?: saveFolderStarts[player.saveFolderId()] ?: it.suggestedSaveFolder ?: it.saveFolderPlaces.firstOrNull()?.let(::primaryFolderDocument)

@@ -1,6 +1,6 @@
 # Recomp catalog reference
 
-This is the evidence snapshot used to build the bundled Foldcade v0.1.20 catalog. The save ratings describe file access or export options. Foldcade does not sync recomp saves. See [the player guide](integrations/recomps.md) for setup and troubleshooting.
+This is the evidence snapshot used to build the bundled Foldcade v0.1.20 catalog. For the ports listed here, save ratings describe file access or export options. See [the player guide](integrations/recomps.md) for setup and troubleshooting.
 
 ## Ratings
 

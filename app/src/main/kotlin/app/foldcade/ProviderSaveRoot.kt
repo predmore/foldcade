@@ -10,14 +10,23 @@ import app.foldcade.language.SaveProtectionCopy
 import app.foldcade.plugins.aps3e.Aps3ePlayer
 import app.foldcade.plugins.aps3e.Aps3eSavePath
 import app.foldcade.plugins.dolphin.DolphinPlayer
+import app.foldcade.plugins.recomp.UnleashedRecompPlayer
 import app.foldcade.plugins.xendroid.XendroidPlayer
 import java.net.URI
 
-/** Saves Foldcade reaches only through the emulator's own DocumentsProvider root: its files are in `Android/data`. */
-internal fun ownProviderOnly(player: Player?): Boolean = player is Aps3ePlayer || player is XendroidPlayer
+/**
+ * Saves Foldcade reaches only through the player's own DocumentsProvider root, so a pick must be that root:
+ * aPS3e's and Xendroid+'s files are in `Android/data`, and Unleashed Recomp's are behind its game files provider.
+ */
+internal fun ownProviderOnly(player: Player?): Boolean =
+    player is Aps3ePlayer || player is XendroidPlayer || player is UnleashedRecompPlayer
 
-/** A save folder Foldcade checks as the root of the emulator's own DocumentsProvider, and fences on reinstall. */
-internal fun ownProviderSaves(player: Player?): Boolean = ownProviderOnly(player) || player is DolphinPlayer
+/**
+ * A save folder Foldcade checks as the root of the player's own DocumentsProvider: its grant is
+ * fenced on reinstall, and its spots are read again on return. Dolphin also accepts other folders.
+ */
+internal val Player.checksProviderSaveRoot: Boolean
+    get() = ownProviderOnly(this) || this is DolphinPlayer
 
 /** A null mapping means the selected folder isn't the supported provider root. */
 internal fun aps3eSaveConfigDetail(path: Aps3eSavePath?): String? = when (path) {
@@ -45,6 +54,7 @@ internal fun providerSaveRootPackage(player: Player, uri: String): String? = run
             parsed.authority == XendroidPlayer.PROVIDER &&
                 Regex("/storage/emulated/[0-9]+/Android/data/${Regex.escape(name)}/files/compose").matches(id)
         }
+        is UnleashedRecompPlayer -> UnleashedRecompPlayer.PACKAGE.takeIf { UnleashedRecompPlayer.isGameRoot(uri) }
         else -> null
     }
 }.getOrNull()

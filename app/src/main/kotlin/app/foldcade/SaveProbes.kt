@@ -51,7 +51,7 @@ internal class SaveProbes(
             else folder(player)
         boundUri ?: return null
         val probe = player as? SaveLocationProbe
-        val providerBacked = ownProviderSaves(player)
+        val providerBacked = player.checksProviderSaveRoot
         val grants = android.grants(if (player is RetroArchPlayer || player is ArmsX2Player || providerBacked || player.probesContentSaves) emptyList() else listOf(holder))
         val finder = android.finder(player, grants.filter { player !is DolphinPlayer && !player.probesContentSaves || sharedSaveGrant(it) })
         val boundIdentity = storageIdentity(boundUri, context.packageName)
@@ -246,7 +246,7 @@ internal class SaveProbes(
             player is ArmsX2Player && (snapshot.configUnavailable || snapshot.configSavePath != null) ->
                 LocationFact.Bound(bound, (last as? LocationFact.Bound)?.setAtMillis, configUnavailable = snapshot.configUnavailable,
                     cardOutside = snapshot.configSavePath != null)
-            ownProviderSaves(player) && (snapshot.configUnavailable || snapshot.configDetail != null) ->
+            player.checksProviderSaveRoot && (snapshot.configUnavailable || snapshot.configDetail != null) ->
                 LocationFact.Bound(bound, configUnavailable = snapshot.configUnavailable, configDetail = snapshot.configDetail)
             last is LocationFact.Bound && snapshot.configUnavailable -> last.copy(configUnavailable = true)
             else -> last
@@ -286,7 +286,7 @@ internal class SaveProbes(
     fun check(player: Player, snapshot: ProbeSnapshot, game: Game? = null, eden: EdenSaveAccess? = null): RootVerdict {
         if (player is DuckStationPlayer) return checkDuckStationConfig(player, snapshot, duckStationConfig(player))
         val bound = snapshot.roots.singleOrNull { it.bound }
-        if (bound != null && ownProviderSaves(player)) {
+        if (bound != null && player.checksProviderSaveRoot) {
             val uri = folder(player)
             val owner = uri?.let { providerSaveRootPackage(player, it) }
             val key = player.saveFolderId()
@@ -500,7 +500,7 @@ internal class SaveProbes(
             }
             return after
         }
-        if (ownProviderSaves(player) && after != null) {
+        if (player.checksProviderSaveRoot && after != null) {
             if (player is DolphinPlayer && before?.configSavePath?.effective != after.configSavePath?.effective)
                 stageDolphinAlternate(player, game, target)
             val verdict = check(player, after, game)

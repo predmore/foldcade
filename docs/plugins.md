@@ -43,7 +43,7 @@ API minor 30 adds the defaulted `LibraryBackend.romFileHashes(game)` and `Player
 
 API minor 31 adds `LibraryBackend.romFileIdentities(game)` and `GameIdentityPlayer`. The host passes cached file names and any known disc or title IDs to opted-in players, including when the library has no digest. A title fallback applies within the expected platform when an entry has no compatible digest or ID to check.
 
-API minor 32 adds `Player.saveSyncLabel`, what Settings calls the row that shows `saveSyncState`. Null keeps **Memory card**. Xendroid+ says **Saves**.
+API minor 32 adds `Player.saveSyncLabel`, what Settings calls the row that shows `saveSyncState`. Null keeps **Memory card**. Xendroid+ says **Saves**, and Unleashed Recomp **Save sync**.
 
 API minor 25 adds defaulted `Player.firmwareDestination(offer)` for hash-based canonical naming, `firmwareKeepsFolders` for safe directory bundles (blueMSX), and `missingFirmware(game, folder)` for launch checks after placement. The firmware folder is resolved separately for RetroArch. Default melonDS and cores with no required external BIOS skip firmware work. Save negotiation returns firmware offers without placing them. Both Home launch paths then run one firmware pass, including when card setup is declined or a PSP/GameCube/EX save cannot be resolved. A blocked save stops before that pass. Android publishes new firmware through a verified temporary sibling and rename, and never replaces an existing BIOS.
 

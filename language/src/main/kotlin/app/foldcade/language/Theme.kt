@@ -308,6 +308,7 @@ object Copy {
     const val hostedSavesUnset = "Set up"
     /** The row under a player's folder, on its page. */
     const val memoryCard = "Memory card"
+    const val saveSyncReady = "Ready"
     /** The row under a player's folder for one-time setup, on its page. */
     const val setup = "Setup"
     /** The dialog for that setup: "Set up aPS3e". */

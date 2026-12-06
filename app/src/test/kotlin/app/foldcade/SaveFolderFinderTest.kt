@@ -75,6 +75,20 @@ class SaveFolderFinderTest {
         assertNull(finder(SaveFolderGrant("content://other/tree/root", true, true)).find(holder).folder)
         assertNull(finder(SaveFolderGrant("$uri%2FGC", true, true)).find(holder).folder)
     }
+
+    @Test fun unleashedReusesTheGameTreeForItsGameRootHint() {
+        val player = app.foldcade.plugins.recomp.RecompEntry().players
+            .filterIsInstance<app.foldcade.plugins.recomp.UnleashedRecompPlayer>().single()
+        val uri = "content://com.sega.sonicunr.documents/tree/game%3A"
+        directories += "game:"
+        names["game:"] = listOf(".config")
+        val found = finder(grant(uri)).find(player)
+        assertEquals(folderDocumentUri(uri, "game:"), found.folder)
+        assertEquals("content://com.sega.sonicunr.documents/document/game%3A", found.startingFolder)
+        assertNull(finder(SaveFolderGrant(uri, true, false)).find(player).folder)
+        assertNull(finder(grant("${uri}default"), grant(uri.replace("game", "save"))).find(player).folder)
+    }
+
     private val directories = mutableSetOf<String>()
     private val names = mutableMapOf<String, List<String>>()
     private val playerGrants = mutableSetOf<String>()

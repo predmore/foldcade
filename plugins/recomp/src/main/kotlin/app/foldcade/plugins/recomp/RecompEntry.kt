@@ -23,10 +23,13 @@ import app.foldcade.api.plugin.StartDisplay
 class RecompEntry : PluginEntry {
     override val apiVersion = PLUGIN_API_VERSION
     override val apiMinor = PLUGIN_API_MINOR
-    override val players: List<Player> = RecompCatalog.allEntries.map(::RecompPlayer)
+    override val players: List<Player> = RecompCatalog.allEntries.map { entry ->
+        if (entry.ownApp && entry.packageId == UnleashedRecompPlayer.PACKAGE) UnleashedRecompPlayer(entry)
+        else RecompPlayer(entry)
+    }
 }
 
-class RecompPlayer(val entry: RecompCatalogEntry) : GameIdentityPlayer {
+open class RecompPlayer(val entry: RecompCatalogEntry) : GameIdentityPlayer {
     override val id = "recomp.${entry.id}"
     override val displayName: String get() = installedLabel ?: entry.title
 
