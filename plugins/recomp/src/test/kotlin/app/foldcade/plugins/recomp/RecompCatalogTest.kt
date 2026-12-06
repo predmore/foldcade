@@ -12,6 +12,15 @@ import org.junit.Test
 
 class RecompCatalogTest {
     @Test
+    fun unleashedRecompIsTheOnlyOwnAppWithSaveSync() {
+        val supported = ownRecompApps.map { it.catalogEntry() }.filter { it.saves?.rating == "SYNC" }
+        assertEquals(listOf(UnleashedRecompPlayer.PACKAGE), supported.map { it.android.packageId })
+        assertEquals(listOf(UnleashedRecompPlayer.PACKAGE), RecompEntry().players
+            .filterIsInstance<app.foldcade.api.plugin.SaveFolderHolder>()
+            .map { (it as RecompPlayer).entry.packageId })
+    }
+
+    @Test
     fun shippedCatalogConformsToSchema() {
         val source = checkNotNull(javaClass.getResourceAsStream("/recomp-catalog.json"))
             .bufferedReader().use { it.readText() }

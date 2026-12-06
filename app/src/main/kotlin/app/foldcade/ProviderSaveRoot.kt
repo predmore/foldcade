@@ -10,7 +10,11 @@ import app.foldcade.language.SaveProtectionCopy
 import app.foldcade.plugins.aps3e.Aps3ePlayer
 import app.foldcade.plugins.aps3e.Aps3eSavePath
 import app.foldcade.plugins.dolphin.DolphinPlayer
+import app.foldcade.plugins.recomp.UnleashedRecompPlayer
 import java.net.URI
+
+internal val Player.checksProviderSaveRoot: Boolean
+    get() = this is Aps3ePlayer || this is DolphinPlayer || this is UnleashedRecompPlayer
 
 /** A null mapping means the selected folder isn't the supported provider root. */
 internal fun aps3eSaveConfigDetail(path: Aps3eSavePath?): String? = when (path) {
@@ -33,6 +37,7 @@ internal fun providerSaveRootPackage(player: Player, uri: String): String? = run
                 Regex("/storage/emulated/[0-9]+/Android/data/${Regex.escape(name)}/files/aps3e").matches(id)
         }
         is DolphinPlayer -> player.packageNames.single().takeIf { parsed.authority == DolphinPlayer.PROVIDER && id == "root" }
+        is UnleashedRecompPlayer -> UnleashedRecompPlayer.PACKAGE.takeIf { UnleashedRecompPlayer.isGameRoot(uri) }
         else -> null
     }
 }.getOrNull()

@@ -16,11 +16,11 @@ internal class OwnRecompApp(
     val titles: List<String>,
 )
 
-/** Matching data only. These apps take the game in their own picker, and their saves stay inside them. */
+/** These apps take the game in their own picker. */
 internal val ownRecompApps = listOf(
     OwnRecompApp(
         id = "byo-xbox360-b",
-        packageId = "com.sega.sonicunr",
+        packageId = UnleashedRecompPlayer.PACKAGE,
         signerSha256 = "a7856dc08093f92e9187d0d3bcb88e8cdfc1d104ff137a42e9855b897fa70eb0",
         activity = "org.libsdl.app.LauncherActivity",
         platform = "xbox360",
@@ -40,13 +40,16 @@ internal fun OwnRecompApp.catalogEntry() = CatalogEntry(
     release = CatalogRelease(tag = "", asset = "", sha256 = "", assetGlob = "", signerSha256 = signerSha256),
     android = CatalogAndroid(packageId = packageId, versionCode = 0, versionName = "", mainActivity = "$packageId/$activity"),
     rom = CatalogRom(rating = RecompRomRating.PICKER, hashes = emptyMap()),
-    guidance = CatalogGuidance(
+    guidance = if (packageId == UnleashedRecompPlayer.PACKAGE) CatalogGuidance(
+        rom = UnleashedRecompPlayer.INSTALL_STEPS,
+        saves = "To sync saves with RomM, allow Unleashed Recomp game files in Foldcade’s emulator settings.",
+    ) else CatalogGuidance(
         rom = "Foldcade can’t hand this app the game. Pick it in the app the first time.",
         saves = "Clearing the app’s data or uninstalling it erases them.",
         saveWarning = "Saves stay in this app. Foldcade can’t sync or back them up.",
         saveRecoveryUnavailable = true,
     ),
-    saves = CatalogSaves("UNREACHABLE"),
+    saves = CatalogSaves(if (packageId == UnleashedRecompPlayer.PACKAGE) "SYNC" else "UNREACHABLE"),
     system = "",
     platforms = listOf(platform),
     // After every catalog port, so a listed port that plays the same game is the default.
