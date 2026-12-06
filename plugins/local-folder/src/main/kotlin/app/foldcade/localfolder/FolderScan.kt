@@ -199,17 +199,19 @@ fun scanFolderTree(
             if (system != null && folderPlatform != null) {
                 mediaSystems[folderPlatform.id to system.documentUri] = FolderMediaSystem(folderPlatform.id, system)
             }
-            if (folderPlatform?.id == "xbox360" && name.endsWith(".data") &&
-                xbox360PackageTitle(relative, frame.folderName) != null) continue
+            val xbox360 = folderPlatform?.id == XBOX_360 && system != null && relative.isNotEmpty()
+            // A Games on Demand or arcade package's data folder belongs to the package beside it.
+            if (xbox360 && name.endsWith(".data") && xbox360PackagePlace(relative) != null) continue
             // A failed cleanup or interrupted removal can leave hidden holding files behind. Storage lists them.
             val (held, children) = childrenOf(frame.entry).partition { it.displayName.startsWith(LOCAL_REMOVAL_PREFIX) }
-            if (folderPlatform?.id == "xbox360" && system != null && relative.isNotEmpty()) {
+            if (xbox360 && system != null) {
+                // An extracted game is its folder, started by its default.xex. Nothing in it is another game.
                 val executable = children.firstOrNull {
-                    !it.isDirectory() && it.documentUri.isNotBlank() && it.displayName.equals("default.xex", ignoreCase = true)
+                    !it.isDirectory() && it.documentUri.isNotBlank() && it.displayName.trim().equals("default.xex", ignoreCase = true)
                 }
                 if (executable != null) {
                     val game = xbox360FolderGame(executable, titleFromStem(frame.entry.displayName.trim()),
-                        frame.entry.displayName, "$relative/${executable.displayName}", system)
+                        frame.folderName, "$relative/${executable.displayName}", system)
                     found.putIfAbsent(game.documentUri, game)
                     folderGames.add(game.documentUri)
                     continue
@@ -237,14 +239,20 @@ fun scanFolderTree(
                     if (system == null || relative.isEmpty()) child.displayName else "$relative/${child.displayName}"))
             }
         } else {
-            if (frame.folderPlatform?.id == "xbox360" && frame.system != null &&
-                isXbox360PackageCandidate(frame.entry.displayName, frame.folderName)) {
-                val fallback = xbox360PackageTitle(frame.relativePath, frame.folderName) ?: continue
-                val header = frame.entry.xbox360PackageHeader?.takeIf { it.hasPackageMagic() } ?: continue
-                val game = xbox360FolderGame(frame.entry, header.displayName() ?: fallback,
-                    frame.folderName, frame.relativePath, frame.system)
-                found.putIfAbsent(uri, game)
-                folderGames.add(uri)
+            if (frame.folderPlatform?.id == XBOX_360 && frame.system != null &&
+                isXbox360PackageCandidate(frame.entry.displayName.trim(), frame.folderName)) {
+                // A Games on Demand or arcade game is its title's folder, started by its package's header file.
+                val place = xbox360PackagePlace(frame.relativePath)
+                val header = frame.entry.xbox360PackageHeader
+                if (place != null && header?.hasPackageMagic() == true) {
+                    val title = header.displayName() ?: place.above?.let { titleFromStem(it.trim()) }?.ifEmpty { null } ?: place.titleId
+                    val parts = frame.relativePath.split('/')
+                    // The folder that holds the game's own top folder, as a file's is the one that holds it.
+                    val holder = parts.getOrNull(parts.size - if (place.above != null) 5 else 4) ?: frame.system.displayName
+                    val game = xbox360FolderGame(frame.entry, title, holder, frame.relativePath, frame.system)
+                    found.putIfAbsent(uri, game)
+                    folderGames.add(uri)
+                }
                 continue
             }
             val shortcut = steamShortcutOf(frame.entry, frame.droidDeckFolder)
@@ -290,14 +298,21 @@ fun scanFolderTree(
         mediaSources = mediaSources,
         mediaSystems = mediaSystems.values.toList(),
         removalFiles = removal,
-        // The executable or package header is only the launch document, not the game's file set.
+        // A folder game's document only starts it. Its files are unknown, so Storage measures and removes none.
         knownFiles = rows.associateWith { if (it in folderGames) emptyList() else sets[it] ?: listOf(it) },
         removalLeftovers = leftovers.values.toList(),
     )
 }
 
-private fun xbox360FolderGame(entry: FolderEntry, title: String, parent: String, relative: String, system: FolderEntry): FolderGame =
-    FolderGame(entry.documentUri.trim(), entry.displayName.trim(), title, "xbox360", parent,
+private const val XBOX_360 = "xbox360"
+
+/**
+ * An Xbox 360 game that is a whole folder: an extracted game's `default.xex`, or a Games on
+ * Demand or arcade package's header file. [entry] only starts it. Its other files are not
+ * listed, so it has no file set to remove, see [FolderScan.removalFiles].
+ */
+private fun xbox360FolderGame(entry: FolderEntry, title: String, holder: String, relative: String, system: FolderEntry): FolderGame =
+    FolderGame(entry.documentUri.trim(), entry.displayName.trim(), title, XBOX_360, holder,
         displayName = entry.displayName, relativePath = relative, systemUri = system.documentUri)
 
 private class Frame(

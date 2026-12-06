@@ -94,7 +94,9 @@ internal object PlatformCatalog {
             id = "xbox360",
             name = "Xbox 360",
             folders = setOf("xbox360", "xbox 360"),
+            // Xendroid+ opens an XGD .iso or a .zar, and folder games (FolderScan.kt). Never a zip or 7z.
             folderOnlyExtensions = setOf("iso", "zar"),
+            sharedArchives = false,
         ),
         spec(
             id = "nintendo-switch",
@@ -410,9 +412,11 @@ internal data class PlatformSpec(
     val extensions: Set<String>,
     val folderOnlyExtensions: Set<String>,
     val aliases: Set<String>,
+    /** Its folder takes a zip or 7z as a game, see [SHARED_ARCHIVES]. */
+    val sharedArchives: Boolean = true,
 )
 
-/** Archives need a platform folder. melonDS opens zip and 7z; so does every other folder here. */
+/** Archives need a platform folder. melonDS opens zip and 7z; so does every other folder here but Xbox 360's. */
 internal val SHARED_ARCHIVES: Set<String> = setOf("zip", "7z")
 
 /**
@@ -562,7 +566,7 @@ internal fun resolvePlatform(extension: String, folder: FolderPlatform?): Folder
 private fun PlatformSpec.accepts(extension: String): Boolean =
     extension in extensions ||
         extension in folderOnlyExtensions ||
-        (extension in SHARED_ARCHIVES && platform.id != "xbox360")
+        (extension in SHARED_ARCHIVES && sharedArchives)
 
 private fun spec(
     id: String,
@@ -571,10 +575,12 @@ private fun spec(
     extensions: Set<String> = emptySet(),
     folderOnlyExtensions: Set<String> = emptySet(),
     aliases: Set<String> = emptySet(),
+    sharedArchives: Boolean = true,
 ): PlatformSpec = PlatformSpec(
     platform = FolderPlatform(id, name),
     folders = folders,
     extensions = extensions,
     folderOnlyExtensions = folderOnlyExtensions,
     aliases = aliases,
+    sharedArchives = sharedArchives,
 )

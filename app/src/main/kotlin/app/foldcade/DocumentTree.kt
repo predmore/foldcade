@@ -17,7 +17,8 @@ import java.nio.charset.StandardCharsets
  * Children of a folder the user picked with the system document-tree picker.
  * Document URIs only. This type does not read a filesystem path.
  * An .m3u body is read so the scan can hide the discs that playlist names,
- * and store-export bodies for the app ids they hold.
+ * store-export bodies for the app ids they hold, and the first bytes of a
+ * possible Xbox 360 package for its magic and name.
  */
 internal class DocumentTree(
     private val resolver: ContentResolver,
@@ -104,9 +105,10 @@ internal class DocumentTree(
             sizeBytes = sizeBytes,
             lastModifiedMillis = lastModifiedMillis,
             xbox360PackageHeader = if (mimeType != DOCUMENT_DIRECTORY_MIME && mimeType != "inode/directory" &&
-                isXbox360PackageCandidate(displayName, parentName)) packageHeader(document) else null,
+                isXbox360PackageCandidate(displayName.trim(), parentName)) packageHeader(document) else null,
         )
 
+    /** Only an extensionless file in a `00007000` or `000D0000` folder: its magic and display name. */
     private fun packageHeader(document: Uri): Xbox360PackageHeader? = try {
         resolver.openInputStream(document)?.use { Xbox360PackageHeader(it.readNBytes(XBOX_360_PACKAGE_HEADER_BYTES)) }
     } catch (_: IOException) {

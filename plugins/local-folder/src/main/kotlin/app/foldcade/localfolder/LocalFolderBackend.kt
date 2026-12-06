@@ -326,10 +326,13 @@ class LocalFolderBackend(
     /**
      * The file's display name from the last scan. A game the scan does not hold
      * falls back to the name in its key, which a provider with opaque ids lacks.
+     * An Xbox 360 folder game has none: every extracted game starts from a
+     * `default.xex`, so that name would make different games one.
      */
     override suspend fun fileName(game: Game): String? {
         if (game.backendId != id) return null
-        return publishedSnapshot()?.byUri?.get(game.remoteKey)?.displayName ?: fileNameOf(game.remoteKey)
+        val name = publishedSnapshot()?.byUri?.get(game.remoteKey)?.displayName ?: fileNameOf(game.remoteKey)
+        return name?.takeUnless { game.platformId == "xbox360" && isXbox360FolderGameFile(it) }
     }
 
     /**
