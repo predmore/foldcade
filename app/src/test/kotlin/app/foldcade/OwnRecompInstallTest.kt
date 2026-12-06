@@ -30,3 +30,29 @@ class OwnRecompInstallTest {
         assertTrue(RecompCatalog.ownApps.none { it.packageId in VerifiedAppCatalog.packageIds })
     }
 }
+
+class RetiredRecompStateTest {
+    @Test fun aPortThatLeftTheCatalogLeavesNoChoiceOrUpdateSwitchBehind() {
+        val kept = RecompCatalog.entries.first()
+        val own = RecompCatalog.ownApps.first()
+        val prefs = MemoryPrefs()
+        SessionStore(prefs).apply {
+            setGamePlayerChoice("game-a", app.foldcade.language.PlayerChoice("recomp.retired-port", label = "Old name"))
+            setSystemPlayerChoice("xbox360", app.foldcade.language.PlayerChoice("recomp.retired-port", label = "Old name"))
+            setGamePlayerChoice("game-b", app.foldcade.language.PlayerChoice("recomp.${kept.id}", label = kept.title))
+            setGamePlayerChoice("game-c", app.foldcade.language.PlayerChoice("recomp.${own.id}", label = "Label"))
+            setGamePlayerChoice("game-d", app.foldcade.language.PlayerChoice("retroarch", label = "RetroArch"))
+            setRecompAutoUpdate("com.example.retired", true)
+            setRecompAutoUpdate(kept.packageId, true)
+        }
+        val store = SessionStore(prefs)
+        assertTrue(store.gamePlayerChoice("game-a") == null)
+        assertTrue(store.systemPlayerChoice("xbox360") == null)
+        assertTrue(store.gamePlayerChoice("game-b")?.playerId == "recomp.${kept.id}")
+        assertTrue(store.gamePlayerChoice("game-c")?.playerId == "recomp.${own.id}")
+        assertTrue(store.gamePlayerChoice("game-d")?.playerId == "retroarch")
+        assertFalse(store.recompAutoUpdate("com.example.retired"))
+        assertFalse(prefs.all.keys.any { it.endsWith("com.example.retired") })
+        assertTrue(store.recompAutoUpdate(kept.packageId))
+    }
+}

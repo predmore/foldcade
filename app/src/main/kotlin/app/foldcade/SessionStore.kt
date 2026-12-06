@@ -39,6 +39,7 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         if (retiredSaveOffers.isNotEmpty()) {
             prefs.edit().apply { retiredSaveOffers.forEach { remove(it) } }.apply()
         }
+        forgetRetiredRecomps()
         // Night Route became the default track. Lanternlight was the only track before, and
         // changing the volume saved it, so a stored Lanternlight was never a choice. Move it once.
         // setMusic marks every later save, so picking Lanternlight from now on stays.
@@ -89,9 +90,9 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
     }
 
     fun automaticUpdates(): Boolean = prefs.getBoolean("automatic_updates", true)
-    fun recompAutoUpdate(packageName: String): Boolean = prefs.getBoolean("recomp_auto_update:$packageName", false)
+    fun recompAutoUpdate(packageName: String): Boolean = prefs.getBoolean(RECOMP_AUTO_UPDATE_PREFIX + packageName, false)
     fun setRecompAutoUpdate(packageName: String, on: Boolean) {
-        prefs.edit().putBoolean("recomp_auto_update:$packageName", on).apply()
+        prefs.edit().putBoolean(RECOMP_AUTO_UPDATE_PREFIX + packageName, on).apply()
     }
 
     fun includePrereleases(): Boolean = prefs.getBoolean("include_prereleases", false)
@@ -244,6 +245,31 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
 
     fun setPlayerFirmwareFolder(playerId: String, uri: String?) {
         prefs.edit().putString(PLAYER_FIRMWARE_FOLDER_PREFIX + playerId, uri).apply()
+    }
+
+    /**
+     * A port can leave the recomp catalog. Its Open with choices would name a player that is gone,
+     * so they go back to Default, which picks whatever plays the game now, and its update switch goes.
+     */
+    private fun forgetRetiredRecomps() {
+        val entries = app.foldcade.plugins.recomp.RecompCatalog.allEntries
+        val players = entries.mapTo(HashSet()) { app.foldcade.plugins.recomp.RecompPlayer(it).id }
+        // Every recomp player id has this prefix, so a missing one names a retired port.
+        val recompPrefix = players.first().substringBefore('.') + '.'
+        val updated = app.foldcade.plugins.recomp.RecompCatalog.entries.mapTo(HashSet()) { it.packageId }
+        val retired = prefs.all.keys.filter { key ->
+            when {
+                key.startsWith("game_player:") || key.startsWith("system_player:") -> {
+                    val prefix = key.substringBefore(':') + ":"
+                    val id = runCatching { String(java.util.Base64.getUrlDecoder().decode(key.removePrefix(prefix)), Charsets.UTF_8) }.getOrNull()
+                    val playerId = id?.let { readPlayerChoice(prefix, it) }?.playerId
+                    playerId != null && playerId.startsWith(recompPrefix) && playerId !in players
+                }
+                key.startsWith(RECOMP_AUTO_UPDATE_PREFIX) -> key.removePrefix(RECOMP_AUTO_UPDATE_PREFIX) !in updated
+                else -> false
+            }
+        }
+        if (retired.isNotEmpty()) prefs.edit().apply { retired.forEach { remove(it) } }.apply()
     }
 
     fun systemPlayerChoice(platformId: String): PlayerChoice? = readPlayerChoice("system_player:", platformId)
@@ -884,6 +910,7 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         private const val PIN_RECORD = "\u001e"
 
         /** The import sheet's list, answer, and placements, and the source switch. */
+        private const val RECOMP_AUTO_UPDATE_PREFIX = "recomp_auto_update:"
         internal val RETIRED_MOONLIGHT_KEYS: List<String> = listOf(
             "moonlight_source",
             "moonlight_import",

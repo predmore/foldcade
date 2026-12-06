@@ -78,9 +78,9 @@ class OwnRecompAppsTest {
     fun guidanceIsHonestAboutHandoffAndSaves() {
         val guide = own.first().guidance("/storage/emulated/0/Games/Xbox 360/game.iso", portName = "Label From Android")
         assertEquals("Label From Android", guide.portName)
-        assertTrue(guide.rom.startsWith("Pick your own game files in the app"))
+        assertTrue(guide.rom.startsWith("Foldcade can’t hand this app the game."))
         assertTrue(guide.rom.contains("File: game.iso"))
-        assertTrue(guide.saves.contains("can’t see or back them up"))
+        assertTrue(guide.saves.contains("can’t back these saves up"))
         assertTrue(guide.saveWarning.orEmpty().contains("won’t sync"))
     }
 }

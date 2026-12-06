@@ -102,11 +102,11 @@ Experimental ports can be unstable. Keep a separate save backup. Peanuts Native 
 
 Some recomp apps you install yourself, outside **Settings › Recomps**, are recognised by Foldcade too. Foldcade doesn’t list, download or update them, and it only recognises a copy carrying the signing key it expects.
 
-1. Add your game to Foldcade under its system, with the game’s usual name (for example from an `Xbox 360` folder).
-2. Highlight the game and press **Y**. On **Open with**, choose the app. It appears under its own name.
-3. Press **A**. The app opens at its own start screen. Pick your own game files there the first time.
+1. Add the game to Foldcade under its system, for example in an `Xbox 360` folder, with the game’s usual name.
+2. Highlight the game. Its **Opens with** line shows the app under its own name. If another player is the default, press **Y** and choose the app on **Open with**.
+3. Press **A**. The app opens at its own start screen. Pick your game files there the first time. The bottom screen shows where the file is.
 
-The ROM handoff is **In-app picker**: Foldcade can’t give these apps your game. Saves stay inside the app, so Foldcade can’t see, sync or back them up. Without a matching game in your library, the app stays in **Android Games**.
+The ROM handoff is **In-app picker**: Foldcade can’t give these apps your game. Saves stay inside the app, so Foldcade can’t see, sync or back them up. When a matching game is in your library, the app’s own tile leaves **Android Games**. Without one, the app stays there.
 
 ## Keep your saves
 

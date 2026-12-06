@@ -2487,7 +2487,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 }.takeIf { packageManager.resolveActivity(it, PackageManager.MATCH_DEFAULT_ONLY) != null }
                     ?: packageManager.getLaunchIntentForPackage(entry.packageId)
                     ?: packageManager.getLeanbackLaunchIntentForPackage(entry.packageId)
-                if (intent == null) {
+                // Checked again here: the app may have been replaced while the panels woke.
+                if (intent == null || !packageInstalled(entry.packageId)) {
                     showMissing(player.displayName, emptyList())
                     return@withContext
                 }
