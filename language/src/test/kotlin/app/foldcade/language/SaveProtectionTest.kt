@@ -534,6 +534,12 @@ class SaveProtectionTest {
         val done = lost.copy(repair = RepairState.Done)
         val next = page.copy(setupPending = true)
         assertEquals("Folder set. Next, finish Xendroid+’s setup.", saveFixCard(done, next).body)
+        // The top screen doesn't look finished: the setup is its next, unticked step, and the line says what starts the saves.
+        assertEquals(listOf(SaveFixStep("Use the folder Xendroid+ uses", SaveFixStepState.Done), SaveFixStep("Finish Xendroid+’s setup", SaveFixStepState.Now)),
+            saveFixSteps(done, next))
+        val shown = PickerModel(count = 1, rowsPerPage = 1)
+        assertEquals("Saves start after Xendroid+’s setup.", saveFixDoneLine(shown, next, done))
+        assertEquals("Foldcade now watches Azahar.", saveFixDoneLine(shown, page, done))
         assertEquals(listOf(SaveFixAction.SetUp), saveFixActions(done, next))
         assertEquals("Set up", saveFixLabel(SaveFixAction.SetUp, done))
         val model = PickerModel(count = 1, rowsPerPage = 1, saveIncidents = listOf(done), saveFix = next)

@@ -1355,6 +1355,9 @@ data class PlayerSaveSetting(
     val saveSyncScope: String? = null,
     /** The same, short, under the player's own tile. */
     val saveSyncScopeCaption: String? = null,
+    /** [saveSyncScope] and [saveSyncScopeCaption] while the folder is set and only the player's own setup is left. */
+    val saveSyncScopePending: String? = null,
+    val saveSyncScopePendingCaption: String? = null,
     /** What the user does once in the player before it can start a game, or null when it can. */
     val setupSteps: String? = null,
     /** False until the host knows one of this player's packages is installed. */

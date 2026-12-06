@@ -125,7 +125,7 @@ With that access, Foldcade can place your RomM copy of `PS3UPDAT.PUP` for you to
 
 Xendroid+ is experimental. Many Xbox 360 games don’t run yet, and some that start have glitches. Foldcade installs its release APK from GitHub, checks its signing key, and holds each new release for two days. Xendroid+ also has its own updater. Updates taken there don’t come through Foldcade.
 
-Open Xendroid+ once before your first game. Give it **All Files Access** when it asks: it reads your games from storage. On first open it also makes a profile called **XenDroid**. The Thor’s stock graphics driver is enough to start games. If a game draws badly, a Turnip driver from **Xendroid+ › Drivers** may help.
+Open Xendroid+ once before your first game. Give it **All files access** when it asks: it reads your games from storage. On first open it also makes a profile called **XenDroid**. The Thor’s stock graphics driver is enough to start games. If a game draws badly, a Turnip driver from **Xendroid+ › Drivers** may help.
 
 Use your own dumps of games you own. In your `xbox360` folder, Foldcade lists each of these as one game:
 

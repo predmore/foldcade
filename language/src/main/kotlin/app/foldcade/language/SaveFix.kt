@@ -237,12 +237,20 @@ fun saveFixSteps(incident: SaveIncident, page: SaveFixPage): List<SaveFixStep> {
     )
     return copySteps + listOfNotNull(
         SaveFixStep(folderStep, if (bound) SaveFixStepState.Done else SaveFixStepState.Now),
+        // The player's own setup is still to do once the folder is set: the fix isn't the end of it.
+        SaveFixStep(SaveProtectionCopy.stepFinishSetup(incident.playerName), if (bound) SaveFixStepState.Now else SaveFixStepState.Later)
+            .takeIf { page.setupPending },
         // Asked from Settings, with no game in hand, there is no save to choose.
         choose?.takeIf { !page.folderOnly },
     )
 }
 
 /** The folder Foldcade watches once the fix is done, as the player's setting now reads it. */
+/** The top screen's line once the fix is done: the folder watched now, or, with setup left, what starts its saves. */
+fun saveFixDoneLine(model: PickerModel, page: SaveFixPage, incident: SaveIncident): String? =
+    if (page.setupPending) SaveProtectionCopy.savesAfterSetup(incident.playerName)
+    else saveFixWatching(model, page, incident)?.let(SaveProtectionCopy::nowWatches)
+
 fun saveFixWatching(model: PickerModel, page: SaveFixPage, incident: SaveIncident): String? =
     when (val location = model.playerSaves.firstOrNull { it.playerId == page.playerId }?.location) {
         is LocationFact.Bound -> location.root.label

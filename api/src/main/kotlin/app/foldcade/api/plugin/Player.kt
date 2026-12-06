@@ -273,11 +273,14 @@ data class SaveFolderPart(
 
 /**
  * Which games' saves a player syncs, in its own words: [caption] under its own tile, as "Syncs .iso
- * game saves", and [detail] under its saves row in Settings. Added in API minor 32.
+ * game saves", and [detail] under its saves row in Settings. [pendingCaption] and [pendingDetail]
+ * say the same while its folder is set and only its own setup is left. Added in API minor 32.
  */
 data class SaveSyncScope(
     val caption: String,
     val detail: String,
+    val pendingCaption: String,
+    val pendingDetail: String,
 )
 
 /** A pure file selector. [path] is the zip entry name; [header] holds up to [headerSize] bytes. */

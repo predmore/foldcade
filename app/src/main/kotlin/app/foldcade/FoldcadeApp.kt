@@ -2329,7 +2329,10 @@ class FoldcadeApp : Application() {
      * page, and its fix card, at once, before the slower read of every folder. Main thread.
      */
     internal suspend fun refreshPlayerNotes(player: Player) {
-        if (player !is SaveFolderHolder) return
+        if (player !is SaveFolderHolder) {
+            withContext(Dispatchers.Main.immediate) { shell.clearAwaitingCheck(player.id) }
+            return
+        }
         val folder = playerSaveFolder(player)
         val (sync, setup) = withContext(Dispatchers.IO) {
             if (folder == null) null to null else playerSaves.saveSync(player, folder) to playerSaves.setupSteps(player, folder)
@@ -2337,6 +2340,18 @@ class FoldcadeApp : Application() {
         withContext(Dispatchers.Main.immediate) {
             shell.notePlayerNotes(player.id, sync, setup)
             shell.refreshPlayerSaves()
+        }
+    }
+
+    /** The players opened for their own setup, read now that Foldcade is back. Main thread. */
+    internal fun checkAwaitedPlayers() {
+        for (id in shell.awaitingCheck()) {
+            val player = plugins.player(id) ?: run { shell.clearAwaitingCheck(id); continue }
+            scope.launch(Dispatchers.Main.immediate) {
+                try { refreshPlayerNotes(player) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { shell.clearAwaitingCheck(id) }
+            }
         }
     }
 

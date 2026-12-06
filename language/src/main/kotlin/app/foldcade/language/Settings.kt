@@ -387,8 +387,9 @@ fun emulatorShelf(model: PickerModel): List<EmulatorShelfEntry> {
                 if (setting.incident != null || boundFolderLabel(setting.location) != null || setting.chosen || setting.hostedInUse || setting.saveSyncing)
                     add(Row.SaveCheck(setting.playerId))
                 if (setting.saveConfigReadable != null) add(Row.SaveConfig(setting.playerId))
-                if (setting.saveSyncing || setting.saveSyncSteps != null) add(Row.SaveSync(setting.playerId))
+                // The player's own setup before the saves it starts: the action comes before its result.
                 if (setting.setupSteps != null) add(Row.PlayerSetup(setting.playerId))
+                if (setting.saveSyncing || setting.saveSyncSteps != null) add(Row.SaveSync(setting.playerId))
                 if (setting.thorSetup != null) add(Row.ThorSetup(setting.playerId))
                 if (setting === retroArchOwner) add(Row.RetroArchCores)
                 if (setting === edenOwner) {
@@ -484,7 +485,8 @@ fun settingsRowCaption(row: Row, model: PickerModel, dateStyle: DateStyle = Date
     is Row.EmulatorAutoUpdate -> RecompCopy.autoUpdateCaption(model.emulatorRelease(row.packageName).autoUpdate)
     is Row.SaveSync -> model.playerSaves.firstOrNull { it.playerId == row.playerId }?.let { setting ->
         when {
-            setting.chosen && setting.setupSteps != null -> SaveSetupCopy.finishSetupToSync(setting.label)
+            setting.incident?.kind == IncidentKind.LostAccess -> SaveProtectionCopy.lostFolderChooseAgain(setting.label)
+            setting.chosen && setting.setupSteps != null -> setting.saveSyncScopePending ?: SaveSetupCopy.finishSetupToSync(setting.label)
             setting.saveSyncing -> setting.saveSyncScope
             else -> null
         }

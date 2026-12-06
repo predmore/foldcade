@@ -1108,6 +1108,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val returned = displayId != null && foldcade.externalPlay.endIfDisplayHome(foldcade.plays, displayId) && !leftAndroidGame
         // A companion resume (lid, Move) can have consumed the pause while the game was still open.
         foldcade.refreshSavesOnReturn(returnedFromGame = returned)
+        // A player opened for its setup is read first, on its own: its games' labels wait for that read.
+        foldcade.checkAwaitedPlayers()
         val homeRecalled = foldcade.homeRecalledOn == displayId
         val leftRun = foldcade.runningGames.forPackage(leftPlayer)
         if (leftPlayer != null && forgetsRunOnReturn(
@@ -2991,6 +2993,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         } ?: return
         openAppForSetup(packageName)
         if (returnTo != null) foldcade.shell.returnToAfter("android:$packageName", returnTo)
+        // Its setup can change its saves: their labels wait, neutral, for the read when it comes back.
+        if (foldcade.plugins.player(playerId) is SaveFolderHolder) foldcade.shell.noteAwaitingCheck(playerId)
     }
 
     /** X, including Find's X and Y's Close, asks about the exact run shown now. */
@@ -4563,8 +4567,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 clearPendingLaunch()
                 foldcade.shell.closeSaveFix()
                 // The folder is set; the player's own setup is next, on the page the fix was opened from.
-                if (setUp) foldcade.plugins.playerIds().mapNotNull(foldcade.plugins::player)
-                    .firstOrNull { it.saveFolderId() == incident.playerKey }?.let { showPlayerSetup(it.id) }
+                val player = foldcade.plugins.playerIds().mapNotNull(foldcade.plugins::player).firstOrNull { it.saveFolderId() == incident.playerKey }
+                // Its setup is next: the page the fix came from has the focus on it.
+                player?.let { foldcade.shell.focusSetupRow(it.id) }
+                if (setUp) player?.let { showPlayerSetup(it.id) }
             }
             foldcade.refreshSaveProtection()
             // Offline the page only closes: Saves would just say it can't reach RomM.
@@ -5176,11 +5182,17 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         return true
     }
 
+    /** Steps asked from Settings or a fix, where no game waits: Xendroid+'s first run ends on its saves, not on play. */
+    private fun outsideGame(player: Player, steps: String): String {
+        val settings = foldcade.shell.model.let { it.settings != null || it.saveSetup != null }
+        return if (settings && player is app.foldcade.plugins.xendroid.XendroidPlayer) app.foldcade.plugins.xendroid.XendroidPlayer.stepsOutsideGame(steps) else steps
+    }
+
     private fun showSaveSync(playerId: String) {
         val player = foldcade.plugins.player(playerId) ?: return
         if (showChooseFolderAgain(player)) return
         val steps = foldcade.shell.model.playerSaves.firstOrNull { it.playerId == playerId }?.saveSyncSteps ?: return
-        val shown = foldcade.shell.present(app.foldcade.language.saveSyncDialog(player.displayName, steps, hostScreen()))
+        val shown = foldcade.shell.present(app.foldcade.language.saveSyncDialog(player.displayName, outsideGame(player, steps), hostScreen()))
         if (shown) foldcade.hostedAsk = HostedAsk(player.id, null)
     }
 
@@ -5234,7 +5246,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val player = foldcade.plugins.player(playerId) ?: return
         if (steps == null && showChooseFolderAgain(player)) return
         val body = steps ?: foldcade.shell.model.playerSaves.firstOrNull { it.playerId == playerId }?.setupSteps ?: return
-        val shown = foldcade.shell.present(playerSetupDialog(player.displayName, body, hostScreen()))
+        val shown = foldcade.shell.present(playerSetupDialog(player.displayName, if (returnTo == null) outsideGame(player, body) else body, hostScreen()))
         if (shown) foldcade.hostedAsk = HostedAsk(player.id, null, returnTo = returnTo)
     }
 

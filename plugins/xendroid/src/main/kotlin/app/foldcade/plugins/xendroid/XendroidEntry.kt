@@ -42,7 +42,7 @@ class XendroidEntry : PluginEntry {
  * Verified on a device: the launch starts `xendroid.compose.EmulatorHostActivity`
  * with action `xendroid.intent.action.xendroid` and the game's absolute path as
  * the string extra `game_uri`. Xendroid+ reads the file by that path with its
- * All Files Access, so no URI is granted. It runs the game in its `:emu` process.
+ * All files access, so no URI is granted. It runs the game in its `:emu` process.
  * A file that isn't an Xbox 360 game leaves it on "Starting the game" with no
  * error, so the library only offers real layouts, and any other kind of file,
  * such as a zip from RomM, is refused here, see [opensFile].
@@ -122,6 +122,8 @@ class XendroidPlayer : Player, SaveFolderHolder {
     override val saveSyncScope: SaveSyncScope = SaveSyncScope(
         caption = "Syncs .iso game saves",
         detail = "Only .iso games sync. Extracted games and packages don’t yet.",
+        pendingCaption = "Syncs .iso saves after setup",
+        pendingDetail = "Only .iso games sync. Finish Xendroid+’s setup to start.",
     )
 
     override fun saveSyncState(folder: SaveFolderAccess): SaveSyncState = when (readSaveConfig(folder)) {
@@ -132,7 +134,7 @@ class XendroidPlayer : Player, SaveFolderHolder {
     }
 
     /**
-     * Xendroid+ needs its first run, where it asks for All Files Access, before it can
+     * Xendroid+ needs its first run, where it asks for All files access, before it can
      * read a game by path. That run writes its config, so a picked folder without one
      * hasn't had it. With no folder picked, nothing is checked: saves that don't sync
      * never stop a game.
@@ -184,7 +186,14 @@ class XendroidPlayer : Player, SaveFolderHolder {
         fun savePath(xuid: String, titleId: String): String = "content/$xuid/$titleId/00000001"
 
         const val FIRST_RUN: String =
-            "Open Xendroid+ once and finish its setup. Give it All Files Access so it can read your games. You can skip its game folder. Then come back to Foldcade to play."
+            "Open Xendroid+ once and finish its setup. Give it All files access so it can read your games. You can skip its game folder. Then come back to Foldcade to play."
+
+        /** The same steps asked from Settings or a folder fix, where no game waits to be played. */
+        const val FIRST_RUN_OUTSIDE_GAME: String =
+            "Open Xendroid+ once and finish its setup. Give it All files access so it can read your games. You can skip its game folder. Then come back to Foldcade. Saves start syncing after that."
+
+        /** [steps] as Settings or a fix shows them: no game waits, so the first run ends on its saves. */
+        fun stepsOutsideGame(steps: String): String = if (steps == FIRST_RUN) FIRST_RUN_OUTSIDE_GAME else steps
         const val REMAPPED: String = "Xendroid+ keeps its content in another folder, so Foldcade can’t find its saves."
         const val NO_PROFILE: String = "Sign in a profile in Xendroid+, then come back to Foldcade."
         const val WRONG_FILE: String = "Xendroid+ opens Xbox 360 games as .iso, .zar, default.xex or a package."

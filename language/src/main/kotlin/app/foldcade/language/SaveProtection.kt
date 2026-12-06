@@ -366,6 +366,12 @@ object SaveProtectionCopy {
     fun guidedDoneNoGame(name: String) = "Folder set. Foldcade can see $name’s saves now."
     /** The same, when the player's own setup is still to do. */
     fun folderSetSetupNext(name: String) = "Folder set. Next, finish $name’s setup."
+    /** Under a saves row while that folder's grant is gone. */
+    fun lostFolderChooseAgain(name: String) = "Foldcade lost access to $name’s folder. Choose it again."
+    /** The fix's top screen once the folder is set, while the player's own setup is left. */
+    fun savesAfterSetup(name: String) = "Saves start after $name’s setup."
+    /** The fix's step for that setup. */
+    fun stepFinishSetup(name: String) = "Finish $name’s setup"
     /** A provider folder whose grant this installation doesn't have, as after a reinstall. See [lostProviderFolder]. */
     fun lostProviderFolder(name: String) = "Foldcade lost access to $name’s folder."
     /** The same, offline: Saves would only say it can't reach RomM, so the page just closes. */

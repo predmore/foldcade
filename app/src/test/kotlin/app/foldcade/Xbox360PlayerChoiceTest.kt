@@ -162,8 +162,13 @@ class Xbox360PlayerChoiceTest {
         assertEquals("Syncs .iso game saves", saveStatusLine(syncing))
         // A player that syncs all its games keeps the plain claim.
         assertEquals("Foldcade syncs its saves", saveStatusLine(SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs)))
-        // With the folder set but Xendroid+ never opened, its page says Saves · Not syncing and Setup · Not done: so does the tile.
+        // With the folder set but Xendroid+ never opened, its page says Saves · After setup and Setup · Not done: the tile says when they start.
         shell.setSaveSync(mapOf(xendroid to SaveSyncState.NeedsSetup(XendroidPlayer.FIRST_RUN)), mapOf(xendroid to XendroidPlayer.FIRST_RUN))
+        val pending = SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs, scope = "Syncs .iso saves after setup")
+        assertEquals(pending, shell.saveHealthOf("android:${XendroidPlayer.PACKAGE}"))
+        assertEquals("Syncs .iso saves after setup", saveStatusLine(pending))
+        // Not yet able to read its config, as with no profile: it keeps its own saves until it can say.
+        shell.setSaveSync(mapOf(xendroid to SaveSyncState.NeedsSetup(XendroidPlayer.NO_PROFILE)), emptyMap())
         assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves), shell.saveHealthOf("android:${XendroidPlayer.PACKAGE}"))
         shell.setSaveSync(mapOf(xendroid to SaveSyncState.Syncing), emptyMap())
         assertEquals(syncing, shell.saveHealthOf("android:${XendroidPlayer.PACKAGE}"))
@@ -180,5 +185,21 @@ class Xbox360PlayerChoiceTest {
         // From Settings, there is no game to go back to.
         assertNull(setupReturnTile(HostedAsk(xendroid, null)))
         assertNull(setupReturnTile(null))
+    }
+
+    @Test fun aGamesLabelWaitsNeutralWhileItsPlayersSetupIsReadAgain() {
+        val shell = shell(XendroidPlayer.PACKAGE)
+        (host.player(xendroid) as app.foldcade.api.plugin.SaveFolderHolder).bindSaveFolder(XendroidPlayer.DATA_FOLDER)
+        shell.setSaveSync(mapOf(xendroid to SaveSyncState.NeedsSetup(XendroidPlayer.FIRST_RUN)), mapOf(xendroid to XendroidPlayer.FIRST_RUN))
+        val disc = homeGameId(halo.backendId, halo.remoteKey)
+        assertTrue(shell.saveHealthOf(disc) is SaveStatus.NotSyncing)
+        // Opened for its setup: the label can't say Not syncing before the read after it comes back.
+        shell.noteAwaitingCheck(xendroid)
+        assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.GameNotChecked), shell.saveHealthOf(disc))
+        assertEquals(listOf(xendroid), shell.awaitingCheck())
+        // The read lands: the label says what it found again, whatever that is.
+        shell.notePlayerNotes(xendroid, SaveSyncState.NeedsSetup(XendroidPlayer.FIRST_RUN), XendroidPlayer.FIRST_RUN)
+        assertTrue(shell.awaitingCheck().isEmpty())
+        assertTrue(shell.saveHealthOf(disc) is SaveStatus.NotSyncing)
     }
 }

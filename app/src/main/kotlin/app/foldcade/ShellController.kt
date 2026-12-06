@@ -1194,8 +1194,7 @@ class ShellController(
         val route = launchRoute(tileOf(homeId), pressed) ?: return when (home.item(tileOf(homeId))?.kind) {
             HomeKind.AndroidApp, HomeKind.AndroidGame -> SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves)
             // An emulator whose games' saves Foldcade syncs doesn't keep them to itself.
-            HomeKind.Emulator -> syncingEmulator(tileOf(homeId))?.let { SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs, scope = it.saveSyncScopeCaption) }
-                ?: SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves)
+            HomeKind.Emulator -> emulatorTileStatus(tileOf(homeId))
             HomeKind.Moonlight -> SaveStatus.Unconfirmed(UnconfirmedWhy.HostComputer)
             HomeKind.GameNative -> SaveStatus.Unconfirmed(UnconfirmedWhy.PartnerCloud, keeper = SaveKeeper.Partner("GameNative", null))
             HomeKind.DroidDeck -> SaveStatus.Unconfirmed(UnconfirmedWhy.PartnerCloud, keeper = SaveKeeper.Partner("DroidDeck", "Steam Cloud"))
@@ -1205,9 +1204,18 @@ class ShellController(
     }
 
     /** An emulator's own tile ([androidHomeId]) whose player keeps its saves where Foldcade syncs them. */
-    private fun syncingEmulator(tile: String): PlayerSaveSetting? {
-        val packageName = tile.removePrefix("android:").takeIf { it != tile } ?: return null
-        return model.playerSaves.firstOrNull { packageName in it.packages && emulatorSavesSync(it) }
+    /**
+     * An emulator's own tile: which of its games sync when its rows say Syncing, the same once its
+     * folder is set and only its own setup is left for a player that says which, else that it keeps them.
+     */
+    private fun emulatorTileStatus(tile: String): SaveStatus {
+        val packageName = tile.removePrefix("android:").takeIf { it != tile } ?: return SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves)
+        val settings = model.playerSaves.filter { packageName in it.packages }
+        settings.firstOrNull(::emulatorSavesSync)?.let { return SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs, scope = it.saveSyncScopeCaption) }
+        settings.firstNotNullOfOrNull { setting ->
+            setting.saveSyncScopePendingCaption?.takeIf { setting.incident == null && setting.chosen && setting.setupSteps != null }
+        }?.let { return SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs, scope = it) }
+        return SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves)
     }
 
     private fun saveHealthOf(route: GameRoute, player: Player?): SaveStatus {
@@ -1232,6 +1240,8 @@ class ShellController(
             incidents = saveIncidents.filter { it.affectsSaveUse(player, route.saves) && it.repair != app.foldcade.language.RepairState.Done },
             playedHere = lastPlayedMillis(route.tileId) != null,
         )
+        // Back from its own setup, its read not yet in: Not syncing may be what the setup just fixed.
+        if (player.id in awaitingChecks && health is SaveStatus.NotSyncing) return SaveStatus.Unconfirmed(UnconfirmedWhy.GameNotChecked)
         return storageSyncHealth(route, health)
     }
 
@@ -4958,8 +4968,33 @@ class ShellController(
     private var setupSteps: Map<String, String> = emptyMap()
 
     /** Replaces the cached card state and redraws the emulator rows. */
+    /** Players opened for their own setup whose notes haven't been read since. See [noteAwaitingCheck]. */
+    private val awaitingChecks = linkedSetOf<String>()
+
+    /**
+     * [playerId] was opened for its setup. Until its notes are read again its games' labels don't
+     * say Saves not syncing, which the setup may already have changed: they read as not checked yet.
+     */
+    fun noteAwaitingCheck(playerId: String) {
+        if (awaitingChecks.add(playerId)) { saveHealthEpoch += 1; refreshSavePickerHealth() }
+    }
+
+    fun awaitingCheck(): List<String> = awaitingChecks.toList()
+
+    fun clearAwaitingCheck(playerId: String) {
+        if (awaitingChecks.remove(playerId)) { saveHealthEpoch += 1; refreshSavePickerHealth() }
+    }
+
+    /** The Setup row of [playerId]'s open page takes the focus, when it has one: the next thing to do. */
+    fun focusSetupRow(playerId: String) {
+        val page = model.settings?.takeIf { it.inner == SettingsInner.Emulator(playerId) } ?: return
+        val row = settingsInnerRows(SettingsInner.Emulator(playerId), model).indexOf(Row.PlayerSetup(playerId)).takeIf { it >= 0 } ?: return
+        publish(model.copy(settings = page.copy(row = row, onRows = true)))
+    }
+
     /** One player's notes, read just now, as after its folder is picked: the others keep theirs. */
     fun notePlayerNotes(playerId: String, sync: SaveSyncState?, setup: String?) {
+        clearAwaitingCheck(playerId)
         setSaveSync(if (sync == null) saveSync - playerId else saveSync + (playerId to sync),
             if (setup == null) setupSteps - playerId else setupSteps + (playerId to setup))
         model.saveFix?.takeIf { it.playerId == playerId && it.setupPending != (setup != null) }?.let {
@@ -5023,6 +5058,8 @@ class ShellController(
                 saveSyncLabel = player.saveSyncLabel,
                 saveSyncScope = player.saveSyncScope?.detail,
                 saveSyncScopeCaption = player.saveSyncScope?.caption,
+                saveSyncScopePending = player.saveSyncScope?.pendingDetail,
+                saveSyncScopePendingCaption = player.saveSyncScope?.pendingCaption,
                 saveSyncUsesCard = player !is app.foldcade.plugins.recomp.UnleashedRecompPlayer,
                 setupSteps = setupSteps[player.id],
                 installed = player.packageNames.any(installedPlayers::contains),

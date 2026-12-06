@@ -62,7 +62,7 @@ private fun SaveFixTop(model: PickerModel, page: SaveFixPage, incident: SaveInci
         BasicText(if (incident.isEdenSessionChange) "Check Eden’s user" else saveFixHeading(incident),
             style = body.copy(fontFamily = theme.displayFont, fontSize = design.type.heroTitle, fontWeight = design.type.strongWeight))
         if (done) {
-            saveFixWatching(model, page, incident)?.let { BasicText(SaveProtectionCopy.nowWatches(it), style = body) }
+            saveFixDoneLine(model, page, incident)?.let { BasicText(it, style = body) }
         } else {
             BasicText(SaveProtectionCopy.title(incident), style = body.copy(color = design.colors.attention))
         }

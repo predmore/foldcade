@@ -848,7 +848,18 @@ class ContractTest {
         // The folder is set; the player's own setup is what is left. Setup says so in amber; Saves waits, neutral.
         assertEquals("Saves  After setup", rowLabel(Row.SaveSync("xendroid"), model))
         assertEquals(RowControl.Value(Copy.afterSetup, opens = true), rowControl(Row.SaveSync("xendroid"), model))
+        // A player without its own scope wording gets the generic line.
         assertEquals("Finish Xendroid+’s setup to start syncing.", settingsRowCaption(Row.SaveSync("xendroid"), model))
+        val scoped = model.copy(playerSaves = listOf(pending.copy(saveSyncScopePending = "Only .iso games sync. Finish Xendroid+’s setup to start.")))
+        assertEquals("Only .iso games sync. Finish Xendroid+’s setup to start.", settingsRowCaption(Row.SaveSync("xendroid"), scoped))
+        // The action before its result: Setup, then Saves.
+        assertEquals(listOf(Row.PlayerSave("xendroid"), Row.SaveCheck("xendroid"), Row.PlayerSetup("xendroid"), Row.SaveSync("xendroid")),
+            settingsInnerRows(SettingsInner.Emulator("xendroid"), model))
+        // Folder access lost: the row says so and what to do.
+        val lostAccess = SaveIncident("LostAccess:xendroid", IncidentKind.LostAccess, "xendroid", "Xendroid+", emptyList(),
+            FolderRef("x:root", "Xendroid+"), null, Evidence(EvidenceKind.OwnProvider, ""), 0)
+        assertEquals("Foldcade lost access to Xendroid+’s folder. Choose it again.",
+            settingsRowCaption(Row.SaveSync("xendroid"), model.copy(playerSaves = listOf(pending.copy(incident = lostAccess)))))
         assertEquals(RowControl.Value(Copy.notDone, attention = true, opens = true), rowControl(Row.PlayerSetup("xendroid"), model))
         // Once it syncs, the row says so, and which games.
         val syncing = model.copy(playerSaves = listOf(pending.copy(saveSyncSteps = null, setupSteps = null, saveSyncing = true)))
