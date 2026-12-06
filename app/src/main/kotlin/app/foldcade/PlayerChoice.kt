@@ -14,7 +14,11 @@ data class PlayerResolution(
     val skipped: List<PlayerChoice> = emptyList(),
 )
 
-/** One decision for launch, save placement/read-back, and the shell's screen hints. */
+/**
+ * One decision for launch, save placement/read-back, and the shell's screen hints.
+ * Automatic takes an installed platform player before a game's claimants, unless [portsFirst]:
+ * then an installed claimant, a port made for the game, goes ahead of them.
+ */
 fun resolvePlayer(
     players: List<Player>,
     gameChoice: PlayerChoice? = null,
@@ -24,6 +28,7 @@ fun resolvePlayer(
     rank: (Player) -> Int = { 0 },
     coreFiles: (Player) -> Set<String>? = { null },
     gameClaimants: List<Player> = emptyList(),
+    portsFirst: Boolean = false,
 ): PlayerResolution {
     val skipped = ArrayList<PlayerChoice>()
     for ((choice, source) in listOf(gameChoice to PlayerChoiceSource.Game, systemChoice to PlayerChoiceSource.System)) {
@@ -41,8 +46,10 @@ fun resolvePlayer(
         return PlayerResolution(pinCurrentCore(chosen, coreFiles), source, skipped)
     }
     val ranked = rankPlayers(players, installed, runnable, rank)
-    val fallback = ranked.firstOrNull(installed)
-        ?: rankPlayers(gameClaimants.filter(installed), installed, runnable, rank).firstOrNull()
+    val ports = rankPlayers(gameClaimants.filter(installed), installed, runnable, rank)
+    val fallback = ports.firstOrNull()?.takeIf { portsFirst }
+        ?: ranked.firstOrNull(installed)
+        ?: ports.firstOrNull()
         ?: ranked.firstOrNull()
     return PlayerResolution(pinCurrentCore(fallback, coreFiles), PlayerChoiceSource.Automatic, skipped)
 }

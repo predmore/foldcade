@@ -879,7 +879,10 @@ class ShellController(
             apkMoonlightPlayer(gameId)?.takeIf { it.packageNames.any(installed) }
         } else null
         val platformPlayers = plugins.playersFor(platformId)
-        val needsFallback = apk == null && platformPlayers.none { it.packageNames.any(installed) }
+        val usable = platformPlayers.filter { it.packageNames.any(installed) }
+        // An experimental emulator doesn't displace a port the player installed for this game.
+        val portsFirst = apk == null && usable.isNotEmpty() && usable.all(::experimentalEmulator)
+        val needsFallback = apk == null && usable.isEmpty() || portsFirst
         val needsSavedClaim = gameChoice != null && platformPlayers.none { it.id == gameChoice.playerId }
         val record = if (needsFallback || needsSavedClaim) {
             game ?: gameId?.let { launchRoute(tileOf(it))?.play }
@@ -899,6 +902,7 @@ class ShellController(
             rank = { playerRankForGame(it, platformId) },
             coreFiles = { player -> (player as? RetroArchPlayer)?.let { it.packageNames.firstOrNull(installed)?.let(it.cores::coreFiles) } },
             gameClaimants = listOfNotNull(apk) + claimants,
+            portsFirst = portsFirst,
         )
         return if (apk != null && result.source != PlayerChoiceSource.Game) result.copy(player = apk) else result
     }
