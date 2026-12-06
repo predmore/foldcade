@@ -477,6 +477,12 @@ class SaveProtectionTest {
         val settings = SaveFixPage(lost.id, HostScreen.Bottom, null, hasRommDestination = true, stagedDestinations = emptyMap())
         assertEquals("Folder set. Foldcade can see Azahar’s saves now.", saveFixCard(lost, settings).body)
         assertTrue(saveFixSteps(lost, settings).none { it.title == SaveProtectionCopy.stepChoose })
+        // Nor any copy step, before the folder is set or after: nothing was kept, and no game is in hand.
+        assertEquals(listOf(SaveFixStep("Use the folder Azahar uses", SaveFixStepState.Done)), saveFixSteps(lost, settings))
+        assertEquals(listOf(SaveFixStep("Use the folder Azahar uses", SaveFixStepState.Now)),
+            saveFixSteps(lost.copy(repair = RepairState.Guided), settings))
+        // Copies already kept on RomM still say so.
+        assertEquals(SaveProtectionCopy.stepKeep, saveFixSteps(lost.copy(kept = listOf("131")), settings).first().title)
         assertEquals("Folder set. Foldcade can see Azahar’s saves now.", saveFixCard(lost, settings.copy(stagedDestinations = null)).body)
         // With a game in hand, the save to play is still the next step.
         val game = settings.copy(game = "Puzzle")

@@ -198,8 +198,8 @@ fun saveFixSteps(incident: SaveIncident, page: SaveFixPage): List<SaveFixStep> {
         rommCopies > 0 -> SaveFixStep(rommTitle, SaveFixStepState.Now, SaveProtectionCopy.stepWaiting)
         incident.kept.isNotEmpty() -> SaveFixStep(rommTitle, SaveFixStepState.Done, SaveProtectionCopy.stepKept(incident.kept.size))
         otherCopies.isNotEmpty() -> null
-        // From Settings, with no game and nothing kept, there is no copy to speak of.
-        !page.hasRommDestination && page.game == null && incident.staged.isEmpty() -> null
+        // From Settings, with no game and nothing kept, there is no copy to speak of, on RomM or here.
+        page.game == null && incident.staged.isEmpty() -> null
         !page.hasRommDestination -> SaveFixStep(SaveProtectionCopy.stepKeepLocal, SaveFixStepState.Later, SaveProtectionCopy.stepNotKeptYet)
         incident.isEdenGrant -> SaveFixStep(rommTitle, SaveFixStepState.Later)
         else -> SaveFixStep(rommTitle, SaveFixStepState.Later, SaveProtectionCopy.stepNotKeptYet)
