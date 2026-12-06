@@ -358,6 +358,12 @@ object SaveProtectionCopy {
     fun besideDoneLocal(folder: String) = "Folder set. Your save beside the ROM is still there. Move it into $folder to keep playing it."
     /** The Fix page once the folder is set and a save can be chosen now. */
     const val guidedDone = "Folder set. Choose your RomM save in Y › Saves."
+    /** The same, asked from Settings, with no game to choose a save for. */
+    fun guidedDoneNoGame(name: String) = "Folder set. Foldcade can see $name’s saves now."
+    /** A provider folder whose grant this installation doesn't have, as after a reinstall. See [lostProviderFolder]. */
+    fun lostProviderFolder(name: String) = "Foldcade lost access to $name’s folder."
+    /** A save setup row's dialog when the folder itself is gone from Foldcade: choosing it again is the fix. */
+    fun chooseFolderAgain(name: String) = "Foldcade can’t see $name’s folder. Choose it again, then tap Use this folder › Allow."
     /** The same, offline: Saves would only say it can't reach RomM, so the page just closes. */
     const val guidedDoneOffline = "Folder set. Join Wi-Fi, then choose your save in Y › Saves."
     const val guidedDoneLocal = "Folder set. A copy of your save is kept on this device."

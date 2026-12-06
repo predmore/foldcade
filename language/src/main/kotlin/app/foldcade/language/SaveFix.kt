@@ -116,7 +116,8 @@ fun saveFixCard(incident: SaveIncident, page: SaveFixPage): SaveFixCard {
         return SaveFixCard(when {
             !page.hasRommDestination && incident.besideSource == BesideSaveSource.Progress && incident.bound != null ->
                 SaveProtectionCopy.besideDoneLocal(incident.bound.label)
-            destinations == null && (!page.hasRommDestination || page.game == null) -> "${SaveProtectionCopy.folderSet}."
+            destinations == null && !page.hasRommDestination -> "${SaveProtectionCopy.folderSet}."
+            destinations == null && page.game == null -> SaveProtectionCopy.guidedDoneNoGame(incident.playerName)
             (!page.hasRommDestination || page.game == null) &&
                 incident.staged.any { destinations?.get(it) == SaveFixCopyDestination.Device } -> SaveProtectionCopy.guidedDoneLocal
             !page.hasRommDestination && incident.staged.any { destinations?.get(it) == SaveFixCopyDestination.Romm } -> SaveProtectionCopy.guidedDoneRommWaiting
@@ -124,6 +125,8 @@ fun saveFixCard(incident: SaveIncident, page: SaveFixPage): SaveFixCard {
             !page.hasRommDestination && incident.kept.isNotEmpty() -> SaveProtectionCopy.guidedDoneKeptOnRomm
             !page.hasRommDestination -> SaveProtectionCopy.guidedDoneWithoutLocalCopy
             incident.hasBesideBackup && incident.kept.isNotEmpty() -> SaveProtectionCopy.besideNoHead
+            // Asked from Settings: there is no game's save to choose.
+            page.game == null -> SaveProtectionCopy.guidedDoneNoGame(incident.playerName)
             page.offline -> SaveProtectionCopy.guidedDoneOffline
             else -> SaveProtectionCopy.guidedDone
         }, page.note)
@@ -208,7 +211,8 @@ fun saveFixSteps(incident: SaveIncident, page: SaveFixPage): List<SaveFixStep> {
     )
     return copySteps + listOfNotNull(
         SaveFixStep(folderStep, if (bound) SaveFixStepState.Done else SaveFixStepState.Now),
-        choose,
+        // Asked from Settings, with no game in hand, there is no save to choose.
+        choose?.takeIf { page.game != null },
     )
 }
 
@@ -302,3 +306,7 @@ fun saveFolderFineDialog(incident: SaveIncident, screen: HostScreen): DialogStat
     buttons = listOf(DialogButton.KeepWatchingSaveFolder, DialogButton.NotNow), index = 1, safeIndex = 1,
     screen = screen, subject = incident.id,
 )
+
+/** The emulator's own provider folder, which this installation no longer lets Foldcade read. */
+fun lostProviderFolder(incident: SaveIncident): Boolean =
+    incident.kind == IncidentKind.LostAccess && incident.evidence.kind == EvidenceKind.OwnProvider

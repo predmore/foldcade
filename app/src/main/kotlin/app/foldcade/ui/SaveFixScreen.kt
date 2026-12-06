@@ -122,6 +122,11 @@ private fun FolderRows(incident: SaveIncident) {
         BasicText(SaveProtectionCopy.title(incident), style = label)
         return
     }
+    // The emulator's own folder, lost to a reinstall: one line says it, with no folder to set beside another.
+    if (lostProviderFolder(incident)) {
+        BasicText(SaveProtectionCopy.lostProviderFolder(incident.playerName), style = label)
+        return
+    }
     val rows = listOfNotNull(
         incident.live?.let { (when {
             incident.hostedCardMismatch -> "Card opened"

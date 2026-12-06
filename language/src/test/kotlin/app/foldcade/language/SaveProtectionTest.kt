@@ -471,6 +471,22 @@ class SaveProtectionTest {
             saveFixSteps(waiting, page.copy(hasRommDestination = true)).map { it.title })
     }
 
+    @Test fun aFolderFixFromSettingsHasNoSaveToChoose() {
+        val lost = incident.copy(kind = IncidentKind.LostAccess, repair = RepairState.Done,
+            evidence = Evidence(EvidenceKind.OwnProvider, SaveProtectionCopy.lostProviderFolder("Azahar")))
+        val settings = SaveFixPage(lost.id, HostScreen.Bottom, null, hasRommDestination = true, stagedDestinations = emptyMap())
+        assertEquals("Folder set. Foldcade can see Azahar’s saves now.", saveFixCard(lost, settings).body)
+        assertTrue(saveFixSteps(lost, settings).none { it.title == SaveProtectionCopy.stepChoose })
+        assertEquals("Folder set. Foldcade can see Azahar’s saves now.", saveFixCard(lost, settings.copy(stagedDestinations = null)).body)
+        // With a game in hand, the save to play is still the next step.
+        val game = settings.copy(game = "Puzzle")
+        assertEquals(SaveProtectionCopy.guidedDone, saveFixCard(lost, game).body)
+        assertEquals(SaveProtectionCopy.stepChoose, saveFixSteps(lost, game).last().title)
+        assertTrue(lostProviderFolder(lost))
+        assertFalse(lostProviderFolder(lost.copy(evidence = Evidence(EvidenceKind.Config, "The emulator no longer holds this folder"))))
+        assertEquals("Foldcade lost access to Xendroid+’s folder.", SaveProtectionCopy.lostProviderFolder("Xendroid+"))
+    }
+
     @Test fun emulatorWideFixWithoutADestinationReportsMissingLocalCopies() {
         val page = SaveFixPage(incident.id, HostScreen.Bottom, null, game = "Local game", stagedDestinations = emptyMap())
         // An earlier repair can still be recorded after its RomM origin goes away.

@@ -104,9 +104,12 @@ private fun SaveRouteFacts.route(): SaveRoute? {
             if (none { it.mark == SaveRouteMark.Now }) SaveRouteMark.Now else SaveRouteMark.Next,
         ))
     }
+    val fileStops = steps.firstOrNull { it.mark == SaveRouteMark.Now }?.title == SaveRouteCopy.stepSpot
     val summary = when {
         launchOnly -> SaveRouteCopy.cantSync(player!!)
         player == null -> SaveRouteCopy.noPlayer
+        // The file is what stops it: adding the game to RomM wouldn't help.
+        fileStops -> SaveRouteCopy.cantSyncFile
         // Signed out, Foldcade can't know whether RomM has the game.
         !rommConnected -> SaveRouteCopy.signedOut
         else -> SaveRouteCopy.notOnRomm
@@ -116,7 +119,7 @@ private fun SaveRouteFacts.route(): SaveRoute? {
     val note = when {
         launchOnly -> SaveRouteCopy.staysIn(player!!, supported?.label ?: installable!!)
         needsRommSaveChoice -> null
-        steps.firstOrNull { it.mark == SaveRouteMark.Now }?.title == SaveRouteCopy.stepSpot -> null
+        fileStops -> null
         else -> SaveRouteCopy.nextTime
     }
     val banner = if (!launchOnly) null else when {
@@ -148,6 +151,8 @@ fun savesOnlyHere(emulator: Boolean, syncs: Boolean, onRomm: Boolean): Boolean =
 /** Y › Saves' words for saves that stay on this device. The voice is [SaveSetupCopy]'s. */
 object SaveRouteCopy {
     const val notOnRomm = "RomM doesn’t have this game, so its saves stay on this device."
+    /** This file's saves can't sync whatever RomM has: its own step says which file would. */
+    const val cantSyncFile = "Foldcade can’t sync saves for this game file yet."
     fun cantSync(player: String) = "Foldcade can’t sync $player, so its saves stay on this device."
     fun cantSyncYet(player: String) = "Foldcade can’t sync $player yet, so its saves stay on this device."
     const val noPlayer = "No emulator Foldcade syncs is installed for this game."

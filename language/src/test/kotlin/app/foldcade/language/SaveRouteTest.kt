@@ -21,6 +21,16 @@ class SaveRouteTest {
         }
     }
 
+    @Test fun aFileThatCantSyncSaysSoRatherThanBlamingRomm() {
+        val status = SaveStatus.NotSyncing(spot = SpotIssue.UnsupportedImage, detail = SaveRouteCopy.zar, badge = false)
+        val route = saveRoute(facts(status))!!
+        assertEquals("Foldcade can’t sync saves for this game file yet.", route.summary)
+        assertEquals(SaveRouteStep(SaveRouteCopy.stepSpot, SaveRouteCopy.zar, SaveRouteMark.Now), route.steps[1])
+        assertNull(route.note)
+        // Signed out, the file is still what stops it.
+        assertEquals(SaveRouteCopy.cantSyncFile, saveRoute(facts(status, connected = false))!!.summary)
+    }
+
     @Test fun aProblemKeepsItsOwnFixRoute() {
         val incident = SaveIncident("WrongFolder:gba", IncidentKind.WrongFolder, "gba", "GBA.emu", emptyList(), null, null,
             Evidence(EvidenceKind.SessionWrite, ""), 0)
