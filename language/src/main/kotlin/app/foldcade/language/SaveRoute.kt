@@ -182,6 +182,8 @@ object SaveRouteCopy {
     const val zcci = "Use a .cci copy of this game instead. Foldcade can’t sync .zcci files yet."
     /** A `.zar` is compressed, so Foldcade can't read the title id its saves are kept under. */
     const val zar = "Use an .iso copy of this game instead. Foldcade can’t sync .zar files yet."
+    /** An extracted Xbox 360 game or a package: RomM serves it as a zip, so no RomM copy matches it. */
+    const val xbox360FolderGame = "Use an .iso copy of this game instead. Foldcade can’t sync extracted games or packages yet."
     /** An Xbox 360 game whose title id Foldcade can't read from the file. */
     const val noXbox360TitleId = "Foldcade can’t read this game’s title ID, so it can’t find its saves."
     /** Progress made in [old] stays with it; [new] starts without it. Names such as "My Boy!" never end these sentences. */

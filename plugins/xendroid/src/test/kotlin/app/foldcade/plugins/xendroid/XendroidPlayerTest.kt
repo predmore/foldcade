@@ -117,6 +117,21 @@ class XendroidPlayerTest {
     }
 
     @Test
+    fun onlyXbox360GameFilesAreStarted() {
+        for (name in listOf("Halo 3.iso", "Halo 3.ISO", "Halo 3.zar", "default.xex", "DEFAULT.XEX", "0123456789ABCDEF0123456789ABCDEF01234567")) {
+            val path = "/storage/emulated/0/ROMs/Xbox 360/Game/$name"
+            assertEquals(name, path, (launch(LaunchTarget.SharedFile(path, "content://x")).extras.single() as PlayerExtra.Text).value)
+        }
+        // A zip RomM hands over as it is, a loose module, or anything else would leave Xendroid+ starting forever.
+        for (name in listOf("Halo 3.zip", "Halo 3.7z", "halo.xex", "Halo 3.iso.part", "notes.txt", "Halo 3.chd")) {
+            val failure = assertThrows(name, PluginException.NotFound::class.java) {
+                launch(LaunchTarget.SharedFile("/storage/emulated/0/Xbox 360/$name", "content://x"))
+            }
+            assertEquals("Xendroid+ opens Xbox 360 games as .iso, .zar, default.xex or a package.", failure.message)
+        }
+    }
+
+    @Test
     fun theFolderPromptOpensOnXendroidsOwnProvider() {
         assertEquals(emptyList<SaveDeclaration>(), player.saveDeclarations(game))
         assertFalse(player.hasSaveFolder())
@@ -141,14 +156,19 @@ class XendroidPlayerTest {
     fun aGamesSavesArePlayerOnesSavedGamesForItsTitle() {
         val expected = listOf(SaveFolderPart("", "content/$xuid/46430002/00000001"))
         assertEquals(expected, player.findSaveFolderParts("saves", BytesReader(xiso(0x46430002), "Game.iso"), used()))
-        assertEquals(listOf(SaveFolderPart("", "content/$xuid/46430001/00000001")),
-            player.findSaveFolderParts("saves", BytesReader(xex(0x46430001), "default.xex"), used()))
-        assertEquals(listOf(SaveFolderPart("", "content/$xuid/46430003/00000001")),
-            player.findSaveFolderParts("saves", BytesReader(stfs(0x46430003)), used()))
+        assertEquals(expected, player.findSaveFolderParts("saves", BytesReader(xiso(0x46430002), "GAME.ISO"), used()))
         // A lower-case id in the config is the same profile, written as Xendroid+ names its folder.
-        assertEquals(expected, player.findSaveFolderParts("saves", BytesReader(xiso(0x46430002)),
+        assertEquals(expected, player.findSaveFolderParts("saves", BytesReader(xiso(0x46430002), "Game.iso"),
             used(config(slot0 = "\"e03000003ca53ec0\""))))
-        assertNull(player.findSaveFolderParts("other", BytesReader(xiso(0x46430002)), used()))
+        assertNull(player.findSaveFolderParts("other", BytesReader(xiso(0x46430002), "Game.iso"), used()))
+    }
+
+    @Test
+    fun onlyADiscImagesSavesSync() {
+        // An extracted game or a package can't match a RomM copy, which RomM serves as a zip.
+        assertNull(player.findSaveFolderParts("saves", BytesReader(xex(0x46430001), "default.xex"), used()))
+        assertNull(player.findSaveFolderParts("saves", BytesReader(stfs(0x46430003), "0123456789ABCDEF"), used()))
+        assertNull(player.findSaveFolderParts("saves", BytesReader(xiso(0x46430002)), used()))
     }
 
     @Test

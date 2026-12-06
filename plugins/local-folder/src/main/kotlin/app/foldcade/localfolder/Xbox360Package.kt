@@ -62,6 +62,9 @@ internal fun xbox360PackagePlace(relativePath: String): Xbox360PackagePlace? {
     return Xbox360PackagePlace(titleId.uppercase(Locale.ROOT), folders.getOrNull(folders.size - 3))
 }
 
-/** The document an Xbox 360 folder game starts from: a `default.xex`, or a package's extensionless header file. */
-internal fun isXbox360FolderGameFile(name: String): Boolean =
+/**
+ * The document an Xbox 360 folder game starts from: a `default.xex`, or a package's extensionless
+ * header file. Its name is no game's own, and Foldcade can't sync its saves.
+ */
+fun isXbox360FolderGameFile(name: String): Boolean =
     name.trim().equals("default.xex", ignoreCase = true) || '.' !in name

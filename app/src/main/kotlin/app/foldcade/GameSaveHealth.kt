@@ -35,10 +35,13 @@ internal fun readGameSaveSupport(game: Game, player: Player?): GameSaveSupport =
 
 /**
  * What a game file's type alone says about its save, before Foldcade reads it: an Azahar `.zcci`
- * names no title, Dolphin syncs only ISO and GCM, and Xendroid+ can't read a compressed `.zar`.
+ * names no title, Dolphin syncs only ISO and GCM, and Xendroid+ syncs only a disc image: not a
+ * compressed `.zar`, and not an extracted game or a package, which no RomM copy can match.
  * Null when only the file's contents can tell.
  */
 internal fun fileSpotIssue(player: Player, fileName: String?): SpotFact.Unresolved? {
+    if (player is app.foldcade.plugins.xendroid.XendroidPlayer && fileName != null && app.foldcade.localfolder.isXbox360FolderGameFile(fileName))
+        return SpotFact.Unresolved(SpotIssue.UnsupportedImage, SaveRouteCopy.xbox360FolderGame)
     val extension = fileName?.substringAfterLast('.', "")?.lowercase(java.util.Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return null
     return when {
         player is app.foldcade.plugins.azahar.AzaharPlayer && extension == "zcci" -> SpotFact.Unresolved(SpotIssue.NoTitleId, SaveRouteCopy.zcci)
@@ -94,7 +97,10 @@ internal fun gameSaveHealth(
         else -> LocationFact.NotApplicable
     }
     val coreIssue = (player as? RetroArchPlayer)?.unsupportedSaveFormat("")
-    val fileIssue = player?.let { fileSpotIssue(it, fileName) }
+    // A folder game has no catalog file name, so its document names the file it starts from.
+    val file = fileName ?: game.takeIf { player is app.foldcade.plugins.xendroid.XendroidPlayer && it.backendId == app.foldcade.localfolder.LocalFolderBackend.ID }
+        ?.let { app.foldcade.localfolder.LocalFolderBackend.fileNameOf(it.remoteKey) }
+    val fileIssue = player?.let { fileSpotIssue(it, file) }
     val spot = when {
         coreIssue != null -> SpotFact.Unresolved(SpotIssue.UnsupportedSaveFormat, coreIssue)
         reachable == false -> SpotFact.Unresolved(spotIssue ?: fileIssue?.reason ?: SpotIssue.NoTitleId, spotDetail ?: fileIssue?.detail)

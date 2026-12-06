@@ -132,15 +132,16 @@ Use your own dumps of games you own. In your `xbox360` folder, Foldcade lists ea
 - a disc image, `.iso`
 - a compressed `.zar`
 - an extracted game: a folder holding `default.xex`
-- a Games on Demand or arcade package, in its `<title ID>/00007000` or `<title ID>/000D0000` folder with its `.data` folder beside it
+- a Games on Demand package, in its `<title ID>/00007000` folder with its `.data` folder beside it
+- an arcade package, usually one file in its `<title ID>/000D0000` folder
 
-A folder game is all its files, so **Storage** doesn’t offer to remove it. Delete it in a file manager.
+**Storage** doesn’t offer to remove an extracted game or a package. Delete it in a file manager.
 
 For RomM saves, choose **Settings › Emulators › Xendroid+ › Save folder**. Open Xendroid+’s entry in Android’s picker if it hasn’t opened there already, then tap **Use this folder** and **Allow** before opening any folder inside it. After reinstalling Xendroid+, allow the folder again.
 
-Foldcade syncs the saves of the profile signed in as player 1, for games whose title ID it can read: a disc image, an extracted game or a package. On another Thor, the save goes to the profile signed in there. These stay with Xendroid+:
+Foldcade syncs the saves of the profile signed in as player 1, for disc images (`.iso`) whose title ID it can read. On another Thor, the save goes to the profile signed in there. These stay with Xendroid+:
 
-- saves of `.zar` games
+- saves of `.zar` games, extracted games and packages
 - saves of other profiles, and the profiles themselves
 - title updates and downloadable content
 - everything, if you move Xendroid+’s content folder in its settings

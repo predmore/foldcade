@@ -43,7 +43,8 @@ class XendroidEntry : PluginEntry {
  * the string extra `game_uri`. Xendroid+ reads the file by that path with its
  * All Files Access, so no URI is granted. It runs the game in its `:emu` process.
  * A file that isn't an Xbox 360 game leaves it on "Starting the game" with no
- * error, so the library only offers real layouts.
+ * error, so the library only offers real layouts, and any other kind of file,
+ * such as a zip from RomM, is refused here, see [opensFile].
  *
  * The flags are aPS3e's. [LaunchFlag.NewTask] with [LaunchFlag.ClearTask] and
  * [LaunchFlag.ClearTop] is meant to replace a game that is already running, and
@@ -60,6 +61,8 @@ class XendroidEntry : PluginEntry {
  * profile signed in to slot 0, read from `xenia-canary.config.toml`. The title id
  * comes from the game itself, see [xbox360TitleId]. When either can't be read,
  * or the config moves content elsewhere, that game's saves are not synced.
+ * Only a disc image syncs: an extracted game or a package is a folder that RomM
+ * serves as a zip, so no RomM copy ever matches it, and a `.zar` is compressed.
  * Profiles, title updates and downloadable content are not part of the slot.
  *
  * Xendroid+ draws on one screen. The game opens on the screen the picker targets.
@@ -98,14 +101,14 @@ class XendroidPlayer : Player, SaveFolderHolder {
         saveFolder?.let { listOf(SaveDeclaration(SLOT, it)) }.orEmpty()
 
     /**
-     * The saved-game folder of player 1's profile for this game's title id, with its
+     * The saved-game folder of player 1's profile for a disc image's title id, with its
      * files at the root of the zip. Xendroid+ makes the folder at the game's first save;
      * the shell makes it when it places one first. Null, so nothing is read or written,
      * unless the config is Xendroid+'s own, keeps content in the data folder, and names
      * a profile, and the game's title id can be read.
      */
     override fun findSaveFolderParts(slot: String, game: GameFileReader, folder: SaveFolderAccess): List<SaveFolderPart>? {
-        if (slot != SLOT) return null
+        if (slot != SLOT || game.fileName?.endsWith(".iso", ignoreCase = true) != true) return null
         val config = readSaveConfig(folder) as? SaveConfig.Profile ?: return null
         val titleId = xbox360TitleId(game) ?: return null
         return listOf(SaveFolderPart("", savePath(config.xuid, titleId)))
@@ -131,6 +134,7 @@ class XendroidPlayer : Player, SaveFolderHolder {
         if (request.resolvedPackage !in packageNames) throw PluginException.NotFound("$DISPLAY_NAME isn’t installed.")
         val path = (request.target as? LaunchTarget.SharedFile)?.path?.takeIf { it.startsWith('/') }
             ?: throw PluginException.NotFound("$DISPLAY_NAME opens games by their place in shared storage.")
+        if (!opensFile(path.substringAfterLast('/'))) throw PluginException.NotFound(WRONG_FILE)
         return PlayerIntent(
             packageName = request.resolvedPackage,
             componentClass = EMULATOR_ACTIVITY,
@@ -158,6 +162,14 @@ class XendroidPlayer : Player, SaveFolderHolder {
         const val CONFIG: String = "xenia-canary.config.toml"
         const val SLOT: String = "saves"
 
+        /**
+         * True for a file Xendroid+ starts: a disc image (`.iso`), a compressed one (`.zar`), an
+         * extracted game's `default.xex`, or a package, whose file has no extension.
+         */
+        fun opensFile(name: String): Boolean = name.isNotBlank() && (
+            name.endsWith(".iso", ignoreCase = true) || name.endsWith(".zar", ignoreCase = true) ||
+                name.equals("default.xex", ignoreCase = true) || '.' !in name)
+
         /** Saved-game content (type 00000001) of [xuid] for [titleId], below the data folder. */
         fun savePath(xuid: String, titleId: String): String = "content/$xuid/$titleId/00000001"
 
@@ -165,6 +177,7 @@ class XendroidPlayer : Player, SaveFolderHolder {
             "Open Xendroid+ once and finish its setup. It needs All Files Access to read your games. Then start the game again."
         const val REMAPPED: String = "Xendroid+ keeps its content in another folder, so Foldcade can’t find its saves."
         const val NO_PROFILE: String = "Sign in a profile in Xendroid+, then start the game again."
+        const val WRONG_FILE: String = "Xendroid+ opens Xbox 360 games as .iso, .zar, default.xex or a package."
         const val UNREADABLE: String = "Foldcade can’t read Xendroid+’s settings, so it can’t find its saves."
     }
 }
