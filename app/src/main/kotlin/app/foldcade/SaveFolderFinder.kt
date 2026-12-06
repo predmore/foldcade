@@ -37,8 +37,10 @@ internal class SaveFolderFinder(
         val provider = holder.suggestedSaveFolder?.takeIf {
             java.net.URI(it).authority != "com.android.externalstorage.documents"
         }?.let { suggested ->
-            grants.filter { it.read && it.write && java.net.URI(it.uri).authority == java.net.URI(suggested).authority &&
-                folderTreeId(it.uri).trimEnd('/') == folderDocumentId(suggested).trimEnd('/') }
+            grants.filter {
+                it.read && it.write && java.net.URI(it.uri).authority == java.net.URI(suggested).authority &&
+                    folderTreeId(it.uri).trimEnd('/') == folderDocumentId(suggested).trimEnd('/')
+            }
                 // Dolphin's picker returns root/ although its root hint is root.
                 // Keep the actual granted id in the document URI.
                 .map { folderDocumentUri(it.uri, folderTreeId(it.uri)) }

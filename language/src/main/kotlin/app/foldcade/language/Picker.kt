@@ -1343,7 +1343,7 @@ data class PlayerSaveSetting(
     val hostedTitle: String? = null,
     /** True when the player has been given the folder Foldcade hosts. */
     val hostedInUse: Boolean = false,
-    /** True when the player's memory card syncs. False when [saveSyncSteps] says how to start. */
+    /** True when the player has set up a readable save slot. */
     val saveSyncing: Boolean = false,
     /** What the user does once, in the player, when the memory card is not syncing. */
     val saveSyncSteps: String? = null,
@@ -1365,6 +1365,7 @@ data class PlayerSaveSetting(
     val location: LocationFact? = null,
     val incident: SaveIncident? = null,
     val saveConfigReadable: Boolean? = null,
+    val saveSyncUsesCard: Boolean = true,
 )
 
 /**
@@ -1990,12 +1991,15 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
     }
     is Row.SaveSync -> {
         val setting = model.playerSaves.firstOrNull { it.playerId == row.playerId }
+        val usesCard = setting?.saveSyncUsesCard != false
         val state = when {
-            setting?.saveSyncing == true -> if (setting.location is LocationFact.Verified) Copy.hostedSavesSet else Copy.playerSavesSet
+            setting?.saveSyncing == true && setting.location is LocationFact.Verified ->
+                if (usesCard) Copy.hostedSavesSet else Copy.saveSyncReady
+            setting?.saveSyncing == true -> Copy.playerSavesSet
             setting?.installed == true -> unsetSaves(row.playerId, model)
             else -> Copy.hostedSavesUnset
         }
-        RowText(Copy.memoryCard, state)
+        RowText(if (usesCard) Copy.memoryCard else Copy.saveSync, state)
     }
     is Row.ThorSetup -> RowText(ThorSetupCopy.title, model.playerSaves.firstOrNull { it.playerId == row.playerId }?.thorSetup?.status?.let(ThorSetupCopy::status).orEmpty())
     is Row.PlayerSetup -> {

@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import androidx.core.net.toUri
 import app.foldcade.api.plugin.Availability
 import app.foldcade.api.plugin.FirmwareOffer
 import app.foldcade.api.plugin.Game
@@ -14,6 +15,7 @@ import app.foldcade.api.plugin.ObservedSaves
 import app.foldcade.api.plugin.ObservedSlot
 import app.foldcade.api.plugin.PlacedSave
 import app.foldcade.api.plugin.Player
+import app.foldcade.api.plugin.SaveFolderAccess
 import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.api.plugin.SaveFolderPart
 import app.foldcade.api.plugin.SaveFolderSearch
@@ -33,6 +35,7 @@ import app.foldcade.plugins.eden.EdenProfile
 import app.foldcade.plugins.eden.edenAccountSave
 import app.foldcade.plugins.explus.ExPlusPlayer
 import app.foldcade.plugins.melonds.MelonDsPlayer
+import app.foldcade.plugins.recomp.UnleashedRecompPlayer
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.FileInputStream
@@ -129,6 +132,9 @@ internal interface SaveDocuments {
     fun create(folderUri: String, name: String): String?
 
     fun read(uri: String): ByteArray?
+
+    /** Path of a regular file opened by a provider, when the descriptor exposes it. */
+    fun absolutePath(uri: String): String? = null
 
     /** Whole-file read within a caller's limit, including when the provider has no size. */
     fun readBounded(uri: String, limit: Int): ByteArray? = read(uri)?.takeIf { it.size <= limit }
@@ -465,7 +471,8 @@ internal class PlayerSaves(
             if (player is Aps3ePlayer && providerSaveRootPackage(player, folder) == null) return@mapNotNull null
             val access = folderAccess(player, folder, forLaunch)
             val filter = player.saveArchiveFilter(declaration.slot, namedReader)
-            val resolved = player.findSaveFolderParts(declaration.slot, namedReader, folderAccess(player, folder, allowWrite = false))
+            val layoutAccess = saveLayoutAccess(player, folder, folderAccess(player, folder, allowWrite = false))
+            val resolved = player.findSaveFolderParts(declaration.slot, namedReader, layoutAccess)
             if (resolved != null) {
                 if (!validFolders(resolved)) return@mapNotNull null
                 val zipName = romName.substringBeforeLast('.').ifEmpty { romName } + ".zip"
@@ -933,7 +940,7 @@ internal class PlayerSaves(
     /** What Settings shows for [player], read from [folderUri]. Never writes. */
     fun saveSync(player: Player, folderUri: String): app.foldcade.api.plugin.SaveSyncState? = try {
         DocumentSaveFolder(docs, folderUri, allowWrite = false, reuseReads = true, sharedStorageAuthority = sharedStorageAuthority, backup = { _, _ -> })
-            .use { player.saveSyncState(it) }?.let { state ->
+            .use { player.saveSyncState(saveLayoutAccess(player, folderUri, it)) }?.let { state ->
                 if (state is app.foldcade.api.plugin.SaveSyncState.NeedsSetup && state.steps == DolphinPlayer.SETUP)
                     app.foldcade.api.plugin.SaveSyncState.NeedsSetup(app.foldcade.language.Copy.dolphinFolderCard) else state
             }
@@ -993,6 +1000,13 @@ internal class PlayerSaves(
 
     internal fun folderAccess(player: Player, folderUri: String, allowWrite: Boolean) =
         DocumentSaveFolder(docs, folderUri, allowWrite, sharedStorageAuthority = sharedStorageAuthority) { name, bytes -> backup(player, name, bytes) }
+
+    private fun saveLayoutAccess(player: Player, uri: String, access: SaveFolderAccess): SaveFolderAccess {
+        if (player !is UnleashedRecompPlayer || !UnleashedRecompPlayer.isGameRoot(uri)) return access
+        return object : UnleashedRecompPlayer.GameFiles, SaveFolderAccess by access {
+            override fun absolutePath(path: String): String? = docs.find(uri, path)?.let(docs::absolutePath)
+        }
+    }
 
     internal fun probeSpotHash(player: Player, spot: SaveSpot, bound: Boolean, limit: Long): String? {
         val batteryProgressOnly = bound && player is ExPlusPlayer && player.initializesBlankBattery
@@ -1533,6 +1547,12 @@ internal fun readSaveStream(input: InputStream, limit: Int): ByteArray? {
 /** [SaveDocuments] over a [ContentResolver] and the tree grants the user gave. */
 internal class AndroidSaveDocuments(private val resolver: ContentResolver) : SaveDocuments {
     override val firmwareNewOnly = true
+    override fun absolutePath(uri: String): String? = try {
+        resolver.openFileDescriptor(uri.toUri(), "r")?.use {
+            android.system.Os.readlink("/proc/self/fd/${it.fd}").takeIf { path -> path.startsWith('/') }
+        }
+    } catch (_: Exception) { null }
+
     override fun readBounded(uri: String, limit: Int): ByteArray? = try {
         if (limit < 0) null else resolver.openInputStream(Uri.parse(uri))?.use { readSaveStream(it, limit) }
     } catch (_: Exception) { null }

@@ -60,10 +60,12 @@ import app.foldcade.api.plugin.HostedSaveFolder
 import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.api.plugin.SaveFolderPart
 import app.foldcade.api.plugin.SaveFolderSearch
+import app.foldcade.api.plugin.SaveSyncState
 import app.foldcade.api.plugin.StartDisplay
 import app.foldcade.plugins.recomp.RecompGuidance
 import app.foldcade.plugins.recomp.RecompHandoff
 import app.foldcade.plugins.recomp.RecompPlayer
+import app.foldcade.plugins.recomp.UnleashedRecompPlayer
 import app.foldcade.plugins.recomp.RecompRomRating
 import app.foldcade.artwork.SteamGridDb
 import app.foldcade.language.StorageCopy
@@ -1608,6 +1610,13 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (!launchCurrent(generation)) return
         if (player is RecompPlayer) {
             foldcade.launchWork.job = foldcade.scope.launch {
+                val steps = playerSetupSteps(player, target)
+                if (steps != null) {
+                    withContext(Dispatchers.Main.immediate) {
+                        if (launchCurrent(generation)) showPlayerSetup(player.id, steps)
+                    }
+                    return@launch
+                }
                 startRecomp(game.id, game.title, apiGame, player, target, generation)
             }
             return
@@ -2225,7 +2234,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
         }
         if (first is HostedSaveFolder) foldcade.refreshHostedFolders()
-        if ((first is Aps3ePlayer || first is DolphinPlayer) &&
+        if (first is SaveFolderHolder && first.checksProviderSaveRoot &&
             !first.hasSaveFolder() && saveSyncForLaunch(first, saveSyncDeclinedFor)) {
             // A revoked provider grant is a Fix, even before the generic folder offer or ROM download.
             foldcade.refreshSaveProtection(first)
@@ -2282,8 +2291,18 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
         }
         if (first is RecompPlayer) {
-            startRecomp(id, title, game, first, local, generation)
-            return
+            if (first !is SaveFolderHolder) {
+                startRecomp(id, title, game, first, local, generation)
+                return
+            }
+            // Installation needs the downloaded files. Check before writing a save into this root.
+            val steps = playerSetupSteps(first, local)
+            if (steps != null) {
+                withContext(Dispatchers.Main.immediate) {
+                    if (launchCurrent(generation)) showPlayerSetup(first.id, steps)
+                }
+                return
+            }
         }
         val plan = planLaunch(players, local, installedPackage)
         // A player that opens games by path gets the file's path in shared storage.
@@ -2305,7 +2324,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         var saveBaseline: app.foldcade.language.ProbeSnapshot? = null
         var edenSession: EdenSaveSession? = null
         var storageRestoreSkipped = false
-        val spots = if (plan is GameLaunch.Installed) {
+        val unleashedSaveSetup = (syncState as? SaveSyncState.NeedsSetup)?.steps.takeIf {
+            plan is GameLaunch.Installed && plan.player is UnleashedRecompPlayer
+        }
+        val spots = if (plan is GameLaunch.Installed && unleashedSaveSetup == null) {
             try {
                 val prepared = foldcade.launchWork.prepareFiles(
                     generation, game,
@@ -2318,7 +2340,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             throw cancelled
                         } catch (failure: SaveNotPlaced) {
                             throw failure
-                        } catch (_: Exception) {
+                        } catch (failure: Exception) {
+                            if (plan.player is UnleashedRecompPlayer && plan.player.hasSaveFolder()) {
+                                throw SaveNotPlaced().apply { initCause(failure) }
+                            }
                             // The player keeps its own save. Firmware still runs before play.
                             PreparedLaunch(local, emptyList(), route.saves)
                         }
@@ -2347,6 +2372,25 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             emptyList()
         }
         // A player that still needs its own setup, such as firmware, does not start.
+        suspend fun libraryReturn(player: Player, startedAt: Long): LibraryReturn? {
+            if (storageRestoreSkipped || unleashedSaveSetup != null) return null
+            val bypass = !saveSyncForLaunch(player, saveSyncDeclinedFor)
+            return LibraryReturn(
+                owner.backendId, owner, player, spots, target.saveReadUri(), saveBaseline, bypass,
+                preserveAsBackup = bypass && foldcade.saveIncidentCopies.beginUnprotected(owner, player),
+                sessionStartedAtMillis = startedAt,
+                edenSession = edenSession,
+                firstLink = if (bypass) foldcade.saveIncidentCopies.firstLinkSession(owner, player) else null,
+            )
+        }
+        if (plan is GameLaunch.Installed && plan.player is RecompPlayer) {
+            val syncing = syncState == SaveSyncState.Syncing && owner in route.servers && spots.isNotEmpty() &&
+                saveSyncForLaunch(plan.player, saveSyncDeclinedFor) && !storageRestoreSkipped
+            startRecomp(id, title, game, plan.player, target, generation, syncing, unleashedSaveSetup) { startedAt ->
+                libraryReturn(plan.player, startedAt)
+            }
+            return
+        }
         if (plan is GameLaunch.Installed) {
             val steps = playerSetupSteps(plan.player)
             if (steps != null) {
@@ -2399,19 +2443,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         )
                         if (started) {
                             foldcade.notePlayerChoiceLaunch(id, game.platformId, resolution, game)
-                            val bypass = !saveSyncForLaunch(plan.player, saveSyncDeclinedFor)
-                            val saves = if (storageRestoreSkipped) null else LibraryReturn(
-                                owner.backendId,
-                                owner,
-                                plan.player,
-                                spots,
-                                (target as? LaunchTarget.ContentUri)?.uri ?: (target as? LaunchTarget.SharedFile)?.uri,
-                                saveBaseline, bypass,
-                                preserveAsBackup = bypass && foldcade.saveIncidentCopies.beginUnprotected(owner, plan.player),
-                                sessionStartedAtMillis = startedAt,
-                                edenSession = edenSession,
-                                firstLink = if (bypass) foldcade.saveIncidentCopies.firstLinkSession(owner, plan.player) else null,
-                            )
+                            val saves = libraryReturn(plan.player, startedAt)
                             if (saves != null) rememberReturn(saves)
                             noteRunning(id, title, game.platformId, plan.player, playerIntent, installedIntent, saves, activityGrant)
                         }
@@ -2434,6 +2466,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         player: RecompPlayer,
         target: LaunchTarget?,
         generation: Int,
+        syncing: Boolean = false,
+        saveSetup: String? = null,
+        returnForStart: suspend (Long) -> LibraryReturn? = { null },
     ) {
         val entry = player.entry
         // A port that opens games by path gets the file's shared-storage path when it has one.
@@ -2444,6 +2479,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val plan = planPlayerLaunch(
                 player, game, handed, installedPackages(player.packageNames),
                 anotherBothPanelRunning = false, closeConfirmed = false,
+                saveFolderSettled = true,
             )
             when (plan) {
                 is PlayerLaunch.Ready -> plan
@@ -2465,8 +2501,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (!withContext(Dispatchers.Main.immediate) { launchCurrent(generation) }) return
         val rom = requireNotNull(target)
         val guidance = if (entry.romFolder == null || entry.romRating == RecompRomRating.PICKER) {
-            val path = rom.saveReadUri()?.let(foldcade.sharedPaths::pathFor)
-            entry.guidance(path?.recompStorageLabel(), portName = player.displayName)
+            val guide = recompPickerGuidance(player, rom)
+            if (player is UnleashedRecompPlayer && player.hasSaveFolder()) {
+                guide.copy(rom = "Choose Launch game in Unleashed Recomp.",
+                    saves = when {
+                        syncing -> "Save sync uses the game files folder you allowed in Foldcade."
+                        saveSetup != null -> "Save sync is paused. $saveSetup"
+                        else -> "Save sync was skipped for this launch."
+                    })
+            } else guide
         } else {
             prepareRecompRom(player, game, rom, generation) ?: return
         }
@@ -2498,6 +2541,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 clearPendingLaunch()
                 foldcade.music.onExternalLaunch()
                 try {
+                    val startedAt = System.currentTimeMillis()
                     if (startExternal(
                             id, title, game.platformId, false, intent,
                             primary = true,
@@ -2508,7 +2552,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         if (!entry.usesSecondaryDisplay) foldcade.commandCenter.touch(Panel.Bottom)
                         foldcade.notePlayerChoiceLaunch(id, game.platformId,
                             foldcade.playerResolution(id, game.platformId, game = game).copy(player = player), game)
-                        noteRunning(id, title, game.platformId, player, ready.intent, intent, null, null,
+                        val saves = returnForStart(startedAt)
+                        if (saves != null) rememberReturn(saves)
+                        noteRunning(id, title, game.platformId, player, ready.intent, intent, saves, null,
                             recompGuidance = guidance.takeUnless { entry.usesSecondaryDisplay })
                     }
                 } catch (failure: RuntimeException) {
@@ -2539,6 +2585,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             listOfNotNull(guide.saveWarning, guide.signerWarning, guide.rom, guide.saves).joinToString("\n\n"),
             listOf(DialogButton.PlayRecomp),
         ) == DialogButton.PlayRecomp
+
+    private fun recompPickerGuidance(player: RecompPlayer, target: LaunchTarget): RecompGuidance {
+        val path = target.saveReadUri()?.let(foldcade.sharedPaths::pathFor)
+        return player.entry.guidance(path?.recompStorageLabel(), portName = player.displayName)
+    }
 
     private fun String.recompStorageLabel(): String =
         when {
@@ -5000,7 +5051,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (player is EdenPlayer) return uri
         val narrowed = withContext(Dispatchers.IO) {
             val holder = player as? SaveFolderHolder ?: return@withContext uri
-            if (player is Aps3ePlayer) {
+            if (player is Aps3ePlayer || player is UnleashedRecompPlayer) {
                 val pkg = player.packageNames.firstOrNull(::packageInstalled)
                 return@withContext uri.takeIf { pkg != null && providerSaveRootPackage(player, it.toString()) == pkg }
             }
@@ -5043,7 +5094,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
         val write = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-        if (!persistTreeGrant(write = true) { flags -> contentResolver.takePersistableUriPermission(Uri.parse(folderGrantUri(uri.toString())), flags) }) {
+        val tree = Uri.parse(folderGrantUri(uri.toString()))
+        val take = { flags: Int -> contentResolver.takePersistableUriPermission(tree, flags) }
+        val persisted = if (player is UnleashedRecompPlayer) upgradeTreeGrant { take(read or write) }
+            else persistTreeGrant(write = true, take = take)
+        if (!persisted) {
             foldcade.shell.present(playerNotice(Copy.saveFolderTitle, Copy.folderGrantFailed, hostScreen()))
             return false
         }
@@ -5052,7 +5107,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val previous = foldcade.store.playerSaveFolder(key)
             val changed = beside.isNotEmpty() && previous?.let { storageIdentity(it, packageName) } != identity
             if (changed) foldcade.saveProtection.rebound(key)
-            if (previous != null && (player is Aps3ePlayer || player is DolphinPlayer)) {
+            if (previous != null && player.checksProviderSaveRoot) {
                 // Another install can have the same document ID. Fence its working bytes before the binding changes.
                 val old = FolderRef(storageIdentity(previous, packageName), folderPathLabel(previous))
                 val pkg = providerSaveRootPackage(player, previous)?.let { name ->
@@ -5121,11 +5176,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * folder the user picked for it, or asked with none when none is picked.
      * Null for a player that keeps no folder.
      */
-    private suspend fun playerSetupSteps(player: Player): String? {
+    private suspend fun playerSetupSteps(player: Player, target: LaunchTarget? = null): String? {
         if (player !is SaveFolderHolder) return null
         val folder = foldcade.playerSaveFolder(player)
         foldcade.applyThorPreset(player)
-        return withContext(Dispatchers.IO) { foldcade.playerSaves.setupSteps(player, folder) }
+        val steps = withContext(Dispatchers.IO) { foldcade.playerSaves.setupSteps(player, folder) }
+        return if (player is UnleashedRecompPlayer && steps == UnleashedRecompPlayer.INSTALL_STEPS && target != null)
+            recompPickerGuidance(player, target).rom
+        else steps
     }
 
     /**
@@ -5562,7 +5620,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             foldcade.saveProbes.stageDuckStationReturn(pending.player, pending.game, spots, pending.sessionStartedAtMillis, endedAtMillis,
                 startedByFoldcade = pending.startedByFoldcade)
             val preserved = try {
-                val providerPlayer = pending.player is Aps3ePlayer || pending.player is DolphinPlayer
+                val providerPlayer = pending.player.checksProviderSaveRoot
                 val lostProvider = providerPlayer &&
                     foldcade.saveProtection.incidents().any { it.playerKey == key && it.kind == IncidentKind.LostAccess && it.blocksLaunch }
                 // A legacy Backup does not complete the fence for a compatible working slot.
@@ -5811,8 +5869,8 @@ private class ReturnSpotUnavailable : SaveNotPlaced()
 internal fun returnSpots(saves: PlayerSaves, pending: LibraryReturn): List<SaveSpot> {
     if (unsupportedRetroArchReturn(saves, pending)) return emptyList()
     val stored = pending.spots
-    // Slot A / VFS config can change during play. A cached launch spot still points to the old card.
-    val refreshProvider = pending.player is DolphinPlayer || pending.player is Aps3ePlayer
+    // Recheck the provider binding and any save settings that can change during play.
+    val refreshProvider = pending.player.checksProviderSaveRoot
     val restoreFilters = stored.any { it.missingFilter }
     if (!refreshProvider && !restoreFilters && !pending.unprotectedSession && stored.none { it.search != null }) return stored
     val uri = pending.targetUri

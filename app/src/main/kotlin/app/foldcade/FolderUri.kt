@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.recomp.UnleashedRecompPlayer
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -33,6 +34,7 @@ internal fun treeUri(authority: String, documentId: String): String = "content:/
 internal fun folderPathLabel(uri: String): String = folderDocumentId(uri).let { id ->
     if (URI(uri).authority == "org.dolphinemu.dolphinemu.user" && id.trimEnd('/') == "root") app.foldcade.language.Copy.dolphinFiles
     else if (URI(uri).authority in setOf("aenu.aps3e.provider", "aenu.aps3e.premium.provider") && id.trimEnd('/').endsWith("/files/aps3e")) "aPS3e"
+    else if (UnleashedRecompPlayer.isGameRoot(uri)) UnleashedRecompPlayer.GAME_FILES
     else if (id.startsWith("primary:")) id.removePrefix("primary:").ifEmpty { "/" } else id
 }
 

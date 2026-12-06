@@ -4976,6 +4976,7 @@ class ShellController(
                 hostedInUse = (player as? HostedSaveFolder)?.hostedFolderInUse() == true,
                 saveSyncing = sync is SaveSyncState.Syncing,
                 saveSyncSteps = (sync as? SaveSyncState.NeedsSetup)?.steps,
+                saveSyncUsesCard = player !is app.foldcade.plugins.recomp.UnleashedRecompPlayer,
                 setupSteps = setupSteps[player.id],
                 installed = player.packageNames.any(installedPlayers::contains),
                 packages = player.packageNames.filter(installedPlayers::contains),

@@ -56,7 +56,7 @@ class OwnRecompAppsTest {
     @Test
     fun opensAtTheAppsOwnStartScreenUnderItsInstalledName() {
         val entry = own.first()
-        val player = RecompPlayer(entry)
+        val player = RecompEntry().players.filterIsInstance<RecompPlayer>().single { it.entry == entry }
         assertEquals(OWN_APP_FALLBACK_NAME, player.displayName)
         player.installedLabel = "Label From Android"
         assertEquals("Label From Android", player.displayName)
@@ -78,10 +78,10 @@ class OwnRecompAppsTest {
     fun guidanceIsHonestAboutHandoffAndSaves() {
         val guide = own.first().guidance("/storage/emulated/0/Games/Xbox 360/game.iso", portName = "Label From Android")
         assertEquals("Label From Android", guide.portName)
-        assertTrue(guide.rom.startsWith("Foldcade can’t hand this app the game."))
+        assertTrue(guide.rom.contains("Select the game ISO, its title update, and any DLC files together."))
         assertTrue(guide.rom.contains("File: game.iso"))
-        assertTrue(guide.saves.contains("erases them"))
-        assertTrue(guide.saveWarning.orEmpty().contains("can’t sync or back them up"))
+        assertTrue(guide.saves.contains("allow Unleashed Recomp game files"))
+        assertNull(guide.saveWarning)
     }
 }
 
