@@ -840,6 +840,27 @@ class ContractTest {
     }
 
     @Test
+    fun aSavesRowWaitsQuietlyOnSetupAndSaysWhichGamesSync() {
+        val scope = "Only .iso games sync. Extracted games and packages don’t yet."
+        val pending = PlayerSaveSetting("xendroid", "Xendroid+", chosen = true, saveSyncSteps = "Open Xendroid+ once", saveSyncLabel = "Saves",
+            saveSyncScope = scope, setupSteps = "Open Xendroid+ once", installed = true)
+        val model = PickerModel(count = 1, rowsPerPage = 1, playerSaves = listOf(pending), boardEmulators = setOf("xendroid"))
+        // The folder is set; the player's own setup is what is left. Setup says so in amber; Saves waits, neutral.
+        assertEquals("Saves  After setup", rowLabel(Row.SaveSync("xendroid"), model))
+        assertEquals(RowControl.Value(Copy.afterSetup, opens = true), rowControl(Row.SaveSync("xendroid"), model))
+        assertEquals("Finish Xendroid+’s setup to start syncing.", settingsRowCaption(Row.SaveSync("xendroid"), model))
+        assertEquals(RowControl.Value(Copy.notDone, attention = true, opens = true), rowControl(Row.PlayerSetup("xendroid"), model))
+        // Once it syncs, the row says so, and which games.
+        val syncing = model.copy(playerSaves = listOf(pending.copy(saveSyncSteps = null, setupSteps = null, saveSyncing = true)))
+        assertEquals("Saves  Set", rowLabel(Row.SaveSync("xendroid"), syncing))
+        assertEquals(scope, settingsRowCaption(Row.SaveSync("xendroid"), syncing))
+        // Everyone else is unchanged: no caption.
+        val card = syncing.copy(playerSaves = listOf(pending.copy(playerId = "armsx2", label = "ARMSX2", saveSyncLabel = null, saveSyncScope = null,
+            saveSyncSteps = null, setupSteps = null, saveSyncing = true)))
+        assertNull(settingsRowCaption(Row.SaveSync("armsx2"), card))
+    }
+
+    @Test
     fun aPlayerThatNamesItsSavesRowHasSetupNotACardOnSetUpSaves() {
         val named = PlayerSaveSetting("xendroid", "Xendroid+", true, saveSyncSteps = "Sign in a profile", saveSyncLabel = "Saves", installed = true)
         val model = PickerModel(count = 1, rowsPerPage = 1, playerSaves = listOf(named), boardEmulators = setOf("xendroid"))

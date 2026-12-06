@@ -461,6 +461,8 @@ object SaveSetupCopy {
     const val hostedFolder = "Point Memory Cards at Foldcade"
     const val memoryCard = "Switch to a folder card"
     const val finishSetup = "Finish its setup"
+    /** Under a saves row that waits on the player's own setup. */
+    fun finishSetupToSync(name: String) = "Finish $name’s setup to start syncing."
     const val edenUser = "Add a user in Eden"
     const val findOwn = "Foldcade finds the folders"
     const val findOwnBody = "Turn on Allow access, then come back."

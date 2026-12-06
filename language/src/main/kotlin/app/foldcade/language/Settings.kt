@@ -482,6 +482,13 @@ fun settingsRowCaption(row: Row, model: PickerModel, dateStyle: DateStyle = Date
     is Row.RecompAutoUpdate -> RecompCopy.autoUpdateCaption(model.recompRelease(row.packageName).autoUpdate)
     is Row.EmulatorRelease -> model.emulatorApp(row.packageName)?.let { emulatorActionCaption(it, model.emulatorRelease(row.packageName), dateStyle) }
     is Row.EmulatorAutoUpdate -> RecompCopy.autoUpdateCaption(model.emulatorRelease(row.packageName).autoUpdate)
+    is Row.SaveSync -> model.playerSaves.firstOrNull { it.playerId == row.playerId }?.let { setting ->
+        when {
+            setting.chosen && setting.setupSteps != null -> SaveSetupCopy.finishSetupToSync(setting.label)
+            setting.saveSyncing -> setting.saveSyncScope
+            else -> null
+        }
+    }
     is Row.EmulatorAlternative -> model.emulatorApp(row.packageName)?.let { app ->
         model.emulatorAlternative(app)?.let { EmulatorAppCopy.insteadCaption(app.shortTitle, it.shortTitle, reason = app.linkTarget == null) }
     }

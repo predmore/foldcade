@@ -523,6 +523,29 @@ class SaveProtectionTest {
         assertEquals(SaveProtectionCopy.stepKeepLocal, saveFixSteps(lost, game).first().title)
     }
 
+    @Test fun aSettingsFolderFixLeadsIntoThePlayersOwnSetup() {
+        val lost = incident.copy(kind = IncidentKind.LostAccess, playerName = "Xendroid+",
+            evidence = Evidence(EvidenceKind.OwnProvider, SaveProtectionCopy.lostProviderFolder("Xendroid+")), repair = RepairState.Guided)
+        val page = SaveFixPage(lost.id, HostScreen.Bottom, null, playerId = "xendroid", fromSettings = true, pickerOpensThere = true)
+        // The picker opens inside Xendroid+'s folder: nothing to find there.
+        assertEquals("Tap Use this folder, then Allow.", saveFixCard(lost, page).body)
+        assertEquals("Choose Azahar, then tap Use this folder › Allow.", saveFixCard(incident.copy(kind = IncidentKind.LostAccess, repair = RepairState.Guided),
+            SaveFixPage(incident.id, HostScreen.Bottom, null)).body)
+        val done = lost.copy(repair = RepairState.Done)
+        val next = page.copy(setupPending = true)
+        assertEquals("Folder set. Next, finish Xendroid+’s setup.", saveFixCard(done, next).body)
+        assertEquals(listOf(SaveFixAction.SetUp), saveFixActions(done, next))
+        assertEquals("Set up", saveFixLabel(SaveFixAction.SetUp, done))
+        val model = PickerModel(count = 1, rowsPerPage = 1, saveIncidents = listOf(done), saveFix = next)
+        assertEquals(Effect.FinishSaveFix(done.id, openSaves = false, setUp = true), applySaveFix(model, next, Meaning.Activate, 0).second)
+        // With no setup left, Done, and B on a finished card closes it as Done does.
+        assertEquals("Folder set. Foldcade can see Xendroid+’s saves now.", saveFixCard(done, page).body)
+        assertEquals(listOf(SaveFixAction.Close), saveFixActions(done, page))
+        assertEquals(Effect.FinishSaveFix(done.id, openSaves = false), applySaveFix(model, next, Meaning.Back, 0).second)
+        // An unfinished card's B still puts it off.
+        assertEquals(Effect.CancelSaveFix, applySaveFix(model.copy(saveIncidents = listOf(lost)), page, Meaning.Back, 0).second)
+    }
+
     @Test fun emulatorWideFixWithoutADestinationReportsMissingLocalCopies() {
         val page = SaveFixPage(incident.id, HostScreen.Bottom, null, game = "Local game", stagedDestinations = emptyMap())
         // An earlier repair can still be recorded after its RomM origin goes away.

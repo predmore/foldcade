@@ -2325,6 +2325,22 @@ class FoldcadeApp : Application() {
     }
 
     /**
+     * One player's notes, read now from its own folder: what a pick or a fix just changed shows on its
+     * page, and its fix card, at once, before the slower read of every folder. Main thread.
+     */
+    internal suspend fun refreshPlayerNotes(player: Player) {
+        if (player !is SaveFolderHolder) return
+        val folder = playerSaveFolder(player)
+        val (sync, setup) = withContext(Dispatchers.IO) {
+            if (folder == null) null to null else playerSaves.saveSync(player, folder) to playerSaves.setupSteps(player, folder)
+        }
+        withContext(Dispatchers.Main.immediate) {
+            shell.notePlayerNotes(player.id, sync, setup)
+            shell.refreshPlayerSaves()
+        }
+    }
+
+    /**
      * The bound folders' notes alone, with no search for others: what a pick or a player's own setup just
      * changed shows on its page and its games at once, before a slower discovery that follows. Main thread.
      */

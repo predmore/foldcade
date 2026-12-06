@@ -88,6 +88,8 @@ class XendroidPlayerTest {
         assertFalse(player.occupiesBothDisplays)
         assertFalse(player.requiresImportedGame)
         assertEquals("Saves", player.saveSyncLabel)
+        assertEquals("Syncs .iso game saves", player.saveSyncScope?.caption)
+        assertEquals("Only .iso games sync. Extracted games and packages don’t yet.", player.saveSyncScope?.detail)
     }
 
     @Test
@@ -209,7 +211,7 @@ class XendroidPlayerTest {
     fun setupAsksForTheFirstRunOnlyWhenTheFolderIsPicked() {
         assertNull(player.setupSteps(null))
         assertEquals(
-            "Open Xendroid+ once and finish its setup. It needs All Files Access to read your games. You can skip its game folder. Then come back to Foldcade.",
+            "Open Xendroid+ once and finish its setup. Give it All Files Access so it can read your games. You can skip its game folder. Then come back to Foldcade to play.",
             player.setupSteps(fresh),
         )
         assertNull(player.setupSteps(used()))

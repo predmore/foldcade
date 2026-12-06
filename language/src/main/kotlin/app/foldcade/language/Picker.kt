@@ -1351,6 +1351,10 @@ data class PlayerSaveSetting(
     val saveSyncSteps: String? = null,
     /** What the player calls the row for [saveSyncing], such as "Saves". Null reads "Memory card". */
     val saveSyncLabel: String? = null,
+    /** Which of its games sync, when only some do, under that row once it syncs. */
+    val saveSyncScope: String? = null,
+    /** The same, short, under the player's own tile. */
+    val saveSyncScopeCaption: String? = null,
     /** What the user does once in the player before it can start a game, or null when it can. */
     val setupSteps: String? = null,
     /** False until the host knows one of this player's packages is installed. */
@@ -2000,6 +2004,8 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
         val setting = model.playerSaves.firstOrNull { it.playerId == row.playerId }
         val usesCard = setting?.saveSyncUsesCard != false
         val state = when {
+            // The folder is set and only the player's own setup is left: Setup says Not done, this waits on it.
+            setting?.chosen == true && setting.setupSteps != null -> Copy.afterSetup
             setting?.saveSyncing == true && setting.location is LocationFact.Verified ->
                 if (usesCard) Copy.hostedSavesSet else Copy.saveSyncReady
             setting?.saveSyncing == true -> Copy.playerSavesSet
@@ -2203,7 +2209,8 @@ sealed interface Effect {
     data class ChooseRepairSave(val incidentId: String) : Effect
     data class RetrySaveRepair(val incidentId: String) : Effect
     data class PickFixFolder(val incidentId: String) : Effect
-    data class FinishSaveFix(val incidentId: String, val openSaves: Boolean = true) : Effect
+    /** [setUp] then shows the player's own setup steps, the next thing a folder fix leaves. */
+    data class FinishSaveFix(val incidentId: String, val openSaves: Boolean = true, val setUp: Boolean = false) : Effect
     data object CancelSaveFix : Effect
     data class ShowSaveCheck(val playerId: String) : Effect
     data class ConfirmSaveLocation(val incidentId: String) : Effect

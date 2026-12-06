@@ -449,10 +449,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             foldcade.refreshSaveProtection(player)
                             // The finished page reads offline or not as of now: offline it only closes.
                             foldcade.shell.updateSaveFix(incident.id) { it.copy(offline = !foldcade.hasValidatedNetwork()) }
+                            // What the new folder says now, so the card can name the player's own setup as what is next.
+                            foldcade.refreshPlayerNotes(player)
                         } catch (cancelled: CancellationException) { throw cancelled
                         } catch (_: Exception) { foldcade.shell.noteSaveFix(Copy.saveNotPlacedBody) }
                     } else pickedSaveFolder(uri, player, ask = false)?.let { folder ->
-                        foldcade.saveFlow.withLock { rememberSaveFolder(folder, player) }
+                        if (foldcade.saveFlow.withLock { rememberSaveFolder(folder, player) } && player != null) {
+                            // Its Saves and Setup rows at once, before the slower read of every folder.
+                            foldcade.refreshPlayerNotes(player)
+                        }
                     }
                 }
             }
@@ -748,7 +753,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is Effect.ChooseRepairSave -> chooseRepairSave(effect.incidentId)
             is Effect.RetrySaveRepair -> retrySaveRepair(effect.incidentId)
             is Effect.PickFixFolder -> pickFixFolder(effect.incidentId)
-            is Effect.FinishSaveFix -> finishSaveFix(effect.incidentId, effect.openSaves)
+            is Effect.FinishSaveFix -> finishSaveFix(effect.incidentId, effect.openSaves, effect.setUp)
             Effect.CancelSaveFix -> { foldcade.hostedAsk = null; cancelLaunches() }
             is Effect.ShowSaveCheck -> showSaveCheck(effect.playerId)
             is Effect.ConfirmSaveLocation -> foldcade.saveProtection.incidents().firstOrNull { it.id == effect.incidentId }?.let {
@@ -4306,7 +4311,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // Settings and Set up saves fix the folder itself, even when the incident remembers the game that found it.
         val fromSettings = foldcade.shell.model.let { it.settings != null || it.saveSetup != null }
         val page = foldcade.shell.openSaveFix(incident, steps ?: app.foldcade.language.SaveProtectionCopy.locationSteps(incident.playerKey), player?.id,
-            owner = owner, offline = !foldcade.hasValidatedNetwork(), playerManagesFolder = hosted, fromSettings = fromSettings)
+            owner = owner, offline = !foldcade.hasValidatedNetwork(), playerManagesFolder = hosted, fromSettings = fromSettings,
+            // The picker opens at a provider emulator's own root, and at the folder a fix ends on: nothing to find.
+            pickerOpensThere = player?.checksProviderSaveRoot == true)
         foldcade.scope.launch { foldcade.refreshSaveFixDetails(incident) }
         if (!hosted && !incident.isEdenGrant && !incident.isEdenSessionChange && !incident.dolphinCustomCard) {
             if (page.hasRommDestination && incident.kind == app.foldcade.language.IncidentKind.MaybeNewSave && incident.repair is app.foldcade.language.RepairState.Choosing)
@@ -4533,7 +4540,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.shell.updateSaveFix(incident.id) { it.copy(offline = !foldcade.hasValidatedNetwork(), note = if (granted) null else it.note) }
     }
 
-    private fun finishSaveFix(id: String, openSaves: Boolean = true) {
+    private fun finishSaveFix(id: String, openSaves: Boolean = true, setUp: Boolean = false) {
         val incident = foldcade.saveProtection.incidents().firstOrNull {
             it.id == id && (it.repair == app.foldcade.language.RepairState.Done || it.isEdenSessionChange)
         }
@@ -4555,6 +4562,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 foldcade.hostedAsk = null
                 clearPendingLaunch()
                 foldcade.shell.closeSaveFix()
+                // The folder is set; the player's own setup is next, on the page the fix was opened from.
+                if (setUp) foldcade.plugins.playerIds().mapNotNull(foldcade.plugins::player)
+                    .firstOrNull { it.saveFolderId() == incident.playerKey }?.let { showPlayerSetup(it.id) }
             }
             foldcade.refreshSaveProtection()
             // Offline the page only closes: Saves would just say it can't reach RomM.

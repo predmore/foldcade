@@ -1164,14 +1164,15 @@ class ShellController(
     }
 
     internal fun openSaveFix(incident: SaveIncident, steps: String?, playerId: String?, owner: Game? = null, offline: Boolean = false,
-        playerManagesFolder: Boolean = false, fromSettings: Boolean = false): SaveFixPage {
+        playerManagesFolder: Boolean = false, fromSettings: Boolean = false, pickerOpensThere: Boolean = false): SaveFixPage {
         val origin = store.rommOrigin()
         val subject = incident.subject
         // With no game in hand, an emulator-wide incident covers the RomM games it plays whenever RomM is set up.
         val hasRommDestination = origin != null && (subject == null || subject.origin == origin) &&
             (owner?.backendId == RommCredentials.PLUGIN_ID || owner == null && !incident.hostedCardMismatch)
         val page = SaveFixPage(incident.id, model.layout.gridScreen, steps, playerId = playerId, game = owner?.label, offline = offline,
-            hasRommDestination = hasRommDestination, playerManagesFolder = playerManagesFolder, fromSettings = fromSettings)
+            hasRommDestination = hasRommDestination, playerManagesFolder = playerManagesFolder, fromSettings = fromSettings,
+            setupPending = playerId != null && setupSteps[playerId] != null, pickerOpensThere = pickerOpensThere)
         publish(model.copy(panel = null, dialog = null, saveFix = page))
         return page
     }
@@ -1193,7 +1194,8 @@ class ShellController(
         val route = launchRoute(tileOf(homeId), pressed) ?: return when (home.item(tileOf(homeId))?.kind) {
             HomeKind.AndroidApp, HomeKind.AndroidGame -> SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves)
             // An emulator whose games' saves Foldcade syncs doesn't keep them to itself.
-            HomeKind.Emulator -> SaveStatus.Unconfirmed(if (syncsEmulatorSaves(tileOf(homeId))) UnconfirmedWhy.EmulatorSyncs else UnconfirmedWhy.AppKeepsSaves)
+            HomeKind.Emulator -> syncingEmulator(tileOf(homeId))?.let { SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs, scope = it.saveSyncScopeCaption) }
+                ?: SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves)
             HomeKind.Moonlight -> SaveStatus.Unconfirmed(UnconfirmedWhy.HostComputer)
             HomeKind.GameNative -> SaveStatus.Unconfirmed(UnconfirmedWhy.PartnerCloud, keeper = SaveKeeper.Partner("GameNative", null))
             HomeKind.DroidDeck -> SaveStatus.Unconfirmed(UnconfirmedWhy.PartnerCloud, keeper = SaveKeeper.Partner("DroidDeck", "Steam Cloud"))
@@ -1203,9 +1205,9 @@ class ShellController(
     }
 
     /** An emulator's own tile ([androidHomeId]) whose player keeps its saves where Foldcade syncs them. */
-    private fun syncsEmulatorSaves(tile: String): Boolean {
-        val packageName = tile.removePrefix("android:").takeIf { it != tile } ?: return false
-        return model.playerSaves.any { packageName in it.packages && emulatorSavesSync(it) }
+    private fun syncingEmulator(tile: String): PlayerSaveSetting? {
+        val packageName = tile.removePrefix("android:").takeIf { it != tile } ?: return null
+        return model.playerSaves.firstOrNull { packageName in it.packages && emulatorSavesSync(it) }
     }
 
     private fun saveHealthOf(route: GameRoute, player: Player?): SaveStatus {
@@ -4956,6 +4958,15 @@ class ShellController(
     private var setupSteps: Map<String, String> = emptyMap()
 
     /** Replaces the cached card state and redraws the emulator rows. */
+    /** One player's notes, read just now, as after its folder is picked: the others keep theirs. */
+    fun notePlayerNotes(playerId: String, sync: SaveSyncState?, setup: String?) {
+        setSaveSync(if (sync == null) saveSync - playerId else saveSync + (playerId to sync),
+            if (setup == null) setupSteps - playerId else setupSteps + (playerId to setup))
+        model.saveFix?.takeIf { it.playerId == playerId && it.setupPending != (setup != null) }?.let {
+            publish(model.copy(saveFix = it.copy(setupPending = setup != null)))
+        }
+    }
+
     fun setSaveSync(states: Map<String, SaveSyncState>, setup: Map<String, String> = setupSteps) {
         if (states == saveSync && setup == setupSteps) return
         val changed = (states.keys + saveSync.keys + setup.keys + setupSteps.keys).filter {
@@ -5010,6 +5021,8 @@ class ShellController(
                 saveSyncing = sync is SaveSyncState.Syncing,
                 saveSyncSteps = (sync as? SaveSyncState.NeedsSetup)?.steps,
                 saveSyncLabel = player.saveSyncLabel,
+                saveSyncScope = player.saveSyncScope?.detail,
+                saveSyncScopeCaption = player.saveSyncScope?.caption,
                 saveSyncUsesCard = player !is app.foldcade.plugins.recomp.UnleashedRecompPlayer,
                 setupSteps = setupSteps[player.id],
                 installed = player.packageNames.any(installedPlayers::contains),

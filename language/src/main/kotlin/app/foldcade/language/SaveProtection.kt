@@ -101,7 +101,9 @@ sealed interface SaveStatus {
         val badge: Boolean = true, val needsRommSaveChoice: Boolean = false) : SaveStatus
     data class Waiting(val sinceMillis: Long) : SaveStatus
     data class DeviceOnly(val why: NoDestinationWhy, val playedHere: Boolean = false, val emulator: String? = null) : SaveStatus
-    data class Unconfirmed(val why: UnconfirmedWhy, val lastReceiptMillis: Long? = null, val keeper: SaveKeeper? = null) : SaveStatus
+    /** [scope] narrows [UnconfirmedWhy.EmulatorSyncs] to the games that sync, as "Syncs .iso game saves". */
+    data class Unconfirmed(val why: UnconfirmedWhy, val lastReceiptMillis: Long? = null, val keeper: SaveKeeper? = null,
+        val scope: String? = null) : SaveStatus
     data object NothingYet : SaveStatus
     data class Protected(val receiptMillis: Long?, val checkedMillis: Long) : SaveStatus
 }
@@ -276,7 +278,7 @@ fun saveStatusLine(status: SaveStatus, now: Long = System.currentTimeMillis()): 
         UnconfirmedWhy.PartnerCloud -> (status.keeper as? SaveKeeper.Partner).let { "Saves in ${it?.cloud ?: it?.name ?: "the player"} · not confirmed" }
         UnconfirmedWhy.HostComputer -> "Saves on your computer"
         UnconfirmedWhy.AppKeepsSaves -> "This app keeps its own saves"
-        UnconfirmedWhy.EmulatorSyncs -> "Foldcade syncs its saves"
+        UnconfirmedWhy.EmulatorSyncs -> status.scope ?: "Foldcade syncs its saves"
         UnconfirmedWhy.NoPlayer -> "No emulator for these saves"
     }
     SaveStatus.NothingYet -> "No saves yet"
@@ -362,6 +364,8 @@ object SaveProtectionCopy {
     const val guidedDone = "Folder set. Choose your RomM save in Y › Saves."
     /** The same, asked from Settings, with no game to choose a save for. */
     fun guidedDoneNoGame(name: String) = "Folder set. Foldcade can see $name’s saves now."
+    /** The same, when the player's own setup is still to do. */
+    fun folderSetSetupNext(name: String) = "Folder set. Next, finish $name’s setup."
     /** A provider folder whose grant this installation doesn't have, as after a reinstall. See [lostProviderFolder]. */
     fun lostProviderFolder(name: String) = "Foldcade lost access to $name’s folder."
     /** The same, offline: Saves would only say it can't reach RomM, so the page just closes. */

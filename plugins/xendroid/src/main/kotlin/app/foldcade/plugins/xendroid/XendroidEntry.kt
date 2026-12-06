@@ -16,6 +16,7 @@ import app.foldcade.api.plugin.SaveDeclaration
 import app.foldcade.api.plugin.SaveFolderAccess
 import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.api.plugin.SaveFolderPart
+import app.foldcade.api.plugin.SaveSyncScope
 import app.foldcade.api.plugin.SaveSyncState
 import app.foldcade.api.plugin.StartDisplay
 
@@ -117,6 +118,12 @@ class XendroidPlayer : Player, SaveFolderHolder {
     /** Its saves are folders of content, not a memory card. */
     override val saveSyncLabel: String = "Saves"
 
+    /** Only a disc image's saves can be placed, see [findSaveFolderParts]. */
+    override val saveSyncScope: SaveSyncScope = SaveSyncScope(
+        caption = "Syncs .iso game saves",
+        detail = "Only .iso games sync. Extracted games and packages don’t yet.",
+    )
+
     override fun saveSyncState(folder: SaveFolderAccess): SaveSyncState = when (readSaveConfig(folder)) {
         is SaveConfig.Profile -> SaveSyncState.Syncing
         SaveConfig.Remapped -> SaveSyncState.NeedsSetup(REMAPPED)
@@ -177,7 +184,7 @@ class XendroidPlayer : Player, SaveFolderHolder {
         fun savePath(xuid: String, titleId: String): String = "content/$xuid/$titleId/00000001"
 
         const val FIRST_RUN: String =
-            "Open Xendroid+ once and finish its setup. It needs All Files Access to read your games. You can skip its game folder. Then come back to Foldcade."
+            "Open Xendroid+ once and finish its setup. Give it All Files Access so it can read your games. You can skip its game folder. Then come back to Foldcade to play."
         const val REMAPPED: String = "Xendroid+ keeps its content in another folder, so Foldcade can’t find its saves."
         const val NO_PROFILE: String = "Sign in a profile in Xendroid+, then come back to Foldcade."
         const val WRONG_FILE: String = "Xendroid+ opens Xbox 360 games as .iso, .zar, default.xex or a package."

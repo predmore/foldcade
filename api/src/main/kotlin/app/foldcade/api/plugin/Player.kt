@@ -216,6 +216,13 @@ interface Player {
         get() = null
 
     /**
+     * Which of this player's games sync, when only some do, such as only disc images. Null means
+     * every game whose save Foldcade can place. Added in API minor 32.
+     */
+    val saveSyncScope: SaveSyncScope?
+        get() = null
+
+    /**
      * What the user does once in the player before it can start any game, such as
      * finishing its first-run setup and installing the console's firmware, or null
      * when it can start. [folder] is the folder the user picked for it, read only,
@@ -262,6 +269,15 @@ data class SaveDeclaration(
 data class SaveFolderPart(
     val name: String,
     val path: String,
+)
+
+/**
+ * Which games' saves a player syncs, in its own words: [caption] under its own tile, as "Syncs .iso
+ * game saves", and [detail] under its saves row in Settings. Added in API minor 32.
+ */
+data class SaveSyncScope(
+    val caption: String,
+    val detail: String,
 )
 
 /** A pure file selector. [path] is the zip entry name; [header] holds up to [headerSize] bytes. */

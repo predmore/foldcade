@@ -156,13 +156,17 @@ class Xbox360PlayerChoiceTest {
         assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves), shell().saveHealthOf("android:${XendroidPlayer.PACKAGE}"))
         (host.player(xendroid) as app.foldcade.api.plugin.SaveFolderHolder).bindSaveFolder(XendroidPlayer.DATA_FOLDER)
         val shell = shell()
-        assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs), shell.saveHealthOf("android:${XendroidPlayer.PACKAGE}"))
+        val syncing = SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs, scope = "Syncs .iso game saves")
+        assertEquals(syncing, shell.saveHealthOf("android:${XendroidPlayer.PACKAGE}"))
+        // Only its .iso games sync, so the tile says so rather than every game.
+        assertEquals("Syncs .iso game saves", saveStatusLine(syncing))
+        // A player that syncs all its games keeps the plain claim.
         assertEquals("Foldcade syncs its saves", saveStatusLine(SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs)))
         // With the folder set but Xendroid+ never opened, its page says Saves · Not syncing and Setup · Not done: so does the tile.
         shell.setSaveSync(mapOf(xendroid to SaveSyncState.NeedsSetup(XendroidPlayer.FIRST_RUN)), mapOf(xendroid to XendroidPlayer.FIRST_RUN))
         assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves), shell.saveHealthOf("android:${XendroidPlayer.PACKAGE}"))
         shell.setSaveSync(mapOf(xendroid to SaveSyncState.Syncing), emptyMap())
-        assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.EmulatorSyncs), shell.saveHealthOf("android:${XendroidPlayer.PACKAGE}"))
+        assertEquals(syncing, shell.saveHealthOf("android:${XendroidPlayer.PACKAGE}"))
         // Any other app still keeps its own.
         assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves), shell.saveHealthOf("android:com.example.viewer"))
     }

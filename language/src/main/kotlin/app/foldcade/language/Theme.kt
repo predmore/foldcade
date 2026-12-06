@@ -309,6 +309,8 @@ object Copy {
     /** The row under a player's folder, on its page. */
     const val memoryCard = "Memory card"
     const val saveSyncReady = "Ready"
+    /** A saves row waiting on the player's own setup, which its Setup row asks for. */
+    const val afterSetup = "After setup"
     /** The row under a player's folder for one-time setup, on its page. */
     const val setup = "Setup"
     /** The dialog for that setup: "Set up aPS3e". */
