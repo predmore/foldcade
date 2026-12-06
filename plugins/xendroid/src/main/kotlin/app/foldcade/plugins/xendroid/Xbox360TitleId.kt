@@ -2,6 +2,7 @@ package app.foldcade.plugins.xendroid
 
 import app.foldcade.api.plugin.GameFileReader
 import java.util.Locale
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * The game's title id as 8 upper-case hex digits, read from the game itself, or null when
@@ -23,6 +24,8 @@ internal fun xbox360TitleId(game: GameFileReader): String? = try {
         null -> null
         else -> discTitleId(game)
     }
+} catch (cancelled: CancellationException) {
+    throw cancelled
 } catch (_: Exception) {
     null
 } catch (_: OutOfMemoryError) {

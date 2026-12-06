@@ -9,6 +9,7 @@ import app.foldcade.plugins.xendroid.Xbox360Fixtures.xiso
 import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -162,6 +163,10 @@ class Xbox360TitleIdTest {
         val unreadable = object : GameFileReader {
             override fun read(offset: Long, length: Int): ByteArray? = null
         }
+        val cancelled = object : GameFileReader {
+            override fun read(offset: Long, length: Int): ByteArray? = throw kotlin.coroutines.cancellation.CancellationException("stop")
+        }
+        assertThrows(kotlin.coroutines.cancellation.CancellationException::class.java) { xbox360TitleId(cancelled) }
         assertNull(xbox360TitleId(throwing))
         assertNull(xbox360TitleId(oom))
         assertNull(xbox360TitleId(unreadable))
