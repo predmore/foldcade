@@ -2224,14 +2224,14 @@
       "rom": {
         "rating": "PICKER",
         "hashes": {},
-        "details": "The first-run screen asks for the user’s own Skate 3 ISO. The app then fetches the official Title Update 3 package itself, or the user can pick that file."
+        "details": "The first-run screen asks for the user’s own Skate 3 ISO. The app then downloads Title Update 3 from a third-party site, or you can pick that file yourself."
       },
       "saves": {
         "rating": "UNREACHABLE",
         "details": "Private app storage; no export documented."
       },
       "launch": "",
-      "launchNotes": "On first run the app fetches the official Title Update 3 package, or the user can pick that file. The release also ships a -debug APK; only the plain asset is listed.",
+      "launchNotes": "On first run the app downloads Title Update 3 from a third-party site, or you can pick that file yourself. The release also ships a -debug APK; only the plain asset is listed.",
       "license": "None stated",
       "licenseNote": "The repository has no license file. The upstream recompilation project it builds on is BSD-3-Clause. Foldcade only links the release and never re-hosts the APK.",
       "shipsRecompiledCode": true,
@@ -2241,7 +2241,7 @@
       "thorTested": false,
       "tier": "keeper",
       "guidance": {
-        "rom": "Pick your Skate 3 ISO on the app’s first-run screen. The app then downloads the official Title Update 3, or you can pick that file.",
+        "rom": "Pick your Skate 3 ISO on the app’s first-run screen. The app then downloads Title Update 3 from a third-party site, or you can pick that file yourself.",
         "saves": "Saves live inside the app.",
         "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
         "saveRecoveryUnavailable": true
