@@ -142,6 +142,11 @@ internal object VerifiedAppCatalog {
 
     val packageIds by lazy { emulatorPackageIds + RecompCatalog.entries.map { it.packageId } }
 
+    /** Emulators the catalog marks experimental: many of their system's games don't run yet. */
+    val experimentalPackageIds by lazy {
+        emulators.filter { it.experimental }.flatMap { listOf(it.packageId) + it.otherPackageIds }.toSet()
+    }
+
     val installable by lazy {
         RecompCatalog.entries.map { VerifiedApp(it.updateSource(), recomp = it) } +
             emulators.filter { it.mode == "install" }.map { VerifiedApp(it.updateSource(), emulator = it) }

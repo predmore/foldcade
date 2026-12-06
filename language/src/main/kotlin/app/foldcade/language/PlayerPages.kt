@@ -17,7 +17,8 @@ object PlayerPages {
         "ARMSX2" to "https://github.com/ARMSX2/ARMSX2/releases/latest",
         // https://github.com/aenu1/aps3e
         "aPS3e" to "https://github.com/aenu1/aps3e/releases/latest",
-        "Xendroid+" to "https://github.com/phforner0/Xendroid-Plus/releases",
+        // https://github.com/phforner0/Xendroid-Plus
+        "Xendroid+" to "https://github.com/phforner0/Xendroid-Plus/releases/latest",
         "PPSSPP" to "https://www.ppsspp.org/download/",
         "Dolphin" to "https://dolphin-emu.org/download/",
         // Not Google Play's build, which cannot open games from other apps.

@@ -913,7 +913,7 @@ fun settingsInnerDetail(inner: SettingsInner, model: PickerModel): String? = whe
     }
     is SettingsInner.EmulatorApp -> model.emulatorApp(inner.packageName)?.let {
         it.unavailableReason ?: EmulatorAppCopy.otherEdition(it.shortTitle).takeIf { _ -> it.otherBuildOnly(model) }
-            ?: "${it.systems} emulation is experimental. Many games don’t run yet.".takeIf { _ -> it.experimental }
+            ?: EmulatorAppCopy.experimental(it.systems).takeIf { _ -> it.experimental }
             ?: it.systems.ifBlank { null }
     }
     is SettingsInner.ApkPlugin -> when {

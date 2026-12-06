@@ -53,6 +53,7 @@ data class EmulatorAppSetting(
     val fdroidBuild: Boolean = false,
     /** Its download is larger than most, so its size is shown before it starts. */
     val largeDownload: Boolean = false,
+    /** Many of its system's games don't run yet: its page and card say so. */
     val experimental: Boolean = false,
 ) {
     val linked: Boolean get() = linkOutUrl != null
@@ -89,6 +90,8 @@ object EmulatorAppCopy {
     /** A linked emulator's one action, installed or not: its store or site has it, and its updates. */
     const val getIt = "Get it"
     const val notInstalled = "Not installed"
+    /** Under an experimental emulator's page title. */
+    fun experimental(systems: String) = "$systems emulation is experimental. Many games don’t run yet."
     const val installed = "Installed"
     const val otherSource = "Other source"
     const val replace = "Replace"
@@ -306,6 +309,7 @@ fun emulatorAppListing(packageName: String, model: PickerModel, style: DateStyle
     val name = app.shortTitle
     if (app.unavailableReason != null) return PluginListing(name, "Unavailable", null)
     val waiting = app.systems.ifBlank { EmulatorAppCopy.notInstalled }
+        .let { if (app.experimental) "$it · ${RecompCopy.experimental}" else it }
     if (app.linked) {
         val line = if (app.installed) app.installedVersion ?: EmulatorAppCopy.installed else waiting
         val status = when {
@@ -383,7 +387,7 @@ fun emulatorAppFacts(packageName: String, model: PickerModel): List<PageFact> {
     )
 }
 
-/** Beside its page title: Verified for a copy signed as the catalog pins, Other source for one that isn't. */
+/** Beside its page title: Experimental, Verified for a copy signed as the catalog pins, Other source for one that isn't. */
 fun emulatorAppChips(packageName: String, model: PickerModel): List<PageChip> {
     val app = model.emulatorApp(packageName) ?: return emptyList()
     if (app.linked) return emptyList()
