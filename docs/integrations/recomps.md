@@ -88,6 +88,12 @@ Ports marked **In-app picker**, **Game folder** or **Your folder** can’t take 
 | TotK Native (Switch) **Experimental** | In-app picker | Follow TotK Native’s setup and pick your own game files. Use extracted ExeFS and RomFS folders, or an XCI/NSP, the 1.4.3 update and your prod.keys. Allow all-files access. | User-accessible folder |
 | Peanuts Native (Switch, multi-title) **Experimental** | Sends the file | Add your prod.keys and a firmware dump in Peanuts Native’s first-run setup. Keep your NSP/XCI games in a folder on your device storage, not in Foldcade’s downloads. Allow all-files access. | Keep a backup |
 
+### Xbox 360
+
+| Port | ROM handoff | Game setup | Saves |
+| --- | --- | --- | --- |
+| Skate 3 Mobile | In-app picker | Pick your Skate 3 ISO on the app’s first-run screen. The app then downloads the official Title Update 3, or you can pick that file. | Private app storage |
+
 ### PS2
 
 | Port | ROM handoff | Game setup | Saves |
@@ -100,7 +106,7 @@ Experimental ports can be unstable. Keep a separate save backup. Peanuts Native 
 
 ## Recomp apps you installed yourself
 
-Some recomp apps you install yourself, outside **Settings › Recomps**, are recognised by Foldcade too. Foldcade doesn’t list, download or update them, and it only recognises a copy carrying the signing key it expects.
+Foldcade lists ports that ship recompiled or decompiled code. It doesn’t list a port that bundles the original game’s art, audio or other files, or copies its original code as is. If you install one of those apps yourself, Foldcade may still recognise it. It doesn’t download or update it, and it only recognises a copy signed with the key it expects.
 
 1. Add the game to Foldcade under its system, for example in an `Xbox 360` folder, with the game’s usual name.
 2. Highlight the game. Its **Opens with** line shows the app under its own name. If another player is the default, press **Y** and choose the app on **Open with**.

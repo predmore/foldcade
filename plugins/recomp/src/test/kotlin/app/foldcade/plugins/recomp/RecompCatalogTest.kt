@@ -20,7 +20,7 @@ class RecompCatalogTest {
         LocalDate.parse(catalog.getString("verifiedOn"))
         assertTrue(catalog.getString("pickerLocation").contains("{location}"))
         val entries = catalog.getJSONArray("entries")
-        assertEquals(27, entries.length())
+        assertEquals(28, entries.length())
 
         val ids = mutableSetOf<String>()
         val packages = mutableSetOf<String>()
@@ -35,6 +35,10 @@ class RecompCatalogTest {
             assertTrue(id, entry.getString("repository").matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")))
             entry.requireText("confidence")
             assertTrue(entry.get("thorTested") is Boolean)
+            // Recompiled code may ship; original game assets or verbatim original code keep a port out.
+            assertTrue(id, entry.get("shipsRecompiledCode") is Boolean)
+            assertEquals(id, false, entry.get("shipsOriginalAssetsOrCode"))
+            assertFalse(id, entry.has("shipsGameCodeOrAssets"))
 
             val release = entry.getJSONObject("release")
             val previous = release.getJSONObject("previous")

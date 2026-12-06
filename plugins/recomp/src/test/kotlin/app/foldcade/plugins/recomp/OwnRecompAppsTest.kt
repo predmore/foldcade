@@ -84,3 +84,22 @@ class OwnRecompAppsTest {
         assertTrue(guide.saveWarning.orEmpty().contains("can’t sync or back them up"))
     }
 }
+
+class CatalogAssetRuleTest {
+    @Test
+    fun aCatalogEntryWithOriginalAssetsIsRefused() {
+        val entry = ownRecompApps.first().catalogEntry().copy(id = "example", shipsOriginalAssetsOrCode = true)
+        assertTrue(runCatching { requireListable(listOf(entry)) }.isFailure)
+        assertEquals(1, requireListable(listOf(entry.copy(shipsOriginalAssetsOrCode = false))).size)
+    }
+
+    @Test
+    fun aListedPortIsNeverAlsoAnOwnApp() {
+        val listed = RecompCatalog.entries.map { it.packageId }.toSet()
+        assertTrue(RecompCatalog.ownApps.none { it.packageId in listed })
+        val xbox = RecompCatalog.entries.filter { "xbox360" in it.platforms }
+        assertEquals(1, xbox.size)
+        assertTrue(xbox.single().matches(Game("romm", "1", "xbox360", Availability.RemoteOnly, "Skate 3"), emptyList()))
+        assertFalse(xbox.single().matches(Game("romm", "1", "xbox360", Availability.RemoteOnly, "Skate 2"), emptyList()))
+    }
+}

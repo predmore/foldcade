@@ -15,6 +15,10 @@ This is the evidence snapshot used to build the bundled Foldcade v0.1.20 catalog
 
 No N64 port in this snapshot takes a ROM from another app. Three later entries do: Sonic 3 A.I.R., Gen1Recomp and Peanuts Native. Their `android.launch` field records how, and Foldcade uses it when it opens the port. See [How the game reaches the port](integrations/recomps.md#how-the-game-reaches-the-port).
 
+## What the catalog lists
+
+A port can ship code recompiled or decompiled from the original game. That is derivative code, and it is fine. A port that bundles original game assets (art, audio, models or archives), or original code or executables copied as they are, stays out of the catalog. Foldcade gives such a port bring-your-own-app support only: it recognises the app when you installed it yourself, shows it only under the app’s own name, and never lists or links it. Each entry records this in `shipsRecompiledCode` and `shipsOriginalAssetsOrCode`, and the build fails if a listed entry sets `shipsOriginalAssetsOrCode` to true.
+
 Confidence is high when the shipped manifest and relevant source trace agree, medium when storage conditions or the source-to-release mapping need confirmation, and low when the behavior can only be inferred. Signer continuity here covers one comparison per title.
 
 ## Release snapshot
@@ -29,6 +33,7 @@ Confidence is high when the shipped manifest and relevant source trace agree, me
 | Banjo: Recompiled | android-v0.1.8 | `com.aure.banjorecomp` | 0.1.8 / 108 | 24 / 36 | PICKER | SYNC | Same | medium |
 | sm64coopdx | Av1.5.1 | `com.maniscat2.sm64coopdx` | 1.5.1 / 42 | 24 / 33 | AUTO | SYNC | Same | medium |
 | Perfect Dark | 2.0.0 | `com.perfectdark.port` | 2.0.0 / 2 | 21 / 36 | PICKER | UNREACHABLE | Changed | medium |
+| Skate 3 Mobile | v2.1.0 | `chat.buku.skate3` | 2.1.0 / 20100 | 33 / 35 | PICKER | UNREACHABLE | Same | low-medium |
 
 ## Catalog schema
 
@@ -42,6 +47,8 @@ Confidence is high when the shipped manifest and relevant source trace agree, me
 | `rom`, `saves` | Rating and source-derived details. `rom.hashes` contains lowercase `sha1` and/or `md5` arrays where verified. `rom.placementFolder` gives the destination for public-folder setup. `rom.placementFileName` records a fixed name when the port expects one. An empty hash object prevents the player from claiming games. Digests identify ROM bytes, not archives or renamed byte orders. |
 | `launchNotes`, `upstreamAsk`, `maintainerActivity` | Controller, display and extra notes, the smallest proposed one-tap change and dated public activity. |
 | `confidence`, `thorTested` | Static evidence confidence and device validation status. |
+| `shipsRecompiledCode`, `shipsOriginalAssetsOrCode` | Whether the APK carries game code produced by static recompilation of the original binary (decompilation ports set this false; both are allowed), and whether it bundles original game assets or verbatim original code or executables (never allowed in the catalog). See [What the catalog lists](#what-the-catalog-lists). |
+| `license`, `licenseNote` | The port's stated license, and anything Foldcade should know about it, such as a repository with no license file. |
 | `guidance` | Short `rom` and `saves` strings. Optional `romPlaced` uses the placed file location, `folderAccess` and `placementFailure` describe folder setup and recovery, `signerWarning` records signing-key changes, and `saveRecovery` gives extra backup steps and `saveRecoveryUnavailable` flags ports without a verified export path. `openAppForSaves` indicates an in-app export path. `saveWarning` is set for BACKUP-ONLY and UNREACHABLE. |
 
 **Release choice.** A release waits 48 hours after it is published, or after its APK or checksum is replaced, before Foldcade installs it. The hold applies to each release, not to the port: Foldcade offers the newest release past its hold that passes every check. Those checks are the asset glob, the publisher checksum or API digest, the release URL, the pinned digest for the catalog's own tag, and, on the download, the pinned signer and the checksum. A release that fails any of them is skipped, never repaired. The row names a newer release still on hold and when it will be ready, and it updates when that hold ends, without another request. Only when no release has cleared does the row block, saying when the first will be ready. Emulators from a source that names only its newest release (Dolphin, PPSSPP, RetroArch) have nothing older to offer, so they wait, and the row says why. Updates never go to a version older than the one installed. Automatic updates still need the switch on, the installed copy's signer to match, and a cleared release.
@@ -145,3 +152,13 @@ Public path ratings assume Foldcade has a tree grant for the named folder and th
 **One-tap upstream change.** Accept a read-granted ACTION_VIEW content URI in LauncherActivity and feed it to onRomPicked, then reuse normal hash validation. Last Android release and relevant source push in August 2026.
 
 **Evidence.** Medium confidence from APK manifest, certificate and source inspection. The release tag points to the older port branch. The android-features branch matches the 2.0.0 manifest version and release features. The maintainer reports losing the old signing key. Treat this as a signer change, with save recovery before an uninstall. [Current release](https://github.com/izzy2lost/perfect_dark/releases/tag/2.0.0), [previous release](https://github.com/izzy2lost/perfect_dark/releases/tag/1.0), [LauncherActivity.java 39–60](https://github.com/izzy2lost/perfect_dark/blob/289b8356280d8f5ae9889ec0df4b8353b14bc95b/android/app/src/main/java/com/perfectdark/port/LauncherActivity.java#L39-L60), [LauncherActivity.java 120–197](https://github.com/izzy2lost/perfect_dark/blob/289b8356280d8f5ae9889ec0df4b8353b14bc95b/android/app/src/main/java/com/perfectdark/port/LauncherActivity.java#L120-L197), [LauncherActivity.java 215–243](https://github.com/izzy2lost/perfect_dark/blob/289b8356280d8f5ae9889ec0df4b8353b14bc95b/android/app/src/main/java/com/perfectdark/port/LauncherActivity.java#L215-L243), [MainActivity.java 112–134](https://github.com/izzy2lost/perfect_dark/blob/289b8356280d8f5ae9889ec0df4b8353b14bc95b/android/app/src/main/java/com/perfectdark/port/MainActivity.java#L112-L134), [build.gradle 24–29](https://github.com/izzy2lost/perfect_dark/blob/289b8356280d8f5ae9889ec0df4b8353b14bc95b/android/app/build.gradle#L24-L29), [config.h 4–6](https://github.com/izzy2lost/perfect_dark/blob/289b8356280d8f5ae9889ec0df4b8353b14bc95b/port/include/config.h#L4-L6), [ModManager.java 53–59](https://github.com/izzy2lost/perfect_dark/blob/289b8356280d8f5ae9889ec0df4b8353b14bc95b/android/app/src/main/java/com/perfectdark/port/ModManager.java#L53-L59), [libultra.c 15–20](https://github.com/izzy2lost/perfect_dark/blob/289b8356280d8f5ae9889ec0df4b8353b14bc95b/port/src/libultra.c#L15-L20), [fs.c 154–182](https://github.com/izzy2lost/perfect_dark/blob/289b8356280d8f5ae9889ec0df4b8353b14bc95b/port/src/fs.c#L154-L182).
+
+### Skate 3 Mobile
+
+**ROM.** Pick your Skate 3 ISO on the app’s first-run screen. The app then downloads the official Title Update 3, or you can pick that file. Foldcade can’t hand the game over.
+
+**Saves.** Private app storage. No export is documented.
+
+**Launch.** Not yet run on a Thor, so controller and second-screen support are unconfirmed. The release also ships a debug APK; Foldcade lists only `Skate3-Mobile-Android.apk`.
+
+**Evidence.** Low-medium confidence from a static audit of the v2.1.0 APK. Nothing was run. The game library holds generated ARM code, with no Xbox 360 executable image and no big-endian PowerPC code. The only bundled assets are a community character mod. The APK SHA-256 matches the GitHub API digest, and the v2 signer is the same as v2.0.17’s. The repository has no license file; the upstream recompilation project is BSD-3-Clause. [Current release](https://github.com/Buku313/Skate3-Mobile/releases/tag/v2.1.0), [previous release](https://github.com/Buku313/Skate3-Mobile/releases/tag/v2.0.17).

@@ -19,14 +19,6 @@ internal class OwnRecompApp(
 /** Matching data only. These apps take the game in their own picker, and their saves stay inside them. */
 internal val ownRecompApps = listOf(
     OwnRecompApp(
-        id = "byo-xbox360-a",
-        packageId = "chat.buku.skate3",
-        signerSha256 = "d6c68ca9a2ddc1bb387d75063b80aa100e2fe07b9206af9bc64c174fa11ba8cc",
-        activity = "chat.buku.skate3.LauncherActivity",
-        platform = "xbox360",
-        titles = listOf("skate 3"),
-    ),
-    OwnRecompApp(
         id = "byo-xbox360-b",
         packageId = "com.sega.sonicunr",
         signerSha256 = "a7856dc08093f92e9187d0d3bcb88e8cdfc1d104ff137a42e9855b897fa70eb0",
