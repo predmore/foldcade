@@ -123,6 +123,8 @@ fun saveFixCard(incident: SaveIncident, page: SaveFixPage): SaveFixCard {
             !page.hasRommDestination && incident.staged.any { destinations?.get(it) == SaveFixCopyDestination.Romm } -> SaveProtectionCopy.guidedDoneRommWaiting
             !page.hasRommDestination && incident.staged.isNotEmpty() -> SaveProtectionCopy.guidedDoneCopiesUnchecked
             !page.hasRommDestination && incident.kept.isNotEmpty() -> SaveProtectionCopy.guidedDoneKeptOnRomm
+            // Asked from Settings with nothing to keep: the folder is the whole fix.
+            page.game == null && incident.staged.isEmpty() -> SaveProtectionCopy.guidedDoneNoGame(incident.playerName)
             !page.hasRommDestination -> SaveProtectionCopy.guidedDoneWithoutLocalCopy
             incident.hasBesideBackup && incident.kept.isNotEmpty() -> SaveProtectionCopy.besideNoHead
             // Asked from Settings: there is no game's save to choose.
@@ -196,6 +198,8 @@ fun saveFixSteps(incident: SaveIncident, page: SaveFixPage): List<SaveFixStep> {
         rommCopies > 0 -> SaveFixStep(rommTitle, SaveFixStepState.Now, SaveProtectionCopy.stepWaiting)
         incident.kept.isNotEmpty() -> SaveFixStep(rommTitle, SaveFixStepState.Done, SaveProtectionCopy.stepKept(incident.kept.size))
         otherCopies.isNotEmpty() -> null
+        // From Settings, with no game and nothing kept, there is no copy to speak of.
+        !page.hasRommDestination && page.game == null && incident.staged.isEmpty() -> null
         !page.hasRommDestination -> SaveFixStep(SaveProtectionCopy.stepKeepLocal, SaveFixStepState.Later, SaveProtectionCopy.stepNotKeptYet)
         incident.isEdenGrant -> SaveFixStep(rommTitle, SaveFixStepState.Later)
         else -> SaveFixStep(rommTitle, SaveFixStepState.Later, SaveProtectionCopy.stepNotKeptYet)

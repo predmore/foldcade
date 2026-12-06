@@ -485,6 +485,12 @@ class SaveProtectionTest {
         assertTrue(lostProviderFolder(lost))
         assertFalse(lostProviderFolder(lost.copy(evidence = Evidence(EvidenceKind.Config, "The emulator no longer holds this folder"))))
         assertEquals("Foldcade lost access to Xendroid+’s folder.", SaveProtectionCopy.lostProviderFolder("Xendroid+"))
+        // With no RomM to keep copies on, the same: the folder is set, and no copy step stands under it.
+        val local = settings.copy(hasRommDestination = false)
+        assertEquals("Folder set. Foldcade can see Azahar’s saves now.", saveFixCard(lost, local).body)
+        assertEquals(listOf(SaveFixStep("Use the folder Azahar uses", SaveFixStepState.Done)), saveFixSteps(lost, local))
+        // A game's own fix still says no copy is kept on this device yet.
+        assertEquals(SaveProtectionCopy.guidedDoneWithoutLocalCopy, saveFixCard(lost, local.copy(game = "Puzzle")).body)
     }
 
     @Test fun emulatorWideFixWithoutADestinationReportsMissingLocalCopies() {
