@@ -16,7 +16,7 @@ LIME = "#B6F25C"; GRAPE = "#C77DFF"; INDIGO = "#7C8CFF"; RED = "#FF4D5A"; LAVEND
 GREEN = "#3EE68A"; SKY = "#8FDFFF"; JOY_L = "#2FC7FF"; JOY_R = "#FF4F5E"; SILVER = "#C3CEDF"
 PSBLUE = "#4C8DFF"; PS3 = "#FF7AC8"; CRIMSON = "#FF3B52"; SUNSET = "#FF8A3D"; DROID = "#3DDC84"; MOON = "#A9BCFF"
 GOLD = "#FFC15A"; DECK = "#66C0F4"; EMU = "#B48CFF"; CUBE = "#9B7BFF"; PSP = "#6FC3FF"; SMS = "#FF5E3A"
-CLOUD = "#40D6FF"; CART = "#3EE0C3"; DISC = "#BC9CFF"; HANDHELD = "#FFBA48"
+CLOUD = "#40D6FF"; CART = "#3EE0C3"; DISC = "#BC9CFF"; HANDHELD = "#FFBA48"; TOWER = "#7FE0B4"
 
 rr = rrect
 ci = circle
@@ -250,6 +250,14 @@ def playstation_3(c):
     return [shadow(32, 53, 28, 3), body(shell, c), recess(rr(13, 33, 38, 3, 1.5), c),
             control(ci(50.5, 42.5, 1.9), tone(c, 0.45)), control(ci(44.5, 42.5, 1.9), tone(c, 0.45))]
 
+def xbox360(c):
+    """Xbox 360-style: a console standing on its side, a disc slot down its face, a round power button above
+    two ports. Straight sides and no logo: the standing console is the idea, not the console's own shape."""
+    return [shadow(32, 58, 21, 3), body(rr(17, 5, 30, 51, 4.5), c),
+            recess(rr(22, 10, 3.6, 32, 1.8), c),
+            control(ci(38.5, 14.5, 3.8), tone(c, 0.4)),
+            recess(rr(33, 43.5, 9.5, 2.8, 1.3), c, sym=None), recess(rr(33, 48.5, 9.5, 2.8, 1.3), c, sym=None)]
+
 def psp(c):
     """PSP-style: a long handheld with a wide screen."""
     return [shadow(32, 47, 28, 2.6), body(rr(2, 20, 60, 24, 12), c), *bezel(15.5, 22.5, 33, 19, 1.5, c),
@@ -383,6 +391,7 @@ MARKS = {
     "playstation_2": (playstation_2, PSBLUE, "PlayStation 2-style console lying down, in two tiers"),
     "playstation_3": (playstation_3, PS3, "PlayStation 3-style console with a curved top"),
     "psp": (psp, PSP, "PSP-style widescreen handheld"),
+    "xbox360": (xbox360, TOWER, "Xbox 360-style console standing on its side"),
     "genesis": (genesis, CRIMSON, "Genesis-style three-button controller"),
     "sega_cd": (sega_cd, CRIMSON, "A disc above a Genesis-style controller, for Sega CD"),
     "master_system": (master_system, SMS, "Master System-style controller"),

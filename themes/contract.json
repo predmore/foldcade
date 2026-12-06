@@ -462,6 +462,7 @@
     "mark.slim",
     "mark.snes",
     "mark.wii",
+    "mark.xbox360",
     "status.battery.0",
     "status.battery.0.charging",
     "status.battery.10",
@@ -596,7 +597,8 @@
     "symbol.trophy",
     "symbol.two-players",
     "symbol.undo",
-    "symbol.wii"
+    "symbol.wii",
+    "symbol.xbox360"
   ],
   "closedSlotFamilies": [
     "badge",
