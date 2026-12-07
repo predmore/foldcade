@@ -115,4 +115,23 @@ class HokkaidoCatalogTest {
             assertEquals(digest080, choice.release?.digest)
         }
     }
+
+    @Test fun aDownloadIsTrustedOnlyByItsReleaseDigestNeverByItsSigner() {
+        // Stand-in bytes: the real 66 MB APK isn't in the repository. The rule is the same for any bytes.
+        val bytes = "Foldcade test APK bytes".toByteArray()
+        val actual = apkSha256(bytes.inputStream())
+        assertEquals(java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }, actual)
+        // The API digest matches: accepted.
+        assertTrue(apkMatchesReleaseDigests(listOf(actual), actual, required = true))
+        // It differs, as a swapped asset signed with the same public debug key would: refused. No signer is consulted.
+        assertFalse(apkMatchesReleaseDigests(listOf(digest081), actual, required = true))
+        // One of two published checksums differs: refused.
+        assertFalse(apkMatchesReleaseDigests(listOf(actual, digest080), actual, required = true))
+        // A catalog emulator's download with no checksum at all is refused, whatever signs it.
+        assertFalse(apkMatchesReleaseDigests(emptyList(), actual, required = true))
+        // And a Hokkaido release with no API digest is never a candidate in the first place.
+        val noDigest = parseVerifiedAppCandidates(page(release("android-0.8.1", "Hokkaido 0.8.1", v081, null)), app, sdk = 36)
+        assertTrue(noDigest.releases.none { it.tag == "android-0.8.1" })
+        assertTrue(noDigest.releases.all { it.digest != null && it.checksumUrl == null })
+    }
 }

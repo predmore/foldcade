@@ -373,6 +373,27 @@ internal fun stagedArchiveRefusal(source: PluginSource, archive: PluginArchive?)
 
 private class ReleaseChecksumMismatch : IOException()
 
+/** The SHA-256 of a downloaded APK, as lowercase hex. */
+internal fun apkSha256(input: java.io.InputStream): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(64 * 1024)
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        digest.update(buffer, 0, count)
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
+/**
+ * Whether a downloaded APK whose SHA-256 is [actual] is the one its release names: it equals every checksum the
+ * release publishes ([expected]: GitHub's asset digest and any checksum file). [required] refuses a download with
+ * none, as for a catalog emulator. Its signer has no say here: a key anyone can use, such as a public debug key,
+ * can sign any APK, so a matching signer never stands in for the checksum.
+ */
+internal fun apkMatchesReleaseDigests(expected: List<String>, actual: String, required: Boolean): Boolean =
+    (expected.isNotEmpty() || !required) && expected.all { it.equals(actual, ignoreCase = true) }
+
 /** The registry's pinned signers decide trust, exactly: one extra or missing signer refuses the APK. */
 internal fun verifyPluginArchive(
     archive: PluginArchive,
@@ -1411,17 +1432,8 @@ internal class ApkPluginCatalog(
             expected += digest
         }
         if (expected.isEmpty() && verifiedApp?.emulator == null) return null
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                digest.update(buffer, 0, count)
-            }
-        }
-        val actual = digest.digest().joinToString("") { "%02x".format(it) }
-        if (expected.any { it != actual }) throw ReleaseChecksumMismatch()
+        val actual = file.inputStream().use(::apkSha256)
+        if (!apkMatchesReleaseDigests(expected, actual, required = verifiedApp?.emulator != null)) throw ReleaseChecksumMismatch()
         return actual
     }
 
