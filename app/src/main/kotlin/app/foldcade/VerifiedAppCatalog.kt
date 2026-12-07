@@ -332,6 +332,8 @@ internal fun parseEmulatorCatalog(json: String): List<EmulatorCatalogEntry> {
                 require(entry.releaseSource in setOf(VerifiedReleaseSource.Dolphin, VerifiedReleaseSource.FDroidPinned) ||
                     entry.repository != null)
                 if (entry.id != "aps3e") verifiedAssetPattern(checkNotNull(entry.assetGlob))
+                // A broken tag rule fails here, not in a release check on a device.
+                entry.releaseTagPattern?.let(::Regex)
                 entry.maxApkMegabytes?.let { megabytes ->
                     // Only a GitHub release says its size and checksum before the download, so only it may opt in.
                     require(entry.releaseSource == VerifiedReleaseSource.GitHub)

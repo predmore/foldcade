@@ -2273,7 +2273,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
         }
         if (first != null && withContext(Dispatchers.Main.immediate) {
-                firstPlayHeld(first, generation, id) { launchBackendGame(title, platformId, route) }
+                firstPlayHeld(first, generation, id) { launchBackendGame(title, platformId, route, fresh, saveSyncDeclinedFor, retryStorageRestore) }
             }) {
             if (fetching) withContext(Dispatchers.Main.immediate) { foldcade.shell.endDownload(libraryId, game.remoteKey) }
             return
@@ -4801,7 +4801,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         when (button) {
             DialogButton.PlayRecomp -> {
                 foldcade.store.setFirstPlayNoteSeen(hold.playerId)
-                if (launchCurrent(hold.generation)) hold.retry() else cancelLaunches()
+                if (launchCurrent(hold.generation)) hold.retry()
             }
             DialogButton.OpenPlayer -> {
                 foldcade.store.setFirstPlayNoteSeen(hold.playerId)
