@@ -238,6 +238,11 @@ internal data class EmulatorCatalogEntry(
     val releaseTagPattern: String? = null,
     /** Its games need the player's own keys and firmware, dumped from their console: its page says so. */
     val needsOwnKeys: Boolean = false,
+    /**
+     * [signerSha256] is a key anyone can sign with, such as a debug key published with the source. The pin still
+     * keeps updates in one line of builds, but the copy here is never called Verified for it.
+     */
+    val publicSigner: Boolean = false,
     /** Opts in to a download larger than [MAX_VERIFIED_APP_APK_BYTES], up to [MAX_LARGE_VERIFIED_APP_APK_BYTES]. */
     val maxApkMegabytes: Int? = null,
     val fdroidBuild: FDroidBuild? = null,

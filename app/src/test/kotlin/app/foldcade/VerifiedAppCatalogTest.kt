@@ -445,5 +445,7 @@ class VerifiedAppCatalogTest {
         assertEquals(13, pins.size)
         assertTrue(pins.none { (pin, _) -> pin in known })
         assertEquals(publicButPinned.toList(), pins.filter { (pin, _) -> pin in publicButPinned })
+        // ...and says so: its copy is never shown as Verified.
+        assertEquals(publicButPinned.values.toSet(), entries.values.filter { it.publicSigner }.map { it.id }.toSet())
     }
 }

@@ -54,6 +54,7 @@ class HokkaidoCatalogTest {
         assertEquals("GPL-3.0", entry.license)
         assertTrue(entry.experimental)
         assertTrue(entry.needsOwnKeys)
+        assertTrue(entry.publicSigner)
         assertNull(entry.maxApkMegabytes)
         assertEquals(setOf(entry.signerSha256), entry.updateSource().signers)
         assertEquals("https://api.github.com/repos/pavelgajdo/Hokkaido/releases?per_page=10", app.apiUrl())

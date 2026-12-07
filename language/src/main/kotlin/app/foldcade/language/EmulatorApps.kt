@@ -57,6 +57,11 @@ data class EmulatorAppSetting(
     val experimental: Boolean = false,
     /** Its games need the player's own keys and firmware: its page says so, and that Foldcade has none. */
     val needsOwnKeys: Boolean = false,
+    /**
+     * Its releases are signed with a key anyone can use, such as a public debug key. A matching signer then
+     * only keeps updates in one line of builds, so it is never shown as Verified.
+     */
+    val publicSigner: Boolean = false,
 ) {
     val linked: Boolean get() = linkOutUrl != null
     val storeListingUnavailable: Boolean
@@ -94,8 +99,10 @@ object EmulatorAppCopy {
     const val notInstalled = "Not installed"
     /** Under an experimental emulator's page title. */
     fun experimental(systems: String) = "$systems emulation is experimental. Many games don’t run yet."
-    /** Under the page title of one whose games need the console's own files. */
+    /** Under the release row of one whose games need the console's own files. */
     const val ownKeys = "Needs your own keys and firmware, dumped from your console. Foldcade doesn’t provide them."
+    /** The signer fact of one signed with a key anyone can use: a match proves nothing, so no tick. */
+    const val publicKey = "Public debug key"
     const val installed = "Installed"
     const val otherSource = "Other source"
     const val replace = "Replace"
@@ -257,6 +264,8 @@ fun emulatorActionCaption(
                 ?.let { EmulatorAppCopy.largeDownload(formatDownloadSize(it)) },
             EmulatorAppCopy.waitingForWifi.takeIf { app.largeDownload && catalog.waitingForWifi && offersRelease(app, catalog) },
             newerReleaseNote(catalog, style, now),
+            // What it needs that no install brings, while Install is what A does: once installed, the player's own note says it.
+            EmulatorAppCopy.ownKeys.takeIf { app.needsOwnKeys && !catalog.recompInstalled && !catalog.busy },
         ).joinToString(" ").ifEmpty { null }
     }
 }
@@ -329,7 +338,7 @@ fun emulatorAppListing(packageName: String, model: PickerModel, style: DateStyle
     if (!catalog.recompInstalled && app.installed) {
         return PluginListing(name, app.installedVersion ?: EmulatorAppCopy.installed, EmulatorAppCopy.installed)
     }
-    val verified = catalog.recompInstalled && catalog.installedSignerMatches == true
+    val verified = catalog.recompInstalled && catalog.installedSignerMatches == true && !app.publicSigner
     val line = if (catalog.recompInstalled) {
         marked(catalog.installedVersion ?: EmulatorAppCopy.installed)
     } else waiting
@@ -386,20 +395,24 @@ fun emulatorAppFacts(packageName: String, model: PickerModel): List<PageFact> {
             app.fdroidBuild -> PageFact(ApkPluginCopy.signer, EmulatorAppCopy.fdroid,
                 verified = catalog.recompInstalled && catalog.installedSignerMatches == true)
             !catalog.recompInstalled -> null
+            catalog.installedSignerMatches == true && app.publicSigner -> PageFact(ApkPluginCopy.signer, EmulatorAppCopy.publicKey)
             catalog.installedSignerMatches == true -> PageFact(ApkPluginCopy.signer, ApkPluginCopy.verified, verified = true)
             else -> null
         },
     )
 }
 
-/** Beside its page title: Experimental, Verified for a copy signed as the catalog pins, Other source for one that isn't. */
+/**
+ * Beside its page title: Experimental, Verified for a copy signed as the catalog pins (unless that key is public),
+ * Other source for one that isn't.
+ */
 fun emulatorAppChips(packageName: String, model: PickerModel): List<PageChip> {
     val app = model.emulatorApp(packageName) ?: return emptyList()
     if (app.linked) return emptyList()
     val catalog = model.emulatorRelease(packageName)
     return listOfNotNull(
         PageChip(RecompCopy.experimental, attention = true).takeIf { app.experimental },
-        PageChip(ApkPluginCopy.verified, verified = true).takeIf { catalog.recompInstalled && catalog.installedSignerMatches == true },
+        PageChip(ApkPluginCopy.verified, verified = true).takeIf { catalog.recompInstalled && catalog.installedSignerMatches == true && !app.publicSigner },
         PageChip(EmulatorAppCopy.otherSource).takeIf { catalog.differentKey },
     )
 }

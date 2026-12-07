@@ -88,7 +88,8 @@
       "systems": "Nintendo Switch 2",
       "license": "GPL-3.0",
       "experimental": true,
-      "needsOwnKeys": true
+      "needsOwnKeys": true,
+      "publicSigner": true
     },
     {
       "id": "aps3e",

@@ -484,14 +484,33 @@ class EmulatorAppSettingsTest {
             repository = "pavelgajdo/Hokkaido", experimental = true, needsOwnKeys = true)
         val model = PickerModel(count = 4, rowsPerPage = 1, emulatorApps = listOf(hokkaido, azahar))
         val switch2 = SettingsInner.EmulatorApp(hokkaido.packageName)
-        assertEquals("Nintendo Switch 2 emulation is experimental. Many games don’t run yet. " +
-            "Needs your own keys and firmware, dumped from your console. Foldcade doesn’t provide them.", settingsInnerDetail(switch2, model))
+        // The title line stays one line; the release row's caption, which wraps, says what it needs.
+        assertEquals("Nintendo Switch 2 emulation is experimental. Many games don’t run yet.", settingsInnerDetail(switch2, model))
         assertEquals("Nintendo Switch 2 · Experimental", pluginListing(switch2, model)!!.line)
-        // Not experimental, the line still says so after its systems.
-        val stable = model.copy(emulatorApps = listOf(hokkaido.copy(experimental = false), azahar))
-        assertEquals("Nintendo Switch 2 Needs your own keys and firmware, dumped from your console. Foldcade doesn’t provide them.",
-            settingsInnerDetail(switch2, stable))
-        assertEquals("Nintendo 3DS", settingsInnerDetail(page, model))
+        val offered = PluginCatalogSetting(PluginCatalogStatus.Ready, latest = "0.8.1")
+        val caption = emulatorActionCaption(hokkaido, offered)!!
+        assertTrue(caption, caption.endsWith("Needs your own keys and firmware, dumped from your console. Foldcade doesn’t provide them."))
+        // Installed, its own note before the first game says it instead.
+        val installed = offered.copy(status = PluginCatalogStatus.Current, installed = true, installedVersion = "0.8.1", installedSignerMatches = true)
+        assertFalse(emulatorActionCaption(hokkaido, installed).orEmpty().contains("keys"))
+        // Others never say it.
+        assertFalse(emulatorActionCaption(hokkaido.copy(needsOwnKeys = false), offered).orEmpty().contains("keys"))
+    }
+
+    @Test fun aCopySignedWithAPublicKeyIsNeverCalledVerified() {
+        val hokkaido = EmulatorAppSetting("dev.lichii.android", "Hokkaido", systems = "Nintendo Switch 2",
+            repository = "pavelgajdo/Hokkaido", experimental = true, publicSigner = true)
+        val installed = PluginCatalogSetting(PluginCatalogStatus.Current, installed = true, installedVersion = "0.8.1",
+            installedSignerMatches = true, latest = "0.8.1")
+        val model = PickerModel(count = 4, rowsPerPage = 1, emulatorApps = listOf(hokkaido), pluginCatalogs = mapOf(hokkaido.packageName to installed))
+        assertEquals(listOf("Experimental"), emulatorAppChips(hokkaido.packageName, model).map { it.text })
+        val signer = emulatorAppFacts(hokkaido.packageName, model).single { it.label == ApkPluginCopy.signer }
+        assertEquals("Public debug key", signer.value)
+        assertFalse(signer.verified)
+        assertFalse(pluginListing(SettingsInner.EmulatorApp(hokkaido.packageName), model)!!.verified)
+        // The same copy with a private pin is Verified.
+        val pinned = model.copy(emulatorApps = listOf(hokkaido.copy(publicSigner = false)))
+        assertTrue(emulatorAppChips(hokkaido.packageName, pinned).any { it.text == ApkPluginCopy.verified })
     }
 
     @Test fun theFirstPlayNoteHoldsTheLaunchAndOpensOnThePlayer() {
