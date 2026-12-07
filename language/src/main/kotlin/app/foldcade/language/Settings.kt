@@ -923,8 +923,10 @@ fun settingsInnerDetail(inner: SettingsInner, model: PickerModel): String? = whe
     }
     is SettingsInner.EmulatorApp -> model.emulatorApp(inner.packageName)?.let {
         it.unavailableReason ?: EmulatorAppCopy.otherEdition(it.shortTitle).takeIf { _ -> it.otherBuildOnly(model) }
-            ?: EmulatorAppCopy.experimental(it.systems).takeIf { _ -> it.experimental }
-            ?: it.systems.ifBlank { null }
+            ?: listOfNotNull(
+                EmulatorAppCopy.experimental(it.systems).takeIf { _ -> it.experimental } ?: it.systems.ifBlank { null },
+                EmulatorAppCopy.ownKeys.takeIf { _ -> it.needsOwnKeys },
+            ).joinToString(" ").ifEmpty { null }
     }
     is SettingsInner.ApkPlugin -> when {
         model.apkPlugins.any { it.packageName == inner.packageName && !it.supported } ->

@@ -13,6 +13,7 @@ data class FolderPlatform(
 
 internal const val NINTENDO_64_PLATFORM_ID = "nintendo-64"
 internal val NINTENDO_64_ROM_EXTENSIONS = setOf("n64", "z64", "v64")
+internal const val NINTENDO_SWITCH_2_PLATFORM_ID = "nintendo-switch-2"
 
 /**
  * Foldcade's folder and extension map.
@@ -105,6 +106,19 @@ internal object PlatformCatalog {
             extensions = setOf("nsp", "xci"),
             // RomM's slug is switch.
             aliases = setOf("switch"),
+        ),
+        spec(
+            id = NINTENDO_SWITCH_2_PLATFORM_ID,
+            name = "Nintendo Switch 2",
+            folders = setOf("switch2", "switch 2", "nintendo switch 2", "nsw2"),
+            // A Switch 2 .nsp or .xci has the same container as a Switch one, and its title can't
+            // be read without the console's keys, so only its folder says which system it is for.
+            folderOverrides = setOf("nsp", "xci"),
+            // Hokkaido also opens compressed packages. It doesn't open a zip or 7z.
+            folderOnlyExtensions = setOf("nsz", "xcz"),
+            sharedArchives = false,
+            // IGDB's slug is switch-2.
+            aliases = setOf("switch-2", "switch2"),
         ),
         spec(
             id = "nintendo-ds",
@@ -331,6 +345,10 @@ internal object PlatformCatalog {
             for (ext in spec.folderOnlyExtensions) {
                 require(ext !in unique) { "Extension '$ext' is unique and also folder-only" }
             }
+            for (ext in spec.folderOverrides) {
+                val owner = extensions[ext]
+                require(owner != null && owner != spec.platform) { "Override $ext on ${spec.platform.id} must be an extension of another platform" }
+            }
         }
         val claimed = LinkedHashMap<String, String>()
         for (spec in specs) {
@@ -414,6 +432,11 @@ internal data class PlatformSpec(
     val aliases: Set<String>,
     /** Its folder takes a zip or 7z as a game, see [SHARED_ARCHIVES]. */
     val sharedArchives: Boolean = true,
+    /**
+     * Another platform's own extensions that this platform's folder takes as its games, as a Switch 2
+     * folder takes .nsp and .xci. Outside the folder those files stay the other platform's.
+     */
+    val folderOverrides: Set<String> = emptySet(),
 )
 
 /** Archives need a platform folder. melonDS opens zip and 7z; so does every other folder here but Xbox 360's. */
@@ -564,7 +587,7 @@ internal fun resolvePlatform(extension: String, folder: FolderPlatform?): Folder
 }
 
 private fun PlatformSpec.accepts(extension: String): Boolean =
-    extension in extensions ||
+    extension in extensions || extension in folderOverrides ||
         extension in folderOnlyExtensions ||
         (extension in SHARED_ARCHIVES && sharedArchives)
 
@@ -576,6 +599,7 @@ private fun spec(
     folderOnlyExtensions: Set<String> = emptySet(),
     aliases: Set<String> = emptySet(),
     sharedArchives: Boolean = true,
+    folderOverrides: Set<String> = emptySet(),
 ): PlatformSpec = PlatformSpec(
     platform = FolderPlatform(id, name),
     folders = folders,
@@ -583,4 +607,5 @@ private fun spec(
     folderOnlyExtensions = folderOnlyExtensions,
     aliases = aliases,
     sharedArchives = sharedArchives,
+    folderOverrides = folderOverrides,
 )

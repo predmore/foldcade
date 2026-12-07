@@ -146,6 +146,9 @@ enum class DialogKind {
     /** The picker was not left on Eden's root. Try again opens it again. Play without syncing starts a held launch; Back cancels it. */
     EdenWrongFolder,
 
+    /** What to know before a player's first game, once, see [firstPlayDialog]. It holds the launch. */
+    FirstPlay,
+
     /** Something RetroArch needs before the game can start, such as a core. */
     RetroArchSetup,
     RetroArchDownload,
@@ -692,6 +695,23 @@ fun playerSetupDialog(playerName: String, steps: String, screen: HostScreen): Di
     safeIndex = 1,
     screen = screen,
     subject = playerName,
+)
+
+/**
+ * What to know before [playerName]'s first game from Foldcade, in the player's own words ([note]).
+ * Shown once. It opens on Open, since the setup it names happens there; Play starts the game it
+ * held. Back cancels that start, and the note comes back next time.
+ */
+fun firstPlayDialog(playerName: String, note: String, screen: HostScreen): DialogState = DialogState(
+    kind = DialogKind.FirstPlay,
+    title = Copy.firstPlayTitle(playerName),
+    body = note,
+    buttons = listOf(DialogButton.OpenPlayer, DialogButton.PlayRecomp),
+    index = 0,
+    safeIndex = BACK_CLOSES,
+    screen = screen,
+    subject = playerName,
+    holdsLaunch = true,
 )
 
 /**

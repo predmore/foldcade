@@ -196,6 +196,7 @@ fun glyphName(mark: String): String = when (mark) {
     "gamecube" -> "GameCube"
     "wii" -> "Wii"
     "nintendo-switch" -> "Switch"
+    "nintendo-switch-2" -> "Switch 2"
     "playstation" -> "PlayStation"
     "playstation-2" -> "PS2"
     "playstation-3" -> "PS3"

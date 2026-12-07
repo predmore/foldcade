@@ -39,6 +39,8 @@ object BackupSettings {
             "player_save_folder:", "player_save_found:", "player_firmware_folder:", "player_save_mark:", "storage_save_restore:", "pending_save_return:", "last_player_start:",
             "players_holding_games", "players_holding_at", "closed_game_players", "repair_player_opened:", "repair_player_closed:",
             "save_awaits_load:", "retroarch_cores_folder:", "retroarch_cores_offered",
+            // A player's note before its first game is about its setup on this device, which a restore doesn't bring.
+            "first_play_note_seen:",
             "eden_folder:", "eden_restart_package", "eden_restart_boot", "refused_eden_firmware",
             "moonlight_pins", "moonlight_hosts", "moonlight_listed_apps", "moonlight_paired_hosts", "moonlight_addresses", "gamestream_client_id",
             "droiddeck_pins", "home_return_game", "home_board_before_collections", "restore_holds", "restore_folders", "restore_romm_sign_in", "restore_committed",

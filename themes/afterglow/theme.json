@@ -1283,6 +1283,11 @@
       "tint": false,
       "accent": "#FF4F5E"
     },
+    "mark.nintendo-switch-2": {
+      "file": "icons/mark_nintendo_switch_2.xml",
+      "tint": false,
+      "accent": "#5CE1FF"
+    },
     "mark.pc": {
       "file": "icons/mark_pc.xml",
       "tint": false,
@@ -1752,6 +1757,10 @@
     },
     "symbol.nintendo-switch": {
       "file": "icons/symbol_nintendo_switch.xml",
+      "tint": true
+    },
+    "symbol.nintendo-switch-2": {
+      "file": "icons/symbol_nintendo_switch_2.xml",
       "tint": true
     },
     "symbol.paw": {

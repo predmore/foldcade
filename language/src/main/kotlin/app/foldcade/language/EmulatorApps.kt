@@ -55,6 +55,8 @@ data class EmulatorAppSetting(
     val largeDownload: Boolean = false,
     /** Many of its system's games don't run yet: its page and card say so. */
     val experimental: Boolean = false,
+    /** Its games need the player's own keys and firmware: its page says so, and that Foldcade has none. */
+    val needsOwnKeys: Boolean = false,
 ) {
     val linked: Boolean get() = linkOutUrl != null
     val storeListingUnavailable: Boolean
@@ -92,6 +94,8 @@ object EmulatorAppCopy {
     const val notInstalled = "Not installed"
     /** Under an experimental emulator's page title. */
     fun experimental(systems: String) = "$systems emulation is experimental. Many games don’t run yet."
+    /** Under the page title of one whose games need the console's own files. */
+    const val ownKeys = "Needs your own keys and firmware, dumped from your console. Foldcade doesn’t provide them."
     const val installed = "Installed"
     const val otherSource = "Other source"
     const val replace = "Replace"

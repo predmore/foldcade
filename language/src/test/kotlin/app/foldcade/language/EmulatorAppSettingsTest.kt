@@ -479,6 +479,38 @@ class EmulatorAppSettingsTest {
         assertTrue(settingsRowCaption(release, github)!!.startsWith("All its releases so far are less than 2 days old."))
     }
 
+    @Test fun anEmulatorThatNeedsYourOwnKeysSaysFoldcadeHasNone() {
+        val hokkaido = EmulatorAppSetting("dev.lichii.android", "Hokkaido", systems = "Nintendo Switch 2",
+            repository = "pavelgajdo/Hokkaido", experimental = true, needsOwnKeys = true)
+        val model = PickerModel(count = 4, rowsPerPage = 1, emulatorApps = listOf(hokkaido, azahar))
+        val switch2 = SettingsInner.EmulatorApp(hokkaido.packageName)
+        assertEquals("Nintendo Switch 2 emulation is experimental. Many games don’t run yet. " +
+            "Needs your own keys and firmware, dumped from your console. Foldcade doesn’t provide them.", settingsInnerDetail(switch2, model))
+        assertEquals("Nintendo Switch 2 · Experimental", pluginListing(switch2, model)!!.line)
+        // Not experimental, the line still says so after its systems.
+        val stable = model.copy(emulatorApps = listOf(hokkaido.copy(experimental = false), azahar))
+        assertEquals("Nintendo Switch 2 Needs your own keys and firmware, dumped from your console. Foldcade doesn’t provide them.",
+            settingsInnerDetail(switch2, stable))
+        assertEquals("Nintendo 3DS", settingsInnerDetail(page, model))
+    }
+
+    @Test fun theFirstPlayNoteHoldsTheLaunchAndOpensOnThePlayer() {
+        val note = "Hokkaido is experimental.\n1. Open Hokkaido and add your keys and firmware.\n2. If games look wrong, try another GPU driver."
+        val dialog = firstPlayDialog("Hokkaido", note, HostScreen.Top)
+        assertEquals(DialogKind.FirstPlay, dialog.kind)
+        assertEquals("Before your first Hokkaido game", dialog.title)
+        assertEquals(listOf(DialogButton.OpenPlayer, DialogButton.PlayRecomp), dialog.buttons)
+        assertEquals(listOf("Open Hokkaido", "Play"), dialog.buttons.map { dialogButtonLabel(it, dialog.subject) })
+        assertEquals(0, dialog.index)
+        // Back never starts the game it holds: it cancels.
+        assertTrue(dialog.holdsLaunch)
+        assertEquals(BACK_CLOSES, dialog.safeIndex)
+        assertEquals(Copy.cancelLaunch, dialogBackLabel(dialog))
+        val body = dialogBodyParts(dialog.body)
+        assertEquals("Hokkaido is experimental.", body.intro)
+        assertEquals(2, body.steps.size)
+    }
+
     @Test fun anExperimentalEmulatorSaysSoOnItsCardAndPage() {
         val xendroid = EmulatorAppSetting("xendroid.compose.fork", "Xendroid+", systems = "Xbox 360",
             repository = "phforner0/Xendroid-Plus", experimental = true)

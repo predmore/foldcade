@@ -167,6 +167,7 @@ class PlatformDetectionTest {
                 "nintendo-64",
                 "nintendo-ds",
                 "nintendo-switch",
+                "nintendo-switch-2",
                 "pc-engine",
                 "pc-engine-cd",
                 "playstation",

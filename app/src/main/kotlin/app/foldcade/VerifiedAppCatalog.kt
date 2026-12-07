@@ -180,7 +180,8 @@ internal class VerifiedApp(
     val id get() = recomp?.id ?: checkNotNull(emulator).id
 
     fun acceptsRelease(tag: String, prerelease: Boolean): Boolean =
-        recomp?.acceptsRelease(tag, prerelease) ?: (!prerelease && !tag.equals("nightly-release", ignoreCase = true))
+        recomp?.acceptsRelease(tag, prerelease) ?: (!prerelease && !tag.equals("nightly-release", ignoreCase = true) &&
+            emulator?.releaseTagPattern?.let { Regex(it).matches(tag) } != false)
 
     fun matchesAsset(name: String, sdk: Int): Boolean =
         recomp?.let { verifiedAssetPattern(it.assetGlob).matches(name) } ?: checkNotNull(emulator).matchesAsset(name, sdk)
@@ -230,6 +231,13 @@ internal data class EmulatorCatalogEntry(
     val abis: List<String> = emptyList(),
     val license: String? = null,
     val experimental: Boolean = false,
+    /**
+     * The tags its stable releases carry, as a regex over the whole tag. Others are skipped even when not
+     * marked prerelease, such as a test build that a publisher reuses one tag for. Null takes any tag.
+     */
+    val releaseTagPattern: String? = null,
+    /** Its games need the player's own keys and firmware, dumped from their console: its page says so. */
+    val needsOwnKeys: Boolean = false,
     /** Opts in to a download larger than [MAX_VERIFIED_APP_APK_BYTES], up to [MAX_LARGE_VERIFIED_APP_APK_BYTES]. */
     val maxApkMegabytes: Int? = null,
     val fdroidBuild: FDroidBuild? = null,

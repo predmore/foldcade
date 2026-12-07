@@ -975,6 +975,7 @@ class FoldcadeApp : Application() {
                 fdroidBuild = entry.fdroidBuild != null,
                 largeDownload = entry.maxApkBytes > MAX_VERIFIED_APP_APK_BYTES,
                 experimental = entry.experimental,
+                needsOwnKeys = entry.needsOwnKeys,
             )
         })
     }
