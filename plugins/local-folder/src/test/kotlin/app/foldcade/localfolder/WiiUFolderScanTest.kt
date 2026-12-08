@@ -116,6 +116,23 @@ class WiiUFolderScanTest {
     }
 
     @Test
+    fun aGameWithSeveralRpxStartsFromTheOneCosXmlNames() {
+        val cos = """<app type="complex"><argstr type="string" length="4096">Zeta.rpx</argstr></app>"""
+        fun game(vararg code: Doc) = dir("Foldcade Test Title", dir("code", *code), dir("content"),
+            dir("meta", file("meta.xml", meta("000500001f00d000"))))
+        val named = scan(dir("ROMs", dir("wiiu", game(file("Alpha.rpx"), file("Zeta.rpx"), file("cos.xml", cos))))).games.single()
+        assertEquals("Zeta.rpx", named.fileName)
+        // Unreadable or naming none that is there, the first by name is the start.
+        assertEquals("Alpha.rpx", scan(dir("ROMs", dir("wiiu", game(file("Alpha.rpx"), file("Zeta.rpx"), file("cos.xml"))))).games.single().fileName)
+        assertEquals("Alpha.rpx", scan(dir("ROMs", dir("wiiu", game(file("Alpha.rpx"), file("Beta.rpx"), file("cos.xml", cos))))).games.single().fileName)
+        assertEquals("Zeta.rpx", wiiUExecutableOf(cos))
+        assertNull(wiiUExecutableOf("<argstr>../x.rpx</argstr>"))
+        assertNull(wiiUExecutableOf("<argstr>a.rpx</argstr><argstr>b.rpx</argstr>"))
+        assertTrue(isWiiUMetaFile("cos.xml", "code"))
+        assertFalse(isWiiUMetaFile("cos.xml", "meta"))
+    }
+
+    @Test
     fun anUnreadableMetaStillMakesTheFolderOneGame() {
         val unread = dir("Foldcade Test Title", dir("code", file("test.rpx")), dir("content"), dir("meta", file("meta.xml")))
         assertEquals(listOf("Foldcade Test Title"), scan(dir("ROMs", dir("wiiu", unread))).games.map { it.title })
