@@ -36,7 +36,7 @@ internal class LaunchProgress(
     /** A launch of [tileId], named [title], starts now. Main thread. */
     fun begin(tileId: String, title: String) {
         generation += 1
-        syncWait?.stopWaiting()
+        // An older launch's wait is not stopped here: cancelling that launch ends it, and only that.
         syncWait = null
         startedAt = now()
         status = LaunchStatus(tileId, title)

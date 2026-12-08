@@ -28,7 +28,7 @@ class LaunchSyncWaitTest {
         }
         assertNull(result)
         // The sync itself is cut short, as the limit always did: each write is a rename, so files stay whole.
-        assertTrue(cancelled.isCompleted)
+        kotlinx.coroutines.withTimeout(2_000) { cancelled.await() }
     }
 
     @Test fun playNowEndsTheWaitAtOnceAndCancelsTheSync() = runBlocking {
@@ -47,9 +47,23 @@ class LaunchSyncWaitTest {
         started.await()
         wait.stopWaiting()
         assertNull(launch.await())
-        assertTrue(cancelled.isCompleted)
+        kotlinx.coroutines.withTimeout(2_000) { cancelled.await() }
         assertTrue(wait.stopped)
         assertEquals(listOf(true, false), seen)
+    }
+
+    @Test fun aSyncStuckWhereCancellingCannotReachItDoesNotHoldTheLaunchPastTheLimit() = runBlocking {
+        // A blocking connect or token read only notices cancellation at its own timeout.
+        val release = java.util.concurrent.CountDownLatch(1)
+        val started = System.nanoTime()
+        val result = boundedLaunchSync(null, 100) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) { release.await() }
+            "late"
+        }
+        val waitedMs = (System.nanoTime() - started) / 1_000_000
+        release.countDown()
+        assertNull(result)
+        assertTrue("waited $waitedMs ms", waitedMs < 2_000)
     }
 
     @Test fun aLaunchAlreadyToldToStartNowDoesNotWaitForALaterLibrary() = runBlocking {

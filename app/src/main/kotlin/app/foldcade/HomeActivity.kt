@@ -549,7 +549,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (meaning == app.foldcade.language.Meaning.Back && repeatCount == 0 && launchShown()) {
             // The picker names B as Cancel while a launch says what it is doing: it does only that.
             LaunchTrace.mark("cancelled")
+            val stopped = foldcade.launchWork.pendingSubject?.takeIf { foldcade.shell.isDownloading(it) }
             cancelLaunches()
+            if (stopped != null) {
+                val notice = foldcade.shell.noteDownloadStopped(stopped)
+                foldcade.scope.launch(Dispatchers.Main.immediate) {
+                    delay(app.foldcade.language.Motion.durationSyncMark.toLong())
+                    foldcade.shell.clearDownloadStopped(notice)
+                }
+            }
             return
         }
         if (app.foldcade.language.cancelsPendingLaunch(
@@ -608,7 +616,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 bloomPress = BloomPress(foldcade.shell.focusedGame()?.id, SystemClock.uptimeMillis())
                 LaunchTrace.begin(foldcade.shell.focusedGame()?.title.orEmpty())
                 foldcade.shell.focusedGame()?.takeUnless { it.emptyShelfHint }?.let { game ->
-                    foldcade.launchProgress.begin(foldcade.shell.tileOf(game.id), game.title)
+                    // Another game's launch still working keeps its own line until this one really starts.
+                    val other = foldcade.launchWork.active && foldcade.launchWork.pendingSubject.let { it != null && it != focused }
+                    if (!other) foldcade.launchProgress.begin(foldcade.shell.tileOf(game.id), game.title)
                 }
                 if (foldcade.shell.model.libraryGrid) launchLibraryGame(effect.index) else launchFocused()
                 // Its save restore, if one is due, may bring the ring to the game. A launch from Find read its game first.
@@ -2162,7 +2172,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             launchBackendGame(title, platformId, preparedRoute, fresh, saveSyncDeclinedFor, retryStorageRestore)
         }) return
         foldcade.noteSaveLaunch(route)
-        if (foldcade.launchProgress.status?.tileId != route.tileId) foldcade.launchProgress.begin(route.tileId, title)
         // A game still open in its player comes back where it was, with nothing downloaded or placed.
         if (!fresh && resumeRunning(route.tileId, title, platformId) {
             launchBackendGame(title, platformId, route, fresh = true, retryStorageRestore = retryStorageRestore)
@@ -2179,6 +2188,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // A game on the device pulses while Eden's firmware downloads for it. A second press waits for that too.
         if (!fetching && homeGameId(libraryId, game.remoteKey) in foldcade.shell.downloading) return
         val generation = beginLaunch(route.tileId)
+        // A retry or a repair's relaunch starts its line afresh, as a press does.
+        foldcade.launchProgress.begin(route.tileId, title)
         foldcade.suppressSaveConflict = true
         foldcade.launchWork.job = foldcade.scope.launch {
             try {
@@ -3746,8 +3757,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private fun launchCurrent(generation: Int): Boolean = foldcade.launchWork.current(generation)
 
     /** True while the hero says what a launch is doing, with nothing over the picker. */
-    private fun launchShown(): Boolean = foldcade.shell.model.dialog == null && foldcade.shell.model.saveConflict == null &&
-        foldcade.launchProgress.visible(foldcade.launchWork.active || foldcade.launchWork.waitingToLight)
+    private fun launchShown(): Boolean = foldcade.shell.model.let { model ->
+        model.dialog == null && model.saveConflict == null && model.panel == null && model.savePicker == null && model.saveFix == null &&
+            !model.connectOpen && model.settings == null && model.playActivity == null && model.gameAbout == null && foldcade.shell.find == null
+    } && foldcade.launchProgress.visible(foldcade.launchWork.active || foldcade.launchWork.waitingToLight)
 
     private fun presentMissing(name: String, generation: Int) {
         if (!launchCurrent(generation)) return

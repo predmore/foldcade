@@ -72,8 +72,8 @@ class LaunchProgressTest {
         progress.step(LaunchStep.CheckingSaves)
         advance(LaunchProgress.PLAY_NOW_AFTER_MS)
         assertFalse(progress.status!!.offersPlayNow)
-        // A new launch stops the old one's wait, so it never holds a game that is no longer starting.
-        assertTrue(old.stopped)
+        // Only cancelling the old launch ends its wait; a new line never skips another game's sync.
+        assertFalse(old.stopped)
         progress.step(LaunchStep.Opening, "Azahar", tileId = "romm:7")
         assertEquals(LaunchStep.CheckingSaves, progress.status!!.step)
     }

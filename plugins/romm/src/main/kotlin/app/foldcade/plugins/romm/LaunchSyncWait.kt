@@ -3,8 +3,10 @@ package app.foldcade.plugins.romm
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -37,26 +39,26 @@ class LaunchSyncWait(
 
 /**
  * [sync] for a launch, at most [limitMs], or until [wait] says the player stopped waiting.
- * Null when it was cut short; a cut-short sync leaves files whole, since each write is a rename.
+ * Null when it was cut short. The sync is cancelled then, as the time limit always did, but the
+ * launch does not wait for it to wind down: a connect or token read stuck on a dead server only
+ * notices at its own timeout, well past the limit (15 s measured on the Thor). A cut-short sync
+ * leaves files whole, since each write is a rename, and holds the ROM's lock until it ends.
  */
 internal suspend fun <T : Any> boundedLaunchSync(wait: LaunchSyncWait?, limitMs: Long, sync: suspend () -> T): T? {
     if (wait?.stopped == true) return null
     wait?.waiting(true)
+    // Not a child of this launch, so cutting it short never waits for it to finish cancelling.
+    val work = CoroutineScope(currentCoroutineContext().minusKey(Job)).async { sync() }
     try {
         return withTimeoutOrNull(limitMs) {
-            if (wait == null) return@withTimeoutOrNull sync()
-            coroutineScope {
-                val work = async { sync() }
-                select<T?> {
-                    work.onAwait { it }
-                    wait.stopSignal.onAwait {
-                        work.cancel()
-                        null
-                    }
-                }
+            if (wait == null) return@withTimeoutOrNull work.await()
+            select<T?> {
+                work.onAwait { it }
+                wait.stopSignal.onAwait { null }
             }
         }
     } finally {
+        if (!work.isCompleted) work.cancel()
         wait?.waiting(false)
     }
 }

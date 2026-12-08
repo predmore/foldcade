@@ -2084,7 +2084,8 @@ class FoldcadeApp : Application() {
             receiptReachability(reachable, issue)?.let { note ->
                 withContext(Dispatchers.Main.immediate) { shell.noteSaveReachable(game, player.id, reachable, note.spot, keepKnownSpot = true) }
             }
-            refreshSaveReceipt(game, player, spots)
+            // Its caller holds the save flow; a receipt can wait on RomM's sync of the game, so it reads later.
+            refreshSaveReceiptSoon(game, player, spots)
         }
     }
 
@@ -2107,6 +2108,7 @@ class FoldcadeApp : Application() {
         SaveIncidentCopies(playerSaves, plugins, saveProtection, store::rommOrigin, background = BackgroundUploads(
             launch = { work -> scope.launch { work() } },
             withSaveFlow = { work -> saveFlow.withLock { work() } },
+            recorded = ::resumeSaveRepairs,
         ))
     }
     internal val saveProbes by lazy { SaveProbes(this, playerSaves, saveProtection, ::playerSaveFolder, saveIncidentCopies,
@@ -2532,7 +2534,8 @@ class FoldcadeApp : Application() {
                         catch (_: Exception) { app.foldcade.api.plugin.SaveServiceState.Unknown }
                     if (service != null) shell.setSaveService(id, service)
                     if (service == app.foldcade.api.plugin.SaveServiceState.Ready) withContext(Dispatchers.IO) {
-                        saveFlow.withLock { saveIncidentCopies.keepAll(id) }
+                        // Uploads run with the save flow free, so a launch never waits on them.
+                        saveIncidentCopies.keepAllQueued(id) { work -> saveFlow.withLock { work() } }
                         resumeSaveRepairs()
                     }
                     val keys = try {

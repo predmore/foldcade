@@ -336,8 +336,24 @@ internal class SaveIncidentCopies(
                 for (copy in copies) {
                     val kept = upload(copy, player) ?: continue
                     background.locked { if (copy in saves.queuedCopies()) record(copy, kept) }
+                    background.recorded()
                 }
             }
+        }
+    }
+
+    /**
+     * [keepAll] for a caller not holding the save flow: each upload runs without it, and only reading
+     * the queue and recording a verified copy hold it. Without a background, [keepAll] under [withSaveFlow].
+     */
+    suspend fun keepAllQueued(libraryId: String, withSaveFlow: suspend (suspend () -> Unit) -> Unit) {
+        val background = background ?: return withSaveFlow { keepAll(libraryId) }
+        val copies = background.locked { saves.queuedCopies().filter { it.game.backendId == libraryId && belongsToCurrentServer(it) } }
+        for (copy in copies) {
+            val player = plugins.player(copy.playerId) ?: plugins.playerIds().mapNotNull(plugins::player).firstOrNull { it.saveFolderId() == copy.playerKey }
+                ?: continue
+            val kept = upload(copy, player) ?: continue
+            background.locked { if (copy in saves.queuedCopies()) record(copy, kept) }
         }
     }
 
@@ -397,6 +413,8 @@ internal class BackgroundUploads(
     val launch: (suspend () -> Unit) -> Unit,
     /** Runs its work holding the save flow, as every incident record is written. */
     private val withSaveFlow: suspend (suspend () -> Unit) -> Unit,
+    /** A verified copy was recorded: a repair waiting for RomM to hold it may go on. Called without the save flow. */
+    val recorded: () -> Unit = {},
 ) {
     suspend fun <T> locked(work: suspend () -> T): T {
         var result: T? = null
