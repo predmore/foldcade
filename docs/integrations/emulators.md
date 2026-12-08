@@ -152,7 +152,7 @@ Foldcade syncs the saves of the profile signed in as player 1, for disc images (
 
 Fractal is experimental, and every release so far is a beta. Many Wii U games don’t run yet, and some that start have glitches. Foldcade installs its beta APK from GitHub, checks its signing key, and holds each new release for two days. Fractal also has its own updater, which can install newer betas. Updates taken there don’t come through Foldcade.
 
-Fractal is made to show the GamePad’s screen on the Thor’s bottom screen.
+Fractal aims to show the GamePad’s screen on the Thor’s bottom screen.
 
 Use your own dumps of games you own. In your `wiiu` folder, Foldcade lists each of these as one game:
 
@@ -169,7 +169,7 @@ A `.wua` and a game folder are decrypted and need no keys. A `.wux` or `.wud` ne
 
 For RomM saves, open Fractal once, then choose **Settings › Emulators › Fractal › Save folder**. Open Fractal’s entry in Android’s picker if it hasn’t opened there already, then tap **Use this folder** and **Allow** before opening any folder inside it. After reinstalling Fractal, allow the folder again.
 
-Foldcade syncs the saves of `.wua` games, for every account in Fractal. These stay with Fractal:
+Foldcade syncs the saves of `.wua` games, for every account in Fractal. For now, these stay with Fractal:
 
 - saves of game folders, `.wux`, `.wud`, `.iso` and homebrew
 - everything, if Fractal keeps its Wii U storage (`mlc01`) in a folder other than its own default one
