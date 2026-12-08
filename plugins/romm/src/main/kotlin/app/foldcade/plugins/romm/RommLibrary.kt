@@ -31,6 +31,7 @@ import app.foldcade.api.plugin.Setup
 import app.foldcade.api.plugin.SyncOutcome
 import app.foldcade.api.plugin.SyncResult
 import app.foldcade.romm.KeptBoth
+import app.foldcade.romm.guardedSaveChange
 import app.foldcade.romm.LocalSave
 import app.foldcade.romm.RomFileSummary
 import app.foldcade.romm.RomProgress
@@ -1465,7 +1466,7 @@ internal class RommLibrary internal constructor(
         val selection = SaveSelection(wiring.data.romSaves(romId))
         if (!runInterruptible(Dispatchers.IO) { selection.pending() }) return
         val listed = ops.listSaves(romId, wiring.rememberedDevice!!.deviceId).filter { it.romId == romId }
-        runInterruptible(Dispatchers.IO) { selection.recover(wiring.data, romId, listed) }
+        withContext(Dispatchers.IO) { guardedSaveChange { selection.recover(wiring.data, romId, listed) } }
     }
 
     override suspend fun unsyncedSaves(): Set<String> {
@@ -1501,6 +1502,7 @@ internal class RommLibrary internal constructor(
                     syncOnce(current, ops, romId, emulator)
                 }
             }
+            // Not fenced: a keep-both that did land must reach the conflict screen, even after a cut.
             rememberConflicts(wiring, report)
             report.toResult()
         } catch (cancelled: CancellationException) {

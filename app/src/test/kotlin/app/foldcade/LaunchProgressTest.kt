@@ -88,6 +88,35 @@ class LaunchProgressTest {
         assertNull(progress.status)
     }
 
+    @Test fun aServerThatAnsweredNeverLeavesPlayNowBehind() {
+        progress.begin("romm:7", "Super Mario 3D Land")
+        progress.step(LaunchStep.CheckingSaves)
+        val wait = progress.newSyncWait()
+        signal(wait, true)
+        advance(1_000)
+        // RomM answered quickly; the launch is still placing saves, so the step is still Checking saves.
+        signal(wait, false)
+        advance(LaunchProgress.PLAY_NOW_AFTER_MS)
+        assertFalse(progress.status!!.offersPlayNow)
+        assertFalse(progress.playNow())
+        assertFalse(progress.status!!.skipped)
+    }
+
+    @Test fun aSecondServerWaitStartsItsOwnClock() {
+        progress.begin("romm:7", "Super Mario 3D Land")
+        progress.step(LaunchStep.CheckingSaves)
+        val wait = progress.newSyncWait()
+        signal(wait, true)
+        advance(2_000)
+        signal(wait, false)
+        signal(wait, true)
+        // The first wait's timer fires now, but this wait has only run half a second.
+        advance(500)
+        assertFalse(progress.status!!.offersPlayNow)
+        advance(LaunchProgress.PLAY_NOW_AFTER_MS)
+        assertTrue(progress.status!!.offersPlayNow)
+    }
+
     /** Stands in for RomM's sync starting and ending. */
     private fun signal(wait: app.foldcade.plugins.romm.LaunchSyncWait, waiting: Boolean) = wait.waiting(waiting)
 }

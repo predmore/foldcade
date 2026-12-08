@@ -333,11 +333,7 @@ internal class SaveIncidentCopies(
             uploads.computeIfAbsent(key) { kotlinx.coroutines.sync.Mutex() }.withLock {
                 // The upload runs with the save flow free; what it proved is written under it, as every record is.
                 val copies = background.locked { queued(game, player) }
-                for (copy in copies) {
-                    val kept = upload(copy, player) ?: continue
-                    background.locked { if (copy in saves.queuedCopies()) record(copy, kept) }
-                    background.recorded()
-                }
+                for (copy in copies) if (uploadClaimed(copy, player, background)) background.recorded()
             }
         }
     }
@@ -352,8 +348,25 @@ internal class SaveIncidentCopies(
         for (copy in copies) {
             val player = plugins.player(copy.playerId) ?: plugins.playerIds().mapNotNull(plugins::player).firstOrNull { it.saveFolderId() == copy.playerKey }
                 ?: continue
-            val kept = upload(copy, player) ?: continue
-            background.locked { if (copy in saves.queuedCopies()) record(copy, kept) }
+            uploadClaimed(copy, player, background)
+        }
+    }
+
+    /** Copies being uploaded off the save flow. Any other upload of the same copy skips it, so RomM gets one Backup. */
+    private val uploading = java.util.concurrent.ConcurrentHashMap.newKeySet<StagedSaveCopy>()
+
+    /**
+     * Uploads [copy] once, and records it under the save flow. False when another upload has it,
+     * it left the queue meanwhile, or RomM did not verify it.
+     */
+    private suspend fun uploadClaimed(copy: StagedSaveCopy, player: Player, background: BackgroundUploads): Boolean {
+        if (!uploading.add(copy)) return false
+        try {
+            if (!background.locked { copy in saves.queuedCopies() }) return false
+            val kept = upload(copy, player) ?: return false
+            return background.locked { (copy in saves.queuedCopies()).also { if (it) record(copy, kept) } }
+        } finally {
+            uploading.remove(copy)
         }
     }
 
@@ -374,6 +387,8 @@ internal class SaveIncidentCopies(
     private fun belongsToCurrentServer(copy: StagedSaveCopy) = copy.origin == null || copy.origin == rommOrigin()
 
     private suspend fun keepCopy(copy: StagedSaveCopy, player: Player) {
+        // A background upload of this copy records it when it verifies; a second one would add a duplicate.
+        if (copy in uploading) return
         val kept = upload(copy, player) ?: return
         record(copy, kept)
     }

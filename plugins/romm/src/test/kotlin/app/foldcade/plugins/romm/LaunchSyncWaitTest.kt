@@ -74,4 +74,48 @@ class LaunchSyncWaitTest {
         yield()
         assertEquals(false, ran)
     }
+
+    @Test fun aSyncThatReturnsAfterPlayNowWritesNothing() = runBlocking {
+        val wait = LaunchSyncWait()
+        val answered = CompletableDeferred<Unit>()
+        val written = java.util.concurrent.atomic.AtomicInteger()
+        val ended = CompletableDeferred<Throwable?>()
+        val result = async {
+            boundedLaunchSync(wait, 60_000) {
+                try {
+                    // RomM answers only after the player chose Play now; the call ignores cancellation, as a stuck connect does.
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { answered.await() }
+                    app.foldcade.romm.guardedSaveChange { written.incrementAndGet() }
+                    "synced"
+                } catch (failure: Throwable) {
+                    ended.complete(failure)
+                    throw failure
+                }
+            }
+        }
+        yield()
+        wait.stopWaiting()
+        assertNull(result.await())
+        answered.complete(Unit)
+        kotlinx.coroutines.withTimeout(2_000) { ended.await() }
+        assertEquals(0, written.get())
+    }
+
+    @Test fun aSyncThatReturnsAfterTheLimitWritesNothing() = runBlocking {
+        val answered = CompletableDeferred<Unit>()
+        val written = java.util.concurrent.atomic.AtomicInteger()
+        val ended = CompletableDeferred<Unit>()
+        assertNull(boundedLaunchSync(null, 50) {
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { answered.await() }
+                app.foldcade.romm.guardedSaveChange { written.incrementAndGet() }
+                "synced"
+            } finally {
+                ended.complete(Unit)
+            }
+        })
+        answered.complete(Unit)
+        kotlinx.coroutines.withTimeout(2_000) { ended.await() }
+        assertEquals(0, written.get())
+    }
 }

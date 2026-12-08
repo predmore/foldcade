@@ -2,6 +2,7 @@ package app.foldcade.plugins.romm
 
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
+import app.foldcade.romm.SaveApplyFence
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -39,26 +40,34 @@ class LaunchSyncWait(
 
 /**
  * [sync] for a launch, at most [limitMs], or until [wait] says the player stopped waiting.
- * Null when it was cut short. The sync is cancelled then, as the time limit always did, but the
- * launch does not wait for it to wind down: a connect or token read stuck on a dead server only
- * notices at its own timeout, well past the limit (15 s measured on the Thor). A cut-short sync
- * leaves files whole, since each write is a rename, and holds the ROM's lock until it ends.
+ * Null when it was cut short. The launch does not wait for a cut sync to wind down (a connect stuck
+ * on a dead server only gives up at its own timeout, 15 s on the Thor), but it closes the sync's
+ * [SaveApplyFence] first: from then on the sync changes no local save, ledger entry or trash copy,
+ * so the saves the launch places next are the ones the player keeps. A change already under way
+ * finishes before the fence closes; it is a local write, never a network wait.
  */
 internal suspend fun <T : Any> boundedLaunchSync(wait: LaunchSyncWait?, limitMs: Long, sync: suspend () -> T): T? {
     if (wait?.stopped == true) return null
     wait?.waiting(true)
+    val fence = SaveApplyFence()
     // Not a child of this launch, so cutting it short never waits for it to finish cancelling.
-    val work = CoroutineScope(currentCoroutineContext().minusKey(Job)).async { sync() }
+    val work = CoroutineScope(currentCoroutineContext().minusKey(Job) + fence).async { sync() }
+    var finished = false
     try {
-        return withTimeoutOrNull(limitMs) {
+        val result = withTimeoutOrNull(limitMs) {
             if (wait == null) return@withTimeoutOrNull work.await()
             select<T?> {
                 work.onAwait { it }
                 wait.stopSignal.onAwait { null }
             }
         }
+        finished = result != null
+        return result
     } finally {
-        if (!work.isCompleted) work.cancel()
+        if (!finished) {
+            fence.close()
+            work.cancel()
+        }
         wait?.waiting(false)
     }
 }

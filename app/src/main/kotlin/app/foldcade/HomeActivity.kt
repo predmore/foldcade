@@ -618,9 +618,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 bloomPress = BloomPress(foldcade.shell.focusedGame()?.id, SystemClock.uptimeMillis())
                 LaunchTrace.begin(foldcade.shell.focusedGame()?.title.orEmpty())
                 foldcade.shell.focusedGame()?.takeUnless { it.emptyShelfHint }?.let { game ->
-                    // Another game's launch still working keeps its own line until this one really starts.
-                    val other = foldcade.launchWork.active && foldcade.launchWork.pendingSubject.let { it != null && it != focused }
-                    if (!other) foldcade.launchProgress.begin(foldcade.shell.tileOf(game.id), game.title)
+                    // A launch still working keeps its own line: a path that really takes over begins its own.
+                    if (!foldcade.launchWork.active) foldcade.launchProgress.begin(foldcade.shell.tileOf(game.id), game.title)
                 }
                 if (foldcade.shell.model.libraryGrid) launchLibraryGame(effect.index) else launchFocused()
                 // Its save restore, if one is due, may bring the ring to the game. A launch from Find read its game first.
@@ -1584,6 +1583,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (libraryId != null && remoteKey != null && route != null) {
             if (foldcade.launchWork.active) return
             val generation = beginLaunch()
+            foldcade.launchProgress.begin(foldcade.shell.tileOf(game.id), game.title)
             pendingLaunch = index
             foldcade.launchWork.job = foldcade.scope.launch {
                 var notPlaced: SaveNotPlaced? = null
@@ -1887,6 +1887,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             if (fetching && !foldcade.shell.beginDownload(game.backendId, game.remoteKey)) return true
         }
         val generation = beginLaunch(id)
+        foldcade.launchProgress.begin(foldcade.shell.tileOf(id), title)
         foldcade.launchWork.job = foldcade.scope.launch {
             val local = try {
                 try {

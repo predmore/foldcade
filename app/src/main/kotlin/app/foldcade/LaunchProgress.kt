@@ -38,6 +38,8 @@ internal class LaunchProgress(
         generation += 1
         // An older launch's wait is not stopped here: cancelling that launch ends it, and only that.
         syncWait = null
+        onServer = false
+        serverWait += 1
         startedAt = now()
         status = LaunchStatus(tileId, title)
         val ticket = generation
@@ -76,28 +78,43 @@ internal class LaunchProgress(
         wait = LaunchSyncWait { waiting ->
             post {
                 if (syncWait !== wait) return@post
+                // Each start or end of a server wait ends the one before, so a timer armed for an
+                // earlier wait never offers Play now once the server has answered.
+                serverWait += 1
+                onServer = waiting
                 val current = status ?: return@post
                 if (!waiting) {
                     if (current.slowSaves) status = current.copy(slowSaves = false)
                     return@post
                 }
-                val ticket = generation
+                val ticket = serverWait
                 postDelayed(PLAY_NOW_AFTER_MS) {
                     val later = status ?: return@postDelayed
-                    if (ticket == generation && syncWait === wait && wait?.stopped == false && later.step == LaunchStep.CheckingSaves) {
+                    if (ticket == serverWait && onServer && syncWait === wait && wait?.stopped == false &&
+                        later.step == LaunchStep.CheckingSaves) {
                         status = later.copy(slowSaves = true)
                     }
                 }
             }
         }
-        post { syncWait = wait }
+        post {
+            syncWait = wait
+            serverWait += 1
+            onServer = false
+        }
         return wait
     }
+
+    /** Counts the library's server waits, so only the current one's timer counts. Main thread. */
+    private var serverWait = 0
+
+    /** True while the library is waiting on its server for the current launch. Main thread. */
+    private var onServer = false
 
     /** A while A is offered: stop waiting for the library and start with the saves on this device. Main thread. */
     fun playNow(): Boolean {
         val current = status ?: return false
-        if (!current.offersPlayNow) return false
+        if (!current.offersPlayNow || !onServer) return false
         val wait = syncWait ?: return false
         wait.stopWaiting()
         status = current.copy(skipped = true, slowSaves = false)

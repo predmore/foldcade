@@ -670,7 +670,8 @@ class RommClient(
                 throw RommResponseException("The save RomM sent does not match its hash")
             }
             forceToDisk(partial)
-            moveIntoPlace(partial, destination)
+            // A sync cut short never replaces the save once the launch has moved on.
+            guardedSaveChange { moveIntoPlace(partial, destination) }
         }
     }
 
@@ -805,9 +806,9 @@ class RommClient(
                         ) {
                             continue
                         }
-                        if (local != null && withContext(Dispatchers.IO) { moveSaveToTrash(local.file) }) {
+                        if (local != null && withContext(Dispatchers.IO) { guardedSaveChange { moveSaveToTrash(local.file) } }) {
                             run.deleted.add(local.file)
-                            local.slot?.let { slot -> ledger?.update(slot) { null } }
+                            local.slot?.let { slot -> guardedSaveChange { ledger?.update(slot) { null } } }
                         }
                         run.completed++
                     }
@@ -887,8 +888,8 @@ class RommClient(
             return ledger?.unsynced(slot, hash) ?: true
         }
 
-        fun markSynced(slot: String?, hash: String, emulator: String?) {
-            if (slot != null) ledger?.markSynced(slot, hash, emulator)
+        suspend fun markSynced(slot: String?, hash: String, emulator: String?) {
+            if (slot != null) guardedSaveChange { ledger?.markSynced(slot, hash, emulator) }
         }
 
         /** Uploads [local] into its slot. Counts the result. */
@@ -944,7 +945,7 @@ class RommClient(
         private suspend fun preserveBeside(slotFile: Path, name: String, source: Path): Path? = try {
             val dest = slotFile.parent?.resolve(".kept")?.resolve(name) ?: return null
             val bytes = withContext(Dispatchers.IO) { Files.readAllBytes(source) }
-            withContext(Dispatchers.IO) { writeDurably(dest, bytes) }
+            withContext(Dispatchers.IO) { guardedSaveChange { writeDurably(dest, bytes) } }
             dest
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -966,7 +967,7 @@ class RommClient(
             val copy = local.copy(fileName = archiveFileName(local.fileName, archiveStamp()), slot = null)
             val id = sendOrHold(copy, bytes, hash, slot = null, name = local.fileName) ?: return false
             archived += id
-            local.slot?.let { slot -> ledger?.update(slot) { it.copy(archivedHash = hash) } }
+            local.slot?.let { slot -> guardedSaveChange { ledger?.update(slot) { it.copy(archivedHash = hash) } } }
             return true
         }
 
@@ -979,7 +980,7 @@ class RommClient(
             val saveId = op.saveId ?: throw RommResponseException("${op.action} is missing save_id")
             val expected = comparableServerHash(op)
             withContext(Dispatchers.IO) {
-                if (Files.isRegularFile(path) && rommSaveHash(path) != expected) copySaveToTrash(path)
+                if (Files.isRegularFile(path) && rommSaveHash(path) != expected) guardedSaveChange { copySaveToTrash(path) }
             }
             downloadSave(saveId, deviceId, sessionId, path, expected)
             val hash = withContext(Dispatchers.IO) { md5File(path) }
