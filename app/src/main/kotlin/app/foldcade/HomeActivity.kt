@@ -603,11 +603,13 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is Effect.Launch -> {
                 // A second A/X keeps the original request, including its screen and bloom subject.
                 val focused = foldcade.shell.focusedGame()?.id?.let(foldcade.shell::tileOf)
-                // While a slow save check offers it, A on the game starting says start now.
-                if (focused != null && launchShown() && foldcade.launchProgress.status?.tileId == focused) {
+                // While a slow save check offers it, A says start now, wherever the cursor is, as the picker names it.
+                if (launchShown() && foldcade.launchProgress.status?.offersPlayNow == true) {
                     foldcade.launchProgress.playNow()
                     return
                 }
+                // A on the game already starting keeps that start.
+                if (focused != null && launchShown() && foldcade.launchProgress.status?.tileId == focused) return
                 if (focused != null && foldcade.launchWork.pending(focused)) return
                 foldcade.clearAppLaunchNote()
                 // Play on's screen, or in a one-screen layout whose other panel is powered off, the lit one.

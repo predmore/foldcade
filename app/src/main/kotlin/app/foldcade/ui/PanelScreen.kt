@@ -110,6 +110,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.unit.TextUnit
 import app.foldcade.language.launchLine
+import app.foldcade.language.LaunchCopy
 import app.foldcade.language.launchHints
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ClipOp
@@ -1546,10 +1547,15 @@ private fun Hero(app: FoldcadeApp, screen: HostScreen, scale: Float, onEffect: (
                                 scale = scale,
                                 overArt = sceneArt,
                                 named = !(staged.subject?.key == named.key && staged.images.logo != null),
-                                hasFacts = factLine.isNotEmpty() || (named as? HeroSubject.Item)?.item?.let { it.playerLabel != null || it.recompLabel != null } == true,
+                                hasFacts = starting != null || factLine.isNotEmpty() || (named as? HeroSubject.Item)?.item?.let { it.playerLabel != null || it.recompLabel != null } == true,
                             ) {
                                 HeroFactFade(artFade, named) { shown ->
-                                    if (starting != null) LaunchFacts(factLine, still = launchStill) else HeroFacts(shown, cellFocused, factLine)
+                                    if (starting != null) {
+                                        // Under the line, what Play now means once it is offered, else the player it opens with.
+                                        val note = if (starting.offersPlayNow) LaunchCopy.playNowNote
+                                            else (shown as? HeroSubject.Item)?.item?.playerLabel?.let(PlayerChoiceCopy::opensWith)
+                                        LaunchFacts(factLine, still = launchStill, note = note, steady = true)
+                                    } else HeroFacts(shown, cellFocused, factLine)
                                 }
                             }
                         }
@@ -1618,8 +1624,8 @@ private fun Hero(app: FoldcadeApp, screen: HostScreen, scale: Float, onEffect: (
                     .padding(horizontal = px(24f)),
                 contentAlignment = Alignment.Center,
             ) {
-                LaunchFacts(AnnotatedString("${status.title} · ${launchLine(status, app.shell.activityFor(status.tileId))}"),
-                    still = launchStill, style = design.type.hint)
+                LaunchFacts(AnnotatedString(launchLine(status, app.shell.activityFor(status.tileId), led = false)),
+                    still = launchStill, style = design.type.hint, lead = status.title)
             }
         }
         IconEditorLayer(app, editor, screen, scale)
@@ -2153,27 +2159,48 @@ private fun HeroFacts(shown: HeroSubject, cellFocused: Boolean, line: AnnotatedS
  * is waiting on, in the focus color. [still] for Motion Off and remove-animations: the mark holds.
  */
 @Composable
-private fun LaunchFacts(line: AnnotatedString, still: Boolean, style: TextUnit = foldTheme().style.type.heroMeta) {
+private fun LaunchFacts(
+    line: AnnotatedString,
+    still: Boolean,
+    style: TextUnit = foldTheme().style.type.heroMeta,
+    lead: String? = null,
+    note: String? = null,
+    steady: Boolean = false,
+) {
     val theme = foldTheme()
     val motion = LocalFoldTheme.current.theme.motion
     val breath = if (still) null else rememberInfiniteTransition(label = "launch").animateFloat(
-        initialValue = 0.35f,
+        initialValue = 0.6f,
         targetValue = 1f,
         animationSpec = motion.pulse(1f),
         label = "launchBreath",
     )
     val textStyle = text(theme.focus, style, theme)
-    val glyph = with(LocalDensity.current) { (textStyle.fontSize.toPx() * 1.1f).toDp() }
-    Row(horizontalArrangement = Arrangement.spacedBy(px(10f)), verticalAlignment = Alignment.CenterVertically) {
-        Image(
-            painter = themeIcon(R.drawable.ic_badge_sync).painter,
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(theme.focus),
-            modifier = Modifier.size(glyph).graphicsLayer { alpha = breath?.value ?: 1f },
-        )
-        BasicText(text = line, style = textStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val glyph = with(LocalDensity.current) { (textStyle.fontSize.toPx() * 1.3f).toDp() }
+    // The card holds one size through every step, as wide and as tall as a game's usual two lines.
+    Column(
+        (if (steady) Modifier.widthIn(min = px(LAUNCH_CARD_MIN_PX)) else Modifier),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(px(12f)), verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                painter = themeIcon(R.drawable.ic_badge_sync).painter,
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(theme.focus),
+                modifier = Modifier.size(glyph).graphicsLayer { alpha = breath?.value ?: 1f },
+            )
+            // A long title gives way first; what the launch is doing stays whole.
+            if (lead != null) BasicText(text = "$lead ·", style = textStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false))
+            BasicText(text = line, style = textStyle, maxLines = 1, softWrap = false)
+        }
+        if (steady) BasicText(text = note.orEmpty(), style = text(theme.muted, style, theme).copy(textAlign = TextAlign.Center),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/** The launch card's narrowest width, so its line changing never makes it jump. */
+private const val LAUNCH_CARD_MIN_PX = 760f
 
 /** The whole card folds with its last visible fact line, title or summary, including its padding. */
 internal fun heroCardShown(facts: Float, title: Float, summary: Float): Float =

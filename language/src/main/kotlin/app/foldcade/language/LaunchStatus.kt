@@ -36,11 +36,13 @@ data class LaunchStatus(
 
 object LaunchCopy {
     const val starting = "Starting"
-    const val finishingLastSave = "Finishing your last save"
+    const val finishingLastSave = "Saving your last game"
     const val checkingSaves = "Checking saves"
     const val gettingReady = "Getting game ready"
     const val slowSaves = "RomM is slow to answer"
     const val playNow = "Play now"
+    /** Under the line while Play now is offered: what it does, plainly. */
+    const val playNowNote = "Play now uses the saves on this device. They sync later."
     fun opening(player: String?) = player?.trim()?.takeIf { it.isNotEmpty() }?.let { "Opening $it" } ?: "Opening"
 }
 
@@ -49,7 +51,7 @@ object LaunchCopy {
  * asked to open. A download or another transfer on the tile says its own words instead, with its
  * percent. A skipped save check says, once, that the saves sync later.
  */
-fun launchLine(status: LaunchStatus, transfer: TileActivity? = null): String {
+fun launchLine(status: LaunchStatus, transfer: TileActivity? = null, led: Boolean = true): String {
     val doing = when {
         status.step == LaunchStep.Opening -> return listOfNotNull(
             LaunchCopy.opening(status.playerName),
@@ -61,7 +63,7 @@ fun launchLine(status: LaunchStatus, transfer: TileActivity? = null): String {
         status.step == LaunchStep.CheckingSaves -> if (status.slowSaves) LaunchCopy.slowSaves else LaunchCopy.checkingSaves
         else -> LaunchCopy.gettingReady
     }
-    return "${LaunchCopy.starting} · $doing"
+    return if (led) "${LaunchCopy.starting} · $doing" else doing
 }
 
 /** A download, check or server wait the tile is showing, whose own words beat the launch's general ones. */

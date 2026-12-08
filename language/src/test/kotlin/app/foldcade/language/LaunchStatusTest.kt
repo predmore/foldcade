@@ -10,7 +10,9 @@ class LaunchStatusTest {
 
     @Test fun eachStepSaysWhatTheLaunchWaitsOnInPlainWords() {
         assertEquals("Starting · Getting game ready", launchLine(land))
-        assertEquals("Starting · Finishing your last save", launchLine(land.copy(step = LaunchStep.FinishingLastSave)))
+        assertEquals("Starting · Saving your last game", launchLine(land.copy(step = LaunchStep.FinishingLastSave)))
+        // The pill names the game first, so it drops the lead.
+        assertEquals("Checking saves", launchLine(land.copy(step = LaunchStep.CheckingSaves), led = false))
         assertEquals("Starting · Checking saves", launchLine(land.copy(step = LaunchStep.CheckingSaves)))
         assertEquals("Starting · RomM is slow to answer", launchLine(land.copy(step = LaunchStep.CheckingSaves, slowSaves = true)))
         assertEquals("Opening Azahar", launchLine(land.copy(step = LaunchStep.Opening, playerName = "Azahar")))
