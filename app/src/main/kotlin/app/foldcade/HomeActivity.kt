@@ -4799,7 +4799,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val hold = firstPlayHold ?: return
         firstPlayHold = null
         when (button) {
-            DialogButton.PlayRecomp -> {
+            DialogButton.PlayAnyway -> {
                 foldcade.store.setFirstPlayNoteSeen(hold.playerId)
                 if (launchCurrent(hold.generation)) hold.retry()
             }

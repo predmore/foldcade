@@ -97,12 +97,12 @@ object EmulatorAppCopy {
     /** A linked emulator's one action, installed or not: its store or site has it, and its updates. */
     const val getIt = "Get it"
     const val notInstalled = "Not installed"
-    /** Under an experimental emulator's page title. */
-    fun experimental(systems: String) = "$systems emulation is experimental. Many games don’t run yet."
+    /** Under an experimental emulator's page title, beside its Experimental chip, so it says what that means. */
+    fun experimental(systems: String) = "Many $systems games don’t run yet."
     /** Under the release row of one whose games need the console's own files. */
     const val ownKeys = "Needs your own keys and firmware, dumped from your console. Foldcade doesn’t provide them."
     /** The signer fact of one signed with a key anyone can use: a match proves nothing, so no tick. */
-    const val publicKey = "Public debug key"
+    const val publicKey = "Public key · unverified"
     const val installed = "Installed"
     const val otherSource = "Other source"
     const val replace = "Replace"

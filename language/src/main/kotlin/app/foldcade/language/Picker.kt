@@ -699,14 +699,14 @@ fun playerSetupDialog(playerName: String, steps: String, screen: HostScreen): Di
 
 /**
  * What to know before [playerName]'s first game from Foldcade, in the player's own words ([note]).
- * Shown once. It opens on Open, since the setup it names happens there; Play starts the game it
+ * Shown once. It opens on Open, since the setup it names happens there; Play anyway starts the game it
  * held. Back cancels that start, and the note comes back next time.
  */
 fun firstPlayDialog(playerName: String, note: String, screen: HostScreen): DialogState = DialogState(
     kind = DialogKind.FirstPlay,
     title = Copy.firstPlayTitle(playerName),
     body = note,
-    buttons = listOf(DialogButton.OpenPlayer, DialogButton.PlayRecomp),
+    buttons = listOf(DialogButton.OpenPlayer, DialogButton.PlayAnyway),
     index = 0,
     safeIndex = BACK_CLOSES,
     screen = screen,

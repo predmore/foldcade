@@ -485,7 +485,7 @@ class EmulatorAppSettingsTest {
         val model = PickerModel(count = 4, rowsPerPage = 1, emulatorApps = listOf(hokkaido, azahar))
         val switch2 = SettingsInner.EmulatorApp(hokkaido.packageName)
         // The title line stays one line; the release row's caption, which wraps, says what it needs.
-        assertEquals("Nintendo Switch 2 emulation is experimental. Many games don’t run yet.", settingsInnerDetail(switch2, model))
+        assertEquals("Many Nintendo Switch 2 games don’t run yet.", settingsInnerDetail(switch2, model))
         assertEquals("Nintendo Switch 2 · Experimental", pluginListing(switch2, model)!!.line)
         val offered = PluginCatalogSetting(PluginCatalogStatus.Ready, latest = "0.8.1")
         val caption = emulatorActionCaption(hokkaido, offered)!!
@@ -505,7 +505,7 @@ class EmulatorAppSettingsTest {
         val model = PickerModel(count = 4, rowsPerPage = 1, emulatorApps = listOf(hokkaido), pluginCatalogs = mapOf(hokkaido.packageName to installed))
         assertEquals(listOf("Experimental"), emulatorAppChips(hokkaido.packageName, model).map { it.text })
         val signer = emulatorAppFacts(hokkaido.packageName, model).single { it.label == ApkPluginCopy.signer }
-        assertEquals("Public debug key", signer.value)
+        assertEquals("Public key · unverified", signer.value)
         assertFalse(signer.verified)
         assertFalse(pluginListing(SettingsInner.EmulatorApp(hokkaido.packageName), model)!!.verified)
         // The same copy with a private pin is Verified.
@@ -518,8 +518,8 @@ class EmulatorAppSettingsTest {
         val dialog = firstPlayDialog("Hokkaido", note, HostScreen.Top)
         assertEquals(DialogKind.FirstPlay, dialog.kind)
         assertEquals("Before your first Hokkaido game", dialog.title)
-        assertEquals(listOf(DialogButton.OpenPlayer, DialogButton.PlayRecomp), dialog.buttons)
-        assertEquals(listOf("Open Hokkaido", "Play"), dialog.buttons.map { dialogButtonLabel(it, dialog.subject) })
+        assertEquals(listOf(DialogButton.OpenPlayer, DialogButton.PlayAnyway), dialog.buttons)
+        assertEquals(listOf("Open Hokkaido", "Play anyway"), dialog.buttons.map { dialogButtonLabel(it, dialog.subject) })
         assertEquals(0, dialog.index)
         // Back never starts the game it holds: it cancels.
         assertTrue(dialog.holdsLaunch)
@@ -535,7 +535,7 @@ class EmulatorAppSettingsTest {
             repository = "phforner0/Xendroid-Plus", experimental = true)
         val model = PickerModel(count = 4, rowsPerPage = 1, emulatorApps = listOf(xendroid, azahar))
         val xbox = SettingsInner.EmulatorApp(xendroid.packageName)
-        assertEquals("Xbox 360 emulation is experimental. Many games don’t run yet.", settingsInnerDetail(xbox, model))
+        assertEquals("Many Xbox 360 games don’t run yet.", settingsInnerDetail(xbox, model))
         assertEquals(PageChip("Experimental", attention = true), emulatorAppChips(xendroid.packageName, model).first())
         assertEquals("Xbox 360 · Experimental", pluginListing(xbox, model)!!.line)
         // Installed, it keeps saying so beside its version.

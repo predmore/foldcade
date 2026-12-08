@@ -28,8 +28,22 @@ class GameAboutTest {
         assertEquals(noGenre, heroGameFacts("Zelda", "Nintendo 3DS", 2011, "Adventure", rest) { it.length <= full.length - 1 })
         assertEquals(noYear, heroGameFacts("Zelda", "Nintendo 3DS", 2011, "Adventure", rest) { it.length <= noGenre.length - 1 })
         assertEquals(noScreens, heroGameFacts("Zelda", "Nintendo 3DS", 2011, "Adventure", rest) { it.length <= noYear.length - 1 })
-        // Past that, nothing more goes: the card ends what is left in "…", play time still in it.
-        assertEquals(noScreens, heroGameFacts("Zelda", "Nintendo 3DS", 2011, "Adventure", rest) { false })
+        // Then the maker goes from the system's name. Past that, the card ends what is left in "…", play time still in it.
+        val noMaker = "3DS · On this device · $played"
+        assertEquals(noMaker, heroGameFacts("Zelda", "Nintendo 3DS", 2011, "Adventure", rest) { it.length <= noScreens.length - 1 })
+        assertEquals(noMaker, heroGameFacts("Zelda", "Nintendo 3DS", 2011, "Adventure", rest) { false })
+    }
+
+    @Test
+    fun aShortenedSystemKeepsWhatTellsItApart() {
+        assertEquals("Switch 2", platformWithoutMaker("Nintendo Switch 2"))
+        assertEquals("Genesis", platformWithoutMaker("Sega Genesis"))
+        assertEquals("Xbox 360", platformWithoutMaker("Xbox 360"))
+        assertEquals("Game Boy", platformWithoutMaker("Game Boy"))
+        assertEquals("Nintendo", platformWithoutMaker("Nintendo"))
+        // Behind a save line, as on a Hokkaido game, the "2" survives where the full name would be cut.
+        val lead = "Hokkaido saves only on this device"
+        assertEquals("Switch 2", heroGameFacts("Foldcade Test", "Nintendo Switch 2", null, null, emptyList()) { "$lead · $it".length <= 46 })
     }
 
     @Test

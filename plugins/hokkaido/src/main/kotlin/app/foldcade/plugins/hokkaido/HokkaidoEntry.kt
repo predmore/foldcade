@@ -95,8 +95,7 @@ class HokkaidoPlayer : Player {
         const val MIME_TYPE: String = "application/octet-stream"
 
         const val FIRST_PLAY_NOTE: String =
-            "Hokkaido is experimental, and its authors haven’t tested it on the AYN Thor. It needs Android 13 and Vulkan 1.3. " +
-                "A game’s first start can take a while.\n" +
+            "Hokkaido is experimental and untested on the AYN Thor. A game’s first start can take a while.\n" +
                 "1. Open Hokkaido and add your keys and firmware. Dump them from your own console. Foldcade doesn’t provide them.\n" +
                 "2. If games look wrong, try another GPU driver in Hokkaido’s settings."
     }

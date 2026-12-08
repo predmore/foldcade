@@ -226,7 +226,7 @@ def nintendo_switch(c):
 def nintendo_switch_2(c):
     """Switch 2-style: a wider tablet between two dark controllers, each with a lit strip down its inner edge.
     Dark controllers and the strips set it apart from the Switch's two-colour ones; no logo, no numeral."""
-    dark = "#3E4350"
+    dark = "#5A6070"
     left = "M12,16 V48 H9.5 Q2,48 2,40.5 V23.5 Q2,16 9.5,16 Z"
     right = "M52,16 H54.5 Q62,16 62,23.5 V40.5 Q62,48 54.5,48 H52 Z"
     return [shadow(32, 51, 30, 3), body(left, dark), body(right, dark), body(rr(12.6, 16, 38.8, 32, 1.5), "#4A4F5C"),
