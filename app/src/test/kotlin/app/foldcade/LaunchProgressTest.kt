@@ -193,6 +193,48 @@ class LaunchProgressTest {
         assertEquals("romm:9", progress.status?.tileId)
     }
 
+    @Test fun theScreenThatStaysUpKeepsIgnoringKeysUntilItPausesToo() {
+        progress.homeResumed(1)
+        progress.homeResumed(2)
+        progress.begin("romm:7", "Super Mario 3D Land")
+        advance(LaunchProgress.SHOW_AFTER_MS)
+        progress.step(LaunchStep.Opening, "Azahar")
+        // The player covers the top screen; the bottom Home is still in front.
+        progress.homePaused(1)
+        assertTrue(progress.status!!.handedOver)
+        assertTrue(progress.visible(workRunning = false))
+        progress.homePaused(2)
+        assertNull(progress.status)
+    }
+
+    @Test fun theOpeningHoldStillEndsWhenTheOtherScreenNeverPauses() {
+        progress.homeResumed(1)
+        progress.homeResumed(2)
+        progress.begin("romm:7", "Super Mario 3D Land")
+        advance(LaunchProgress.SHOW_AFTER_MS)
+        progress.step(LaunchStep.Opening, "Azahar")
+        progress.homePaused(1)
+        advance(LaunchProgress.OPENING_HOLD_MS)
+        assertNull(progress.status)
+    }
+
+    @Test fun aCutAfterRommsSaveWentInNeverClaimsTheDevicesSave() {
+        progress.begin("romm:7", "Super Mario 3D Land")
+        progress.step(LaunchStep.CheckingSaves)
+        val wait = progress.newSyncWait()
+        signal(wait, true)
+        advance(LaunchProgress.PLAY_NOW_AFTER_MS)
+        assertTrue(progress.playNow())
+        // The download had already replaced the slot inside the fence when the wait was cut.
+        wait.noteRomSaveApplied()
+        val now = progress.status!!
+        assertTrue(now.romSaveApplied)
+        assertFalse(now.offersPlayNow)
+        assertEquals("Starting · RomM’s save was already in place", app.foldcade.language.launchLine(now))
+        progress.step(LaunchStep.Opening, "Azahar")
+        assertEquals("Opening Azahar · RomM’s save was already in place", app.foldcade.language.launchLine(progress.status!!))
+    }
+
     /** Stands in for RomM's sync starting and ending. */
     private fun signal(wait: app.foldcade.plugins.romm.LaunchSyncWait, waiting: Boolean) = wait.waiting(waiting)
 }

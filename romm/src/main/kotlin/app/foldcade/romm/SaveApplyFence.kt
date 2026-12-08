@@ -24,6 +24,10 @@ class SaveApplyFence internal constructor(
 
     private val lock = Any()
     private var closed = false
+    private var replaced = false
+
+    /** True once a change that replaced or removed a save in its slot went in. Read after [close]. */
+    val replacedSave: Boolean get() = synchronized(lock) { replaced }
 
     /** No change starts after this returns, and none is still running. */
     fun close() {
@@ -32,9 +36,9 @@ class SaveApplyFence internal constructor(
 
     val isClosed: Boolean get() = synchronized(lock) { closed }
 
-    internal fun <T> guard(change: () -> T): T = synchronized(lock) {
+    internal fun <T> guard(replacesSave: Boolean, change: () -> T): T = synchronized(lock) {
         if (closed) throw kotlinx.coroutines.CancellationException("The sync was cut short; nothing more is written")
-        change()
+        change().also { if (replacesSave) replaced = true }
     }.also { afterChange(this) }
 }
 
@@ -42,9 +46,9 @@ class SaveApplyFence internal constructor(
  * Runs [change], a local write of a sync, only while the sync is still wanted: not cancelled, and
  * its [SaveApplyFence], when it has one, not closed. Throws [kotlinx.coroutines.CancellationException] otherwise.
  */
-suspend fun <T> guardedSaveChange(change: () -> T): T {
+suspend fun <T> guardedSaveChange(replacesSave: Boolean = false, change: () -> T): T {
     val context = currentCoroutineContext()
     context.ensureActive()
     val fence = context[SaveApplyFence] ?: return change()
-    return fence.guard(change)
+    return fence.guard(replacesSave, change)
 }

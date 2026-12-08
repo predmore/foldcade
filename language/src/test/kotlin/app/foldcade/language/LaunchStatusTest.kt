@@ -57,4 +57,11 @@ class LaunchStatusTest {
         // Every step before it can still be cancelled.
         LaunchStep.entries.filter { it != LaunchStep.Opening }.forEach { assertFalse(land.copy(step = it).handedOver) }
     }
+
+    @Test fun aRommSaveAlreadyInPlaceIsSaidPlainly() {
+        val applied = land.copy(step = LaunchStep.CheckingSaves, skipped = true, romSaveApplied = true)
+        assertEquals("Starting · RomM’s save was already in place", launchLine(applied))
+        assertFalse(applied.copy(skipped = false, slowSaves = true).offersPlayNow)
+        assertFalse(launchLine(applied).contains("device"))
+    }
 }

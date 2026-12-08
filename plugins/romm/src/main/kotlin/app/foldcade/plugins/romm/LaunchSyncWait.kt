@@ -20,6 +20,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 class LaunchSyncWait(
     /** True while the launch waits on RomM, false once it stops. Called off the main thread. */
     private val onWaiting: (Boolean) -> Unit = {},
+    /** The wait was cut after RomM's save had already replaced the slot. Called off the main thread. */
+    private val onRomSaveApplied: () -> Unit = {},
 ) : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<LaunchSyncWait>
 
@@ -36,6 +38,16 @@ class LaunchSyncWait(
     fun waiting(now: Boolean) = onWaiting(now)
 
     internal val stopSignal: CompletableDeferred<Unit> get() = stop
+
+    /** Set when a cut came after RomM's save was already in the slot: the launch plays RomM's save, not the device's. */
+    @Volatile var romSaveApplied = false
+        private set
+
+    /** Called by the library when a cut came after RomM's save was already in the slot. */
+    fun noteRomSaveApplied() {
+        romSaveApplied = true
+        onRomSaveApplied()
+    }
 }
 
 /**
@@ -67,6 +79,8 @@ internal suspend fun <T : Any> boundedLaunchSync(wait: LaunchSyncWait?, limitMs:
         if (!finished) {
             fence.close()
             work.cancel()
+            // A replace that was already in when the wait was cut stays: the launch must not say it kept the device's save.
+            if (fence.replacedSave) wait?.noteRomSaveApplied()
         }
         wait?.waiting(false)
     }

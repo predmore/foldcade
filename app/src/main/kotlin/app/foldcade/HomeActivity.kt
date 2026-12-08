@@ -1094,6 +1094,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     override fun onResume() {
+        foldcade.launchProgress.homeResumed(System.identityHashCode(this))
         perfMark("resume ${javaClass.simpleName}")
         super.onResume()
         foldcade.storageHub.refreshCapacity()
@@ -1249,7 +1250,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     override fun onPause() {
         LaunchTrace.mark("home onPause " + this::class.java.simpleName)
-        if (foldcade.launchProgress.status?.step == LaunchStep.Opening) foldcade.launchProgress.end()
+        foldcade.launchProgress.homePaused(System.identityHashCode(this))
         foldcade.noteHomePaused()
         foldcade.shell.inputFocus(inputWindow, false)
         resumed = false

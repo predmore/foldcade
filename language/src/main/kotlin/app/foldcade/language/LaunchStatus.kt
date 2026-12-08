@@ -29,9 +29,15 @@ data class LaunchStatus(
     val playerName: String? = null,
     val slowSaves: Boolean = false,
     val skipped: Boolean = false,
+    /**
+     * The wait was cut after RomM's save had already replaced the one in the slot. The game starts
+     * from RomM's save, and the device's copy is kept (in the slot's trash or beside it), so nothing
+     * may say the device's save was used.
+     */
+    val romSaveApplied: Boolean = false,
 ) {
     /** A press of A starts the game now. Only while a slow save check is what the launch waits on. */
-    val offersPlayNow: Boolean get() = slowSaves && !skipped && step == LaunchStep.CheckingSaves
+    val offersPlayNow: Boolean get() = slowSaves && !skipped && !romSaveApplied && step == LaunchStep.CheckingSaves
 
     /**
      * True once the player has been asked to open: the start is handed over, so no key cancels it or
@@ -49,6 +55,9 @@ object LaunchCopy {
     const val playNow = "Play now"
     /** Under the line while Play now is offered: what it does, plainly. */
     const val playNowNote = "Plays with this device’s saves. They sync later."
+    /** A cut wait came after RomM's save was already in place: said plainly, never "this device's saves". */
+    const val romSaveApplied = "RomM’s save was already in place"
+    const val deviceCopyKept = "Your copy from this device is kept."
     /** The pill's words while Play now is offered, when the card names another game. */
     const val slowPlayNow = "RomM is slow · Play now uses this device’s saves"
     fun opening(player: String?) = player?.trim()?.takeIf { it.isNotEmpty() }?.let { "Opening $it" } ?: "Opening"
@@ -63,9 +72,10 @@ fun launchLine(status: LaunchStatus, transfer: TileActivity? = null, led: Boolea
     val doing = when {
         status.step == LaunchStep.Opening -> return listOfNotNull(
             LaunchCopy.opening(status.playerName),
-            Copy.savesSyncLater.takeIf { status.skipped },
+            if (status.romSaveApplied) LaunchCopy.romSaveApplied else Copy.savesSyncLater.takeIf { status.skipped },
         ).joinToString(" · ")
         transfer != null && transfer.isTransfer -> activityLine(transfer)
+        status.romSaveApplied -> LaunchCopy.romSaveApplied
         status.skipped -> Copy.savesSyncLater
         status.step == LaunchStep.FinishingLastSave -> LaunchCopy.finishingLastSave
         status.step == LaunchStep.CheckingSaves -> if (status.slowSaves) LaunchCopy.slowSaves else LaunchCopy.checkingSaves

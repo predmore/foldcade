@@ -1552,7 +1552,8 @@ private fun Hero(app: FoldcadeApp, screen: HostScreen, scale: Float, onEffect: (
                                 HeroFactFade(artFade, named) { shown ->
                                     if (starting != null) {
                                         // Under the line, what Play now means once it is offered, else the player it opens with.
-                                        val note = if (starting.offersPlayNow) LaunchCopy.playNowNote
+                                        val note = if (starting.romSaveApplied) LaunchCopy.deviceCopyKept
+                                            else if (starting.offersPlayNow) LaunchCopy.playNowNote
                                             else (shown as? HeroSubject.Item)?.item?.playerLabel?.let(PlayerChoiceCopy::opensWith)
                                         LaunchFacts(factLine, still = launchStill, note = note, steady = true)
                                     } else HeroFacts(shown, cellFocused, factLine)

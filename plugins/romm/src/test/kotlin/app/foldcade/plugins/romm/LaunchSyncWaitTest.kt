@@ -15,7 +15,7 @@ import org.junit.Test
 class LaunchSyncWaitTest {
     @Test fun aSyncThatAnswersIsReturned() = runBlocking {
         val seen = mutableListOf<Boolean>()
-        val wait = LaunchSyncWait { seen += it }
+        val wait = LaunchSyncWait(onWaiting = { seen += it })
         assertEquals("synced", boundedLaunchSync(wait, 1_000) { "synced" })
         // The host hears the wait start and end, so it can offer and withdraw Play now.
         assertEquals(listOf(true, false), seen)
@@ -33,7 +33,7 @@ class LaunchSyncWaitTest {
 
     @Test fun playNowEndsTheWaitAtOnceAndCancelsTheSync() = runBlocking {
         val seen = mutableListOf<Boolean>()
-        val wait = LaunchSyncWait { seen += it }
+        val wait = LaunchSyncWait(onWaiting = { seen += it })
         val started = CompletableDeferred<Unit>()
         val cancelled = CompletableDeferred<Unit>()
         val launch = async {
@@ -117,5 +117,41 @@ class LaunchSyncWaitTest {
         answered.complete(Unit)
         kotlinx.coroutines.withTimeout(2_000) { ended.await() }
         assertEquals(0, written.get())
+    }
+
+    @Test fun aCutAfterAReplaceWentInSaysSo() = runBlocking {
+        val applied = java.util.concurrent.atomic.AtomicInteger()
+        val wait = LaunchSyncWait(onRomSaveApplied = { applied.incrementAndGet() })
+        val replaced = CompletableDeferred<Unit>()
+        val result = async {
+            boundedLaunchSync(wait, 60_000) {
+                // RomM's save goes into the slot; the confirm then stalls.
+                app.foldcade.romm.guardedSaveChange(replacesSave = true) { Unit }
+                replaced.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        replaced.await()
+        wait.stopWaiting()
+        assertNull(result.await())
+        assertTrue(wait.romSaveApplied)
+        assertEquals(1, applied.get())
+    }
+
+    @Test fun aCutBeforeAnyReplaceKeepsTheDevicesSave() = runBlocking {
+        val wait = LaunchSyncWait()
+        val started = CompletableDeferred<Unit>()
+        val result = async {
+            boundedLaunchSync(wait, 60_000) {
+                // Only a trash copy and a ledger note went in; the slot still holds the device's save.
+                app.foldcade.romm.guardedSaveChange { Unit }
+                started.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        started.await()
+        wait.stopWaiting()
+        assertNull(result.await())
+        assertEquals(false, wait.romSaveApplied)
     }
 }

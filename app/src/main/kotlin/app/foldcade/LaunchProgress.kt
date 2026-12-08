@@ -53,8 +53,26 @@ internal class LaunchProgress(
      */
     fun carryOn(tileId: String, title: String) {
         val current = status
-        if (current != null && current.tileId == tileId && !current.skipped && current.step != LaunchStep.Opening) return
+        if (current != null && current.tileId == tileId && !current.skipped && !current.romSaveApplied &&
+            current.step != LaunchStep.Opening) return
         begin(tileId, title)
+    }
+
+    /** The Home screens now resumed, by identity. Both read and write this state. Main thread. */
+    private val resumedHomes = mutableSetOf<Int>()
+
+    fun homeResumed(home: Int) {
+        resumedHomes += home
+    }
+
+    /**
+     * A Home screen paused. An opening player has taken the screens only once no Home is still in
+     * front: on two screens the other one stays up, and keeps ignoring A and B until it pauses too
+     * or the opening hold ends. Main thread.
+     */
+    fun homePaused(home: Int) {
+        resumedHomes -= home
+        if (status?.step == LaunchStep.Opening && resumedHomes.isEmpty()) end()
     }
 
     /** Main thread. Nothing is shown for the launch any more: it started, failed, asked something or was cancelled. */
@@ -88,7 +106,12 @@ internal class LaunchProgress(
      */
     fun newSyncWait(): LaunchSyncWait {
         var wait: LaunchSyncWait? = null
-        wait = LaunchSyncWait { waiting ->
+        wait = LaunchSyncWait(onRomSaveApplied = {
+            post {
+                // Said only for this launch's own wait; the line then never claims the device's save.
+                if (syncWait === wait) status?.let { status = it.copy(romSaveApplied = true, slowSaves = false) }
+            }
+        }, onWaiting = { waiting ->
             post {
                 if (syncWait !== wait) return@post
                 // Each start or end of a server wait ends the one before, so a timer armed for an
@@ -109,7 +132,7 @@ internal class LaunchProgress(
                     }
                 }
             }
-        }
+        })
         post {
             syncWait = wait
             serverWait += 1

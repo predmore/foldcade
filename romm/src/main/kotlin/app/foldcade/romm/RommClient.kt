@@ -679,7 +679,7 @@ class RommClient(
             staged?.invoke(partial)
             // A sync cut short never replaces the save once the launch has moved on: the fence is checked first,
             // and what records the replace ([placed]) lands in the same change, so a cut never leaves one without the other.
-            guardedSaveChange {
+            guardedSaveChange(replacesSave = true) {
                 moveIntoPlace(partial, destination)
                 placed?.invoke(destination, hash)
             }
@@ -824,7 +824,7 @@ class RommClient(
                         }
                         // The file and its ledger entry go together, or neither does.
                         if (local != null && withContext(Dispatchers.IO) {
-                                guardedSaveChange {
+                                guardedSaveChange(replacesSave = true) {
                                     moveSaveToTrash(local.file).also { moved ->
                                         if (moved) local.slot?.let { slot -> ledger?.update(slot) { null } }
                                     }

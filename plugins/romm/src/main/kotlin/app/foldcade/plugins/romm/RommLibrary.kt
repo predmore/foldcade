@@ -781,7 +781,11 @@ internal class RommLibrary internal constructor(
             report(romId, GameActivity.SyncingSaves)
             val wait = currentCoroutineContext()[LaunchSyncWait]
             boundedLaunchSync(wait, LAUNCH_SYNC_LIMIT_MS) { syncRom(romId, player.id) }
-                ?: pending(wiring, romId, if (wait?.stopped == true) LAUNCH_SYNC_SKIPPED else LAUNCH_SYNC_SLOW)
+                ?: pending(wiring, romId, when {
+                    wait?.romSaveApplied == true -> LAUNCH_SYNC_APPLIED
+                    wait?.stopped == true -> LAUNCH_SYNC_SKIPPED
+                    else -> LAUNCH_SYNC_SLOW
+                })
         } else SyncResult(SyncOutcome.Unchanged)
         val visibleSync = if (supportsSync && savesUnreachable(game, player)) unreachableSync() else sync
         val shown = if (supportsSync) GameActivity.Synced(visibleSync) else GameActivity.Idle
@@ -2256,6 +2260,8 @@ internal const val LAUNCH_SYNC_LIMIT_MS = 10_000L
 /** Why a launch's saves sync later: RomM didn't answer in time, or the player started without it. */
 internal const val LAUNCH_SYNC_SLOW = "RomM took too long. Saves will sync later."
 internal const val LAUNCH_SYNC_SKIPPED = "Started without waiting for RomM. Saves will sync later."
+/** RomM's save was already in the slot when the wait was cut; the device's copy is in the slot's trash or kept beside it. */
+internal const val LAUNCH_SYNC_APPLIED = "RomM’s save was already in place. Your copy from this device is kept."
 
 /**
  * How long a launch waits for a newer copy when firmware it would use is already
