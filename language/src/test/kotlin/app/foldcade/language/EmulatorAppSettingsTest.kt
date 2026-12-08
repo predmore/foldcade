@@ -528,6 +528,8 @@ class EmulatorAppSettingsTest {
         val body = dialogBodyParts(dialog.body)
         assertEquals("Hokkaido is experimental.", body.intro)
         assertEquals(2, body.steps.size)
+    }
+
     @Test fun aBetaOnlyEmulatorSaysSoOnItsPage() {
         val fractal = EmulatorAppSetting("dev.dfd.fractal", "Fractal", systems = "Wii U", repository = "dfdx047/Fractal",
             experimental = true, beta = true)

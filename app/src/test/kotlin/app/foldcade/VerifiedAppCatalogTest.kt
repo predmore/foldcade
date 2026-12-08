@@ -57,7 +57,7 @@ class VerifiedAppCatalogTest {
             .mapNotNull { queries.childNodes.item(it).attributes?.getNamedItemNS(namespace, "name")?.nodeValue }
             .toSet()
         val emulatorApps = VerifiedAppCatalog.installable.mapNotNull { it.emulator }
-        assertEquals(13, emulatorApps.size)
+        assertEquals(14, emulatorApps.size)
         assertEquals(9, entries.values.count { it.mode == "link-out" })
         assertEquals(emulatorApps.toSet(), entries.values.filter { it.linkOutUrl == null }.toSet())
         assertTrue(entries.getValue("eden").installCandidate)

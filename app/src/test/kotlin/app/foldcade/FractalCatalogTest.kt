@@ -132,8 +132,10 @@ class FractalCatalogTest {
             assertFalse(other.id, other.allowPrereleases)
             val verified = VerifiedApp(other.updateSource(), emulator = other)
             assertFalse(other.id, verified.allowPrereleases)
-            assertFalse(other.id, verified.acceptsRelease("v9.9-beta", prerelease = true))
-            assertTrue(other.id, verified.acceptsRelease("v9.9", prerelease = false))
+            // A tag of the shape the entry takes, as Hokkaido's android-<version>.
+            val tag = if (other.releaseTagPattern != null) "android-9.9" else "v9.9"
+            assertFalse(other.id, verified.acceptsRelease(tag, prerelease = true))
+            assertTrue(other.id, verified.acceptsRelease(tag, prerelease = false))
         }
         assertEquals(listOf("fractal"), VerifiedAppCatalog.emulators.filter { it.allowPrereleases }.map { it.id })
         // Xendroid+'s preview, marked prerelease, is still skipped beside its stable releases.
