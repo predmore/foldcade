@@ -152,7 +152,7 @@ Foldcade syncs the saves of the profile signed in as player 1, for disc images (
 
 Fractal is experimental, and every release so far is a beta. Many Wii U games don’t run yet, and some that start have glitches. Foldcade installs its beta APK from GitHub, checks its signing key, and holds each new release for two days. Fractal also has its own updater, which can install newer betas. Updates taken there don’t come through Foldcade.
 
-On the Thor, Fractal shows the GamePad’s screen on the bottom screen.
+Fractal is made to show the GamePad’s screen on the Thor’s bottom screen.
 
 Use your own dumps of games you own. In your `wiiu` folder, Foldcade lists each of these as one game:
 

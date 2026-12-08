@@ -114,7 +114,7 @@ class FractalPlayer : Player, SaveFolderHolder {
     /** Only a `.wua` game's saves can be placed, see [findSaveFolderParts]. */
     override val saveSyncScope: SaveSyncScope = SaveSyncScope(
         caption = "Syncs .wua game saves",
-        detail = "Only .wua games sync. Game folders and disc images don’t yet.",
+        detail = "Only .wua games sync. Game folders, disc images and homebrew don’t yet.",
         pendingCaption = "Syncs .wua saves after setup",
         pendingDetail = "Only .wua games sync. Finish Fractal’s setup to start.",
     )
@@ -187,7 +187,7 @@ class FractalPlayer : Player, SaveFolderHolder {
         }
 
         const val MLC_ELSEWHERE: String =
-            "Fractal keeps its Wii U storage (mlc01) somewhere Foldcade can’t follow, so it can’t find its saves."
+            "Fractal keeps its Wii U storage (mlc01) in another folder, so Foldcade can’t find its saves. Set it back to Fractal’s default folder in Fractal’s settings."
         const val UNREADABLE: String = "Foldcade can’t read Fractal’s settings, so it can’t find its saves."
         const val WRONG_FILE: String = "Fractal opens Wii U games as .wua, .wux, .wud, .iso, .rpx or .wuhb."
     }
