@@ -67,6 +67,8 @@ internal interface RommOps : AutoCloseable {
         emulators: List<String>?,
         destination: (SyncOperation) -> Path,
         ledger: SaveLedger,
+        /** A two-save conflict, recorded in the same step as the copies it names. */
+        keptBoth: (app.foldcade.romm.KeptBoth) -> Unit = {},
     ): SaveSyncReport
 
     suspend fun beginDeviceAuth(
@@ -144,7 +146,8 @@ internal class ClientRommOps(private val client: RommClient) : RommOps {
         emulators: List<String>?,
         destination: (SyncOperation) -> Path,
         ledger: SaveLedger,
-    ) = client.syncSaves(deviceId, saves, romIds, emulators, destination, ledger)
+        keptBoth: (app.foldcade.romm.KeptBoth) -> Unit,
+    ) = client.syncSaves(deviceId, saves, romIds, emulators, destination, ledger, keptBoth)
 
     override suspend fun beginDeviceAuth(clientDeviceIdentifier: String, name: String, clientVersion: String) =
         client.beginDeviceAuth(clientDeviceIdentifier, name, clientVersion)

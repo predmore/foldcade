@@ -869,6 +869,16 @@ class FoldcadeApp : Application() {
 
     internal val launchWork = LaunchWork()
 
+    /** What the launch under way is doing, for the hero and the picker's keys. */
+    internal val launchProgress by lazy {
+        val main = Handler(Looper.getMainLooper())
+        LaunchProgress(
+            post = { work -> if (Looper.myLooper() == Looper.getMainLooper()) work() else main.post(work) },
+            postDelayed = { delay, work -> main.postDelayed(work, delay) },
+            now = android.os.SystemClock::uptimeMillis,
+        )
+    }
+
     /** Battery, network, Bluetooth, and the clock. Both screens show the same reading. */
     val deviceStatus: DeviceStatusWatcher by lazy { DeviceStatusWatcher(this, scope) }
 
@@ -1288,6 +1298,7 @@ class FoldcadeApp : Application() {
     }
 
     override fun onCreate() {
+        LaunchTrace.sink = { Log.i("FoldcadeLaunch", it) }
         super.onCreate()
         // RestartActivity's process only brings Home back. It must not load packs or count exits.
         if (getProcessName() != packageName) return
@@ -2015,6 +2026,21 @@ class FoldcadeApp : Application() {
     private val receiptSpots = ConcurrentHashMap<Game, Pair<Player, List<SaveSpot>>>()
 
     /** A receipt concerns the bytes in the working copy, never just a held library snapshot. */
+    private val receiptRefreshes = java.util.concurrent.ConcurrentHashMap<Pair<String, String>, Job>()
+
+    /**
+     * [refreshSaveReceipt] without waiting for it. The receipt only words the hero's save line, and
+     * reading it can wait behind RomM's sync of the same game, so a launch or return never holds the
+     * save flow for it. A newer refresh of the same game replaces one still running.
+     */
+    internal fun refreshSaveReceiptSoon(game: Game, player: Player, spots: List<SaveSpot>) {
+        val key = game.backendId to game.remoteKey
+        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { refreshSaveReceipt(game, player, spots) }
+        receiptRefreshes.put(key, job)?.cancel()
+        job.invokeOnCompletion { receiptRefreshes.remove(key, job) }
+        job.start()
+    }
+
     internal suspend fun refreshSaveReceipt(game: Game, player: Player, spots: List<SaveSpot>) {
         receiptSpots[game] = player to spots
         val destination = try {
@@ -2058,7 +2084,8 @@ class FoldcadeApp : Application() {
             receiptReachability(reachable, issue)?.let { note ->
                 withContext(Dispatchers.Main.immediate) { shell.noteSaveReachable(game, player.id, reachable, note.spot, keepKnownSpot = true) }
             }
-            refreshSaveReceipt(game, player, spots)
+            // Its caller holds the save flow; a receipt can wait on RomM's sync of the game, so it reads later.
+            refreshSaveReceiptSoon(game, player, spots)
         }
     }
 
@@ -2077,7 +2104,13 @@ class FoldcadeApp : Application() {
     }
 
     internal val saveProtection by lazy { SaveProtectionStore(filesDir.toPath().resolve("save-protection")) }
-    internal val saveIncidentCopies by lazy { SaveIncidentCopies(playerSaves, plugins, saveProtection, store::rommOrigin) }
+    internal val saveIncidentCopies by lazy {
+        SaveIncidentCopies(playerSaves, plugins, saveProtection, store::rommOrigin, background = BackgroundUploads(
+            launch = { work -> scope.launch { work() } },
+            withSaveFlow = { work -> saveFlow.withLock { work() } },
+            recorded = ::resumeSaveRepairs,
+        ))
+    }
     internal val saveProbes by lazy { SaveProbes(this, playerSaves, saveProtection, ::playerSaveFolder, saveIncidentCopies,
         sharedTarget = sharedPaths::target, rommMedia = ::rommSharedRoot,
         hostedCardOpens = hostedCardOpens, duckStationRomOpens = duckStationRomOpens,
@@ -2501,7 +2534,8 @@ class FoldcadeApp : Application() {
                         catch (_: Exception) { app.foldcade.api.plugin.SaveServiceState.Unknown }
                     if (service != null) shell.setSaveService(id, service)
                     if (service == app.foldcade.api.plugin.SaveServiceState.Ready) withContext(Dispatchers.IO) {
-                        saveFlow.withLock { saveIncidentCopies.keepAll(id) }
+                        // Uploads run with the save flow free, so a launch never waits on them.
+                        saveIncidentCopies.keepAllQueued(id) { work -> saveFlow.withLock { work() } }
                         resumeSaveRepairs()
                     }
                     val keys = try {

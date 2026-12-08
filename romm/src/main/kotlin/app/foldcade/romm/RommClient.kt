@@ -652,6 +652,10 @@ class RommClient(
         destination: Path,
         expectedHash: String? = null,
         expectedSize: Long? = null,
+        /** Runs on the checked `.partial` before the replace, outside the fence: nothing it writes names the slot. */
+        staged: ((Path) -> Unit)? = null,
+        /** Records the replace, in the same fenced step: the slot's new path and its MD5, hashed beforehand. */
+        placed: ((Path, String) -> Unit)? = null,
     ) {
         val uri = api(
             "/saves/$saveId/content",
@@ -670,7 +674,16 @@ class RommClient(
                 throw RommResponseException("The save RomM sent does not match its hash")
             }
             forceToDisk(partial)
-            moveIntoPlace(partial, destination)
+            // Everything slow happens before the fenced step, so a cut waits only for a rename and two small records.
+            val hash = if (placed != null) md5File(partial) else ""
+            staged?.invoke(partial)
+            // A sync cut short never replaces the save once the launch has moved on: the fence is checked first,
+            // and what records the replace ([placed]) lands in the same change, so a cut never leaves one without the other.
+            guardedSaveReplace { markReplaced ->
+                moveIntoPlace(partial, destination)
+                markReplaced()
+                placed?.invoke(destination, hash)
+            }
         }
     }
 
@@ -725,9 +738,14 @@ class RommClient(
         emulators: List<String>? = null,
         destination: (SyncOperation) -> Path,
         ledger: SaveLedger? = null,
+        /**
+         * A two-save conflict, recorded in the same step that writes the server copy over the slot,
+         * so a sync cut short right after never leaves the copies on disk with no choice to make.
+         */
+        keptBoth: (KeptBoth) -> Unit = {},
     ): SaveSyncReport {
         val negotiated = negotiate(deviceId, saves, romIds, emulators)
-        val run = SyncRun(deviceId, negotiated.sessionId, ledger)
+        val run = SyncRun(deviceId, negotiated.sessionId, ledger, keptBoth)
 
         for (op in negotiated.operations) {
             try {
@@ -805,9 +823,16 @@ class RommClient(
                         ) {
                             continue
                         }
-                        if (local != null && withContext(Dispatchers.IO) { moveSaveToTrash(local.file) }) {
+                        // The file and its ledger entry go together, or neither does.
+                        if (local != null && withContext(Dispatchers.IO) {
+                                guardedSaveReplace { markReplaced ->
+                                    moveSaveToTrash(local.file).also { moved ->
+                                        if (moved) markReplaced()
+                                        if (moved) local.slot?.let { slot -> ledger?.update(slot) { null } }
+                                    }
+                                }
+                            }) {
                             run.deleted.add(local.file)
-                            local.slot?.let { slot -> ledger?.update(slot) { null } }
                         }
                         run.completed++
                     }
@@ -871,6 +896,7 @@ class RommClient(
         val deviceId: String,
         val sessionId: Long,
         val ledger: SaveLedger?,
+        val onKeptBoth: (KeptBoth) -> Unit,
     ) {
         var completed = 0
         var failed = 0
@@ -887,8 +913,8 @@ class RommClient(
             return ledger?.unsynced(slot, hash) ?: true
         }
 
-        fun markSynced(slot: String?, hash: String, emulator: String?) {
-            if (slot != null) ledger?.markSynced(slot, hash, emulator)
+        suspend fun markSynced(slot: String?, hash: String, emulator: String?) {
+            if (slot != null) guardedSaveChange { ledger?.markSynced(slot, hash, emulator) }
         }
 
         /** Uploads [local] into its slot. Counts the result. */
@@ -912,39 +938,59 @@ class RommClient(
             val localSize = withContext(Dispatchers.IO) { Files.size(local.file) }
             val localWhen = local.updatedAt.toEpochMilli()
             val localCopy = preserveBeside(path, "local.sav", local.file)
-            download(op, path)
-            val remoteSize = withContext(Dispatchers.IO) { Files.size(path) }
-            val remoteWhen = op.serverUpdatedAt?.let { text ->
+            val remoteWhenSent = op.serverUpdatedAt?.let { text ->
                 try {
                     parseRommTime(text).toEpochMilli()
                 } catch (_: Exception) {
                     null
                 }
-            } ?: withContext(Dispatchers.IO) { Files.getLastModifiedTime(path).toMillis() }
-            val remoteCopy = preserveBeside(path, "remote.sav", path)
-            keptBoth += KeptBoth(
-                romId = op.romId,
-                slot = op.slot,
-                archivedSaveId = archived.drop(before).firstOrNull(),
-                serverSaveId = saveId,
-                serverFile = path,
-                localEmulator = local.emulator,
-                localUpdatedAtMillis = localWhen,
-                localSizeBytes = localSize,
-                remoteEmulator = op.emulator,
-                remoteUpdatedAtMillis = remoteWhen,
-                remoteSizeBytes = remoteSize,
-                localCopy = localCopy,
-                remoteCopy = remoteCopy,
-            )
+            }
+            var kept: KeptBoth? = null
+            var remoteCopy: Path? = null
+            var remoteSize = 0L
+            // The copy beside the slot is written first, from the checked download; the server copy, its
+            // ledger entry and the conflict record then land together.
+            download(op, path, staged = { partial ->
+                remoteSize = Files.size(partial)
+                remoteCopy = keepBesideNow(path, "remote.sav", partial)
+            }) { placed ->
+                val entry = KeptBoth(
+                    romId = op.romId,
+                    slot = op.slot,
+                    archivedSaveId = archived.drop(before).firstOrNull(),
+                    serverSaveId = saveId,
+                    serverFile = placed,
+                    localEmulator = local.emulator,
+                    localUpdatedAtMillis = localWhen,
+                    localSizeBytes = localSize,
+                    remoteEmulator = op.emulator,
+                    remoteUpdatedAtMillis = remoteWhenSent ?: Files.getLastModifiedTime(placed).toMillis(),
+                    remoteSizeBytes = remoteSize,
+                    localCopy = localCopy,
+                    remoteCopy = remoteCopy,
+                )
+                onKeptBoth(entry)
+                kept = entry
+            }
+            kept?.let { keptBoth += it }
             completed++
+        }
+
+        /** [preserveBeside] for a step already under the sync's fence. */
+        private fun keepBesideNow(slotFile: Path, name: String, source: Path): Path? = try {
+            val dest = slotFile.parent?.resolve(".kept")?.resolve(name)
+            dest?.also { writeDurably(it, Files.readAllBytes(source)) }
+        } catch (fatal: VirtualMachineError) {
+            throw fatal
+        } catch (_: Exception) {
+            null
         }
 
         /** A copy beside the slot, outside `.trash`, so a later choice still has both saves. */
         private suspend fun preserveBeside(slotFile: Path, name: String, source: Path): Path? = try {
             val dest = slotFile.parent?.resolve(".kept")?.resolve(name) ?: return null
             val bytes = withContext(Dispatchers.IO) { Files.readAllBytes(source) }
-            withContext(Dispatchers.IO) { writeDurably(dest, bytes) }
+            withContext(Dispatchers.IO) { guardedSaveChange { writeDurably(dest, bytes) } }
             dest
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -966,7 +1012,7 @@ class RommClient(
             val copy = local.copy(fileName = archiveFileName(local.fileName, archiveStamp()), slot = null)
             val id = sendOrHold(copy, bytes, hash, slot = null, name = local.fileName) ?: return false
             archived += id
-            local.slot?.let { slot -> ledger?.update(slot) { it.copy(archivedHash = hash) } }
+            local.slot?.let { slot -> guardedSaveChange { ledger?.update(slot) { it.copy(archivedHash = hash) } } }
             return true
         }
 
@@ -975,15 +1021,21 @@ class RommClient(
          * slot's trash first. The ledger moves before the confirm, so a lost
          * confirm cannot make the new bytes look unsynced.
          */
-        suspend fun download(op: SyncOperation, path: Path) {
+        suspend fun download(
+            op: SyncOperation, path: Path, staged: ((Path) -> Unit)? = null, alsoPlaced: ((Path) -> Unit)? = null,
+        ) {
             val saveId = op.saveId ?: throw RommResponseException("${op.action} is missing save_id")
             val expected = comparableServerHash(op)
             withContext(Dispatchers.IO) {
-                if (Files.isRegularFile(path) && rommSaveHash(path) != expected) copySaveToTrash(path)
+                if (Files.isRegularFile(path) && rommSaveHash(path) != expected) guardedSaveChange { copySaveToTrash(path) }
             }
-            downloadSave(saveId, deviceId, sessionId, path, expected)
-            val hash = withContext(Dispatchers.IO) { md5File(path) }
-            markSynced(op.slot, hash, op.emulator)
+            var hash = ""
+            // The slot and its ledger entry change together, or neither does.
+            downloadSave(saveId, deviceId, sessionId, path, expected, staged = staged) { placed, md5 ->
+                hash = md5
+                if (op.slot != null) ledger?.markSynced(op.slot, hash, op.emulator)
+                alsoPlaced?.invoke(placed)
+            }
             downloaded.add(path)
             confirmSaveDownloaded(saveId, deviceId, withContext(Dispatchers.IO) { rommSaveHash(path) } ?: hash)
         }

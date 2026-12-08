@@ -31,6 +31,7 @@ import app.foldcade.api.plugin.Setup
 import app.foldcade.api.plugin.SyncOutcome
 import app.foldcade.api.plugin.SyncResult
 import app.foldcade.romm.KeptBoth
+import app.foldcade.romm.guardedSaveChange
 import app.foldcade.romm.LocalSave
 import app.foldcade.romm.RomFileSummary
 import app.foldcade.romm.RomProgress
@@ -66,6 +67,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
@@ -772,12 +774,18 @@ internal class RommLibrary internal constructor(
         } else {
             null
         }
-        // A slow server does not hold the game. A cut-short sync leaves files whole: each write is a rename.
+        // A slow server does not hold the game, and the player may stop waiting for it ([LaunchSyncWait]).
+        // A cut-short sync leaves files whole: each write is a rename.
         val supportsSync = player.supportsSaveSync(game)
         val sync = if (supportsSync) {
             report(romId, GameActivity.SyncingSaves)
-            withTimeoutOrNull(LAUNCH_SYNC_LIMIT_MS) { syncRom(romId, player.id) }
-                ?: pending(wiring, romId, "RomM took too long. Saves will sync later.")
+            val wait = currentCoroutineContext()[LaunchSyncWait]
+            boundedLaunchSync(wait, LAUNCH_SYNC_LIMIT_MS) { syncRom(romId, player.id) }
+                ?: pending(wiring, romId, when {
+                    wait?.romSaveApplied == true -> LAUNCH_SYNC_APPLIED
+                    wait?.stopped == true -> LAUNCH_SYNC_SKIPPED
+                    else -> LAUNCH_SYNC_SLOW
+                })
         } else SyncResult(SyncOutcome.Unchanged)
         val visibleSync = if (supportsSync && savesUnreachable(game, player)) unreachableSync() else sync
         val shown = if (supportsSync) GameActivity.Synced(visibleSync) else GameActivity.Idle
@@ -1462,7 +1470,7 @@ internal class RommLibrary internal constructor(
         val selection = SaveSelection(wiring.data.romSaves(romId))
         if (!runInterruptible(Dispatchers.IO) { selection.pending() }) return
         val listed = ops.listSaves(romId, wiring.rememberedDevice!!.deviceId).filter { it.romId == romId }
-        runInterruptible(Dispatchers.IO) { selection.recover(wiring.data, romId, listed) }
+        withContext(Dispatchers.IO) { guardedSaveChange { selection.recover(wiring.data, romId, listed) } }
     }
 
     override suspend fun unsyncedSaves(): Set<String> {
@@ -1498,6 +1506,7 @@ internal class RommLibrary internal constructor(
                     syncOnce(current, ops, romId, emulator)
                 }
             }
+            // Not fenced: a keep-both that did land must reach the conflict screen, even after a cut.
             rememberConflicts(wiring, report)
             report.toResult()
         } catch (cancelled: CancellationException) {
@@ -1528,6 +1537,8 @@ internal class RommLibrary internal constructor(
             emulators = players.ifEmpty { null },
             destination = { op -> wiring.data.slotFile(romId, op.slot ?: ARCHIVE_SLOT) },
             ledger = wiring.data.ledger(romId),
+            // Recorded in the same fenced step as the copies, so a cut launch still shows the choice.
+            keptBoth = { kept -> rememberConflict(wiring, kept) },
         )
     }
 
@@ -1634,15 +1645,14 @@ internal class RommLibrary internal constructor(
      * Failures here do not fail the sync.
      */
     private fun rememberConflicts(wiring: RommWiring, report: SaveSyncReport) {
-        if (report.keptBoth.isEmpty()) return
+        for (kept in report.keptBoth) rememberConflict(wiring, kept)
+    }
+
+    /** Records one two-save conflict; recording the same one again changes nothing. */
+    private fun rememberConflict(wiring: RommWiring, kept: KeptBoth) {
         try {
-            val log = SaveConflictLog(wiring.data.conflictsFile())
-            var changed = false
-            for (kept in report.keptBoth) {
-                val entry = kept.toEntry(wiring) ?: continue
-                if (log.record(entry)) changed = true
-            }
-            if (changed) conflictsChanged()
+            val entry = kept.toEntry(wiring) ?: return
+            if (SaveConflictLog(wiring.data.conflictsFile()).record(entry)) conflictsChanged()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -2241,8 +2251,17 @@ internal class LaunchProgress {
 /** The shortest time between two download reports for one game. */
 private const val PROGRESS_GAP_NS = 100_000_000L
 
-/** How long a launch waits for its save sync. */
-private const val LAUNCH_SYNC_LIMIT_MS = 20_000L
+/**
+ * How long a launch waits for its save sync. A healthy server answers in well under a second
+ * (0.2–0.7 s measured on the Thor); past this the local saves are placed and sync later.
+ */
+internal const val LAUNCH_SYNC_LIMIT_MS = 10_000L
+
+/** Why a launch's saves sync later: RomM didn't answer in time, or the player started without it. */
+internal const val LAUNCH_SYNC_SLOW = "RomM took too long. Saves will sync later."
+internal const val LAUNCH_SYNC_SKIPPED = "Started without waiting for RomM. Saves will sync later."
+/** RomM's save was already in the slot when the wait was cut; the device's copy is in the slot's trash or kept beside it. */
+internal const val LAUNCH_SYNC_APPLIED = "RomM’s save was already in place. Your copy from this device is kept."
 
 /**
  * How long a launch waits for a newer copy when firmware it would use is already

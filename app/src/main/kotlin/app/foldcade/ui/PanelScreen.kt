@@ -108,6 +108,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.unit.TextUnit
+import app.foldcade.language.launchLine
+import app.foldcade.language.LaunchCopy
+import app.foldcade.language.launchHints
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -1412,6 +1416,11 @@ private fun Hero(app: FoldcadeApp, screen: HostScreen, scale: Float, onEffect: (
     )
     // A dialog on this screen puts the name card away, so nothing under its scrim reads as a second message (review-B S9).
     val dialogHere = model.dialog?.screen == screen
+    // A launch still working says so on the hero, until the player takes the screen.
+    val launching = app.launchProgress.status?.takeIf {
+        model.dialog == null && model.saveConflict == null && app.launchProgress.visible(app.launchWork.active || app.launchWork.waitingToLight)
+    }
+    val launchStill = motion.reduced(scale) || model.motionSpeed == MotionSpeed.Off
     val dialogDim = motionState(
         if (dialogHere) 1f else 0f,
         if (dialogHere) motion.arrive(motion.durationFocus, scale) else motion.leave(motion.durationFocus, scale),
@@ -1525,7 +1534,10 @@ private fun Hero(app: FoldcadeApp, screen: HostScreen, scale: Float, onEffect: (
                     Spacer(Modifier.height(px(24f)))
                     Box(contentAlignment = Alignment.Center) {
                         if (named != null) Box(Modifier.graphicsLayer { alpha = (1f - max(typing.progress.value, finding.progress.value)) * (1f - max(islandDim.value, dialogDim.value)) }) {
-                            val factLine = heroFactLine(app, named, cardMax, details, games[named.key])
+                            // The game starting says what its launch is doing where its facts were.
+                            val starting = launching?.takeIf { it.tileId == named.key || it.tileId == app.shell.tileOf(named.key) }
+                            val factLine = starting?.let { AnnotatedString(launchLine(it, app.shell.activityFor(it.tileId))) }
+                                ?: heroFactLine(app, named, cardMax, details, games[named.key])
                             HeroLabel(
                                 app,
                                 named,
@@ -1535,10 +1547,16 @@ private fun Hero(app: FoldcadeApp, screen: HostScreen, scale: Float, onEffect: (
                                 scale = scale,
                                 overArt = sceneArt,
                                 named = !(staged.subject?.key == named.key && staged.images.logo != null),
-                                hasFacts = factLine.isNotEmpty() || (named as? HeroSubject.Item)?.item?.let { it.playerLabel != null || it.recompLabel != null } == true,
+                                hasFacts = starting != null || factLine.isNotEmpty() || (named as? HeroSubject.Item)?.item?.let { it.playerLabel != null || it.recompLabel != null } == true,
                             ) {
                                 HeroFactFade(artFade, named) { shown ->
-                                    HeroFacts(shown, cellFocused, factLine)
+                                    if (starting != null) {
+                                        // Under the line, what Play now means once it is offered, else the player it opens with.
+                                        val note = if (starting.romSaveApplied) LaunchCopy.deviceCopyKept
+                                            else if (starting.offersPlayNow) LaunchCopy.playNowNote
+                                            else (shown as? HeroSubject.Item)?.item?.playerLabel?.let(PlayerChoiceCopy::opensWith)
+                                        LaunchFacts(factLine, still = launchStill, note = note, steady = true)
+                                    } else HeroFacts(shown, cellFocused, factLine)
                                 }
                             }
                         }
@@ -1591,6 +1609,26 @@ private fun Hero(app: FoldcadeApp, screen: HostScreen, scale: Float, onEffect: (
                 contentAlignment = Alignment.Center,
             ) {
                 BasicText(SelectionCopy.count(count), style = text(theme.onBackground, design.type.hint, theme))
+            }
+        }
+        // The cursor left the game that is starting: the launch is said on the islands' row instead.
+        val elsewhere = presence(launching?.takeIf { status ->
+            val shown = named?.key
+            shown == null || (status.tileId != shown && status.tileId != app.shell.tileOf(shown))
+        }, motion.durationFocus, scale)
+        elsewhere.shown?.let { status ->
+            Box(
+                Modifier.align(Alignment.TopCenter).padding(top = maxWidth * design.metrics.insetFraction).height(ISLAND_PILL_DP.dp)
+                    .widthIn(max = maxWidth * 0.5f)
+                    .graphicsLayer { alpha = elsewhere.progress.value }
+                    .clip(design.shape.control()).background(theme.surface.copy(alpha = design.hero.pillAlpha))
+                    .padding(horizontal = px(24f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                // Away from the card, the pill says what A does while Play now is offered.
+                val pillLine = if (status.offersPlayNow) LaunchCopy.slowPlayNow else launchLine(status, app.shell.activityFor(status.tileId), led = false)
+                LaunchFacts(AnnotatedString(pillLine),
+                    still = launchStill, style = design.type.hint, lead = status.title)
             }
         }
         IconEditorLayer(app, editor, screen, scale)
@@ -2118,6 +2156,59 @@ private fun HeroFacts(shown: HeroSubject, cellFocused: Boolean, line: AnnotatedS
         }
     }
 }
+
+/**
+ * A launch's line on the hero: the sync mark breathing as a busy tile's does, then what the launch
+ * is waiting on, in the focus color. [still] for Motion Off and remove-animations: the mark holds.
+ */
+@Composable
+private fun LaunchFacts(
+    line: AnnotatedString,
+    still: Boolean,
+    style: TextUnit = foldTheme().style.type.heroMeta,
+    lead: String? = null,
+    note: String? = null,
+    steady: Boolean = false,
+) {
+    val theme = foldTheme()
+    val motion = LocalFoldTheme.current.theme.motion
+    val breath = if (still) null else rememberInfiniteTransition(label = "launch").animateFloat(
+        initialValue = 0.6f,
+        targetValue = 1f,
+        animationSpec = motion.pulse(1f),
+        label = "launchBreath",
+    )
+    val textStyle = text(theme.focus, style, theme)
+    val glyph = with(LocalDensity.current) { (textStyle.fontSize.toPx() * 1.3f).toDp() }
+    // The card holds one size through every step, as wide and as tall as a game's usual two lines.
+    Column(
+        (if (steady) Modifier.widthIn(min = px(LAUNCH_CARD_MIN_PX)) else Modifier),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(px(12f)), verticalAlignment = Alignment.CenterVertically) {
+            Image(
+                painter = themeIcon(R.drawable.ic_badge_sync).painter,
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(theme.focus),
+                modifier = Modifier.size(glyph).graphicsLayer { alpha = breath?.value ?: 1f },
+            )
+            // A long title gives way first; what the launch is doing stays whole.
+            Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
+                if (lead != null) {
+                    BasicText(text = lead, style = textStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false))
+                    BasicText(text = " · ", style = textStyle, maxLines = 1, softWrap = false)
+                }
+                BasicText(text = line, style = textStyle, maxLines = 1, softWrap = false)
+            }
+        }
+        if (steady) BasicText(text = note.orEmpty(), style = text(theme.muted, style, theme).copy(textAlign = TextAlign.Center),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The launch card's narrowest width, so its line changing never makes it jump. */
+private const val LAUNCH_CARD_MIN_PX = 900f
 
 /** The whole card folds with its last visible fact line, title or summary, including its padding. */
 internal fun heroCardShown(facts: Float, title: Float, summary: Float): Float =
@@ -3749,14 +3840,19 @@ internal fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: Li
     val back = promptKeyOf(model.faceMap.backKey) ?: PromptKey.FaceB
     val selecting = gridKeys && shell.homeSelection() != null
     val optionsKey = actionFaces(model.faceMap).optionsGlyph
-    val shown = if (!selecting && model.undoVerb != null && model.panel == null && model.dialog == null) listOf(HintKey(optionsKey, Copy.undo)) else if (!selecting && gridKeys && (shell.downloading.isNotEmpty() || shell.activity.values.any { it.cancellableTransfer })) {
+    // A launch still working: its keys only. A starts now when a slow save check offers it; B cancels.
+    val launching = app.launchProgress.status?.takeIf {
+        page == null && gridKeys && model.settings == null && model.playActivity == null && model.gameAbout == null &&
+            app.launchProgress.visible(app.launchWork.active || app.launchWork.waitingToLight)
+    }
+    val shown = if (launching != null) launchHints(launching, model.faceMap) else if (!selecting && model.undoVerb != null && model.panel == null && model.dialog == null) listOf(HintKey(optionsKey, Copy.undo)) else if (!selecting && gridKeys && (shell.downloading.isNotEmpty() || shell.activity.values.any { it.cancellableTransfer })) {
         normalKeys.filterNot { it.key == back } + HintKey(back, Copy.cancelLaunch)
     } else addGames + signIn + normalKeys
     // The root grid names Select's Find while the row has room, so the button can be found.
     val atRoot = gridKeys && find == null && shell.find == null && model.settings == null && model.playActivity == null && model.gameAbout == null &&
         model.homeGrid == HomeGrid.StandIns && !model.libraryGrid && model.atLibraryRoot && shell.homeKeys() == HomeKeys.Idle
     // R3 Info, last and quiet, only for a game whose summary the hero can open.
-    val nextKeys = page ?: withInfoHint(withFindHint(shown, atRoot), summary = gridKeys && !selecting && model.undoVerb == null && shell.offersInfoHint())
+    val nextKeys = page ?: if (launching != null) shown else withInfoHint(withFindHint(shown, atRoot), summary = gridKeys && !selecting && model.undoVerb == null && shell.offersInfoHint())
     // Keep every part of the departing row together, including its visibility under dialogs.
     val rootIsland = model.panel?.level == PanelLevel.Root
     val nextRow = GridHintRow(
@@ -3765,6 +3861,8 @@ internal fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: Li
         prefixes = if (page != null) emptyList() else buildList {
             // The hero counts the selection; without a hero, its count leads the keys.
             if (selecting && app.store.session.heroPanel() == null) add(SelectionCopy.count(shell.homeSelection()!!.checked.size) + " ·")
+            // Without a hero, the launch's own line leads its keys.
+            if (launching != null && app.store.session.heroPanel() == null) add(launchLine(launching, shell.activityFor(launching.tileId)) + " ·")
             if (!selecting && model.undoVerb != null && model.panel == null && model.dialog == null) add(model.undoVerb + " ·")
             if (destructive) add(Copy.hold)
             // Open with names when a still-running player's choice takes effect (UX-17).

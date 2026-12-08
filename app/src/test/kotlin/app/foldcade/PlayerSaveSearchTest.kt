@@ -35,7 +35,9 @@ import app.foldcade.language.HostScreen
 import app.foldcade.language.saveNotPlacedDialog
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withLock
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -483,6 +485,134 @@ class PlayerSaveSearchTest {
     }
 
     @Test
+    fun aLaunchDoesNotWaitForItsBackupUploadAndTheCopyStaysQueuedUntilItVerifies() = runBlocking {
+        val player = eden(1)
+        val route = edenRoute(player)
+        val game = route.saves
+        val target = LaunchTarget.ContentUri(ROM)
+        val legacyPath = "${edenPath(1)}/systemdata"
+        docs.file(legacyPath, "previously tracked progress")
+        val legacy = saves.spots(player, game, target)
+        saves.noteHandedOver(game.backendId, game, player, legacy, saves.changedSince(game.backendId, game, player, legacy))
+        docs.file("nand/user/save/account/${"01" + "00".repeat(15)}/$TITLE/0/systemdata", "Eden progress")
+
+        val library = SaveLibrary().apply {
+            placement = app.foldcade.api.plugin.Placement(target, emptyList())
+            backupsOnline = true
+        }
+        val host = plugins(library)
+        val state = SaveProtectionStore(backups.resolve("protection"))
+        // The app's scope, held back so the test can see the launch finish first.
+        val uploads = mutableListOf<suspend () -> Unit>()
+        var locked = 0
+        val copies = SaveIncidentCopies(saves, host, state, background = BackgroundUploads(
+            launch = { uploads += it },
+            withSaveFlow = { work -> locked += 1; work() },
+        ))
+        val probes = SaveProbes(android.content.ContextWrapper(null), saves, state, { error("Eden resolution supplied") }, copies)
+        val pkg = player.packageNames.first()
+        val root = app.foldcade.language.FolderRef("$pkg.user:root", "Eden")
+        val reading = app.foldcade.language.RootReading(root, true, emptyList(), null, true, true, null)
+        val snapshot = app.foldcade.language.ProbeSnapshot(100, 1, pkg, listOf(reading))
+        val launch = LaunchSaves(saves, host, protectionGate = { _, _, access -> probes.check(player, snapshot, eden = access) },
+            preserveOutside = copies::preserveBeforeLaunch) { error("no save was placed") }
+
+        launch.prepare(route, player, target)
+        // The launch is through with nothing uploaded: the copy is staged on disk and still queued.
+        assertTrue(library.backupEntries.isEmpty())
+        assertEquals(1, saves.queuedCopies().size)
+        assertEquals(1, uploads.size)
+
+        uploads.removeAt(0).invoke()
+        assertEquals("Eden progress", library.backupEntries.single().getValue("$TITLE/systemdata")!!.decodeToString())
+        assertTrue(saves.queuedCopies().isEmpty())
+        // The queue was read, the copy checked still queued, and the verified copy recorded holding the save flow, never the upload.
+        assertEquals(3, locked)
+        assertEquals("previously tracked progress", docs.text(legacyPath))
+    }
+
+    @Test
+    fun aReconnectWhileALaunchsBackupIsUploadingDoesNotUploadItAgain() = runBlocking {
+        val player = eden(1)
+        val route = edenRoute(player)
+        val game = route.saves
+        val target = LaunchTarget.ContentUri(ROM)
+        val legacyPath = "${edenPath(1)}/systemdata"
+        docs.file(legacyPath, "previously tracked progress")
+        val legacy = saves.spots(player, game, target)
+        saves.noteHandedOver(game.backendId, game, player, legacy, saves.changedSince(game.backendId, game, player, legacy))
+        docs.file("nand/user/save/account/${"01" + "00".repeat(15)}/$TITLE/0/systemdata", "Eden progress")
+
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val library = SaveLibrary().apply {
+            placement = app.foldcade.api.plugin.Placement(target, emptyList())
+            backupsOnline = true
+            uploadGate = gate
+        }
+        val host = plugins(library)
+        val state = SaveProtectionStore(backups.resolve("protection"))
+        val uploads = mutableListOf<suspend () -> Unit>()
+        val flow = kotlinx.coroutines.sync.Mutex()
+        val background = BackgroundUploads(launch = { uploads += it }, withSaveFlow = { work -> flow.withLock { work() } })
+        val copies = SaveIncidentCopies(saves, host, state, background = background)
+        val probes = SaveProbes(android.content.ContextWrapper(null), saves, state, { error("Eden resolution supplied") }, copies)
+        val pkg = player.packageNames.first()
+        val root = app.foldcade.language.FolderRef("$pkg.user:root", "Eden")
+        val reading = app.foldcade.language.RootReading(root, true, emptyList(), null, true, true, null)
+        val launch = LaunchSaves(saves, host, protectionGate = { _, _, access ->
+            probes.check(player, app.foldcade.language.ProbeSnapshot(100, 1, pkg, listOf(reading)), eden = access)
+        }, preserveOutside = copies::preserveBeforeLaunch) { error("no save was placed") }
+        launch.prepare(route, player, target)
+
+        // The launch's Backup is on its way to RomM when the connection comes back and the queue is retried.
+        val launched = async(kotlinx.coroutines.Dispatchers.Default) { uploads.removeAt(0).invoke() }
+        while (library.uploadsStarted == 0) kotlinx.coroutines.delay(5)
+        copies.keepAllQueued(library.id) { work -> flow.withLock { work() } }
+        copies.keep(game, player)
+        gate.complete(Unit)
+        launched.await()
+
+        assertEquals(1, library.uploadsStarted)
+        assertEquals(1, library.backupEntries.size)
+        assertTrue(saves.queuedCopies().isEmpty())
+    }
+
+    @Test
+    fun aBackgroundBackupThatCannotUploadLeavesItsCopyQueued() = runBlocking {
+        val player = eden(1)
+        val route = edenRoute(player)
+        val game = route.saves
+        val target = LaunchTarget.ContentUri(ROM)
+        val legacyPath = "${edenPath(1)}/systemdata"
+        docs.file(legacyPath, "previously tracked progress")
+        val legacy = saves.spots(player, game, target)
+        saves.noteHandedOver(game.backendId, game, player, legacy, saves.changedSince(game.backendId, game, player, legacy))
+        docs.file("nand/user/save/account/${"01" + "00".repeat(15)}/$TITLE/0/systemdata", "Eden progress")
+
+        val library = SaveLibrary().apply { placement = app.foldcade.api.plugin.Placement(target, emptyList()) }
+        val host = plugins(library)
+        val state = SaveProtectionStore(backups.resolve("protection"))
+        val uploads = mutableListOf<suspend () -> Unit>()
+        val copies = SaveIncidentCopies(saves, host, state, background = BackgroundUploads(
+            launch = { uploads += it },
+            withSaveFlow = { work -> work() },
+        ))
+        val probes = SaveProbes(android.content.ContextWrapper(null), saves, state, { error("Eden resolution supplied") }, copies)
+        val pkg = player.packageNames.first()
+        val root = app.foldcade.language.FolderRef("$pkg.user:root", "Eden")
+        val reading = app.foldcade.language.RootReading(root, true, emptyList(), null, true, true, null)
+        val launch = LaunchSaves(saves, host, protectionGate = { _, _, access ->
+            probes.check(player, app.foldcade.language.ProbeSnapshot(100, 1, pkg, listOf(reading)), eden = access)
+        }, preserveOutside = copies::preserveBeforeLaunch) { error("no save was placed") }
+
+        launch.prepare(route, player, target)
+        uploads.removeAt(0).invoke()
+        // Offline: nothing verified, so the staged copy waits for the next connection.
+        assertTrue(library.backupEntries.isEmpty())
+        assertEquals(1, saves.queuedCopies().size)
+    }
+
+    @Test
     fun edenRepairResolvesTheConfiguredSaveDirForTheCapturedAccount() {
         val player = eden(1)
         val game = edenRoute(player).saves
@@ -574,7 +704,13 @@ class PlayerSaveSearchTest {
             captured += observed.slots
             return SyncResult(SyncOutcome.Queued)
         }
+        /** When set, each upload waits here, so a test can hold one in flight. */
+        var uploadGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        var uploadsStarted = 0
+
         override suspend fun keepAsBackups(game: Game, player: Player, observed: ObservedSaves): List<String> {
+            uploadsStarted += 1
+            uploadGate?.await()
             check(backupsOnline)
             return observed.slots.map { slot ->
                 val bytes = Files.readAllBytes(java.nio.file.Path.of(java.net.URI.create(slot.contentUri)))

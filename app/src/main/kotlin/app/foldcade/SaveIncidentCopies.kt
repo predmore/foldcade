@@ -27,6 +27,7 @@ import app.foldcade.plugins.duckstation.DuckStationPlayer
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Suspect bytes never enter the library's held slot. Caller holds saveFlow. */
@@ -37,7 +38,14 @@ internal class SaveIncidentCopies(
     private val rommOrigin: () -> String? = { null },
     /** RomM's versions of a game, as repair lists them. Tests supply their own. */
     private val versions: (suspend (Game, String) -> List<app.foldcade.plugins.romm.RommRepairSave>)? = null,
+    /**
+     * Where a Backup upload runs off the caller. Null uploads inline, as tests expect.
+     * A launch or a return must never wait on the network for a copy that is already staged on disk.
+     */
+    private val background: BackgroundUploads? = null,
 ) {
+    /** One background upload per game and emulator at a time; a later one uploads whatever is still queued. */
+    private val uploads = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
     /**
      * First link (design §7.1): a folder copy's save that RomM has never seen, meeting a RomM copy
      * whose slot holds something else. The folder's bytes are staged for a verified Backup, and the
@@ -85,7 +93,7 @@ internal class SaveIncidentCopies(
             subject = incidentGame(owner, player, target, origin, null).copy(packageName = packageName, installFirstMillis = installFirstMillis),
             quarantinedHash = hash, quarantineSourceUri = uri, firstLink = true))
         // Offline, the copy stays queued, and the choice waits for it to verify.
-        keep(owner, player)
+        keepSoon(owner, player)
         return store.incident(id)
     }
 
@@ -257,7 +265,7 @@ internal class SaveIncidentCopies(
             store.incident(session.incidentId)?.takeIf { it.isOpenFirstLink(session.origin) }?.let { followFirstLink(it, observed) }
         }
         store.handled(key, game)
-        keep(game, player)
+        keepSoon(game, player)
         return true
     }
 
@@ -276,7 +284,7 @@ internal class SaveIncidentCopies(
         if (plan.change != null || pending.edenSession != null && !pending.unprotectedSession && plan.spots.isNotEmpty()) store.rebound(key)
         // The active account's outside bytes will still be fenced at the next launch or save selection.
         stage(game, player, plan.spots, incident, mark = false)
-        keep(game, player)
+        keepSoon(game, player)
     }
 
     /** First outside bytes after a rebind (or an unfinished bypass) never reach ordinary reconcile. */
@@ -301,7 +309,7 @@ internal class SaveIncidentCopies(
         if (outside.slots.any { slot -> observed.slots.none { it.slot == slot.slot } }) throw SaveNotPlaced()
         saves.noteHandedOver(game.backendId, game, player, spots, observed)
         if (completeHandover) store.handled(player.saveFolderId(), game)
-        keep(game, player)
+        keepSoon(game, player)
     }
 
     private fun backupIncident(game: Game, player: Player): SaveIncident? =
@@ -311,6 +319,55 @@ internal class SaveIncidentCopies(
 
     suspend fun keep(game: Game, player: Player) {
         for (copy in queued(game, player)) keepCopy(copy, player)
+    }
+
+    /**
+     * [keep], without waiting for it when the app gave a background: the copies are staged
+     * and durable already, and stay queued until RomM verifies them, so only the upload moves.
+     */
+    suspend fun keepSoon(game: Game, player: Player) {
+        val background = background ?: return keep(game, player)
+        if (queued(game, player).isEmpty()) return
+        val key = "${game.backendId}\u0000${game.remoteKey}\u0000${player.saveFolderId()}"
+        background.launch {
+            uploads.computeIfAbsent(key) { kotlinx.coroutines.sync.Mutex() }.withLock {
+                // The upload runs with the save flow free; what it proved is written under it, as every record is.
+                val copies = background.locked { queued(game, player) }
+                for (copy in copies) if (uploadClaimed(copy, player, background)) background.recorded()
+            }
+        }
+    }
+
+    /**
+     * [keepAll] for a caller not holding the save flow: each upload runs without it, and only reading
+     * the queue and recording a verified copy hold it. Without a background, [keepAll] under [withSaveFlow].
+     */
+    suspend fun keepAllQueued(libraryId: String, withSaveFlow: suspend (suspend () -> Unit) -> Unit) {
+        val background = background ?: return withSaveFlow { keepAll(libraryId) }
+        val copies = background.locked { saves.queuedCopies().filter { it.game.backendId == libraryId && belongsToCurrentServer(it) } }
+        for (copy in copies) {
+            val player = plugins.player(copy.playerId) ?: plugins.playerIds().mapNotNull(plugins::player).firstOrNull { it.saveFolderId() == copy.playerKey }
+                ?: continue
+            uploadClaimed(copy, player, background)
+        }
+    }
+
+    /** Copies being uploaded off the save flow. Any other upload of the same copy skips it, so RomM gets one Backup. */
+    private val uploading = java.util.concurrent.ConcurrentHashMap.newKeySet<StagedSaveCopy>()
+
+    /**
+     * Uploads [copy] once, and records it under the save flow. False when another upload has it,
+     * it left the queue meanwhile, or RomM did not verify it.
+     */
+    private suspend fun uploadClaimed(copy: StagedSaveCopy, player: Player, background: BackgroundUploads): Boolean {
+        if (!uploading.add(copy)) return false
+        try {
+            if (!background.locked { copy in saves.queuedCopies() }) return false
+            val kept = upload(copy, player) ?: return false
+            return background.locked { (copy in saves.queuedCopies()).also { if (it) record(copy, kept) } }
+        } finally {
+            uploading.remove(copy)
+        }
     }
 
     fun hasQueued(game: Game, player: Player): Boolean = queued(game, player).isNotEmpty()
@@ -330,12 +387,26 @@ internal class SaveIncidentCopies(
     private fun belongsToCurrentServer(copy: StagedSaveCopy) = copy.origin == null || copy.origin == rommOrigin()
 
     private suspend fun keepCopy(copy: StagedSaveCopy, player: Player) {
+        // A background upload of this copy records it when it verifies; a second one would add a duplicate.
+        if (copy in uploading) return
+        val kept = upload(copy, player) ?: return
+        record(copy, kept)
+    }
+
+    /** The verified Backup ids for [copy], or null: offline, unsupported backends and uncertain uploads leave it queued. */
+    private suspend fun upload(copy: StagedSaveCopy, player: Player): List<String>? = try {
+        val library = plugins.library(copy.game.backendId) ?: throw PluginException.Unavailable("No save backend")
+        val observed = ObservedSaves(listOf(copy.slot))
+        val kept = if (copy.origin != null) keepRommRepairBackup(library, copy.game, player, observed, copy.origin)
+            else library.keepAsBackups(copy.game, player, observed)
+        if (kept.size != 1 || kept.single().isBlank()) throw PluginException.Unavailable("Backup did not verify")
+        kept
+    } catch (cancelled: CancellationException) { throw cancelled
+    } catch (_: Exception) { null }
+
+    /** Notes a verified Backup on the incidents that staged it, then drops it from the queue. Caller holds saveFlow. */
+    private fun record(copy: StagedSaveCopy, kept: List<String>) {
         try {
-            val library = plugins.library(copy.game.backendId) ?: throw PluginException.Unavailable("No save backend")
-            val observed = ObservedSaves(listOf(copy.slot))
-            val kept = if (copy.origin != null) keepRommRepairBackup(library, copy.game, player, observed, copy.origin)
-                else library.keepAsBackups(copy.game, player, observed)
-            if (kept.size != 1 || kept.single().isBlank()) throw PluginException.Unavailable("Backup did not verify")
             // A first-link stop takes only copies kept on its own server as its candidate.
             store.incidents().filter { it.playerKey == copy.playerKey && copy.slot.contentUri in it.staged &&
                 (!it.firstLink || it.subject?.origin == copy.origin) }.forEach { current ->
@@ -346,8 +417,30 @@ internal class SaveIncidentCopies(
             saves.removeQueuedCopy(copy)
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (_: Exception) {
-            // Offline, unsupported backends and uncertain uploads leave the sidecar and bytes queued.
+            // The copy stays queued; the next keep finds it verified on RomM by its hash and records it then.
         }
+    }
+}
+
+/** How [SaveIncidentCopies] uploads Backups without holding up a launch or a return. */
+internal class BackgroundUploads(
+    /** Starts [work] on the app's scope. */
+    val launch: (suspend () -> Unit) -> Unit,
+    /** Runs its work holding the save flow, as every incident record is written. */
+    private val withSaveFlow: suspend (suspend () -> Unit) -> Unit,
+    /** A verified copy was recorded: a repair waiting for RomM to hold it may go on. Called without the save flow. */
+    val recorded: () -> Unit = {},
+) {
+    suspend fun <T> locked(work: suspend () -> T): T {
+        var result: T? = null
+        var done = false
+        withSaveFlow {
+            result = work()
+            done = true
+        }
+        check(done)
+        @Suppress("UNCHECKED_CAST")
+        return result as T
     }
 }
 

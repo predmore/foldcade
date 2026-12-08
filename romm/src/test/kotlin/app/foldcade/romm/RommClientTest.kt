@@ -1146,6 +1146,182 @@ class RommClientTest {
     }
 
     @Test
+    fun aSyncCutShortWritesNothingWhenItsDownloadArrivesLate() {
+        // A launch stopped waiting (Play now, or its time limit) while RomM was still sending a newer save.
+        val serverSave = "newer from another device".toByteArray()
+        syncRoutes(operation("download", saveId = 99, serverHash = rommSaveHash(serverSave)))
+        val asked = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        server.route("GET", "/api/saves/99/content") { exchange, _ ->
+            asked.countDown()
+            release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            bytes(exchange, 200, serverSave)
+        }
+        val save = localSave("local")
+        val ledger = SaveLedger(dir.resolve("ledger.json"))
+        ledger.markSynced("autosave", md5Hex("local".toByteArray()), "azahar")
+        val ledgerBefore = Files.readAllBytes(dir.resolve("ledger.json"))
+        val fence = SaveApplyFence()
+        runClient(token = { "rmm_test" }) { client ->
+            val sync = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + fence).async {
+                runCatching { client.syncSaves("device-1", listOf(save), destination = { save.file }, ledger = ledger) }
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { assertTrue(asked.await(10, java.util.concurrent.TimeUnit.SECONDS)) }
+            // The launch moves on: the fence closes before it places the saves on the device. The sync is not cancelled
+            // here, as a connect stuck past cancellation would not be, so only the fence stands between it and the files.
+            fence.close()
+            release.countDown()
+            val outcome = sync.await()
+            assertTrue(outcome.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        }
+        assertEquals("local", Files.readString(save.file))
+        assertArrayEquals(ledgerBefore, Files.readAllBytes(dir.resolve("ledger.json")))
+        // The copy to trash before a replace may already have run; it only ever keeps the local bytes.
+        assertTrue(trashed().all { it == "local" })
+        assertTrue(server.recorded.none { it.path == "/api/saves/99/downloaded" })
+    }
+
+    /** A cut after [changes] local changes, at whatever point in a sync that lands. */
+    private fun cutAfter(changes: Int): SaveApplyFence {
+        var seen = 0
+        return SaveApplyFence { fence -> if (++seen >= changes) fence.close() }
+    }
+
+    @Test
+    fun aDownloadCutAtAnyChangeLeavesTheSlotAndLedgerAgreeing() {
+        val serverSave = "newer from another device".toByteArray()
+        for (cut in 1..4) {
+            server.recorded.clear()
+            syncRoutes(operation("download", saveId = 99, serverHash = rommSaveHash(serverSave)))
+            server.route("GET", "/api/saves/99/content") { exchange, _ -> bytes(exchange, 200, serverSave) }
+            val save = localSave("local")
+            Files.deleteIfExists(dir.resolve("ledger.json"))
+            val ledger = SaveLedger(dir.resolve("ledger.json"))
+            ledger.markSynced("autosave", md5Hex("local".toByteArray()), "azahar")
+            runClient(token = { "rmm_test" }) { client ->
+                runCatching {
+                    withContext(cutAfter(cut)) {
+                        client.syncSaves("device-1", listOf(save), destination = { save.file }, ledger = ledger)
+                    }
+                }
+            }
+            // Whatever the slot holds, the ledger says it is what was last agreed with RomM.
+            val held = Files.readAllBytes(save.file)
+            assertEquals("cut after $cut", md5Hex(held), SaveLedger(dir.resolve("ledger.json")).slot("autosave")!!.syncedHash)
+        }
+    }
+
+    @Test
+    fun aKeepBothCutAtAnyChangeNeverLeavesCopiesWithoutTheirConflict() {
+        for (cut in 1..6) {
+            server.recorded.clear()
+            server.route("GET", "/openapi.json") { exchange, _ -> json(exchange, 200, fixture("openapi-5.4.0.json")) }
+            server.route("POST", "/api/sync/negotiate") { exchange, _ ->
+                json(exchange, 200, fixture("negotiate-download.json").replace(""""action": "download"""", """"action": "conflict""""))
+            }
+            server.route("POST", "/api/saves") { exchange, _ -> json(exchange, 200, """{"id":50,"rom_id":1234,"file_name":"mario.srm"}""") }
+            server.route("GET", "/api/saves/99/content") { exchange, _ -> bytes(exchange, 200, SERVER_SAVE.toByteArray()) }
+            server.route("POST", "/api/saves/99/downloaded") { exchange, _ -> json(exchange, 200, """{"id":99}""") }
+            server.route("POST", "/api/sync/sessions/42/complete") { exchange, _ -> json(exchange, 200, fixture("sync-complete.json")) }
+            dir.resolve(".kept").toFile().deleteRecursively()
+            val save = localSave("local")
+            val recorded = mutableListOf<KeptBoth>()
+            runClient(token = { "rmm_test" }) { client ->
+                runCatching {
+                    withContext(cutAfter(cut)) {
+                        client.syncSaves(
+                            deviceId = "3f1c2b9e-8a4d-4c7e-9f21-6d0b5a7e1c34", saves = listOf(save), romIds = listOf(1234),
+                            emulators = listOf("azahar"), destination = { save.file }, keptBoth = { recorded += it },
+                        )
+                    }
+                }
+            }
+            // Either the device save is still in the slot, or RomM's is and the choice between them is recorded.
+            if (Files.readString(save.file) == SERVER_SAVE) {
+                val kept = recorded.single()
+                assertEquals("cut after $cut", "local", Files.readString(kept.localCopy!!))
+                assertEquals("cut after $cut", SERVER_SAVE, Files.readString(kept.remoteCopy!!))
+            } else {
+                assertEquals("cut after $cut", "local", Files.readString(save.file))
+                assertTrue("cut after $cut", recorded.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun theFencedReplaceIsOnlyTheRenameAndItsRecords() {
+        // A cut waits only for the step already inside the fence. Hashing and the copy beside the slot run before it.
+        val serverSave = "newer from another device".toByteArray()
+        syncRoutes(operation("download", saveId = 99, serverHash = rommSaveHash(serverSave)))
+        server.route("GET", "/api/saves/99/content") { exchange, _ -> bytes(exchange, 200, serverSave) }
+        val save = localSave("local")
+        val ledger = SaveLedger(dir.resolve("ledger.json"))
+        ledger.markSynced("autosave", md5Hex("local".toByteArray()), "azahar")
+        var partialSeenAtReplace: Boolean? = null
+        runClient(token = { "rmm_test" }) { client ->
+            client.downloadSave(99, "device-1", null, save.file, rommSaveHash(serverSave),
+                staged = { partial -> partialSeenAtReplace = Files.exists(partial) },
+            ) { placed, md5 ->
+                // Inside the fenced step: the hash was taken from the checked partial before it.
+                assertEquals(md5Hex(serverSave), md5)
+                assertArrayEquals(serverSave, Files.readAllBytes(placed))
+            }
+        }
+        assertEquals(true, partialSeenAtReplace)
+    }
+
+    @Test
+    fun aReplaceStaysMarkedWhenARecordAfterItFails() = runBlocking {
+        val fence = SaveApplyFence()
+        withContext(fence) {
+            runCatching {
+                guardedSaveReplace { markReplaced ->
+                    markReplaced()
+                    error("the ledger could not be written")
+                }
+            }
+        }
+        assertTrue(fence.replacedSave)
+        // A change that never reached the slot leaves the mark off.
+        val untouched = SaveApplyFence()
+        withContext(untouched) { runCatching { guardedSaveReplace<Unit> { error("the move failed") } } }
+        assertFalse(untouched.replacedSave)
+    }
+
+    @Test
+    fun aServerDeleteCutAfterItLandsTakesTheLedgerEntryWithIt() {
+        syncRoutes(operation("delete", saveId = null, serverHash = null))
+        val save = localSave("progress")
+        val ledger = SaveLedger(dir.resolve("ledger.json"))
+        ledger.markSynced("autosave", md5Hex("progress".toByteArray()), "azahar")
+        runClient(token = { "rmm_test" }) { client ->
+            runCatching {
+                withContext(cutAfter(1)) {
+                    client.syncSaves("device-1", listOf(save), destination = { save.file }, ledger = ledger)
+                }
+            }
+        }
+        assertFalse(Files.exists(save.file))
+        assertNull(SaveLedger(dir.resolve("ledger.json")).slot("autosave"))
+    }
+
+    @Test
+    fun aSyncWhoseFenceStaysOpenStillDownloads() {
+        val serverSave = "newer from another device".toByteArray()
+        syncRoutes(operation("download", saveId = 99, serverHash = rommSaveHash(serverSave)))
+        server.route("GET", "/api/saves/99/content") { exchange, _ -> bytes(exchange, 200, serverSave) }
+        val save = localSave("local")
+        val ledger = SaveLedger(dir.resolve("ledger.json"))
+        ledger.markSynced("autosave", md5Hex("local".toByteArray()), "azahar")
+        runClient(token = { "rmm_test" }) { client ->
+            kotlinx.coroutines.withContext(SaveApplyFence()) {
+                client.syncSaves("device-1", listOf(save), destination = { save.file }, ledger = ledger)
+            }
+        }
+        assertArrayEquals(serverSave, Files.readAllBytes(save.file))
+    }
+
+    @Test
     fun aDownloadThatDoesNotMatchItsHashLeavesTheSaveAlone() {
         syncRoutes(fixture("negotiate-download.json"))
         server.route("GET", "/api/saves/99/content") { exchange, _ ->
