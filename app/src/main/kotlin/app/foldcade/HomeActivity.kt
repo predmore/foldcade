@@ -93,6 +93,7 @@ import app.foldcade.language.HOME_ANDROID_APPS
 import app.foldcade.language.HOME_ANDROID_GAMES
 import app.foldcade.language.HomeKeys
 import app.foldcade.language.HostScreen
+import app.foldcade.language.LaunchStep
 import app.foldcade.language.closeBothPanelDialog
 import app.foldcade.language.SAME_PREFIX
 import app.foldcade.language.homeGameId
@@ -545,6 +546,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (meaning == app.foldcade.language.Meaning.Back && repeatCount > 0 && foldcade.shell.stoppedDownload != null) return
         if (commandCenterKey(meaning, repeatCount)) return
         if (app.foldcade.language.topMenuKeyBlocked(meaning, foldcade.shell.homeKeys(), foldcade.store.session.islandsOpen())) return
+        if (meaning == app.foldcade.language.Meaning.Back && repeatCount == 0 && launchShown()) {
+            // The picker names B as Cancel while a launch says what it is doing: it does only that.
+            LaunchTrace.mark("cancelled")
+            cancelLaunches()
+            return
+        }
         if (app.foldcade.language.cancelsPendingLaunch(
                 meaning,
                 dialogOpen = foldcade.shell.model.dialog != null,
@@ -588,12 +595,21 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is Effect.Launch -> {
                 // A second A/X keeps the original request, including its screen and bloom subject.
                 val focused = foldcade.shell.focusedGame()?.id?.let(foldcade.shell::tileOf)
+                // While a slow save check offers it, A on the game starting says start now.
+                if (focused != null && launchShown() && foldcade.launchProgress.status?.tileId == focused) {
+                    foldcade.launchProgress.playNow()
+                    return
+                }
                 if (focused != null && foldcade.launchWork.pending(focused)) return
                 foldcade.clearAppLaunchNote()
                 // Play on's screen, or in a one-screen layout whose other panel is powered off, the lit one.
                 launchScreen = foldcade.shell.model.playScreen().panel().let { if (effect.elsewhere) it.flip() else it }
                 launchSubject = foldcade.shell.focusedRunningApp()
                 bloomPress = BloomPress(foldcade.shell.focusedGame()?.id, SystemClock.uptimeMillis())
+                LaunchTrace.begin(foldcade.shell.focusedGame()?.title.orEmpty())
+                foldcade.shell.focusedGame()?.takeUnless { it.emptyShelfHint }?.let { game ->
+                    foldcade.launchProgress.begin(foldcade.shell.tileOf(game.id), game.title)
+                }
                 if (foldcade.shell.model.libraryGrid) launchLibraryGame(effect.index) else launchFocused()
                 // Its save restore, if one is due, may bring the ring to the game. A launch from Find read its game first.
                 foldcade.shell.focusedGame()?.id?.let(foldcade.shell::armRestoreReveal)
@@ -1191,6 +1207,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     override fun onStop() {
+        LaunchTrace.mark("home onStop " + this::class.java.simpleName)
         super.onStop()
         // Whatever covers this screen now, a game or not, its launch art has nowhere left to show.
         displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop)?.let(foldcade.launchBlooms::covered)
@@ -1216,6 +1233,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     override fun onPause() {
+        LaunchTrace.mark("home onPause " + this::class.java.simpleName)
+        if (foldcade.launchProgress.status?.step == LaunchStep.Opening) foldcade.launchProgress.end()
         foldcade.noteHomePaused()
         foldcade.shell.inputFocus(inputWindow, false)
         resumed = false
@@ -1471,6 +1490,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     /** A visible early library must not allow a player to bypass startup save preparation. */
     private fun waitForSavePreparation(subject: String? = null, then: () -> Unit): Boolean {
         if (foldcade.savePreparationReady) return false
+        LaunchTrace.mark("waits for startup save preparation")
         val generation = beginLaunch(subject)
         foldcade.launchWork.job = foldcade.scope.launch {
             foldcade.awaitPlugins()
@@ -1558,10 +1578,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 if (installedEdenPackage(player, ::packageInstalled) != null &&
                     edenHeld(player, generation, libraryId, remoteKey)) return@launch
                 val prepared = try {
-                    val local = foldcade.plugins.ensureLocal(libraryId, apiGame)
+                    val local = LaunchTrace.span("ensureLocal") { foldcade.plugins.ensureLocal(libraryId, apiGame) }
                     withContext(Dispatchers.Main.immediate) { foldcade.shell.noteOnDevice(libraryId, remoteKey) }
                     val chosenPackage = saveProbePackage(player, apiGame, local, installedPackages(player.packageNames), foldcade.sharedPaths::target)
-                    prepareSaves(route, player, local, saveSyncDeclinedFor, chosenPackage)
+                    LaunchTrace.span("saves") { prepareSaves(route, player, local, saveSyncDeclinedFor, chosenPackage) }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (fatal: VirtualMachineError) {
@@ -1737,6 +1757,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         firmware = { firmwareTarget, backendId -> prepareFirmwareFiles(player, apiGame, firmwareTarget, generation, backendId) },
                     ) == null) return@launch
                     val steps = playerSetupSteps(player)
+                    LaunchTrace.mark("ready to start")
                     whenLit({ if (steps == null) startPanels(decision.occupiesBothDisplays, primary = decision.startDisplay == StartDisplay.Primary) else emptySet() }) {
                         withContext(Dispatchers.Main.immediate) {
                             if (!launchCurrent(generation)) return@withContext
@@ -1745,6 +1766,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                                 return@withContext
                             }
                             clearPendingLaunch()
+                            foldcade.launchProgress.step(LaunchStep.Opening, player.displayName)
                             startPlayer(game, decision, apiGame, saveOwner, player, generation, spots, saveSyncForLaunch(player, saveSyncDeclinedFor), baseline, target?.saveReadUri(), edenSession, storageRestoreSkipped)
                         }
                     }
@@ -1884,6 +1906,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     val opensOn = session.singleScreenTarget(launchScreen)
                     var handedOff = view != null
                     try {
+                        foldcade.launchProgress.step(LaunchStep.Opening, choice.label)
                         foldcade.music.onExternalLaunch()
                         val started = startExternal(id, title, platformId, false, view ?: launcher, startFallback = view?.let {
                             {
@@ -2139,6 +2162,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             launchBackendGame(title, platformId, preparedRoute, fresh, saveSyncDeclinedFor, retryStorageRestore)
         }) return
         foldcade.noteSaveLaunch(route)
+        if (foldcade.launchProgress.status?.tileId != route.tileId) foldcade.launchProgress.begin(route.tileId, title)
         // A game still open in its player comes back where it was, with nothing downloaded or placed.
         if (!fresh && resumeRunning(route.tileId, title, platformId) {
             launchBackendGame(title, platformId, route, fresh = true, retryStorageRestore = retryStorageRestore)
@@ -2280,7 +2304,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             return
         }
         val local = try {
-            foldcade.plugins.ensureLocal(libraryId, game).also {
+            LaunchTrace.span("ensureLocal") { foldcade.plugins.ensureLocal(libraryId, game) }.also {
                 withContext(Dispatchers.Main.immediate) { foldcade.shell.noteOnDevice(libraryId, game.remoteKey) }
             }
         } catch (cancelled: CancellationException) {
@@ -2342,9 +2366,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     generation, game,
                     saves = {
                         try {
-                            prepareSaves(route, plan.player, local, saveSyncDeclinedFor,
+                            LaunchTrace.span("saves") { prepareSaves(route, plan.player, local, saveSyncDeclinedFor,
                                 saveProbePackage(plan.player, game, target, setOf(plan.packageName), foldcade.sharedPaths::target),
-                                retryStorageRestore = retryStorageRestore)
+                                retryStorageRestore = retryStorageRestore) }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: SaveNotPlaced) {
@@ -2436,6 +2460,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is GameLaunch.Dummy -> startPanels(false)
             else -> emptySet()
         } }
+        LaunchTrace.mark("ready to start")
         whenLit(taking) {
             withContext(Dispatchers.Main.immediate) {
                 if (!launchCurrent(generation)) return@withContext
@@ -2448,6 +2473,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         occupiesBoth = false,
                     )
                     is GameLaunch.Installed -> if (installedIntent != null) {
+                        foldcade.launchProgress.step(LaunchStep.Opening, plan.player.displayName)
                         val startedAt = System.currentTimeMillis()
                         val activityGrant = markGameActivity(installedIntent, plan.player)
                         val started = startExternal(
@@ -2556,6 +2582,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 if (canGuide && !canShowRecompGuide(player) && !confirmRecomp(title, guidance)) return@withContext
                 if (!launchCurrent(generation) || foldcade.store.session.topApp != null) return@withContext
                 clearPendingLaunch()
+                foldcade.launchProgress.step(LaunchStep.Opening, player.displayName)
                 foldcade.music.onExternalLaunch()
                 try {
                     val startedAt = System.currentTimeMillis()
@@ -3274,8 +3301,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private suspend fun prepareSaves(
         route: GameRoute, player: Player, local: LaunchTarget, declinedFor: String?, resolvedPackage: String?,
         retryStorageRestore: Boolean = false,
-    ): PreparedLaunch =
-        foldcade.saveFlow.withLock {
+    ): PreparedLaunch {
+        // The last game's read-back holds the save flow; this launch's saves wait for it.
+        if (foldcade.saveFlow.isLocked) foldcade.launchProgress.step(LaunchStep.FinishingLastSave)
+        return foldcade.saveFlow.withLock {
+            LaunchTrace.mark("save flow lock held")
+            foldcade.launchProgress.step(LaunchStep.CheckingSaves)
             var launchReading: app.foldcade.language.ProbeSnapshot? = null
             LaunchSaves(
                 foldcade.playerSaves,
@@ -3320,10 +3351,17 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     withContext(Dispatchers.Main.immediate) { foldcade.shell.noteSaveReachable(game, picked.id, reachable, issue) }
                 },
             )
-                .prepare(route, player, local, syncing = saveSyncForLaunch(player, declinedFor), retryStorageRestore = retryStorageRestore).also { prepared ->
-                    foldcade.refreshSaveReceipt(prepared.owner ?: route.saves, player, prepared.spots)
+                .let { saves ->
+                    // A can stop the wait on a slow server, as its time limit would.
+                    withContext(foldcade.launchProgress.newSyncWait()) {
+                        saves.prepare(route, player, local, syncing = saveSyncForLaunch(player, declinedFor), retryStorageRestore = retryStorageRestore)
+                    }
+                }.also { prepared ->
+                    foldcade.refreshSaveReceiptSoon(prepared.owner ?: route.saves, player, prepared.spots)
+                    foldcade.launchProgress.step(LaunchStep.GettingReady)
                 }
         }
+    }
 
     private fun PlayerResolution.missingChoice(platformId: String): PlayerChoice? =
         skipped.firstOrNull { !foldcade.shell.gameChoiceIncompatible(it, platformId, ::packageInstalled) }
@@ -3405,6 +3443,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         try {
             foldcade.externalPlay.open(foldcade.plays, id, title, displayId, playerPackage) {
                 try {
+                    LaunchTrace.mark("startActivity ${intent.component?.packageName ?: intent.`package`}")
                     startOnDisplay(intent, displayId, multipleTask = !resume && !replacing, bloom = still)
                 } catch (failure: RuntimeException) {
                     if (startFallback == null || (failure !is ActivityNotFoundException && failure !is SecurityException)) throw failure
@@ -3525,6 +3564,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         .startShortcut(intent.packageName, shortcutId, null, options.toBundle(), android.os.Process.myUserHandle())
                 } else {
                     foldcade.authorizeApkPluginStart(start)
+                    LaunchTrace.mark("startActivity ${start.component?.packageName ?: start.`package`}")
                     startActivity(start, options.toBundle())
                     if (foldcade.noteStarted(player, intent)) armRestart(start, displayId)
                 }
@@ -3696,6 +3736,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     /** Drops an in-flight launch so a late result cannot open a missing-player dialog. */
     private fun cancelLaunches() {
+        foldcade.launchProgress.end()
         foldcade.launchWork.cancel()
         clearPendingLaunch()
         pendingGameResume = null
@@ -3703,6 +3744,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     private fun launchCurrent(generation: Int): Boolean = foldcade.launchWork.current(generation)
+
+    /** True while the hero says what a launch is doing, with nothing over the picker. */
+    private fun launchShown(): Boolean = foldcade.shell.model.dialog == null && foldcade.shell.model.saveConflict == null &&
+        foldcade.launchProgress.visible(foldcade.launchWork.active || foldcade.launchWork.waitingToLight)
 
     private fun presentMissing(name: String, generation: Int) {
         if (!launchCurrent(generation)) return
@@ -5599,11 +5644,13 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         foldcade.scope.launch {
             foldcade.saveFlow.withLock {
+                LaunchTrace.mark("return read-back holds save flow ${pending.game.remoteKey}")
                 // A return read, or a new launch's record, can have replaced it while this waited for the lock.
                 if (recovered != null && recovered !in foldcade.store.pendingSaveReturns()) return@withLock
                 // A recovered return with no end time ended long ago: one check is enough.
                 val settleSince = if (recovered == null) returned.sessionEndedAtMillis else pending.sessionEndedAtMillis ?: 0L
                 reconcileLocked(returned, settleSince = settleSince)
+                LaunchTrace.mark("return read-back releases save flow ${pending.game.remoteKey}")
             }
         }
     }
@@ -5626,7 +5673,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 foldcade.store.setPendingSaveReturn(pending.storeKey, pending.copy(preserveAsBackup = true).encode())
                 foldcade.saveIncidentCopies.preserveEdenReturn(pending, eden)
                 foldcade.refreshSaveProtection(pending.player, flowHeld = true)
-                foldcade.refreshSaveReceipt(pending.game, pending.player, emptyList())
+                foldcade.refreshSaveReceiptSoon(pending.game, pending.player, emptyList())
                 return@reconcilePendingSaveReturn true
             }
             val legacyBackup = foldcade.saveIncidentCopies.preserveUnsupportedRetroArchReturn(pending)
@@ -5734,10 +5781,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             try {
                 if (pending.player !is RetroArchPlayer && pending.player !is DolphinPlayer && !pending.player.probesContentSaves)
                     foldcade.saveProbes.captureReturn(pending.player, pending.game, probeTarget, pending.baseline, after)
-                foldcade.saveIncidentCopies.keep(pending.game, pending.player)
+                foldcade.saveIncidentCopies.keepSoon(pending.game, pending.player)
             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { Unit }
             foldcade.refreshSaveProtection(pending.player, flowHeld = true)
-            foldcade.refreshSaveReceipt(pending.game, pending.player, spots)
+            foldcade.refreshSaveReceiptSoon(pending.game, pending.player, spots)
             true
         }
         if (done && quarantined) foldcade.resumeSaveRepairs()

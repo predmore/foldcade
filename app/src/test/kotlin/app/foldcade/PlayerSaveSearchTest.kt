@@ -483,6 +483,88 @@ class PlayerSaveSearchTest {
     }
 
     @Test
+    fun aLaunchDoesNotWaitForItsBackupUploadAndTheCopyStaysQueuedUntilItVerifies() = runBlocking {
+        val player = eden(1)
+        val route = edenRoute(player)
+        val game = route.saves
+        val target = LaunchTarget.ContentUri(ROM)
+        val legacyPath = "${edenPath(1)}/systemdata"
+        docs.file(legacyPath, "previously tracked progress")
+        val legacy = saves.spots(player, game, target)
+        saves.noteHandedOver(game.backendId, game, player, legacy, saves.changedSince(game.backendId, game, player, legacy))
+        docs.file("nand/user/save/account/${"01" + "00".repeat(15)}/$TITLE/0/systemdata", "Eden progress")
+
+        val library = SaveLibrary().apply {
+            placement = app.foldcade.api.plugin.Placement(target, emptyList())
+            backupsOnline = true
+        }
+        val host = plugins(library)
+        val state = SaveProtectionStore(backups.resolve("protection"))
+        // The app's scope, held back so the test can see the launch finish first.
+        val uploads = mutableListOf<suspend () -> Unit>()
+        var locked = 0
+        val copies = SaveIncidentCopies(saves, host, state, background = BackgroundUploads(
+            launch = { uploads += it },
+            withSaveFlow = { work -> locked += 1; work() },
+        ))
+        val probes = SaveProbes(android.content.ContextWrapper(null), saves, state, { error("Eden resolution supplied") }, copies)
+        val pkg = player.packageNames.first()
+        val root = app.foldcade.language.FolderRef("$pkg.user:root", "Eden")
+        val reading = app.foldcade.language.RootReading(root, true, emptyList(), null, true, true, null)
+        val snapshot = app.foldcade.language.ProbeSnapshot(100, 1, pkg, listOf(reading))
+        val launch = LaunchSaves(saves, host, protectionGate = { _, _, access -> probes.check(player, snapshot, eden = access) },
+            preserveOutside = copies::preserveBeforeLaunch) { error("no save was placed") }
+
+        launch.prepare(route, player, target)
+        // The launch is through with nothing uploaded: the copy is staged on disk and still queued.
+        assertTrue(library.backupEntries.isEmpty())
+        assertEquals(1, saves.queuedCopies().size)
+        assertEquals(1, uploads.size)
+
+        uploads.removeAt(0).invoke()
+        assertEquals("Eden progress", library.backupEntries.single().getValue("$TITLE/systemdata")!!.decodeToString())
+        assertTrue(saves.queuedCopies().isEmpty())
+        // The queue was read and the verified copy recorded holding the save flow, never the upload.
+        assertEquals(2, locked)
+        assertEquals("previously tracked progress", docs.text(legacyPath))
+    }
+
+    @Test
+    fun aBackgroundBackupThatCannotUploadLeavesItsCopyQueued() = runBlocking {
+        val player = eden(1)
+        val route = edenRoute(player)
+        val game = route.saves
+        val target = LaunchTarget.ContentUri(ROM)
+        val legacyPath = "${edenPath(1)}/systemdata"
+        docs.file(legacyPath, "previously tracked progress")
+        val legacy = saves.spots(player, game, target)
+        saves.noteHandedOver(game.backendId, game, player, legacy, saves.changedSince(game.backendId, game, player, legacy))
+        docs.file("nand/user/save/account/${"01" + "00".repeat(15)}/$TITLE/0/systemdata", "Eden progress")
+
+        val library = SaveLibrary().apply { placement = app.foldcade.api.plugin.Placement(target, emptyList()) }
+        val host = plugins(library)
+        val state = SaveProtectionStore(backups.resolve("protection"))
+        val uploads = mutableListOf<suspend () -> Unit>()
+        val copies = SaveIncidentCopies(saves, host, state, background = BackgroundUploads(
+            launch = { uploads += it },
+            withSaveFlow = { work -> work() },
+        ))
+        val probes = SaveProbes(android.content.ContextWrapper(null), saves, state, { error("Eden resolution supplied") }, copies)
+        val pkg = player.packageNames.first()
+        val root = app.foldcade.language.FolderRef("$pkg.user:root", "Eden")
+        val reading = app.foldcade.language.RootReading(root, true, emptyList(), null, true, true, null)
+        val launch = LaunchSaves(saves, host, protectionGate = { _, _, access ->
+            probes.check(player, app.foldcade.language.ProbeSnapshot(100, 1, pkg, listOf(reading)), eden = access)
+        }, preserveOutside = copies::preserveBeforeLaunch) { error("no save was placed") }
+
+        launch.prepare(route, player, target)
+        uploads.removeAt(0).invoke()
+        // Offline: nothing verified, so the staged copy waits for the next connection.
+        assertTrue(library.backupEntries.isEmpty())
+        assertEquals(1, saves.queuedCopies().size)
+    }
+
+    @Test
     fun edenRepairResolvesTheConfiguredSaveDirForTheCapturedAccount() {
         val player = eden(1)
         val game = edenRoute(player).saves

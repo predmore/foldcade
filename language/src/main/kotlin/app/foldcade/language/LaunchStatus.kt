@@ -1,0 +1,85 @@
+package app.foldcade.language
+
+/**
+ * What a launch is doing between the press and the player taking over, in the order a launch
+ * meets them. Each is said plainly on the hero; none is shown for a start that needs no wait.
+ */
+enum class LaunchStep {
+    /** Downloads, cores, firmware and the player's own checks: anything not about saves. */
+    GettingReady,
+
+    /** The last game's save is still being read back; this launch's saves wait for it. */
+    FinishingLastSave,
+
+    /** This game's saves are being checked and synced with the library. */
+    CheckingSaves,
+
+    /** The player has been asked to start. */
+    Opening,
+}
+
+/**
+ * The launch in progress for [tileId], named [title]. [slowSaves] once the library has kept the
+ * launch waiting long enough that starting without it is offered; [skipped] once the player chose to.
+ */
+data class LaunchStatus(
+    val tileId: String,
+    val title: String,
+    val step: LaunchStep = LaunchStep.GettingReady,
+    val playerName: String? = null,
+    val slowSaves: Boolean = false,
+    val skipped: Boolean = false,
+) {
+    /** A press of A starts the game now. Only while a slow save check is what the launch waits on. */
+    val offersPlayNow: Boolean get() = slowSaves && !skipped && step == LaunchStep.CheckingSaves
+}
+
+object LaunchCopy {
+    const val starting = "Starting"
+    const val finishingLastSave = "Finishing your last save"
+    const val checkingSaves = "Checking saves"
+    const val gettingReady = "Getting game ready"
+    const val slowSaves = "RomM is slow to answer"
+    const val playNow = "Play now"
+    fun opening(player: String?) = player?.trim()?.takeIf { it.isNotEmpty() }?.let { "Opening $it" } ?: "Opening"
+}
+
+/**
+ * The hero's line for [status]: what the launch waits on, led by Starting until the player is
+ * asked to open. A download or another transfer on the tile says its own words instead, with its
+ * percent. A skipped save check says, once, that the saves sync later.
+ */
+fun launchLine(status: LaunchStatus, transfer: TileActivity? = null): String {
+    val doing = when {
+        status.step == LaunchStep.Opening -> return listOfNotNull(
+            LaunchCopy.opening(status.playerName),
+            Copy.savesSyncLater.takeIf { status.skipped },
+        ).joinToString(" · ")
+        transfer != null && transfer.isTransfer -> activityLine(transfer)
+        status.skipped -> Copy.savesSyncLater
+        status.step == LaunchStep.FinishingLastSave -> LaunchCopy.finishingLastSave
+        status.step == LaunchStep.CheckingSaves -> if (status.slowSaves) LaunchCopy.slowSaves else LaunchCopy.checkingSaves
+        else -> LaunchCopy.gettingReady
+    }
+    return "${LaunchCopy.starting} · $doing"
+}
+
+/** A download, check or server wait the tile is showing, whose own words beat the launch's general ones. */
+private val TileActivity.isTransfer: Boolean get() = when (this) {
+    is TileActivity.Downloading, TileActivity.Checking, TileActivity.PreparingOnServer, TileActivity.Retrying -> true
+    else -> false
+}
+
+/**
+ * The picker's keys while a launch waits: A starts now when a slow save check offers it, and
+ * B cancels. Nothing has been handed to the player yet, so cancelling leaves the game as it was.
+ */
+fun launchHints(status: LaunchStatus, faceMap: FaceMap): List<HintKey> {
+    val confirm = promptKeyOf(faceMap.confirmKey) ?: PromptKey.FaceA
+    val back = promptKeyOf(faceMap.backKey) ?: PromptKey.FaceB
+    if (status.step == LaunchStep.Opening) return emptyList()
+    return listOfNotNull(
+        HintKey(confirm, LaunchCopy.playNow).takeIf { status.offersPlayNow },
+        HintKey(back, Copy.cancelLaunch),
+    )
+}

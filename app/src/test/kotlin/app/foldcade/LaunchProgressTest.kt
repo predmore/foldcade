@@ -1,0 +1,93 @@
+package app.foldcade
+
+import app.foldcade.language.LaunchStep
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LaunchProgressTest {
+    private var clock = 0L
+    private val later = mutableListOf<Pair<Long, () -> Unit>>()
+    private val progress = LaunchProgress(
+        post = { it() },
+        postDelayed = { delay, work -> later += (clock + delay) to work },
+        now = { clock },
+    )
+
+    private fun advance(ms: Long) {
+        clock += ms
+        while (true) {
+            val due = later.filter { it.first <= clock }.takeIf { it.isNotEmpty() } ?: break
+            later.removeAll(due)
+            due.forEach { it.second() }
+        }
+    }
+
+    @Test fun aQuickStartShowsNothing() {
+        progress.begin("romm:7", "Super Mario 3D Land")
+        assertFalse(progress.visible(workRunning = true))
+        advance(LaunchProgress.SHOW_AFTER_MS)
+        assertTrue(progress.visible(workRunning = true))
+        // Nothing working, nothing said: a dialog or a failure took over.
+        assertFalse(progress.visible(workRunning = false))
+    }
+
+    @Test fun playNowWaitsForTheLibraryToBeSlowThenStopsItsWait() {
+        progress.begin("romm:7", "Super Mario 3D Land")
+        progress.step(LaunchStep.CheckingSaves)
+        val wait = progress.newSyncWait()
+        assertFalse(progress.playNow())
+        // RomM starts its sync. A quick double press of A must not skip it.
+        signal(wait, true)
+        advance(LaunchProgress.PLAY_NOW_AFTER_MS - 1)
+        assertFalse(progress.status!!.offersPlayNow)
+        advance(1)
+        assertTrue(progress.status!!.offersPlayNow)
+        assertTrue(progress.playNow())
+        assertTrue(wait.stopped)
+        assertTrue(progress.status!!.skipped)
+        assertFalse(progress.playNow())
+    }
+
+    @Test fun aSyncThatAnswersWithdrawsPlayNow() {
+        progress.begin("romm:7", "Super Mario 3D Land")
+        progress.step(LaunchStep.CheckingSaves)
+        val wait = progress.newSyncWait()
+        signal(wait, true)
+        advance(LaunchProgress.PLAY_NOW_AFTER_MS)
+        assertTrue(progress.status!!.offersPlayNow)
+        signal(wait, false)
+        assertFalse(progress.status!!.offersPlayNow)
+        assertFalse(wait.stopped)
+    }
+
+    @Test fun anOlderLaunchsLateSignalsChangeNothing() {
+        progress.begin("romm:7", "Super Mario 3D Land")
+        progress.step(LaunchStep.CheckingSaves)
+        val old = progress.newSyncWait()
+        signal(old, true)
+        progress.begin("romm:9", "3D Sonic the Hedgehog 2")
+        progress.step(LaunchStep.CheckingSaves)
+        advance(LaunchProgress.PLAY_NOW_AFTER_MS)
+        assertFalse(progress.status!!.offersPlayNow)
+        // A new launch stops the old one's wait, so it never holds a game that is no longer starting.
+        assertTrue(old.stopped)
+        progress.step(LaunchStep.Opening, "Azahar", tileId = "romm:7")
+        assertEquals(LaunchStep.CheckingSaves, progress.status!!.step)
+    }
+
+    @Test fun openingHoldsUntilThePlayerTakesTheScreenButNotForever() {
+        progress.begin("romm:7", "Super Mario 3D Land")
+        advance(LaunchProgress.SHOW_AFTER_MS)
+        progress.step(LaunchStep.Opening, "Azahar")
+        // The start itself has no work left running, and the card still says Opening.
+        assertTrue(progress.visible(workRunning = false))
+        advance(LaunchProgress.OPENING_HOLD_MS)
+        assertNull(progress.status)
+    }
+
+    /** Stands in for RomM's sync starting and ending. */
+    private fun signal(wait: app.foldcade.plugins.romm.LaunchSyncWait, waiting: Boolean) = wait.waiting(waiting)
+}

@@ -66,6 +66,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
@@ -772,12 +773,14 @@ internal class RommLibrary internal constructor(
         } else {
             null
         }
-        // A slow server does not hold the game. A cut-short sync leaves files whole: each write is a rename.
+        // A slow server does not hold the game, and the player may stop waiting for it ([LaunchSyncWait]).
+        // A cut-short sync leaves files whole: each write is a rename.
         val supportsSync = player.supportsSaveSync(game)
         val sync = if (supportsSync) {
             report(romId, GameActivity.SyncingSaves)
-            withTimeoutOrNull(LAUNCH_SYNC_LIMIT_MS) { syncRom(romId, player.id) }
-                ?: pending(wiring, romId, "RomM took too long. Saves will sync later.")
+            val wait = currentCoroutineContext()[LaunchSyncWait]
+            boundedLaunchSync(wait, LAUNCH_SYNC_LIMIT_MS) { syncRom(romId, player.id) }
+                ?: pending(wiring, romId, if (wait?.stopped == true) LAUNCH_SYNC_SKIPPED else LAUNCH_SYNC_SLOW)
         } else SyncResult(SyncOutcome.Unchanged)
         val visibleSync = if (supportsSync && savesUnreachable(game, player)) unreachableSync() else sync
         val shown = if (supportsSync) GameActivity.Synced(visibleSync) else GameActivity.Idle
@@ -2241,8 +2244,15 @@ internal class LaunchProgress {
 /** The shortest time between two download reports for one game. */
 private const val PROGRESS_GAP_NS = 100_000_000L
 
-/** How long a launch waits for its save sync. */
-private const val LAUNCH_SYNC_LIMIT_MS = 20_000L
+/**
+ * How long a launch waits for its save sync. A healthy server answers in well under a second
+ * (0.2–0.7 s measured on the Thor); past this the local saves are placed and sync later.
+ */
+internal const val LAUNCH_SYNC_LIMIT_MS = 10_000L
+
+/** Why a launch's saves sync later: RomM didn't answer in time, or the player started without it. */
+internal const val LAUNCH_SYNC_SLOW = "RomM took too long. Saves will sync later."
+internal const val LAUNCH_SYNC_SKIPPED = "Started without waiting for RomM. Saves will sync later."
 
 /**
  * How long a launch waits for a newer copy when firmware it would use is already

@@ -1869,7 +1869,7 @@ class LaunchSavesTest {
         app.foldcade.plugins.romm.RommRepairSave(id, slot, app.foldcade.romm.rommSaveHash(text.toByteArray())!!, 1, 1)
     private var origin = "https://romm.test"
     private fun firstLinkCopies(store: SaveProtectionStore, heads: () -> List<app.foldcade.plugins.romm.RommRepairSave>) =
-        SaveIncidentCopies(saves, plugins, store, { origin }) { _, _ -> heads() }
+        SaveIncidentCopies(saves, plugins, store, { origin }, versions = { _, _ -> heads() })
     private fun firstLinkLaunch(copies: SaveIncidentCopies) = LaunchSaves(saves, plugins, firstLink = copies::holdFirstLink) { awaiting += it }
     private suspend fun launchStops(copies: SaveIncidentCopies, player: Player = folderMelon, route: GameRoute = GameRoute("tile", linkedPlay, owner)) =
         (runCatching { firstLinkLaunch(copies).prepare(route, player, local) }.exceptionOrNull() as? SaveProtectionStop)?.incident

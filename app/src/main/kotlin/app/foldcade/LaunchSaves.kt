@@ -281,9 +281,9 @@ internal class LaunchSaves(
                 saves.noteHandedOver(libraryId, owner, player, spots, outside)
             }
             val placement = if (owner == route.play) {
-                plugins.prepareLaunch(libraryId, owner, syncingPlayer)
+                LaunchTrace.span("library sync $libraryId") { plugins.prepareLaunch(libraryId, owner, syncingPlayer) }
             } else {
-                plugins.prepareSaves(libraryId, owner, syncingPlayer, local)
+                LaunchTrace.span("library sync $libraryId") { plugins.prepareSaves(libraryId, owner, syncingPlayer, local) }
             }
             return Negotiated(owner, spots, placement)
         } catch (cancelled: CancellationException) {

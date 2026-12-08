@@ -1,0 +1,125 @@
+package app.foldcade
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.foldcade.language.LaunchStatus
+import app.foldcade.language.LaunchStep
+import app.foldcade.plugins.romm.LaunchSyncWait
+
+/**
+ * What the launch under way is doing, for the hero and the picker's keys, from the press to the
+ * player's start. Steps may be reported from any thread; the state changes on the main thread.
+ * [visible] decides whether anything is shown: only a launch with work still running, and not
+ * for a start fast enough that a card would only flash.
+ */
+internal class LaunchProgress(
+    private val post: (() -> Unit) -> Unit,
+    private val postDelayed: (Long, () -> Unit) -> Unit,
+    private val now: () -> Long,
+) {
+    var status: LaunchStatus? by mutableStateOf(null)
+        private set
+
+    /** When the current launch began, for the short grace before anything shows. */
+    private var startedAt = 0L
+
+    /** The current launch's wait on the library's save sync, which A can end. */
+    private var syncWait: LaunchSyncWait? = null
+
+    /** Each begin or end bumps this, so a late step or delayed offer from an older launch is dropped. */
+    private var generation = 0
+
+    /** Bumped when the grace passes, so [visible] reads again without polling. */
+    private var graceTick by mutableStateOf(0)
+
+    /** A launch of [tileId], named [title], starts now. Main thread. */
+    fun begin(tileId: String, title: String) {
+        generation += 1
+        syncWait?.stopWaiting()
+        syncWait = null
+        startedAt = now()
+        status = LaunchStatus(tileId, title)
+        val ticket = generation
+        postDelayed(SHOW_AFTER_MS) { if (ticket == generation) graceTick += 1 }
+    }
+
+    /** Main thread. Nothing is shown for the launch any more: it started, failed, asked something or was cancelled. */
+    fun end() {
+        generation += 1
+        syncWait = null
+        status = null
+    }
+
+    /** [step] for the launch of [tileId], or the current one. Any thread. */
+    fun step(step: LaunchStep, playerName: String? = null, tileId: String? = null) {
+        post {
+            val current = status ?: return@post
+            if (tileId != null && tileId != current.tileId) return@post
+            // A save check that fell back to local saves stays said through Opening.
+            status = current.copy(step = step, playerName = playerName ?: current.playerName,
+                slowSaves = current.slowSaves && step == LaunchStep.CheckingSaves)
+            if (step == LaunchStep.Opening) {
+                // The player's window takes the screen within moments; if it never does, the card goes anyway.
+                val ticket = generation
+                postDelayed(OPENING_HOLD_MS) { if (ticket == generation) end() }
+            }
+        }
+    }
+
+    /**
+     * The wait a launch's save sync runs under. While the library waits on its server, a launch
+     * that has waited [PLAY_NOW_AFTER_MS] offers A to start now. Any thread.
+     */
+    fun newSyncWait(): LaunchSyncWait {
+        var wait: LaunchSyncWait? = null
+        wait = LaunchSyncWait { waiting ->
+            post {
+                if (syncWait !== wait) return@post
+                val current = status ?: return@post
+                if (!waiting) {
+                    if (current.slowSaves) status = current.copy(slowSaves = false)
+                    return@post
+                }
+                val ticket = generation
+                postDelayed(PLAY_NOW_AFTER_MS) {
+                    val later = status ?: return@postDelayed
+                    if (ticket == generation && syncWait === wait && wait?.stopped == false && later.step == LaunchStep.CheckingSaves) {
+                        status = later.copy(slowSaves = true)
+                    }
+                }
+            }
+        }
+        post { syncWait = wait }
+        return wait
+    }
+
+    /** A while A is offered: stop waiting for the library and start with the saves on this device. Main thread. */
+    fun playNow(): Boolean {
+        val current = status ?: return false
+        if (!current.offersPlayNow) return false
+        val wait = syncWait ?: return false
+        wait.stopWaiting()
+        status = current.copy(skipped = true, slowSaves = false)
+        return true
+    }
+
+    /** True when the hero and the keys should say what the launch is doing. Read in composition. */
+    fun visible(workRunning: Boolean): Boolean {
+        graceTick
+        val current = status ?: return false
+        if (current.step == LaunchStep.Opening) return now() - startedAt >= SHOW_AFTER_MS || current.skipped
+        return workRunning && now() - startedAt >= SHOW_AFTER_MS
+    }
+
+    companion object {
+        /** A start this quick shows nothing: the game's own art is already on the way. */
+        const val SHOW_AFTER_MS = 350L
+
+        /** How long the library may keep a launch waiting before A offers to start without it. */
+        const val PLAY_NOW_AFTER_MS = 2_500L
+
+        /** At most this long on Opening; the player's window normally pauses Home well before. */
+        const val OPENING_HOLD_MS = 4_000L
+    }
+}
