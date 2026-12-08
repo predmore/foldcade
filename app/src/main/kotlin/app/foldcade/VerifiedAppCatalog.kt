@@ -236,8 +236,23 @@ internal data class EmulatorCatalogEntry(
     val license: String? = null,
     val experimental: Boolean = false,
     /**
-        recomp?.acceptsRelease(tag, prerelease) ?: ((!prerelease || allowPrereleases) && !tag.equals("nightly-release", ignoreCase = true) &&
-            emulator?.releaseTagPattern?.let { Regex(it).matches(tag) } != false)
+     * The tags its stable releases carry, as a regex over the whole tag. Others are skipped even when not
+     * marked prerelease, such as a test build that a publisher reuses one tag for. Null takes any tag.
+     */
+    val releaseTagPattern: String? = null,
+    /** Its games need the player's own keys and firmware, dumped from their console: its page says so. */
+    val needsOwnKeys: Boolean = false,
+    /**
+     * [signerSha256] is a key anyone can sign with, such as a debug key published with the source. The pin still
+     * keeps updates in one line of builds, but the copy here is never called Verified for it.
+     */
+    val publicSigner: Boolean = false,
+    /**
+     * Takes GitHub releases marked prerelease too, for this entry alone: one whose every release
+     * is a beta, as Fractal's. The signer pin, checksum and hold still apply. Every other entry
+     * stays on stable releases.
+     */
+    val allowPrereleases: Boolean = false,
     /** Opts in to a download larger than [MAX_VERIFIED_APP_APK_BYTES], up to [MAX_LARGE_VERIFIED_APP_APK_BYTES]. */
     val maxApkMegabytes: Int? = null,
     val fdroidBuild: FDroidBuild? = null,
