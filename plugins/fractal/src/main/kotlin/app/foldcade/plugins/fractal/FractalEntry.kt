@@ -54,8 +54,8 @@ class FractalEntry : PluginEntry {
  * and [LaunchFlag.SameStartResumes] has the shell send the same start again,
  * without the clears, to bring it back. Assumed until seen on a device.
  *
- * On the Thor, Fractal shows the GamePad's screen on the bottom display, so it
- * starts on the primary one and takes both.
+ * On the Thor, Fractal is expected to show the GamePad's screen on the bottom display,
+ * so it starts on the primary one and takes both. Not yet seen with a running game.
  *
  * Its data folder is `Android/data/dev.dfd.fractal/files`, or a folder the user
  * chose in Fractal, which it publishes as the root, `root`, of its documents
@@ -116,7 +116,7 @@ class FractalPlayer : Player, SaveFolderHolder {
         caption = "Syncs .wua game saves",
         detail = "Only .wua games sync. Game folders, disc images and homebrew don’t yet.",
         pendingCaption = "Syncs .wua saves after setup",
-        pendingDetail = "Only .wua games sync. Fix the note below to start.",
+        pendingDetail = "Only .wua games sync. Follow the note below to start.",
     )
 
     override fun saveSyncState(folder: SaveFolderAccess): SaveSyncState = when (readMlcPlace(folder)) {

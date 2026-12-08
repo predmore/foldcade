@@ -163,7 +163,7 @@ Use your own dumps of games you own. In your `wiiu` folder, Foldcade lists each 
 
 An update or downloadable content dumped as its own folder isn’t listed as a game. A `.wua` can hold the game with its update and downloadable content.
 
-A `.wua` and a game folder are decrypted and need no keys. A `.wux` or `.wud` needs its disc key in `keys.txt` in Fractal’s folder. Fractal reads that file; Foldcade doesn’t place keys for you.
+A `.wua` and a game folder are decrypted and need no keys. A `.wux`, `.wud` or `.iso` needs its disc key in `keys.txt` in Fractal’s folder. Fractal reads that file; Foldcade doesn’t place keys for you.
 
 **Storage** doesn’t offer to remove a game folder. Delete it in a file manager.
 
