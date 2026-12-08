@@ -1782,7 +1782,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                                 return@withContext
                             }
                             clearPendingLaunch()
-                            foldcade.launchProgress.step(LaunchStep.Opening, player.displayName)
                             startPlayer(game, decision, apiGame, saveOwner, player, generation, spots, saveSyncForLaunch(player, saveSyncDeclinedFor), baseline, target?.saveReadUri(), edenSession, storageRestoreSkipped)
                         }
                     }
@@ -1923,7 +1922,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     val opensOn = session.singleScreenTarget(launchScreen)
                     var handedOff = view != null
                     try {
-                        foldcade.launchProgress.step(LaunchStep.Opening, choice.label)
                         foldcade.music.onExternalLaunch()
                         val started = startExternal(id, title, platformId, false, view ?: launcher, startFallback = view?.let {
                             {
@@ -1931,6 +1929,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                                 launcher
                             }
                         })
+                        // Opening, and the keys it holds, only once the start is in.
+                        if (started) foldcade.launchProgress.step(LaunchStep.Opening, choice.label)
                         if (started && !handedOff) {
                             showAppLaunchNote("You may need to open the game inside ${choice.label}.", opensOn)
                         }
@@ -2491,7 +2491,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         occupiesBoth = false,
                     )
                     is GameLaunch.Installed -> if (installedIntent != null) {
-                        foldcade.launchProgress.step(LaunchStep.Opening, plan.player.displayName)
                         val startedAt = System.currentTimeMillis()
                         val activityGrant = markGameActivity(installedIntent, plan.player)
                         val started = startExternal(
@@ -2503,6 +2502,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             noteStart = { playerIntent?.let { foldcade.noteStarted(plan.player, it) } == true },
                         )
                         if (started) {
+                            foldcade.launchProgress.step(LaunchStep.Opening, plan.player.displayName)
                             foldcade.notePlayerChoiceLaunch(id, game.platformId, resolution, game)
                             val saves = libraryReturn(plan.player, startedAt)
                             if (saves != null) rememberReturn(saves)
@@ -2600,7 +2600,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 if (canGuide && !canShowRecompGuide(player) && !confirmRecomp(title, guidance)) return@withContext
                 if (!launchCurrent(generation) || foldcade.store.session.topApp != null) return@withContext
                 clearPendingLaunch()
-                foldcade.launchProgress.step(LaunchStep.Opening, player.displayName)
                 foldcade.music.onExternalLaunch()
                 try {
                     val startedAt = System.currentTimeMillis()
@@ -2611,6 +2610,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             runningApp = (launchSubject?.takeIf { it.title == title } ?: RunningApp(title))
                                 .copy(packageName = entry.packageId, recompGuidance = guidance.takeUnless { entry.usesSecondaryDisplay }),
                         )) {
+                        foldcade.launchProgress.step(LaunchStep.Opening, player.displayName)
                         if (!entry.usesSecondaryDisplay) foldcade.commandCenter.touch(Panel.Bottom)
                         foldcade.notePlayerChoiceLaunch(id, game.platformId,
                             foldcade.playerResolution(id, game.platformId, game = game).copy(player = player), game)
@@ -3587,6 +3587,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     if (foldcade.noteStarted(player, intent)) armRestart(start, displayId)
                 }
             }
+            // Opening, and the keys it holds, only once the start is in.
+            foldcade.launchProgress.step(LaunchStep.Opening, player.displayName)
             foldcade.noteExternalPlayerOpened()
             foldcade.notePlayScreen()
             game.platformId?.let { platform ->

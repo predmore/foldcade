@@ -117,6 +117,30 @@ class LaunchProgressTest {
         assertTrue(progress.status!!.offersPlayNow)
     }
 
+    @Test fun aStartThatFailsNeverHoldsTheKeys() {
+        progress.begin("romm:7", "Super Mario 3D Land")
+        progress.step(LaunchStep.CheckingSaves)
+        progress.step(LaunchStep.GettingReady)
+        advance(LaunchProgress.SHOW_AFTER_MS)
+        // The player could not be started (not found, refused, or no screen for it): Opening is never set.
+        assertTrue(progress.visible(workRunning = true))
+        assertFalse(progress.status!!.handedOver)
+        // Its launch work ends with a dialog or nothing; the card goes at once and A and B are free again.
+        assertFalse(progress.visible(workRunning = false))
+        assertFalse(progress.status!!.handedOver)
+    }
+
+    @Test fun onlyAStartThatWentInSaysOpening() {
+        progress.begin("romm:7", "Super Mario 3D Land")
+        advance(LaunchProgress.SHOW_AFTER_MS)
+        progress.step(LaunchStep.Opening, "Azahar")
+        assertTrue(progress.status!!.handedOver)
+        // Home pausing for the player ends it; so does the hold when Home stays in front on the other screen.
+        progress.end()
+        assertNull(progress.status)
+        assertFalse(progress.visible(workRunning = false))
+    }
+
     /** Stands in for RomM's sync starting and ending. */
     private fun signal(wait: app.foldcade.plugins.romm.LaunchSyncWait, waiting: Boolean) = wait.waiting(waiting)
 }
