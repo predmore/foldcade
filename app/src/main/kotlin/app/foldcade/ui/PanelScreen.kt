@@ -2193,8 +2193,11 @@ private fun LaunchFacts(
             )
             // A long title gives way first; what the launch is doing stays whole.
             Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
-                if (lead != null) BasicText(text = "$lead · ", style = textStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false))
+                if (lead != null) {
+                    BasicText(text = lead, style = textStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false))
+                    BasicText(text = " · ", style = textStyle, maxLines = 1, softWrap = false)
+                }
                 BasicText(text = line, style = textStyle, maxLines = 1, softWrap = false)
             }
         }
