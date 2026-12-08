@@ -62,6 +62,8 @@ data class EmulatorAppSetting(
      * only keeps updates in one line of builds, so it is never shown as Verified.
      */
     val publicSigner: Boolean = false,
+    /** Every release it has is a beta, which the catalog allows for it alone: its page says so. */
+    val beta: Boolean = false,
 ) {
     val linked: Boolean get() = linkOutUrl != null
     val storeListingUnavailable: Boolean
@@ -103,6 +105,8 @@ object EmulatorAppCopy {
     const val ownKeys = "Needs your own keys and firmware, dumped from your console. Foldcade doesn’t provide them."
     /** The signer fact of one signed with a key anyone can use: a match proves nothing, so no tick. */
     const val publicKey = "Public key · unverified"
+    /** The same, for an emulator whose every release is a beta: [name] says which. */
+    fun experimentalBeta(systems: String, name: String) = "${experimental(systems)} $name is in beta."
     const val installed = "Installed"
     const val otherSource = "Other source"
     const val replace = "Replace"

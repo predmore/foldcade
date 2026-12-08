@@ -97,6 +97,23 @@ class GameSaveHealthTest {
         assertEquals(SaveRouteCopy.nextTime, route.note)
     }
 
+    @Test fun fractalSaysWhichWiiUGamesCantSync() {
+        val fractal = app.foldcade.plugins.fractal.FractalPlayer().apply { bindSaveFolder("content://saves") }
+        val local = game(fractal).copy(backendId = "local-folder", availability = Availability.LocalOnly)
+        // Every format but .wua is known before any launch: its save has no place Foldcade can find.
+        for (name in listOf("Game.wud", "Game.wux", "Game.iso", "homebrew.wuhb", "test.rpx")) {
+            assertEquals(name, SaveStatus.NotSyncing(spot = SpotIssue.UnsupportedImage, detail = SaveRouteCopy.wiiUNotWua, badge = false),
+                gameSaveHealth(local, fractal, false, false, fileName = name))
+        }
+        assertEquals("Use a .wua copy of this game instead. Foldcade can’t sync other Wii U formats yet.", SaveRouteCopy.wiiUNotWua)
+        assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.FolderNotChecked), gameSaveHealth(local, fractal, true, false, fileName = "Game.wua"))
+        // A game folder lists no file name of its own; its document says it starts from code/<name>.rpx.
+        val tree = "content://com.android.externalstorage.documents/tree/primary%3AROMs/document/primary%3AROMs%2Fwiiu%2F"
+        val folder = gameSaveHealth(local.copy(remoteKey = tree + "Game%2Fcode%2Ftest.rpx"), fractal, false, false)
+        assertEquals(SaveStatus.NotSyncing(spot = SpotIssue.UnsupportedImage, detail = SaveRouteCopy.wiiUNotWua, badge = false), folder)
+        assertEquals("Saves not syncing", saveStatusLine(folder))
+    }
+
     @Test fun configuredPlayersAreFineUntilTheLedgerHasProgressWaiting() {
         for (player in players()) {
             (player as SaveFolderHolder).bindSaveFolder("content://saves")

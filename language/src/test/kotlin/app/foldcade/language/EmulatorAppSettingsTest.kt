@@ -528,6 +528,18 @@ class EmulatorAppSettingsTest {
         val body = dialogBodyParts(dialog.body)
         assertEquals("Hokkaido is experimental.", body.intro)
         assertEquals(2, body.steps.size)
+    @Test fun aBetaOnlyEmulatorSaysSoOnItsPage() {
+        val fractal = EmulatorAppSetting("dev.dfd.fractal", "Fractal", systems = "Wii U", repository = "dfdx047/Fractal",
+            experimental = true, beta = true)
+        val model = PickerModel(count = 4, rowsPerPage = 1, emulatorApps = listOf(fractal, azahar))
+        val wiiU = SettingsInner.EmulatorApp(fractal.packageName)
+        assertEquals("Many Wii U games don’t run yet. Fractal is in beta.", settingsInnerDetail(wiiU, model))
+        assertEquals("Wii U · Experimental", pluginListing(wiiU, model)!!.line)
+        // Installed, its beta version stands beside Experimental.
+        val installed = model.copy(pluginCatalogs = mapOf(fractal.packageName to PluginCatalogSetting(PluginCatalogStatus.Current, installed = true,
+            installedVersion = "0.3-beta", installedSignerMatches = true, latest = "0.3-beta")))
+        assertEquals("0.3-beta · Experimental", pluginListing(wiiU, installed)!!.line)
+        assertEquals("Nintendo 3DS", settingsInnerDetail(page, model))
     }
 
     @Test fun anExperimentalEmulatorSaysSoOnItsCardAndPage() {

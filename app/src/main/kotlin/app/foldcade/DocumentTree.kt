@@ -17,7 +17,8 @@ import java.nio.charset.StandardCharsets
  * Children of a folder the user picked with the system document-tree picker.
  * Document URIs only. This type does not read a filesystem path.
  * An .m3u body is read so the scan can hide the discs that playlist names,
- * store-export bodies for the app ids they hold, and the first bytes of a
+ * store-export bodies for the app ids they hold, a Wii U game folder's
+ * `meta/meta.xml` for its name and title id, and the first bytes of a
  * possible Xbox 360 package for its magic and name.
  */
 internal class DocumentTree(
@@ -101,7 +102,7 @@ internal class DocumentTree(
             documentUri = document.toString(),
             displayName = displayName,
             mimeType = mimeType,
-            text = bodyText(document, displayName, mimeType),
+            text = bodyText(document, displayName, mimeType, parentName),
             sizeBytes = sizeBytes,
             lastModifiedMillis = lastModifiedMillis,
             xbox360PackageHeader = if (mimeType != DOCUMENT_DIRECTORY_MIME && mimeType != "inode/directory" &&
@@ -117,14 +118,15 @@ internal class DocumentTree(
         null
     }
 
-    /** A playlist or store-export body, or null for any other document or one that cannot be read. */
-    private fun bodyText(document: Uri, displayName: String, mimeType: String): String? {
+    /** A playlist, store-export or Wii U `meta.xml` body, or null for any other document or one that cannot be read. */
+    private fun bodyText(document: Uri, displayName: String, mimeType: String, parentName: String): String? {
         if (mimeType == DOCUMENT_DIRECTORY_MIME || mimeType == "inode/directory") return null
         val name = displayName.trim()
         if (name.isEmpty() || name.startsWith('.')) return null
         val limit = when {
             name.endsWith(".m3u", ignoreCase = true) || name.endsWith(".cue", ignoreCase = true) -> MAX_PLAYLIST_BYTES
             app.foldcade.localfolder.gameNativeExportSource(name.substringAfterLast('.')) != null -> MAX_STEAM_BYTES
+            app.foldcade.localfolder.isWiiUMetaFile(name, parentName) -> app.foldcade.localfolder.WII_U_META_MAX_BYTES
             else -> return null
         }
         return try {

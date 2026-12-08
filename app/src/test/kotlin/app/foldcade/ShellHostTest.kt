@@ -230,6 +230,7 @@ class ShellHostTest {
                 "app.foldcade.plugins.eden.EdenEntry",
                 "app.foldcade.plugins.emulators.EmulatorsEntry",
                 "app.foldcade.plugins.explus.ExPlusEntry",
+                "app.foldcade.plugins.fractal.FractalEntry",
                 "app.foldcade.plugins.gamenative.GameNativeEntry",
                 "app.foldcade.plugins.hokkaido.HokkaidoEntry",
                 "app.foldcade.plugins.melonds.MelonDsEntry",
@@ -301,6 +302,7 @@ class ShellHostTest {
                 "app.foldcade.plugins.retroarch.RetroArchEntry",
                 "app.foldcade.plugins.romm.RommEntry",
                 "app.foldcade.plugins.xendroid.XendroidEntry",
+                "app.foldcade.plugins.fractal.FractalEntry",
             ),
             loaded.map { it.javaClass.name }.toSet(),
         )

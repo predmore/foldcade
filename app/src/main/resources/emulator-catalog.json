@@ -92,6 +92,22 @@
       "publicSigner": true
     },
     {
+      "id": "fractal",
+      "title": "Fractal",
+      "mode": "install",
+      "packageId": "dev.dfd.fractal",
+      "source": "github-release",
+      "repository": "dfdx047/Fractal",
+      "assetGlob": "Fractal-*.apk",
+      "signerSha256": "593ee4d4550d353c65e26956f694bc85aa50cb0efbe2d7bdd7b7fcc23c1e72da",
+      "minSdk": 30,
+      "abis": ["arm64-v8a"],
+      "systems": "Wii U",
+      "license": "MPL-2.0",
+      "experimental": true,
+      "allowPrereleases": true
+    },
+    {
       "id": "aps3e",
       "title": "aPS3e",
       "mode": "install",

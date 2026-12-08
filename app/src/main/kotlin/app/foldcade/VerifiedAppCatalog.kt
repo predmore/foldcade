@@ -176,11 +176,15 @@ internal class VerifiedApp(
     val maxApkBytes get() = emulator?.maxApkBytes ?: MAX_VERIFIED_APP_APK_BYTES
     /** A catalog entry that opted in to a download over [MAX_VERIFIED_APP_APK_BYTES]. */
     val largeDownload get() = maxApkBytes > MAX_VERIFIED_APP_APK_BYTES
-    val allowPrereleases get() = recomp?.allowPrereleases == true
+    val allowPrereleases get() = recomp?.allowPrereleases ?: (emulator?.allowPrereleases == true)
     val id get() = recomp?.id ?: checkNotNull(emulator).id
 
+    /**
+     * Stable releases only, unless the catalog entry itself allows prereleases, as for an
+     * emulator that only publishes betas. Never a nightly. A draft is refused before this.
+     */
     fun acceptsRelease(tag: String, prerelease: Boolean): Boolean =
-        recomp?.acceptsRelease(tag, prerelease) ?: (!prerelease && !tag.equals("nightly-release", ignoreCase = true) &&
+        recomp?.acceptsRelease(tag, prerelease) ?: ((!prerelease || allowPrereleases) && !tag.equals("nightly-release", ignoreCase = true) &&
             emulator?.releaseTagPattern?.let { Regex(it).matches(tag) } != false)
 
     fun matchesAsset(name: String, sdk: Int): Boolean =
@@ -232,17 +236,8 @@ internal data class EmulatorCatalogEntry(
     val license: String? = null,
     val experimental: Boolean = false,
     /**
-     * The tags its stable releases carry, as a regex over the whole tag. Others are skipped even when not
-     * marked prerelease, such as a test build that a publisher reuses one tag for. Null takes any tag.
-     */
-    val releaseTagPattern: String? = null,
-    /** Its games need the player's own keys and firmware, dumped from their console: its page says so. */
-    val needsOwnKeys: Boolean = false,
-    /**
-     * [signerSha256] is a key anyone can sign with, such as a debug key published with the source. The pin still
-     * keeps updates in one line of builds, but the copy here is never called Verified for it.
-     */
-    val publicSigner: Boolean = false,
+        recomp?.acceptsRelease(tag, prerelease) ?: ((!prerelease || allowPrereleases) && !tag.equals("nightly-release", ignoreCase = true) &&
+            emulator?.releaseTagPattern?.let { Regex(it).matches(tag) } != false)
     /** Opts in to a download larger than [MAX_VERIFIED_APP_APK_BYTES], up to [MAX_LARGE_VERIFIED_APP_APK_BYTES]. */
     val maxApkMegabytes: Int? = null,
     val fdroidBuild: FDroidBuild? = null,
@@ -340,6 +335,8 @@ internal fun parseEmulatorCatalog(json: String): List<EmulatorCatalogEntry> {
                     require(megabytes * 1024L * 1024 in (MAX_VERIFIED_APP_APK_BYTES + 1)..MAX_LARGE_VERIFIED_APP_APK_BYTES)
                 }
                 require((entry.releaseSource == VerifiedReleaseSource.FDroidPinned) == (entry.fdroidBuild != null))
+                // Only a GitHub release says it is a prerelease; the other sources have no betas to allow.
+                require(!entry.allowPrereleases || entry.releaseSource == VerifiedReleaseSource.GitHub)
                 entry.fdroidBuild?.let { build ->
                     require(build.versionCode > 0 && build.versionName.isNotBlank())
                     require(Regex("[a-f0-9]{64}").matches(build.sha256))
@@ -351,7 +348,7 @@ internal fun parseEmulatorCatalog(json: String): List<EmulatorCatalogEntry> {
             }
             "link-out" -> {
                 require(entry.source == null && entry.repository == null && entry.assetGlob == null && entry.signerSha256 == null)
-                require(entry.maxApkMegabytes == null && entry.fdroidBuild == null)
+                require(entry.maxApkMegabytes == null && entry.fdroidBuild == null && !entry.allowPrereleases)
                 requirePageUrl(checkNotNull(entry.linkOutUrl))
                 entry.siteUrl?.let(::requirePageUrl)
                 when (entry.availability) {

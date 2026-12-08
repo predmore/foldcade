@@ -238,7 +238,7 @@ class PlayerLaunchTest {
     @Test
     fun everyEmulatorPlatformIsInTheLocalFolderCatalog() {
         val folder = LocalFolderEntry().platforms.map { it.id }.toSet()
-        (app.foldcade.plugins.eden.EdenEntry().players + EmulatorsEntry().players + DuckStationEntry().players + ArmsX2Entry().players + Aps3eEntry().players + app.foldcade.plugins.xendroid.XendroidEntry().players).forEach { player ->
+        (app.foldcade.plugins.eden.EdenEntry().players + EmulatorsEntry().players + DuckStationEntry().players + ArmsX2Entry().players + Aps3eEntry().players + app.foldcade.plugins.xendroid.XendroidEntry().players + app.foldcade.plugins.fractal.FractalEntry().players).forEach { player ->
             assertTrue(player.id, player.platformId in folder)
         }
     }
@@ -246,7 +246,7 @@ class PlayerLaunchTest {
     @Test
     fun manifestSeesEveryEmulatorPackage() {
         val xml = File("src/main/AndroidManifest.xml").readText()
-        (app.foldcade.plugins.eden.EdenEntry().players + EmulatorsEntry().players + DuckStationEntry().players + ArmsX2Entry().players + Aps3eEntry().players + app.foldcade.plugins.xendroid.XendroidEntry().players).flatMap { it.packageNames }.distinct().forEach { name ->
+        (app.foldcade.plugins.eden.EdenEntry().players + EmulatorsEntry().players + DuckStationEntry().players + ArmsX2Entry().players + Aps3eEntry().players + app.foldcade.plugins.xendroid.XendroidEntry().players + app.foldcade.plugins.fractal.FractalEntry().players).flatMap { it.packageNames }.distinct().forEach { name ->
             assertTrue(name, xml.contains("android:name=\"$name\""))
         }
     }

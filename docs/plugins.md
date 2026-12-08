@@ -142,7 +142,7 @@ An unresolved PSP/GameCube destination is reported as not syncing. A locally hel
 
 ### Table or own plugin
 
-An emulator goes in the table when its launch is data only: application ids, activities, an action, a handoff, fixed extras, and flags. An emulator that needs its own code gets its own plugin, the way `:plugins:eden`, `:plugins:aps3e`, `:plugins:xendroid`, `:plugins:azahar`, `:plugins:armsx2`, `:plugins:duckstation`, `:plugins:ppsspp`, `:plugins:dolphin`, `:plugins:explus`, and `:plugins:melonds` do. Own code means save slots or a save folder, both displays, extension rules, or a launch the table cannot express. An emulator in the table that gains one of these moves out to its own plugin.
+An emulator goes in the table when its launch is data only: application ids, activities, an action, a handoff, fixed extras, and flags. An emulator that needs its own code gets its own plugin, the way `:plugins:eden`, `:plugins:aps3e`, `:plugins:xendroid`, `:plugins:fractal`, `:plugins:azahar`, `:plugins:armsx2`, `:plugins:duckstation`, `:plugins:ppsspp`, `:plugins:dolphin`, `:plugins:explus`, and `:plugins:melonds` do. Own code means save slots or a save folder, both displays, extension rules, or a launch the table cannot express. An emulator in the table that gains one of these moves out to its own plugin.
 
 The host stores an entry whole or not at all. One bad row in the table drops every emulator in it. `EmulatorPlayerTest` checks that ids are unique, and `ShellHostTest` checks that no bundled entry is rejected.
 

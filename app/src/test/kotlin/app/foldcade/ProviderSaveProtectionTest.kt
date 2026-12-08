@@ -63,6 +63,17 @@ class ProviderSaveProtectionTest {
         // Only an emulator whose files are all in Android/data must be picked at its own root.
         assertTrue(ownProviderOnly(xbox) && ownProviderOnly(Aps3ePlayer()) && !ownProviderOnly(dolphin))
         assertTrue(xbox.checksProviderSaveRoot && dolphin.checksProviderSaveRoot && !ownProviderOnly(null))
+        // Fractal's provider serves its data folder, default or chosen, as the root `root`.
+        val wiiU = app.foldcade.plugins.fractal.FractalPlayer()
+        val fractalRoot = treeUri("dev.dfd.fractal.provider", "root")
+        assertEquals("dev.dfd.fractal", providerSaveRootPackage(wiiU, fractalRoot))
+        assertEquals("dev.dfd.fractal", providerSaveRootPackage(wiiU, treeUri("dev.dfd.fractal.provider", "root/")))
+        assertEquals("Fractal", folderPathLabel(fractalRoot))
+        assertNull(providerSaveRootPackage(wiiU, folderDocumentUri(fractalRoot, "root/mlc01")))
+        assertNull(providerSaveRootPackage(wiiU, treeUri("dev.dfd.fractal.provider", "root/mlc01")))
+        assertNull(providerSaveRootPackage(wiiU, treeUri("dev.dfd.fractal.other.provider", "root")))
+        assertNull(providerSaveRootPackage(wiiU, treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, "primary:Android/data/dev.dfd.fractal/files")))
+        assertTrue(ownProviderOnly(wiiU) && wiiU.checksProviderSaveRoot)
     }
 
     @Test fun reinstallInvalidatesPriorProofEvenIfTheUriStillListsAndRegrantCanRestoreIt() {

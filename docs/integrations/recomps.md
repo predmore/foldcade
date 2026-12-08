@@ -88,6 +88,8 @@ Ports marked **In-app picker**, **Game folder** or **Your folder** can’t take 
 | TotK Native (Switch) **Experimental** | In-app picker | Follow TotK Native’s setup and pick your own game files. Use extracted ExeFS and RomFS folders, or an XCI/NSP, the 1.4.3 update and your prod.keys. Allow all-files access. | User-accessible folder |
 | Peanuts Native (Switch, multi-title) **Experimental** | Sends the file | Add your prod.keys and a firmware dump in Peanuts Native’s first-run setup. Keep your NSP/XCI games in a folder on your device storage, not in Foldcade’s downloads. Allow all-files access. | Keep a backup |
 
+With [Fractal](emulators.md#fractal-wii-u) installed too, Wind Waker HD Recomp stays the default for Wind Waker HD. Choose Fractal on **Open with** to play it there instead. Other Wii U games open in Fractal.
+
 ### Xbox 360
 
 | Port | ROM handoff | Game setup | Saves |

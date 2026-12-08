@@ -89,7 +89,12 @@ internal object PlatformCatalog {
             id = "wiiu",
             name = "Wii U",
             folders = setOf("wiiu", "wii u", "nintendo wii u"),
-            extensions = setOf("wua", "wux", "wud"),
+            // Fractal opens these, an .rpx and a homebrew .wuhb anywhere, and an .iso in a Wii U folder.
+            // A game kept as code, content and meta folders is one game (FolderScan.kt).
+            extensions = setOf("wua", "wux", "wud", "rpx", "wuhb"),
+            folderOnlyExtensions = setOf("iso"),
+            // Fractal opens no zip or 7z.
+            sharedArchives = false,
         ),
         spec(
             id = "xbox360",

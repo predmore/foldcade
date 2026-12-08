@@ -183,6 +183,7 @@ dependencies {
     implementation(project(":plugins:aps3e"))
     implementation(project(":plugins:xendroid"))
     implementation(project(":plugins:hokkaido"))
+    implementation(project(":plugins:fractal"))
     implementation(project(":plugins:armsx2"))
     implementation(project(":plugins:azahar"))
     implementation(project(":plugins:droiddeck"))

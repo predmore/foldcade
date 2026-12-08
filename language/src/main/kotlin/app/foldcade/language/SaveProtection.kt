@@ -54,7 +54,7 @@ enum class EvidenceKind {
     FreshLog,
     /** The game's save in this folder changed during a session Foldcade started. Every adapter. */
     SessionWrite,
-    /** The folder is the root of the installed emulator's own DocumentsProvider. aPS3e, Dolphin, Eden, Xendroid+. */
+    /** The folder is the root of the installed emulator's own DocumentsProvider. aPS3e, Dolphin, Eden, Xendroid+, Fractal. */
     OwnProvider,
     /** The emulator opened this save through Foldcade's hosted provider during the session. DuckStation. */
     HostedOpen,
@@ -396,6 +396,7 @@ object SaveProtectionCopy {
     const val aps3eOwnFolder = "Choose aPS3e’s own folder."
     const val dolphinOwnFolder = "Choose Dolphin’s own folder."
     const val xendroidOwnFolder = "Choose Xendroid+’s own folder."
+    const val fractalOwnFolder = "Choose Fractal’s own folder."
     const val later = "Later"
     const val itsFine = "It’s fine"
     const val checkWhere = "Check where they save before you play."

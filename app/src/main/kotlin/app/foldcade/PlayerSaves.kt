@@ -30,6 +30,7 @@ import app.foldcade.plugins.dolphin.gameCubeDisc
 import app.foldcade.plugins.dolphin.readDolphinCard
 import app.foldcade.plugins.aps3e.Aps3ePlayer
 import app.foldcade.plugins.aps3e.readAps3eSavePath
+import app.foldcade.plugins.fractal.FractalPlayer
 import app.foldcade.plugins.xendroid.XendroidPlayer
 import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.eden.EdenProfile
@@ -335,6 +336,16 @@ internal class PlayerSaves(
                 }
                 fileSpotIssue(player, name)?.let { return it }
                 return SpotFact.Unresolved(SpotIssue.NoTitleId, app.foldcade.language.SaveRouteCopy.noXbox360TitleId)
+            }
+            if (player is FractalPlayer && folder != null) {
+                if (providerSaveRootPackage(player, folder) == null)
+                    return SpotFact.Unresolved(SpotIssue.Unreadable, app.foldcade.language.SaveProtectionCopy.fractalOwnFolder)
+                // Storage kept outside the data folder is Fractal's for every game. Otherwise only this game's file is left.
+                (saveSync(player, folder) as? app.foldcade.api.plugin.SaveSyncState.NeedsSetup)?.let {
+                    return SpotFact.Unresolved(SpotIssue.PlayerSetup, it.steps)
+                }
+                fileSpotIssue(player, name)?.let { return it }
+                return SpotFact.Unresolved(SpotIssue.NoTitleId, app.foldcade.language.SaveRouteCopy.noWiiUTitleId)
             }
             if (folder != null && player is app.foldcade.plugins.armsx2.ArmsX2Player) {
                 val config = player.cardConfig(folderAccess(player, folder, allowWrite = false))

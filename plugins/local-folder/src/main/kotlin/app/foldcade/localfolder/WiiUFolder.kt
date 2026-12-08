@@ -1,0 +1,67 @@
+package app.foldcade.localfolder
+
+import java.util.Locale
+
+/**
+ * What a folder is, read from its children: a Wii U title kept as folders, as a disc's
+ * files are dumped, is `code` holding its `.rpx`, `content`, and `meta` holding
+ * `meta.xml`. Anything else is [NotOne], and the scan walks into it as usual.
+ */
+internal sealed interface WiiUFolder {
+    data object NotOne : WiiUFolder
+
+    /** An update or downloadable content, by the title id in its `meta.xml`: no game of its own. */
+    data object AddOn : WiiUFolder
+
+    /** A game, started from [rpx], named [title] when its `meta.xml` says, else by its folder. */
+    data class Game(val code: FolderEntry, val rpx: FolderEntry, val title: String?) : WiiUFolder
+}
+
+/** `meta.xml` is a few kilobytes; more than this isn't one Foldcade reads. */
+const val WII_U_META_MAX_BYTES: Int = 64 * 1024
+
+/** True for the one file below a Wii U game folder the scan reads the text of: `meta/meta.xml`. */
+fun isWiiUMetaFile(displayName: String, parentName: String): Boolean =
+    displayName.trim().equals(META_XML, ignoreCase = true) && parentName.trim().equals(META, ignoreCase = true)
+
+/**
+ * Reads [children] of one folder as a Wii U game folder, listing only its `code` and
+ * `meta` folders, and only when `content` is beside them.
+ */
+internal fun wiiUFolder(children: List<FolderEntry>, childrenOf: (FolderEntry) -> List<FolderEntry>): WiiUFolder {
+    fun folder(name: String) = children.firstOrNull { it.isDirectory() && it.displayName.trim().equals(name, ignoreCase = true) }
+    val code = folder(CODE) ?: return WiiUFolder.NotOne
+    val meta = folder(META) ?: return WiiUFolder.NotOne
+    folder(CONTENT) ?: return WiiUFolder.NotOne
+    val rpx = childrenOf(code)
+        .filter { !it.isDirectory() && it.documentUri.isNotBlank() && it.displayName.trim().endsWith(".rpx", ignoreCase = true) }
+        .minByOrNull { it.displayName.trim().lowercase(Locale.ROOT) }
+        ?: return WiiUFolder.NotOne
+    val xml = childrenOf(meta).firstOrNull { !it.isDirectory() && it.displayName.trim().equals(META_XML, ignoreCase = true) }
+        ?: return WiiUFolder.NotOne
+    val text = xml.text
+    if (text != null && wiiUTitleIdOf(text)?.substring(0, 8) in ADD_ON_TITLES) return WiiUFolder.AddOn
+    return WiiUFolder.Game(code, rpx, text?.let(::wiiUTitleOf))
+}
+
+/** The 16-digit `title_id` in a `meta.xml`, lower case, or null when it names none or several. */
+internal fun wiiUTitleIdOf(metaXml: String): String? =
+    TITLE_ID.findAll(metaXml).map { it.groupValues[1].lowercase(Locale.ROOT) }.distinct().singleOrNull()
+
+/** The English long name in a `meta.xml`, its lines joined, or null when it has none. */
+internal fun wiiUTitleOf(metaXml: String): String? =
+    LONG_NAME.find(metaXml)?.groupValues?.get(1)
+        ?.replace("&amp;", "&")?.replace("&lt;", "<")?.replace("&gt;", ">")?.replace("&quot;", "\"")?.replace("&apos;", "'")
+        ?.split('\n', '\r')?.map { it.trim() }?.filter { it.isNotEmpty() }?.joinToString(" ")
+        ?.takeIf { it.isNotEmpty() && it.length <= 200 }
+
+private const val CODE = "code"
+private const val CONTENT = "content"
+private const val META = "meta"
+private const val META_XML = "meta.xml"
+
+/** An update's title id starts `0005000e`, downloadable content's `0005000c`. */
+private val ADD_ON_TITLES = setOf("0005000e", "0005000c")
+
+private val TITLE_ID = Regex("""<title_id\b[^>]*>\s*([0-9A-Fa-f]{16})\s*</title_id>""")
+private val LONG_NAME = Regex("""<longname_en\b[^>]*>([^<]*)</longname_en>""")

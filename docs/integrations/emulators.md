@@ -32,6 +32,7 @@ A file ending helps Foldcade identify the game. Some endings, like `.iso`, need 
 | Nintendo 64 | `n64` | `.n64`, `.z64`, `.v64` | M64Plus FZ, Mupen64Plus AE |
 | GameCube | `gamecube` | `.gcm`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/) |
 | Wii | `wii` | `.wbfs`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/) |
+| Wii U | `wiiu` | `.wua`, `.wux`, `.wud`, `.iso`, `.rpx`, `.wuhb`, a game folder with `code`, `content` and `meta` | [Fractal](https://github.com/dfdx047/Fractal/releases) (experimental, beta) |
 | Nintendo Switch | `switch` | `.nsp`, `.xci` | Eden |
 | Nintendo Switch 2 | `switch2` | `.nsp`, `.xci`, `.nsz`, `.xcz`, only in a Switch 2 folder | [Hokkaido](https://github.com/pavelgajdo/Hokkaido/releases/latest) (experimental) |
 | Nintendo DS / DSi | `ds` | `.nds`, `.dsi` | [melonDS](https://github.com/rafaelvcaetano/melonDS-android/releases/latest) |
@@ -62,7 +63,7 @@ Open **Settings › Emulators › Set up saves** when available. Each emulator m
 
 On Android 17, the folder picker blocks folders under `Android/data`. If your emulator keeps its data or saves there, move that folder to shared storage in the emulator first, then choose the same folder in Foldcade. Your emulator’s steps are below. Some emulators offer their own entry in the folder picker. If your emulator keeps saves in a shared folder, choose that same folder in Foldcade.
 
-[Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Eden](#eden-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube)
+[Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Fractal](#fractal-wii-u) · [Eden](#eden-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube)
 
 ### Azahar: Nintendo 3DS
 
@@ -146,6 +147,32 @@ Foldcade syncs the saves of the profile signed in as player 1, for disc images (
 - saves of other profiles, and the profiles themselves
 - title updates and downloadable content
 - everything, if you move Xendroid+’s content folder in its settings
+
+### Fractal: Wii U
+
+Fractal is experimental, and every release so far is a beta. Many Wii U games don’t run yet, and some that start have glitches. Foldcade installs its beta APK from GitHub, checks its signing key, and holds each new release for two days. Fractal also has its own updater, which can install newer betas. Updates taken there don’t come through Foldcade.
+
+On the Thor, Fractal shows the GamePad’s screen on the bottom screen.
+
+Use your own dumps of games you own. In your `wiiu` folder, Foldcade lists each of these as one game:
+
+- a Cemu archive, `.wua`
+- a disc image, `.wux`, `.wud` or `.iso`
+- a game folder, holding `code` (with the game’s `.rpx`), `content` and `meta`
+- a homebrew `.rpx` or `.wuhb`
+
+An update or downloadable content dumped as its own folder isn’t listed as a game. A `.wua` can hold the game with its update and downloadable content.
+
+A `.wua` and a game folder are decrypted and need no keys. A `.wux` or `.wud` needs its disc key in `keys.txt` in Fractal’s folder. Fractal reads that file; Foldcade doesn’t place keys for you.
+
+**Storage** doesn’t offer to remove a game folder. Delete it in a file manager.
+
+For RomM saves, open Fractal once, then choose **Settings › Emulators › Fractal › Save folder**. Open Fractal’s entry in Android’s picker if it hasn’t opened there already, then tap **Use this folder** and **Allow** before opening any folder inside it. After reinstalling Fractal, allow the folder again.
+
+Foldcade syncs the saves of `.wua` games, for every account in Fractal. These stay with Fractal:
+
+- saves of game folders, `.wux`, `.wud`, `.iso` and homebrew
+- everything, if Fractal keeps its Wii U storage (`mlc01`) in a folder other than its own default one
 
 ### Eden (Nintendo Switch)
 
