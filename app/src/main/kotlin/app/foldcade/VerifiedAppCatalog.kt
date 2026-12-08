@@ -180,7 +180,8 @@ internal class VerifiedApp(
     val id get() = recomp?.id ?: checkNotNull(emulator).id
 
     fun acceptsRelease(tag: String, prerelease: Boolean): Boolean =
-        recomp?.acceptsRelease(tag, prerelease) ?: (!prerelease && !tag.equals("nightly-release", ignoreCase = true))
+        recomp?.acceptsRelease(tag, prerelease) ?: (!prerelease && !tag.equals("nightly-release", ignoreCase = true) &&
+            emulator?.releaseTagPattern?.let { Regex(it).matches(tag) } != false)
 
     fun matchesAsset(name: String, sdk: Int): Boolean =
         recomp?.let { verifiedAssetPattern(it.assetGlob).matches(name) } ?: checkNotNull(emulator).matchesAsset(name, sdk)
@@ -230,6 +231,18 @@ internal data class EmulatorCatalogEntry(
     val abis: List<String> = emptyList(),
     val license: String? = null,
     val experimental: Boolean = false,
+    /**
+     * The tags its stable releases carry, as a regex over the whole tag. Others are skipped even when not
+     * marked prerelease, such as a test build that a publisher reuses one tag for. Null takes any tag.
+     */
+    val releaseTagPattern: String? = null,
+    /** Its games need the player's own keys and firmware, dumped from their console: its page says so. */
+    val needsOwnKeys: Boolean = false,
+    /**
+     * [signerSha256] is a key anyone can sign with, such as a debug key published with the source. The pin still
+     * keeps updates in one line of builds, but the copy here is never called Verified for it.
+     */
+    val publicSigner: Boolean = false,
     /** Opts in to a download larger than [MAX_VERIFIED_APP_APK_BYTES], up to [MAX_LARGE_VERIFIED_APP_APK_BYTES]. */
     val maxApkMegabytes: Int? = null,
     val fdroidBuild: FDroidBuild? = null,
@@ -319,6 +332,8 @@ internal fun parseEmulatorCatalog(json: String): List<EmulatorCatalogEntry> {
                 require(entry.releaseSource in setOf(VerifiedReleaseSource.Dolphin, VerifiedReleaseSource.FDroidPinned) ||
                     entry.repository != null)
                 if (entry.id != "aps3e") verifiedAssetPattern(checkNotNull(entry.assetGlob))
+                // A broken tag rule fails here, not in a release check on a device.
+                entry.releaseTagPattern?.let(::Regex)
                 entry.maxApkMegabytes?.let { megabytes ->
                     // Only a GitHub release says its size and checksum before the download, so only it may opt in.
                     require(entry.releaseSource == VerifiedReleaseSource.GitHub)

@@ -223,6 +223,15 @@ interface Player {
         get() = null
 
     /**
+     * What to know before the first game this player starts from Foldcade, such as setup the
+     * player needs that Foldcade can't check. The shell shows it once, before that start, with a
+     * way to open the player; Back cancels the start and shows it again next time. Null shows
+     * nothing. Unlike [setupSteps], it never blocks a start once read. Added in API minor 33.
+     */
+    val firstPlayNote: String?
+        get() = null
+
+    /**
      * What the user does once in the player before it can start any game, such as
      * finishing its first-run setup and installing the console's firmware, or null
      * when it can start. [folder] is the folder the user picked for it, read only,

@@ -33,6 +33,7 @@ A file ending helps Foldcade identify the game. Some endings, like `.iso`, need 
 | GameCube | `gamecube` | `.gcm`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/) |
 | Wii | `wii` | `.wbfs`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/) |
 | Nintendo Switch | `switch` | `.nsp`, `.xci` | Eden |
+| Nintendo Switch 2 | `switch2` | `.nsp`, `.xci`, `.nsz`, `.xcz`, only in a Switch 2 folder | [Hokkaido](https://github.com/pavelgajdo/Hokkaido/releases/latest) (experimental) |
 | Nintendo DS / DSi | `ds` | `.nds`, `.dsi` | [melonDS](https://github.com/rafaelvcaetano/melonDS-android/releases/latest) |
 | Nintendo 3DS | `3ds` | `.cci`, `.zcci`, `.3ds` | [Azahar](https://github.com/azahar-emu/azahar/releases/latest) |
 | PlayStation | `ps1` | `.cue`, `.chd`, `.pbp`, `.img`, `.iso`, `.m3u` | [DuckStation](https://downloads.duckstation.org/android-testing/) |
@@ -61,7 +62,7 @@ Open **Settings › Emulators › Set up saves** when available. Each emulator m
 
 On Android 17, the folder picker blocks folders under `Android/data`. If your emulator keeps its data or saves there, move that folder to shared storage in the emulator first, then choose the same folder in Foldcade. Your emulator’s steps are below. Some emulators offer their own entry in the folder picker. If your emulator keeps saves in a shared folder, choose that same folder in Foldcade.
 
-[Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Eden](#eden-nintendo-switch) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube)
+[Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Eden](#eden-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube)
 
 ### Azahar: Nintendo 3DS
 
@@ -149,6 +150,23 @@ Foldcade syncs the saves of the profile signed in as player 1, for disc images (
 ### Eden (Nintendo Switch)
 
 Open **Settings › Emulators › Eden › Saves, keys & firmware**. When the picker opens at Eden’s own entry, tap **Use this folder**, then **Allow** before opening any folder inside it. Foldcade syncs supported saves for Eden’s current profile. If you use a custom save folder and see **Fix it**, follow the prompt to allow the folder Eden uses. [Switch keys and firmware](romm.md#switch-keys-and-firmware)
+
+### Hokkaido: Nintendo Switch 2
+
+Hokkaido is experimental. Many Switch 2 games don’t run yet, and its authors haven’t tested it on the AYN Thor. It needs Android 13 or newer and Vulkan 1.3. A game’s first start can take a while.
+
+Foldcade installs Hokkaido’s release APK from GitHub, checks it against the checksum GitHub publishes, and holds each new release for two days. Hokkaido is signed with a public debug key, so the signing-key check only keeps updates coming from the same builds. It doesn’t prove who made a download. Hokkaido also has its own updater. Updates taken there skip Foldcade’s checks and its hold. Hokkaido is GPL-3.0. Foldcade only installs it and opens games in it.
+
+Hokkaido needs your own keys, firmware and games, dumped from your own console. Foldcade doesn’t provide them, and doesn’t add keys or firmware to Hokkaido as it does for Eden. Before your first Switch 2 game, Foldcade reminds you once:
+
+1. Open Hokkaido and add your keys and firmware.
+2. If games look wrong, try another GPU driver in Hokkaido’s settings.
+
+Put Switch 2 games in a Switch 2 folder, such as `switch2` or `Switch 2`. A Switch 2 `.nsp` or `.xci` file looks like a Switch one, and Foldcade can’t tell them apart without your console’s keys, so the folder decides. Anywhere else, these files are Switch games and open in Eden. Hokkaido is offered only for Switch 2 games, and Eden only for Switch games.
+
+Hokkaido runs each game on one of its two engines, which you choose in Hokkaido’s settings for that game. Foldcade doesn’t choose.
+
+Foldcade doesn’t sync Hokkaido saves. They stay in Hokkaido on this device, and the game’s **Saves** page says so. Hokkaido keeps saves by title ID, which a Switch 2 game file doesn’t show without your console’s keys, so Foldcade can’t tell which save belongs to which game.
 
 ### PPSSPP: PSP
 

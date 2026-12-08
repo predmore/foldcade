@@ -70,8 +70,8 @@ fun heroFacts(title: String, vararg parts: String?): String =
 /**
  * A game's one line under its name: [platform] · [year] · [genre], then [rest], which is
  * where the game is, both screens, and its play, in that order. When the whole line does
- * not [fit], the genre goes first, then the year, then both screens, so where it is and its
- * play stay. Past that the line is what is left, and the card ends it in "…".
+ * not [fit], the genre goes first, then the year, then both screens, then the system's maker,
+ * so where it is and its play stay. Past that the line is what is left, and the card ends it in "…".
  */
 fun heroGameFacts(
     title: String,
@@ -83,11 +83,14 @@ fun heroGameFacts(
 ): String {
     val released = year?.toString()
     val spare = rest.filterNot { it == Copy.usesBothScreens }
-    val tries = listOf(
+    // Last, the system without its maker, so "Nintendo Switch 2" keeps the "2" that tells it apart.
+    val short = platform?.let(::platformWithoutMaker)?.takeIf { it != platform }
+    val tries = listOfNotNull(
         listOf(platform, released, genre) + rest,
         listOf(platform, released) + rest,
         listOf(platform) + rest,
         listOf(platform) + spare,
+        short?.let { listOf(it) + spare },
     )
     var line = ""
     for (parts in tries) {
@@ -98,6 +101,12 @@ fun heroGameFacts(
     }
     return line
 }
+
+/** A system's name without the maker in front, as "Switch 2" for "Nintendo Switch 2". Unchanged when nothing is left. */
+fun platformWithoutMaker(name: String): String =
+    MAKERS.firstOrNull { name.startsWith(it) }?.let { name.removePrefix(it).trim() }?.ifEmpty { null } ?: name
+
+private val MAKERS = listOf("Nintendo ", "Sega ", "Sony ", "Microsoft ")
 
 /** The same text composition feeds the styled hero and tests of real shell subjects. */
 data class HeroFactText(val save: String?, val live: String?, val facts: String) {

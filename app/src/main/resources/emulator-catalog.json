@@ -72,6 +72,26 @@
       "experimental": true
     },
     {
+      "id": "hokkaido",
+      "title": "Hokkaido",
+      "mode": "install",
+      "packageId": "dev.lichii.android",
+      "source": "github-release",
+      "repository": "pavelgajdo/Hokkaido",
+      "assetGlob": "app-mainline-release.apk",
+      "releaseTagPattern": "android-[0-9]+(\\.[0-9]+)+",
+      "signerSha256": "9d09b2001be0dde93ea0444c536b72270fab3eb1a2fccfd56e1a3c46cc0d7af1",
+      "minSdk": 33,
+      "abis": [
+        "arm64-v8a"
+      ],
+      "systems": "Nintendo Switch 2",
+      "license": "GPL-3.0",
+      "experimental": true,
+      "needsOwnKeys": true,
+      "publicSigner": true
+    },
+    {
       "id": "aps3e",
       "title": "aPS3e",
       "mode": "install",

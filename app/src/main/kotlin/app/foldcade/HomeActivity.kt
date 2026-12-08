@@ -1667,6 +1667,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
             return
         }
+        if (firstPlayHeld(player, generation, game.id) {
+                Shelf.games.indexOfFirst { it.id == game.id }.takeIf { it >= 0 }?.let { launchGame(it, saveSyncDeclinedFor) }
+            }) return
         if (player is RetroArchPlayer && !retroArchChecked) {
             foldcade.launchWork.job = foldcade.scope.launch {
                 if (retroArchHeld(player, generation, game.id, readCores = !coresRead) {
@@ -2268,6 +2271,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 if (fetching) withContext(Dispatchers.Main.immediate) { foldcade.shell.endDownload(libraryId, game.remoteKey) }
                 return
             }
+        }
+        if (first != null && withContext(Dispatchers.Main.immediate) {
+                firstPlayHeld(first, generation, id) { launchBackendGame(title, platformId, route, fresh, saveSyncDeclinedFor, retryStorageRestore) }
+            }) {
+            if (fetching) withContext(Dispatchers.Main.immediate) { foldcade.shell.endDownload(libraryId, game.remoteKey) }
+            return
         }
         if (first is SaveFolderHolder && !first.hasSaveFolder()) foldcade.findPlayerSaveFolders()
         // Eden's keys and firmware need its discovered folder, also before a download.
@@ -3762,6 +3771,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         clearPendingLaunch()
         pendingGameResume = null
         retroArchRetry = null
+        firstPlayHold = null
     }
 
     private fun launchCurrent(generation: Int): Boolean = foldcade.launchWork.current(generation)
@@ -3996,6 +4006,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 // Play anyway, or the first run's Not now: launches try the system's first core from now on.
                 else -> settleRetroArchCores()
             }
+            DialogKind.FirstPlay -> answerFirstPlay(effect.button)
             DialogKind.EdenRestart -> if (effect.button == DialogButton.ContinueGrant) {
                 val pkg = edenRestartPackage ?: EDEN_PACKAGES.firstOrNull(::packageInstalled)
                 edenRestartPackage = null
@@ -4765,6 +4776,43 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     /** The launch to try again once the RetroArch cores offer is answered, and its generation. */
     private var retroArchRetry: Pair<Int, () -> Unit>? = null
+
+    /** A start held by a player's note before its first game: whose, which launch, and how to start it again. */
+    private class FirstPlayHold(val playerId: String, val generation: Int, val returnTo: String, val retry: () -> Unit)
+
+    private var firstPlayHold: FirstPlayHold? = null
+
+    /**
+     * Shows [player]'s note before its first game from Foldcade, once, and holds the start
+     * ([retry] starts it again). True when the note is up. Main thread. With another dialog up
+     * the start goes ahead, and the note waits for the next one.
+     */
+    private fun firstPlayHeld(player: Player, generation: Int, returnTo: String, retry: () -> Unit): Boolean {
+        val note = player.firstPlayNote ?: return false
+        if (!launchCurrent(generation) || foldcade.store.firstPlayNoteSeen(player.id)) return false
+        val shown = foldcade.shell.present(firstPlayDialog(player.displayName, note, hostScreen()))
+        if (shown) firstPlayHold = FirstPlayHold(player.id, generation, returnTo, retry)
+        return shown
+    }
+
+    private fun answerFirstPlay(button: DialogButton?) {
+        val hold = firstPlayHold ?: return
+        firstPlayHold = null
+        when (button) {
+            DialogButton.PlayAnyway -> {
+                foldcade.store.setFirstPlayNoteSeen(hold.playerId)
+                if (launchCurrent(hold.generation)) hold.retry()
+            }
+            DialogButton.OpenPlayer -> {
+                foldcade.store.setFirstPlayNoteSeen(hold.playerId)
+                cancelLaunches()
+                // Back from the player, Home returns to the game that asked.
+                openPlayerApp(hold.playerId, returnTo = hold.returnTo)
+            }
+            // Back cancels the start; the note comes back next time.
+            else -> cancelLaunches()
+        }
+    }
 
     /**
      * The Eden package the restart dialog's Continue opens App info for.

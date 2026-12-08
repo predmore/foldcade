@@ -246,7 +246,7 @@ fun platformFolderId(canonicalId: String): String = "home.platform.$canonicalId"
 /** Platforms Afterglow draws, offered in the collection picker. The mark name is the canonical id. */
 val PLATFORM_MARKS: Set<String> = setOf(
     "nintendo-3ds", "nintendo-ds", "game-boy", "game-boy-color", "game-boy-advance",
-    "nes", "snes", "nintendo-64", "gamecube", "wii", "nintendo-switch",
+    "nes", "snes", "nintendo-64", "gamecube", "wii", "nintendo-switch", "nintendo-switch-2",
     "playstation", "playstation-2", "playstation-3", "psp", "xbox360",
     "genesis", "sega-cd", "master-system", "game-gear", "saturn", "dreamcast",
 )

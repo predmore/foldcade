@@ -315,6 +315,8 @@ object Copy {
     const val setup = "Setup"
     /** The dialog for that setup: "Set up aPS3e". */
     const val playerSetupTitle = "Set up"
+    /** Over a player's note before its first game from Foldcade. */
+    fun firstPlayTitle(playerName: String) = "Before your first $playerName game"
     /** A player's memory cards or other saves, synced through a folder Foldcade hosts. */
     const val hostedSavesTitle = "Sync"
     const val retroArchWrongFolder = "That folder has no cores. Choose RetroArch’s top folder, the one that holds cores, then Use this folder."

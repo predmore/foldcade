@@ -24,6 +24,7 @@ include(
     ":host",
     ":plugins:aps3e",
     ":plugins:xendroid",
+    ":plugins:hokkaido",
     ":plugins:armsx2",
     ":plugins:azahar",
     ":plugins:droiddeck",

@@ -146,6 +146,7 @@ private val SHORT_SYSTEMS: Map<String, String> = mapOf(
     "game-boy-advance" to "GBA", "gba" to "GBA",
     "nintendo-64" to "N64", "n64" to "N64",
     "nintendo-switch" to "Switch", "switch" to "Switch",
+    "nintendo-switch-2" to "Switch 2", "switch-2" to "Switch 2", "switch2" to "Switch 2",
     "nintendo-ds" to "DS", "nds" to "DS",
     "nintendo-3ds" to "3DS", "3ds" to "3DS", "n3ds" to "3DS",
     "playstation" to "PS1", "psx" to "PS1", "ps1" to "PS1",

@@ -504,6 +504,13 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
     /** True once Foldcade asked to see RetroArch's cores at a launch. Settings still offers it. */
     fun retroArchCoresOffered(): Boolean = prefs.getBoolean(KEY_RETROARCH_CORES_OFFERED, false)
 
+    /** The player's note before its first game was answered with Play or Open, see [app.foldcade.api.plugin.Player.firstPlayNote]. */
+    fun firstPlayNoteSeen(playerId: String): Boolean = prefs.getBoolean(FIRST_PLAY_NOTE_PREFIX + playerId, false)
+
+    fun setFirstPlayNoteSeen(playerId: String) {
+        prefs.edit().putBoolean(FIRST_PLAY_NOTE_PREFIX + playerId, true).apply()
+    }
+
     fun setRetroArchCoresOffered() {
         prefs.edit().putBoolean(KEY_RETROARCH_CORES_OFFERED, true).apply()
     }
@@ -886,6 +893,7 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         private const val KEY_BUTTON_PROMPT_SEEN = "button_prompt_seen"
         private const val KEY_USAGE_PROMPTED = "usage_prompted"
         private const val KEY_RETROARCH_CORES_OFFERED = "retroarch_cores_offered"
+        private const val FIRST_PLAY_NOTE_PREFIX = "first_play_note_seen:"
         private const val KEY_EDEN_RESTART_PACKAGE = "eden_restart_package"
         private const val KEY_EDEN_RESTART_BOOT = "eden_restart_boot"
         private const val KEY_REFUSED_EDEN_FIRMWARE = "refused_eden_firmware"

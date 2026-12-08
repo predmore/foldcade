@@ -17,6 +17,7 @@ GREEN = "#3EE68A"; SKY = "#8FDFFF"; JOY_L = "#2FC7FF"; JOY_R = "#FF4F5E"; SILVER
 PSBLUE = "#4C8DFF"; PS3 = "#FF7AC8"; CRIMSON = "#FF3B52"; SUNSET = "#FF8A3D"; DROID = "#3DDC84"; MOON = "#A9BCFF"
 GOLD = "#FFC15A"; DECK = "#66C0F4"; EMU = "#B48CFF"; CUBE = "#9B7BFF"; PSP = "#6FC3FF"; SMS = "#FF5E3A"
 CLOUD = "#40D6FF"; CART = "#3EE0C3"; DISC = "#BC9CFF"; HANDHELD = "#FFBA48"; TOWER = "#7FE0B4"
+ICE = "#5CE1FF"
 
 rr = rrect
 ci = circle
@@ -222,6 +223,18 @@ def nintendo_switch(c):
             *stick(8.6, 24.5, 2.4, JOY_L), *[control(d, sym=None) for d in diamond(8.6, 38, 2.5, 1.1)],
             *[control(d, sym=None) for d in diamond(55.4, 25.5, 2.5, 1.1)], *stick(55.4, 38.5, 2.4, c)]
 
+def nintendo_switch_2(c):
+    """Switch 2-style: a wider tablet between two dark controllers, each with a lit strip down its inner edge.
+    Dark controllers and the strips set it apart from the Switch's two-colour ones; no logo, no numeral."""
+    dark = "#5A6070"
+    left = "M12,16 V48 H9.5 Q2,48 2,40.5 V23.5 Q2,16 9.5,16 Z"
+    right = "M52,16 H54.5 Q62,16 62,23.5 V40.5 Q62,48 54.5,48 H52 Z"
+    return [shadow(32, 51, 30, 3), body(left, dark), body(right, dark), body(rr(12.6, 16, 38.8, 32, 1.5), "#4A4F5C"),
+            recess(rr(14.4, 17.8, 35.2, 28.4, 1), "#4A4F5C"), screen(rr(15.4, 18.8, 33.2, 26.4, 0.6), sym=0),
+            control(rr(9.6, 18.5, 1.4, 27, 0.7), c), control(rr(53, 18.5, 1.4, 27, 0.7), c),
+            *stick(6.2, 24, 2.3, dark), *[control(d, sym=None) for d in diamond(6.2, 39.5, 2.4, 1)],
+            *[control(d, sym=None) for d in diamond(57.8, 24.5, 2.4, 1)], *stick(57.8, 40, 2.3, dark)]
+
 # The PlayStation controller's outline, for apps that draw one (PS Remote Play).
 PS = ("M17,17 H47 C53,17 56.5,21 58,27 L61.6,46 C62.6,52 59.4,56 55,56 C51,56 49,53 47.6,49 L46.6,46 H17.4 "
       "L16.4,49 C15,53 13,56 9,56 C4.6,56 1.4,52 2.4,46 L6,27 C7.5,21 11,17 17,17 Z")
@@ -387,6 +400,7 @@ MARKS = {
     "gamecube": (gamecube, CUBE, "GameCube-style controller"),
     "wii": (wii, SKY, "Wii-style remote"),
     "nintendo_switch": (nintendo_switch, JOY_R, "Switch-style tablet between two controllers"),
+    "nintendo_switch_2": (nintendo_switch_2, ICE, "Switch 2-style wide tablet between two dark controllers with lit strips"),
     "playstation": (playstation, SILVER, "PlayStation-style console with a round lid"),
     "playstation_2": (playstation_2, PSBLUE, "PlayStation 2-style console lying down, in two tiers"),
     "playstation_3": (playstation_3, PS3, "PlayStation 3-style console with a curved top"),

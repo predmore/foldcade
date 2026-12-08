@@ -231,6 +231,7 @@ class ShellHostTest {
                 "app.foldcade.plugins.emulators.EmulatorsEntry",
                 "app.foldcade.plugins.explus.ExPlusEntry",
                 "app.foldcade.plugins.gamenative.GameNativeEntry",
+                "app.foldcade.plugins.hokkaido.HokkaidoEntry",
                 "app.foldcade.plugins.melonds.MelonDsEntry",
                 "app.foldcade.plugins.moonlight.MoonlightEntry",
                 "app.foldcade.plugins.ppsspp.PpssppEntry",
@@ -292,6 +293,7 @@ class ShellHostTest {
                 "app.foldcade.plugins.emulators.EmulatorsEntry",
                 "app.foldcade.plugins.explus.ExPlusEntry",
                 "app.foldcade.plugins.gamenative.GameNativeEntry",
+                "app.foldcade.plugins.hokkaido.HokkaidoEntry",
                 "app.foldcade.plugins.melonds.MelonDsEntry",
                 "app.foldcade.plugins.moonlight.MoonlightEntry",
                 "app.foldcade.plugins.ppsspp.PpssppEntry",
@@ -325,6 +327,11 @@ class ShellHostTest {
         val retroArch = host.playerIds().filter { it.startsWith("retroarch.") }
         assertEquals(app.foldcade.plugins.retroarch.SYSTEMS.size, retroArch.size)
         assertEquals("nintendo-switch", host.playersFor("switch").single().platformId)
+        // Switch 2 is its own system: Hokkaido plays it alone, and never a Switch game; Eden never a Switch 2 one.
+        assertEquals(listOf("hokkaido"), host.playersFor("nintendo-switch-2").map { it.id })
+        assertEquals(listOf("hokkaido"), host.playersFor("switch-2").map { it.id })
+        assertEquals(listOf("eden"), host.playersFor("nintendo-switch").map { it.id })
+        assertEquals(listOf("eden"), host.playersFor("switch").map { it.id })
         assertEquals("dreamcast", host.playersFor("dc").first().platformId)
         assertEquals("GameNative", host.library("gamenative")?.displayName)
         assertNull(host.metadata("gamenative"))
