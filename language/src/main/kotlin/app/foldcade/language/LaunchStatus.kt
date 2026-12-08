@@ -42,7 +42,9 @@ object LaunchCopy {
     const val slowSaves = "RomM is slow to answer"
     const val playNow = "Play now"
     /** Under the line while Play now is offered: what it does, plainly. */
-    const val playNowNote = "Play now uses the saves on this device. They sync later."
+    const val playNowNote = "Plays with this device's saves. They sync later."
+    /** The pill's words while Play now is offered, when the card names another game. */
+    const val slowPlayNow = "RomM is slow · Play now uses this device's saves"
     fun opening(player: String?) = player?.trim()?.takeIf { it.isNotEmpty() }?.let { "Opening $it" } ?: "Opening"
 }
 

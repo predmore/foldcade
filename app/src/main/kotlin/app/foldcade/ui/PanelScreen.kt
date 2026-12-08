@@ -1624,7 +1624,9 @@ private fun Hero(app: FoldcadeApp, screen: HostScreen, scale: Float, onEffect: (
                     .padding(horizontal = px(24f)),
                 contentAlignment = Alignment.Center,
             ) {
-                LaunchFacts(AnnotatedString(launchLine(status, app.shell.activityFor(status.tileId), led = false)),
+                // Away from the card, the pill says what A does while Play now is offered.
+                val pillLine = if (status.offersPlayNow) LaunchCopy.slowPlayNow else launchLine(status, app.shell.activityFor(status.tileId), led = false)
+                LaunchFacts(AnnotatedString(pillLine),
                     still = launchStill, style = design.type.hint, lead = status.title)
             }
         }
@@ -2190,9 +2192,11 @@ private fun LaunchFacts(
                 modifier = Modifier.size(glyph).graphicsLayer { alpha = breath?.value ?: 1f },
             )
             // A long title gives way first; what the launch is doing stays whole.
-            if (lead != null) BasicText(text = "$lead ·", style = textStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false))
-            BasicText(text = line, style = textStyle, maxLines = 1, softWrap = false)
+            Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
+                if (lead != null) BasicText(text = "$lead · ", style = textStyle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false))
+                BasicText(text = line, style = textStyle, maxLines = 1, softWrap = false)
+            }
         }
         if (steady) BasicText(text = note.orEmpty(), style = text(theme.muted, style, theme).copy(textAlign = TextAlign.Center),
             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2200,7 +2204,7 @@ private fun LaunchFacts(
 }
 
 /** The launch card's narrowest width, so its line changing never makes it jump. */
-private const val LAUNCH_CARD_MIN_PX = 760f
+private const val LAUNCH_CARD_MIN_PX = 900f
 
 /** The whole card folds with its last visible fact line, title or summary, including its padding. */
 internal fun heroCardShown(facts: Float, title: Float, summary: Float): Float =
