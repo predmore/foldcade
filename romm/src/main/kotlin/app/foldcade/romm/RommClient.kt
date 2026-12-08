@@ -652,7 +652,10 @@ class RommClient(
         destination: Path,
         expectedHash: String? = null,
         expectedSize: Long? = null,
-        placed: ((Path) -> Unit)? = null,
+        /** Runs on the checked `.partial` before the replace, outside the fence: nothing it writes names the slot. */
+        staged: ((Path) -> Unit)? = null,
+        /** Records the replace, in the same fenced step: the slot's new path and its MD5, hashed beforehand. */
+        placed: ((Path, String) -> Unit)? = null,
     ) {
         val uri = api(
             "/saves/$saveId/content",
@@ -671,11 +674,14 @@ class RommClient(
                 throw RommResponseException("The save RomM sent does not match its hash")
             }
             forceToDisk(partial)
-            // A sync cut short never replaces the save once the launch has moved on. What records the
-            // replace ([placed]) lands in the same change, so a cut never leaves one without the other.
+            // Everything slow happens before the fenced step, so a cut waits only for a rename and two small records.
+            val hash = if (placed != null) md5File(partial) else ""
+            staged?.invoke(partial)
+            // A sync cut short never replaces the save once the launch has moved on: the fence is checked first,
+            // and what records the replace ([placed]) lands in the same change, so a cut never leaves one without the other.
             guardedSaveChange {
                 moveIntoPlace(partial, destination)
-                placed?.invoke(destination)
+                placed?.invoke(destination, hash)
             }
         }
     }
@@ -938,8 +944,14 @@ class RommClient(
                 }
             }
             var kept: KeptBoth? = null
-            // The server copy, its ledger entry, its copy beside the slot and the conflict record land together.
-            download(op, path) { placed ->
+            var remoteCopy: Path? = null
+            var remoteSize = 0L
+            // The copy beside the slot is written first, from the checked download; the server copy, its
+            // ledger entry and the conflict record then land together.
+            download(op, path, staged = { partial ->
+                remoteSize = Files.size(partial)
+                remoteCopy = keepBesideNow(path, "remote.sav", partial)
+            }) { placed ->
                 val entry = KeptBoth(
                     romId = op.romId,
                     slot = op.slot,
@@ -951,9 +963,9 @@ class RommClient(
                     localSizeBytes = localSize,
                     remoteEmulator = op.emulator,
                     remoteUpdatedAtMillis = remoteWhenSent ?: Files.getLastModifiedTime(placed).toMillis(),
-                    remoteSizeBytes = Files.size(placed),
+                    remoteSizeBytes = remoteSize,
                     localCopy = localCopy,
-                    remoteCopy = keepBesideNow(placed, "remote.sav", placed),
+                    remoteCopy = remoteCopy,
                 )
                 onKeptBoth(entry)
                 kept = entry
@@ -1007,7 +1019,9 @@ class RommClient(
          * slot's trash first. The ledger moves before the confirm, so a lost
          * confirm cannot make the new bytes look unsynced.
          */
-        suspend fun download(op: SyncOperation, path: Path, alsoPlaced: ((Path) -> Unit)? = null) {
+        suspend fun download(
+            op: SyncOperation, path: Path, staged: ((Path) -> Unit)? = null, alsoPlaced: ((Path) -> Unit)? = null,
+        ) {
             val saveId = op.saveId ?: throw RommResponseException("${op.action} is missing save_id")
             val expected = comparableServerHash(op)
             withContext(Dispatchers.IO) {
@@ -1015,8 +1029,8 @@ class RommClient(
             }
             var hash = ""
             // The slot and its ledger entry change together, or neither does.
-            downloadSave(saveId, deviceId, sessionId, path, expected) { placed ->
-                hash = md5File(placed)
+            downloadSave(saveId, deviceId, sessionId, path, expected, staged = staged) { placed, md5 ->
+                hash = md5
                 if (op.slot != null) ledger?.markSynced(op.slot, hash, op.emulator)
                 alsoPlaced?.invoke(placed)
             }

@@ -1249,6 +1249,28 @@ class RommClientTest {
     }
 
     @Test
+    fun theFencedReplaceIsOnlyTheRenameAndItsRecords() {
+        // A cut waits only for the step already inside the fence. Hashing and the copy beside the slot run before it.
+        val serverSave = "newer from another device".toByteArray()
+        syncRoutes(operation("download", saveId = 99, serverHash = rommSaveHash(serverSave)))
+        server.route("GET", "/api/saves/99/content") { exchange, _ -> bytes(exchange, 200, serverSave) }
+        val save = localSave("local")
+        val ledger = SaveLedger(dir.resolve("ledger.json"))
+        ledger.markSynced("autosave", md5Hex("local".toByteArray()), "azahar")
+        var partialSeenAtReplace: Boolean? = null
+        runClient(token = { "rmm_test" }) { client ->
+            client.downloadSave(99, "device-1", null, save.file, rommSaveHash(serverSave),
+                staged = { partial -> partialSeenAtReplace = Files.exists(partial) },
+            ) { placed, md5 ->
+                // Inside the fenced step: the hash was taken from the checked partial before it.
+                assertEquals(md5Hex(serverSave), md5)
+                assertArrayEquals(serverSave, Files.readAllBytes(placed))
+            }
+        }
+        assertEquals(true, partialSeenAtReplace)
+    }
+
+    @Test
     fun aServerDeleteCutAfterItLandsTakesTheLedgerEntryWithIt() {
         syncRoutes(operation("delete", saveId = null, serverHash = null))
         val save = localSave("progress")

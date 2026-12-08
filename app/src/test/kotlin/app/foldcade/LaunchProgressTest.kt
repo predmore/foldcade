@@ -10,8 +10,12 @@ import org.junit.Test
 class LaunchProgressTest {
     private var clock = 0L
     private val later = mutableListOf<Pair<Long, () -> Unit>>()
+    /** Posts held back until [flush], as the main thread queues them behind a press. */
+    private val queued = mutableListOf<() -> Unit>()
+    private var holdPosts = false
+    private fun flush() { val due = queued.toList(); queued.clear(); due.forEach { it() } }
     private val progress = LaunchProgress(
-        post = { it() },
+        post = { if (holdPosts) queued += it else it() },
         postDelayed = { delay, work -> later += (clock + delay) to work },
         now = { clock },
     )
@@ -167,6 +171,26 @@ class LaunchProgressTest {
         progress.carryOn("romm:9", "3D Sonic the Hedgehog 2")
         assertFalse(progress.status!!.skipped)
         assertEquals(LaunchStep.GettingReady, progress.status!!.step)
+    }
+
+    @Test fun aStepQueuedForALaunchThatEndedLeavesTheNewOneAlone() {
+        progress.begin("romm:7", "Super Mario 3D Land")
+        advance(LaunchProgress.SHOW_AFTER_MS)
+        // The old launch reports from its own thread; the post waits behind the next press.
+        holdPosts = true
+        progress.step(LaunchStep.Opening, "Azahar")
+        progress.step(LaunchStep.GettingReady)
+        holdPosts = false
+        progress.begin("romm:9", "3D Sonic the Hedgehog 2")
+        progress.step(LaunchStep.CheckingSaves)
+        flush()
+        val now = progress.status!!
+        assertEquals("romm:9", now.tileId)
+        assertEquals(LaunchStep.CheckingSaves, now.step)
+        assertFalse(now.handedOver)
+        // No Opening hold was armed for the new launch either.
+        advance(LaunchProgress.OPENING_HOLD_MS)
+        assertEquals("romm:9", progress.status?.tileId)
     }
 
     /** Stands in for RomM's sync starting and ending. */

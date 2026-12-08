@@ -28,7 +28,7 @@ internal class LaunchProgress(
     private var syncWait: LaunchSyncWait? = null
 
     /** Each begin or end bumps this, so a late step or delayed offer from an older launch is dropped. */
-    private var generation = 0
+    @Volatile private var generation = 0
 
     /** Bumped when the grace passes, so [visible] reads again without polling. */
     private var graceTick by mutableStateOf(0)
@@ -66,7 +66,10 @@ internal class LaunchProgress(
 
     /** [step] for the launch of [tileId], or the current one. Any thread. */
     fun step(step: LaunchStep, playerName: String? = null, tileId: String? = null) {
+        // The launch this step belongs to: one that ended or was replaced before the post runs is left alone.
+        val ticket = generation
         post {
+            if (ticket != generation) return@post
             val current = status ?: return@post
             if (tileId != null && tileId != current.tileId) return@post
             // A save check that fell back to local saves stays said through Opening.
@@ -74,7 +77,6 @@ internal class LaunchProgress(
                 slowSaves = current.slowSaves && step == LaunchStep.CheckingSaves)
             if (step == LaunchStep.Opening) {
                 // The player's window takes the screen within moments; if it never does, the card goes anyway.
-                val ticket = generation
                 postDelayed(OPENING_HOLD_MS) { if (ticket == generation) end() }
             }
         }
