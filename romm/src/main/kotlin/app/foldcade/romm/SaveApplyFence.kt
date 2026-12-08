@@ -36,9 +36,11 @@ class SaveApplyFence internal constructor(
 
     val isClosed: Boolean get() = synchronized(lock) { closed }
 
-    internal fun <T> guard(replacesSave: Boolean, change: () -> T): T = synchronized(lock) {
+    internal fun <T> guard(change: (markReplaced: () -> Unit) -> T): T = synchronized(lock) {
         if (closed) throw kotlinx.coroutines.CancellationException("The sync was cut short; nothing more is written")
-        change().also { if (replacesSave) replaced = true }
+        // Marked by the change itself the moment the slot changes, so a later write in the same step
+        // that throws (a ledger or conflict record) cannot leave a replace unmarked.
+        change { replaced = true }
     }.also { afterChange(this) }
 }
 
@@ -46,9 +48,15 @@ class SaveApplyFence internal constructor(
  * Runs [change], a local write of a sync, only while the sync is still wanted: not cancelled, and
  * its [SaveApplyFence], when it has one, not closed. Throws [kotlinx.coroutines.CancellationException] otherwise.
  */
-suspend fun <T> guardedSaveChange(replacesSave: Boolean = false, change: () -> T): T {
+suspend fun <T> guardedSaveChange(change: () -> T): T = guardedSaveReplace { change() }
+
+/**
+ * [guardedSaveChange] for a change that replaces or removes a save in its slot. [change] calls
+ * `markReplaced` right after the slot changed, before anything it records about it.
+ */
+suspend fun <T> guardedSaveReplace(change: (markReplaced: () -> Unit) -> T): T {
     val context = currentCoroutineContext()
     context.ensureActive()
-    val fence = context[SaveApplyFence] ?: return change()
-    return fence.guard(replacesSave, change)
+    val fence = context[SaveApplyFence] ?: return change {}
+    return fence.guard(change)
 }

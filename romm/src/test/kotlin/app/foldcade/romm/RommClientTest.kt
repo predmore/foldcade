@@ -1271,6 +1271,24 @@ class RommClientTest {
     }
 
     @Test
+    fun aReplaceStaysMarkedWhenARecordAfterItFails() = runBlocking {
+        val fence = SaveApplyFence()
+        withContext(fence) {
+            runCatching {
+                guardedSaveReplace { markReplaced ->
+                    markReplaced()
+                    error("the ledger could not be written")
+                }
+            }
+        }
+        assertTrue(fence.replacedSave)
+        // A change that never reached the slot leaves the mark off.
+        val untouched = SaveApplyFence()
+        withContext(untouched) { runCatching { guardedSaveReplace<Unit> { error("the move failed") } } }
+        assertFalse(untouched.replacedSave)
+    }
+
+    @Test
     fun aServerDeleteCutAfterItLandsTakesTheLedgerEntryWithIt() {
         syncRoutes(operation("delete", saveId = null, serverHash = null))
         val save = localSave("progress")

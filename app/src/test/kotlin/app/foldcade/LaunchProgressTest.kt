@@ -235,6 +235,18 @@ class LaunchProgressTest {
         assertEquals("Opening Azahar · RomM’s save was already in place", app.foldcade.language.launchLine(progress.status!!))
     }
 
+    @Test fun playNowRacingAFinishedSyncDoesNotSaySavesSyncLater() {
+        progress.begin("romm:7", "Super Mario 3D Land")
+        progress.step(LaunchStep.CheckingSaves)
+        val wait = progress.newSyncWait()
+        signal(wait, true)
+        advance(LaunchProgress.PLAY_NOW_AFTER_MS)
+        assertTrue(progress.playNow())
+        wait.noteSyncFinished()
+        assertFalse(progress.status!!.skipped)
+        assertEquals("Starting · Checking saves", app.foldcade.language.launchLine(progress.status!!))
+    }
+
     /** Stands in for RomM's sync starting and ending. */
     private fun signal(wait: app.foldcade.plugins.romm.LaunchSyncWait, waiting: Boolean) = wait.waiting(waiting)
 }

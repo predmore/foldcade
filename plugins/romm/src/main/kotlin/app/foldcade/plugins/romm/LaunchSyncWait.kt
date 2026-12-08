@@ -22,6 +22,8 @@ class LaunchSyncWait(
     private val onWaiting: (Boolean) -> Unit = {},
     /** The wait was cut after RomM's save had already replaced the slot. Called off the main thread. */
     private val onRomSaveApplied: () -> Unit = {},
+    /** Play now was pressed, but the whole sync had already finished with no replace. Called off the main thread. */
+    private val onSyncFinished: () -> Unit = {},
 ) : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<LaunchSyncWait>
 
@@ -42,6 +44,11 @@ class LaunchSyncWait(
     /** Set when a cut came after RomM's save was already in the slot: the launch plays RomM's save, not the device's. */
     @Volatile var romSaveApplied = false
         private set
+
+    /** The sync finished with no replace although the player had pressed Play now: nothing waits to sync. */
+    fun noteSyncFinished() {
+        onSyncFinished()
+    }
 
     /** Called by the library when a cut came after RomM's save was already in the slot. */
     fun noteRomSaveApplied() {
@@ -66,14 +73,21 @@ internal suspend fun <T : Any> boundedLaunchSync(wait: LaunchSyncWait?, limitMs:
     val work = CoroutineScope(currentCoroutineContext().minusKey(Job) + fence).async { sync() }
     var finished = false
     try {
-        val result = withTimeoutOrNull(limitMs) {
+        var result = withTimeoutOrNull(limitMs) {
             if (wait == null) return@withTimeoutOrNull work.await()
             select<T?> {
                 work.onAwait { it }
                 wait.stopSignal.onAwait { null }
             }
         }
+        // A stop that arrived with the sync already done: the whole sync stands, so the launch uses it.
+        if (result == null && work.isCompleted && !work.isCancelled) result = runCatching { work.await() }.getOrNull()
         finished = result != null
+        if (finished && wait?.stopped == true) {
+            // Play now raced a sync that had already finished: the launch uses the whole sync, so it says
+            // what that did. A replace means RomM's save is in place; otherwise the saves are simply synced.
+            if (fence.replacedSave) wait.noteRomSaveApplied() else wait.noteSyncFinished()
+        }
         return result
     } finally {
         if (!finished) {

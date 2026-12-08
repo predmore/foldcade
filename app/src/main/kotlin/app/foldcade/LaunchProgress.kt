@@ -111,6 +111,11 @@ internal class LaunchProgress(
                 // Said only for this launch's own wait; the line then never claims the device's save.
                 if (syncWait === wait) status?.let { status = it.copy(romSaveApplied = true, slowSaves = false) }
             }
+        }, onSyncFinished = {
+            post {
+                // Play now raced a sync that had already finished: nothing is left to sync later.
+                if (syncWait === wait) status?.let { status = it.copy(skipped = false, slowSaves = false) }
+            }
         }, onWaiting = { waiting ->
             post {
                 if (syncWait !== wait) return@post

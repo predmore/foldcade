@@ -126,7 +126,7 @@ class LaunchSyncWaitTest {
         val result = async {
             boundedLaunchSync(wait, 60_000) {
                 // RomM's save goes into the slot; the confirm then stalls.
-                app.foldcade.romm.guardedSaveChange(replacesSave = true) { Unit }
+                app.foldcade.romm.guardedSaveReplace { markReplaced -> markReplaced() }
                 replaced.complete(Unit)
                 awaitCancellation()
             }
@@ -153,5 +153,35 @@ class LaunchSyncWaitTest {
         wait.stopWaiting()
         assertNull(result.await())
         assertEquals(false, wait.romSaveApplied)
+    }
+
+    @Test fun playNowRacingAFinishedSyncThatReplacedSaysRommsSaveIsInPlace() = runBlocking {
+        var applied = 0
+        var finishedPlain = 0
+        val wait = LaunchSyncWait(onRomSaveApplied = { applied++ }, onSyncFinished = { finishedPlain++ })
+        val result = boundedLaunchSync(wait, 60_000) {
+            app.foldcade.romm.guardedSaveReplace { markReplaced -> markReplaced() }
+            // A is pressed just as the sync returns: both the result and the stop are ready.
+            wait.stopWaiting()
+            "synced"
+        }
+        assertEquals("synced", result)
+        assertTrue(wait.romSaveApplied)
+        assertEquals(1, applied)
+        assertEquals(0, finishedPlain)
+    }
+
+    @Test fun playNowRacingAFinishedSyncWithNoReplaceLeavesNothingToSyncLater() = runBlocking {
+        var applied = 0
+        var finishedPlain = 0
+        val wait = LaunchSyncWait(onRomSaveApplied = { applied++ }, onSyncFinished = { finishedPlain++ })
+        val result = boundedLaunchSync(wait, 60_000) {
+            wait.stopWaiting()
+            "synced"
+        }
+        assertEquals("synced", result)
+        assertEquals(false, wait.romSaveApplied)
+        assertEquals(0, applied)
+        assertEquals(1, finishedPlain)
     }
 }
