@@ -14,7 +14,12 @@ import kotlinx.coroutines.ensureActive
  * Every local change a sync makes goes through [guarded]. [close] waits only for a change already
  * under way, a local file write, never for the network.
  */
-class SaveApplyFence : AbstractCoroutineContextElement(Key) {
+class SaveApplyFence internal constructor(
+    /** Runs after each change, outside the lock. Tests close the fence here to cut a sync between two changes. */
+    private val afterChange: (SaveApplyFence) -> Unit,
+) : AbstractCoroutineContextElement(Key) {
+    constructor() : this({})
+
     companion object Key : CoroutineContext.Key<SaveApplyFence>
 
     private val lock = Any()
@@ -30,7 +35,7 @@ class SaveApplyFence : AbstractCoroutineContextElement(Key) {
     internal fun <T> guard(change: () -> T): T = synchronized(lock) {
         if (closed) throw kotlinx.coroutines.CancellationException("The sync was cut short; nothing more is written")
         change()
-    }
+    }.also { afterChange(this) }
 }
 
 /**

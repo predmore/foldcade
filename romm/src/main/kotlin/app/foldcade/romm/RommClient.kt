@@ -652,6 +652,7 @@ class RommClient(
         destination: Path,
         expectedHash: String? = null,
         expectedSize: Long? = null,
+        placed: ((Path) -> Unit)? = null,
     ) {
         val uri = api(
             "/saves/$saveId/content",
@@ -670,8 +671,12 @@ class RommClient(
                 throw RommResponseException("The save RomM sent does not match its hash")
             }
             forceToDisk(partial)
-            // A sync cut short never replaces the save once the launch has moved on.
-            guardedSaveChange { moveIntoPlace(partial, destination) }
+            // A sync cut short never replaces the save once the launch has moved on. What records the
+            // replace ([placed]) lands in the same change, so a cut never leaves one without the other.
+            guardedSaveChange {
+                moveIntoPlace(partial, destination)
+                placed?.invoke(destination)
+            }
         }
     }
 
@@ -806,9 +811,15 @@ class RommClient(
                         ) {
                             continue
                         }
-                        if (local != null && withContext(Dispatchers.IO) { guardedSaveChange { moveSaveToTrash(local.file) } }) {
+                        // The file and its ledger entry go together, or neither does.
+                        if (local != null && withContext(Dispatchers.IO) {
+                                guardedSaveChange {
+                                    moveSaveToTrash(local.file).also { moved ->
+                                        if (moved) local.slot?.let { slot -> ledger?.update(slot) { null } }
+                                    }
+                                }
+                            }) {
                             run.deleted.add(local.file)
-                            local.slot?.let { slot -> guardedSaveChange { ledger?.update(slot) { null } } }
                         }
                         run.completed++
                     }
@@ -982,9 +993,12 @@ class RommClient(
             withContext(Dispatchers.IO) {
                 if (Files.isRegularFile(path) && rommSaveHash(path) != expected) guardedSaveChange { copySaveToTrash(path) }
             }
-            downloadSave(saveId, deviceId, sessionId, path, expected)
-            val hash = withContext(Dispatchers.IO) { md5File(path) }
-            markSynced(op.slot, hash, op.emulator)
+            var hash = ""
+            // The slot and its ledger entry change together, or neither does.
+            downloadSave(saveId, deviceId, sessionId, path, expected) { placed ->
+                hash = md5File(placed)
+                if (op.slot != null) ledger?.markSynced(op.slot, hash, op.emulator)
+            }
             downloaded.add(path)
             confirmSaveDownloaded(saveId, deviceId, withContext(Dispatchers.IO) { rommSaveHash(path) } ?: hash)
         }

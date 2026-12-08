@@ -1181,6 +1181,53 @@ class RommClientTest {
         assertTrue(server.recorded.none { it.path == "/api/saves/99/downloaded" })
     }
 
+    /** A cut after [changes] local changes, at whatever point in a sync that lands. */
+    private fun cutAfter(changes: Int): SaveApplyFence {
+        var seen = 0
+        return SaveApplyFence { fence -> if (++seen >= changes) fence.close() }
+    }
+
+    @Test
+    fun aDownloadCutAtAnyChangeLeavesTheSlotAndLedgerAgreeing() {
+        val serverSave = "newer from another device".toByteArray()
+        for (cut in 1..4) {
+            server.recorded.clear()
+            syncRoutes(operation("download", saveId = 99, serverHash = rommSaveHash(serverSave)))
+            server.route("GET", "/api/saves/99/content") { exchange, _ -> bytes(exchange, 200, serverSave) }
+            val save = localSave("local")
+            Files.deleteIfExists(dir.resolve("ledger.json"))
+            val ledger = SaveLedger(dir.resolve("ledger.json"))
+            ledger.markSynced("autosave", md5Hex("local".toByteArray()), "azahar")
+            runClient(token = { "rmm_test" }) { client ->
+                runCatching {
+                    withContext(cutAfter(cut)) {
+                        client.syncSaves("device-1", listOf(save), destination = { save.file }, ledger = ledger)
+                    }
+                }
+            }
+            // Whatever the slot holds, the ledger says it is what was last agreed with RomM.
+            val held = Files.readAllBytes(save.file)
+            assertEquals("cut after $cut", md5Hex(held), SaveLedger(dir.resolve("ledger.json")).slot("autosave")!!.syncedHash)
+        }
+    }
+
+    @Test
+    fun aServerDeleteCutAfterItLandsTakesTheLedgerEntryWithIt() {
+        syncRoutes(operation("delete", saveId = null, serverHash = null))
+        val save = localSave("progress")
+        val ledger = SaveLedger(dir.resolve("ledger.json"))
+        ledger.markSynced("autosave", md5Hex("progress".toByteArray()), "azahar")
+        runClient(token = { "rmm_test" }) { client ->
+            runCatching {
+                withContext(cutAfter(1)) {
+                    client.syncSaves("device-1", listOf(save), destination = { save.file }, ledger = ledger)
+                }
+            }
+        }
+        assertFalse(Files.exists(save.file))
+        assertNull(SaveLedger(dir.resolve("ledger.json")).slot("autosave"))
+    }
+
     @Test
     fun aSyncWhoseFenceStaysOpenStillDownloads() {
         val serverSave = "newer from another device".toByteArray()
