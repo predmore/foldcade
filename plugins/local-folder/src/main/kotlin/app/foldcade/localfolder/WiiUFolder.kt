@@ -17,6 +17,14 @@ internal sealed interface WiiUFolder {
     data class Game(val code: FolderEntry, val rpx: FolderEntry, val title: String?) : WiiUFolder
 }
 
+/**
+ * True for a Wii U `.rpx`. A game folder starts from `code/<name>.rpx`, and that name is the
+ * game's engine, not the game: a USA and a Europe dump, or two games on one engine, share it.
+ * So an `.rpx` is never a name that makes two games one.
+ */
+fun isWiiUSharedName(platformId: String, fileName: String): Boolean =
+    platformId == "wiiu" && fileName.trim().endsWith(".rpx", ignoreCase = true)
+
 /** `meta.xml` is a few kilobytes; more than this isn't one Foldcade reads. */
 const val WII_U_META_MAX_BYTES: Int = 64 * 1024
 

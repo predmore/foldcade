@@ -105,7 +105,7 @@ class GameSaveHealthTest {
             assertEquals(name, SaveStatus.NotSyncing(spot = SpotIssue.UnsupportedImage, detail = SaveRouteCopy.wiiUNotWua, badge = false),
                 gameSaveHealth(local, fractal, false, false, fileName = name))
         }
-        assertEquals("Use a .wua copy of this game instead. Foldcade can’t sync other Wii U formats yet.", SaveRouteCopy.wiiUNotWua)
+        assertEquals("Only .wua games sync for now. Use a .wua copy if you have one.", SaveRouteCopy.wiiUNotWua)
         assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.FolderNotChecked), gameSaveHealth(local, fractal, true, false, fileName = "Game.wua"))
         // A game folder lists no file name of its own; its document says it starts from code/<name>.rpx.
         val tree = "content://com.android.externalstorage.documents/tree/primary%3AROMs/document/primary%3AROMs%2Fwiiu%2F"

@@ -187,7 +187,7 @@ class FractalPlayer : Player, SaveFolderHolder {
         }
 
         const val MLC_ELSEWHERE: String =
-            "Fractal keeps its Wii U storage (mlc01) outside its own folder, so Foldcade can’t find its saves."
+            "Fractal keeps its Wii U storage (mlc01) somewhere Foldcade can’t follow, so it can’t find its saves."
         const val UNREADABLE: String = "Foldcade can’t read Fractal’s settings, so it can’t find its saves."
         const val WRONG_FILE: String = "Fractal opens Wii U games as .wua, .wux, .wud, .iso, .rpx or .wuhb."
     }

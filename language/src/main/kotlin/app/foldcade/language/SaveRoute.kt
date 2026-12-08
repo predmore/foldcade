@@ -191,7 +191,7 @@ object SaveRouteCopy {
     /** An extracted Xbox 360 game or a package: RomM serves it as a zip, so no RomM copy matches it. */
     const val xbox360FolderGame = "Use an .iso copy of this game instead. Foldcade can’t sync extracted games or packages yet."
     /** A Wii U game as a folder or disc image: only a `.wua` names its title id where Foldcade reads it for certain. */
-    const val wiiUNotWua = "Use a .wua copy of this game instead. Foldcade can’t sync other Wii U formats yet."
+    const val wiiUNotWua = "Only .wua games sync for now. Use a .wua copy if you have one."
     /** A `.wua` whose archive doesn't name exactly one game. */
     const val noWiiUTitleId = "Foldcade can’t tell which game this .wua holds, so it can’t find its saves."
     /** An Xbox 360 game whose title id Foldcade can't read from the file. */

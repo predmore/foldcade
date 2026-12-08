@@ -109,6 +109,13 @@ class WiiUFolderScanTest {
     }
 
     @Test
+    fun aGameFolderThatIsTheWiiUFolderItselfIsPathedBelowIt() {
+        val game = scan(dir("ROMs", Doc("wiiu", title("x", "000500001f00d000").children))).games.single()
+        assertEquals("code/test.rpx", game.relativePath)
+        assertEquals(uri("wiiu"), game.systemUri)
+    }
+
+    @Test
     fun anUnreadableMetaStillMakesTheFolderOneGame() {
         val unread = dir("Foldcade Test Title", dir("code", file("test.rpx")), dir("content"), dir("meta", file("meta.xml")))
         assertEquals(listOf("Foldcade Test Title"), scan(dir("ROMs", dir("wiiu", unread))).games.map { it.title })

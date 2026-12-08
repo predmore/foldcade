@@ -211,10 +211,15 @@ fun scanFolderTree(
                     WiiUFolder.NotOne -> Unit
                     WiiUFolder.AddOn -> continue
                     is WiiUFolder.Game -> {
-                        val base = if (system != null && relative.isNotEmpty()) relative else frame.entry.displayName
+                        // Below the system folder, as a file's is; a game folder that is the system folder itself has none.
+                        val base = when {
+                            system == null -> "${frame.entry.displayName}/"
+                            relative.isNotEmpty() -> "$relative/"
+                            else -> ""
+                        }
                         val game = FolderGame(wiiU.rpx.documentUri.trim(), wiiU.rpx.displayName.trim(),
                             wiiU.title ?: titleFromStem(frame.entry.displayName.trim()), WII_U, frame.folderName,
-                            displayName = wiiU.rpx.displayName, relativePath = "$base/${wiiU.code.displayName}/${wiiU.rpx.displayName}",
+                            displayName = wiiU.rpx.displayName, relativePath = "$base${wiiU.code.displayName}/${wiiU.rpx.displayName}",
                             systemUri = (system ?: frame.parent).documentUri)
                         found.putIfAbsent(game.documentUri, game)
                         folderGames.add(game.documentUri)
