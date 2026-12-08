@@ -32,6 +32,12 @@ data class LaunchStatus(
 ) {
     /** A press of A starts the game now. Only while a slow save check is what the launch waits on. */
     val offersPlayNow: Boolean get() = slowSaves && !skipped && step == LaunchStep.CheckingSaves
+
+    /**
+     * True once the player has been asked to open: the start is handed over, so no key cancels it or
+     * starts another game on top of it while its card is up. The picker names no keys then either.
+     */
+    val handedOver: Boolean get() = step == LaunchStep.Opening
 }
 
 object LaunchCopy {
@@ -81,7 +87,7 @@ private val TileActivity.isTransfer: Boolean get() = when (this) {
 fun launchHints(status: LaunchStatus, faceMap: FaceMap): List<HintKey> {
     val confirm = promptKeyOf(faceMap.confirmKey) ?: PromptKey.FaceA
     val back = promptKeyOf(faceMap.backKey) ?: PromptKey.FaceB
-    if (status.step == LaunchStep.Opening) return emptyList()
+    if (status.handedOver) return emptyList()
     return listOfNotNull(
         HintKey(confirm, LaunchCopy.playNow).takeIf { status.offersPlayNow },
         HintKey(back, Copy.cancelLaunch),

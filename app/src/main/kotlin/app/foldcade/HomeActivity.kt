@@ -546,6 +546,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (meaning == app.foldcade.language.Meaning.Back && repeatCount > 0 && foldcade.shell.stoppedDownload != null) return
         if (commandCenterKey(meaning, repeatCount)) return
         if (app.foldcade.language.topMenuKeyBlocked(meaning, foldcade.shell.homeKeys(), foldcade.store.session.islandsOpen())) return
+        // Once the player is opening, the start is handed over: Back no longer cancels it, and does nothing else meanwhile.
+        if (meaning == app.foldcade.language.Meaning.Back && launchShown() && foldcade.launchProgress.status?.handedOver == true) return
         if (meaning == app.foldcade.language.Meaning.Back && repeatCount == 0 && launchShown()) {
             // The picker names B as Cancel while a launch says what it is doing: it does only that.
             LaunchTrace.mark("cancelled")
@@ -603,6 +605,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is Effect.Launch -> {
                 // A second A/X keeps the original request, including its screen and bloom subject.
                 val focused = foldcade.shell.focusedGame()?.id?.let(foldcade.shell::tileOf)
+                // A player already opening is not started over by another press, on any tile.
+                if (launchShown() && foldcade.launchProgress.status?.handedOver == true) return
                 // While a slow save check offers it, A says start now, wherever the cursor is, as the picker names it.
                 if (launchShown() && foldcade.launchProgress.status?.offersPlayNow == true) {
                     foldcade.launchProgress.playNow()

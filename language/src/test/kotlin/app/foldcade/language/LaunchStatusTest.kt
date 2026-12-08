@@ -49,4 +49,12 @@ class LaunchStatusTest {
             launchHints(land.copy(step = LaunchStep.CheckingSaves, slowSaves = true), faces))
         assertEquals(emptyList<HintKey>(), launchHints(land.copy(step = LaunchStep.Opening), faces))
     }
+
+    @Test fun anOpeningPlayerTakesNoKeys() {
+        val opening = land.copy(step = LaunchStep.Opening, playerName = "Azahar")
+        assertTrue(opening.handedOver)
+        assertEquals(emptyList<HintKey>(), launchHints(opening, FaceMap.standard()))
+        // Every step before it can still be cancelled.
+        LaunchStep.entries.filter { it != LaunchStep.Opening }.forEach { assertFalse(land.copy(step = it).handedOver) }
+    }
 }
