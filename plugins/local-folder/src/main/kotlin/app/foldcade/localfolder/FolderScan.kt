@@ -204,6 +204,30 @@ fun scanFolderTree(
             if (xbox360 && name.endsWith(".data") && xbox360PackagePlace(relative) != null) continue
             // A failed cleanup or interrupted removal can leave hidden holding files behind. Storage lists them.
             val (held, children) = childrenOf(frame.entry).partition { it.displayName.startsWith(LOCAL_REMOVAL_PREFIX) }
+            // A Wii U game kept as folders is one game, started from its .rpx, wherever it is. Nothing in it is another game,
+            // and an update or add-on dumped the same way is none. The scan root is a folder of games, never one itself.
+            if (frame.parent != null && !frame.entry.isScanRoot) {
+                when (val wiiU = wiiUFolder(children, childrenOf)) {
+                    WiiUFolder.NotOne -> Unit
+                    WiiUFolder.AddOn -> continue
+                    is WiiUFolder.Game -> {
+                        // Below the system folder, as a file's is; a game folder that is the system folder itself has none.
+                        val base = when {
+                            system == null -> "${frame.entry.displayName}/"
+                            relative.isNotEmpty() -> "$relative/"
+                            else -> ""
+                        }
+                        val game = FolderGame(wiiU.rpx.documentUri.trim(), wiiU.rpx.displayName.trim(),
+                            wiiU.title ?: titleFromStem(frame.entry.displayName.trim()), WII_U, frame.folderName,
+                            displayName = wiiU.rpx.displayName, relativePath = "$base${wiiU.code.displayName}/${wiiU.rpx.displayName}",
+                            systemUri = (system ?: frame.parent).documentUri)
+                        found.putIfAbsent(game.documentUri, game)
+                        folderGames.add(game.documentUri)
+                        mediaSystems.putIfAbsent(WII_U to game.systemUri, FolderMediaSystem(WII_U, system ?: frame.parent))
+                        continue
+                    }
+                }
+            }
             if (xbox360 && system != null) {
                 // An extracted game is its folder, started by its default.xex. Nothing in it is another game.
                 val executable = children.firstOrNull {
@@ -305,6 +329,7 @@ fun scanFolderTree(
 }
 
 private const val XBOX_360 = "xbox360"
+private const val WII_U = "wiiu"
 
 /**
  * An Xbox 360 game that is a whole folder: an extracted game's `default.xex`, or a Games on

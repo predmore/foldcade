@@ -37,9 +37,13 @@ internal fun readGameSaveSupport(game: Game, player: Player?): GameSaveSupport =
  * What a game file's type alone says about its save, before Foldcade reads it: an Azahar `.zcci`
  * names no title, Dolphin syncs only ISO and GCM, and Xendroid+ syncs only a disc image: not a
  * compressed `.zar`, and not an extracted game or a package, which no RomM copy can match.
+ * Fractal syncs only a `.wua`: a Wii U game folder is served by RomM as a zip, and a disc image
+ * or a loose `.rpx` doesn't name its game without decrypting it.
  * Null when only the file's contents can tell.
  */
 internal fun fileSpotIssue(player: Player, fileName: String?): SpotFact.Unresolved? {
+    if (player is app.foldcade.plugins.fractal.FractalPlayer && fileName != null && !app.foldcade.plugins.fractal.FractalPlayer.syncsFile(fileName))
+        return SpotFact.Unresolved(SpotIssue.UnsupportedImage, SaveRouteCopy.wiiUNotWua)
     if (player is app.foldcade.plugins.xendroid.XendroidPlayer && fileName != null && app.foldcade.localfolder.isXbox360FolderGameFile(fileName))
         return SpotFact.Unresolved(SpotIssue.UnsupportedImage, SaveRouteCopy.xbox360FolderGame)
     val extension = fileName?.substringAfterLast('.', "")?.lowercase(java.util.Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return null
@@ -98,7 +102,10 @@ internal fun gameSaveHealth(
     }
     val coreIssue = (player as? RetroArchPlayer)?.unsupportedSaveFormat("")
     // A folder game has no catalog file name, so its document names the file it starts from.
-    val file = fileName ?: game.takeIf { player is app.foldcade.plugins.xendroid.XendroidPlayer && it.backendId == app.foldcade.localfolder.LocalFolderBackend.ID }
+    val file = fileName ?: game.takeIf {
+        (player is app.foldcade.plugins.xendroid.XendroidPlayer || player is app.foldcade.plugins.fractal.FractalPlayer) &&
+            it.backendId == app.foldcade.localfolder.LocalFolderBackend.ID
+    }
         ?.let { app.foldcade.localfolder.LocalFolderBackend.fileNameOf(it.remoteKey) }
     val fileIssue = player?.let { fileSpotIssue(it, file) }
     val spot = when {

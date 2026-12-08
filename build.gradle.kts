@@ -36,6 +36,7 @@ tasks.register("testDebugUnitTest") {
         ":plugins:aps3e:test",
         ":plugins:xendroid:test",
         ":plugins:hokkaido:test",
+        ":plugins:fractal:test",
         ":plugins:armsx2:test",
         ":plugins:azahar:test",
         ":plugins:droiddeck:test",

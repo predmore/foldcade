@@ -66,6 +66,22 @@ class MediaMatchingTest {
         }
     }
 
+    @Test fun wiiUGameFoldersNeverShareArtThroughTheirRpx() {
+        fun wiiU(folder: String, title: String) = FolderGame("content://$folder", "U-King.rpx", title, "wiiu",
+            relativePath = "$folder/code/U-King.rpx")
+        val usa = entry("Game (USA)/code/U-King", "wiiu")
+        // Its own path still finds its media, and its meta.xml title a gamelist's entry.
+        assertEquals(usa, matchMedia(wiiU("Game (USA)", "Foldcade Test Title"), listOf(usa)))
+        val named = entry("x", "wiiu", title = "Foldcade Test Title")
+        assertEquals(named, matchMedia(wiiU("Game (EUR)", "Foldcade Test Title"), listOf(named)))
+        // Another dump takes none by the shared .rpx name.
+        assertNull(matchMedia(wiiU("Game (EUR)", "Other"), listOf(usa)))
+        assertNull(matchMedia(wiiU("Game (EUR)", "Other"), listOf(entry("U-King", "wiiu"))))
+        // A loose homebrew .rpx is still matched by its name.
+        val homebrew = entry("Homebrew", "wiiu")
+        assertEquals(homebrew, matchMedia(FolderGame("content://h", "Homebrew.rpx", "Homebrew", "wiiu", relativePath = "Homebrew.rpx"), listOf(homebrew)))
+    }
+
     @Test fun extractedXbox360GamesNeverShareArtThroughDefaultXex() {
         fun xbox(folder: String) = FolderGame("content://$folder", "default.xex", titleFromStem(folder), "xbox360",
             relativePath = "$folder/default.xex")

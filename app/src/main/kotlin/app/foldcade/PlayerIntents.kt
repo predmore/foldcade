@@ -65,11 +65,13 @@ internal fun folderTreeOf(dataUri: String, folderAuthority: String): String? {
 
 /**
  * The tree to grant along with [dataUri] when it is a sheet that names the files
- * beside it, a `.cue`, `.gdi`, `.ccd` or `.m3u`, as a document in a tree the user
- * picked, `content://<authority>/tree/<tree>/document/<file>`. A player opens those
- * files through that same tree, by their own ids, and no grant Foldcade can pass on
- * covers them but one on the whole tree: the folder the user picked for games. It
- * is for reading, and lasts as long as the player's start. Null for any other URI.
+ * beside it, a `.cue`, `.gdi`, `.ccd` or `.m3u`, or a Wii U game folder's `.rpx` in
+ * its `code` folder, which runs from the `content` and `meta` folders beside that,
+ * as a document in a tree the user picked, `content://<authority>/tree/<tree>/document/<file>`.
+ * A player opens those files through that same tree, by their own ids, and no grant
+ * Foldcade can pass on covers them but one on the whole tree: the folder the user
+ * picked for games. It is for reading, and lasts as long as the player's start.
+ * Null for any other URI.
  */
 internal fun sheetTreeOf(dataUri: String): String? {
     if (!dataUri.startsWith(CONTENT_SCHEME)) return null
@@ -82,7 +84,10 @@ internal fun sheetTreeOf(dataUri: String): String? {
         return null
     }
     val name = document.substringAfterLast('/').substringAfterLast(':')
-    if (name.substringAfterLast('.', "").lowercase() !in SHEET_EXTENSIONS) return null
+    val extension = name.substringAfterLast('.', "").lowercase()
+    val folder = document.substringBeforeLast('/', "").substringAfterLast('/').substringAfterLast(':')
+    val folderGame = extension == "rpx" && folder.equals("code", ignoreCase = true)
+    if (extension !in SHEET_EXTENSIONS && !folderGame) return null
     return "$CONTENT_SCHEME${segments[0]}/tree/${segments[2]}"
 }
 

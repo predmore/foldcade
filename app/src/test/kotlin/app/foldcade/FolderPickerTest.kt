@@ -13,6 +13,7 @@ class FolderPickerTest {
             Aps3ePlayer() to "Choose aPS3e’s own folder.",
             DolphinPlayer() to "Choose Dolphin’s own folder.",
             app.foldcade.plugins.xendroid.XendroidPlayer() to "Choose Xendroid+’s own folder.",
+            app.foldcade.plugins.fractal.FractalPlayer() to "Choose Fractal’s own folder.",
         )
         for ((player, expected) in cases) {
             val reason = rejectedSaveFolderCopy(player)

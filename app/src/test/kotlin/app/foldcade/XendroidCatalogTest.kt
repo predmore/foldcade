@@ -51,8 +51,8 @@ class XendroidCatalogTest {
         assertEquals(setOf(entry.signerSha256), entry.updateSource().signers)
         assertEquals("https://api.github.com/repos/phforner0/Xendroid-Plus/releases?per_page=10", app.apiUrl())
         // Only the experimental entries say so, and only they name a license yet.
-        assertEquals(listOf("xendroid", "hokkaido"), VerifiedAppCatalog.emulators.filter { it.experimental }.map { it.id })
-        assertEquals(listOf("xendroid", "hokkaido"), VerifiedAppCatalog.emulators.filter { it.license != null }.map { it.id })
+        assertEquals(listOf("xendroid", "hokkaido", "fractal"), VerifiedAppCatalog.emulators.filter { it.experimental }.map { it.id })
+        assertEquals(listOf("xendroid", "hokkaido", "fractal"), VerifiedAppCatalog.emulators.filter { it.license != null }.map { it.id })
     }
 
     @Test fun aReleaseNamedForItsAppGivesItsVersion() {

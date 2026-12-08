@@ -45,6 +45,17 @@ class FolderGrantTest {
     }
 
     @Test
+    fun aWiiUGameFoldersRpxGrantsTheTreeItsContentAndMetaAreIn() {
+        val tree = "content://com.android.externalstorage.documents/tree/primary%3AROMs"
+        assertEquals(tree, sheetTreeOf("$tree/document/primary%3AROMs%2Fwiiu%2FFoldcade%20Test%20Title%2Fcode%2Ftest.rpx"))
+        assertEquals(tree, sheetTreeOf("$tree/document/primary%3AROMs%2Fwiiu%2FGame%2FCODE%2Ftest.RPX"))
+        // A loose .rpx is one file, and a .wua holds its folders inside it: neither needs the tree.
+        assertNull(sheetTreeOf("$tree/document/primary%3AROMs%2Fwiiu%2Fhomebrew.rpx"))
+        assertNull(sheetTreeOf("$tree/document/primary%3AROMs%2Fwiiu%2Fcodes%2Fhomebrew.rpx"))
+        assertNull(sheetTreeOf("$tree/document/primary%3AROMs%2Fwiiu%2FGame%2Fcode%2Fgame.wua"))
+    }
+
+    @Test
     fun aSiblingStaysInTheSameTreeFolder() {
         val romm = "content://app.foldcade.romm.folders/tree/romm%2Froms%2F37/document/romm%2Froms%2F37%2FGame.cue"
         assertEquals(

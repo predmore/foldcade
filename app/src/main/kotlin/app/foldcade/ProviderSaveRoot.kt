@@ -11,15 +11,17 @@ import app.foldcade.plugins.aps3e.Aps3ePlayer
 import app.foldcade.plugins.aps3e.Aps3eSavePath
 import app.foldcade.plugins.dolphin.DolphinPlayer
 import app.foldcade.plugins.recomp.UnleashedRecompPlayer
+import app.foldcade.plugins.fractal.FractalPlayer
 import app.foldcade.plugins.xendroid.XendroidPlayer
 import java.net.URI
 
 /**
  * Saves Foldcade reaches only through the player's own DocumentsProvider root, so a pick must be that root:
- * aPS3e's and Xendroid+'s files are in `Android/data`, and Unleashed Recomp's are behind its game files provider.
+ * aPS3e's, Xendroid+'s and Fractal's files are in `Android/data`, and Unleashed Recomp's are behind its game files provider.
+ * Fractal's provider also serves a data folder chosen outside it, at the same root.
  */
 internal fun ownProviderOnly(player: Player?): Boolean =
-    player is Aps3ePlayer || player is XendroidPlayer || player is UnleashedRecompPlayer
+    player is Aps3ePlayer || player is XendroidPlayer || player is FractalPlayer || player is UnleashedRecompPlayer
 
 /**
  * A save folder Foldcade checks as the root of the player's own DocumentsProvider: its grant is
@@ -54,6 +56,8 @@ internal fun providerSaveRootPackage(player: Player, uri: String): String? = run
             parsed.authority == XendroidPlayer.PROVIDER &&
                 Regex("/storage/emulated/[0-9]+/Android/data/${Regex.escape(name)}/files/compose").matches(id)
         }
+        // Fractal's root document is its data folder, by the fixed id `root`, as Dolphin's.
+        is FractalPlayer -> FractalPlayer.PACKAGE.takeIf { parsed.authority == FractalPlayer.PROVIDER && id == "root" }
         is UnleashedRecompPlayer -> UnleashedRecompPlayer.PACKAGE.takeIf { UnleashedRecompPlayer.isGameRoot(uri) }
         else -> null
     }

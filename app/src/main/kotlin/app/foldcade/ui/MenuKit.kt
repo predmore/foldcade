@@ -870,6 +870,8 @@ internal fun MenuRow(
                 // The check leads a state that is as it should be, in focus ink as the tiles wear it.
                 if (control.healthy && !compactValue) ValueCheck(theme)
                 BasicText(control.text,
+                    // A compact value, as Open with's Default naming a long port, shares the row and shortens: its label stays readable.
+                    modifier = if (compactValue && control.text.isNotBlank()) Modifier.weight(1f, fill = false) else Modifier,
                     style = when {
                         control.attention -> valueStyle.copy(color = theme.style.colors.attention)
                         control.accent -> valueStyle.copy(color = theme.focus)

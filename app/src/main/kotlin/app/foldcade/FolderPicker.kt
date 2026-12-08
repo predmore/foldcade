@@ -7,6 +7,7 @@ import app.foldcade.language.SaveSetupCopy
 import app.foldcade.language.wrongSaveFolderBody
 import app.foldcade.plugins.aps3e.Aps3ePlayer
 import app.foldcade.plugins.dolphin.DolphinPlayer
+import app.foldcade.plugins.fractal.FractalPlayer
 import app.foldcade.plugins.xendroid.XendroidPlayer
 import app.foldcade.plugins.recomp.UnleashedRecompPlayer
 
@@ -14,6 +15,7 @@ internal fun rejectedSaveFolderCopy(player: Player?, inSetup: Boolean = false): 
     is Aps3ePlayer -> SaveProtectionCopy.aps3eOwnFolder
     is DolphinPlayer -> SaveProtectionCopy.dolphinOwnFolder
     is XendroidPlayer -> SaveProtectionCopy.xendroidOwnFolder
+    is FractalPlayer -> SaveProtectionCopy.fractalOwnFolder
     is UnleashedRecompPlayer -> UnleashedRecompPlayer.PICK_GAME_FILES
     else -> {
         val name = player?.displayName.orEmpty()

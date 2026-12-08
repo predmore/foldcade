@@ -320,6 +320,10 @@ class LocalFolderBackendTest {
         val gone = game.copy(remoteKey = "content://tree/primary%3AROMs/document/primary%3AROMs%2Fnds%2FTetris.nds")
         assertEquals("Tetris.nds", backend.fileName(gone))
         assertNull(backend.fileName(game.copy(backendId = "romm")))
+        // A Wii U .rpx names a game folder's engine, which a USA and a Europe dump share: it never makes them one tile.
+        val dump = "content://tree/primary%3AROMs/document/primary%3AROMs%2Fwiiu%2FGame%20(USA)%2Fcode%2FU-King.rpx"
+        assertNull(backend.fileName(game.copy(platformId = "wiiu", remoteKey = dump)))
+        assertEquals("Game.wua", backend.fileName(game.copy(platformId = "wiiu", remoteKey = "content://tree/x/document/primary%3AGame.wua")))
         val spaced = newBackend(folderDir("content://3ds", "3ds", listOf(folderFile("content://a", " Tetris.nds"))))
         val listed = spaced.listGames("nintendo-ds", GameQuery()).games.single()
         assertEquals(" Tetris.nds", spaced.fileName(listed))
