@@ -1533,6 +1533,8 @@ internal class RommLibrary internal constructor(
             emulators = players.ifEmpty { null },
             destination = { op -> wiring.data.slotFile(romId, op.slot ?: ARCHIVE_SLOT) },
             ledger = wiring.data.ledger(romId),
+            // Recorded in the same fenced step as the copies, so a cut launch still shows the choice.
+            keptBoth = { kept -> rememberConflict(wiring, kept) },
         )
     }
 
@@ -1639,15 +1641,14 @@ internal class RommLibrary internal constructor(
      * Failures here do not fail the sync.
      */
     private fun rememberConflicts(wiring: RommWiring, report: SaveSyncReport) {
-        if (report.keptBoth.isEmpty()) return
+        for (kept in report.keptBoth) rememberConflict(wiring, kept)
+    }
+
+    /** Records one two-save conflict; recording the same one again changes nothing. */
+    private fun rememberConflict(wiring: RommWiring, kept: KeptBoth) {
         try {
-            val log = SaveConflictLog(wiring.data.conflictsFile())
-            var changed = false
-            for (kept in report.keptBoth) {
-                val entry = kept.toEntry(wiring) ?: continue
-                if (log.record(entry)) changed = true
-            }
-            if (changed) conflictsChanged()
+            val entry = kept.toEntry(wiring) ?: return
+            if (SaveConflictLog(wiring.data.conflictsFile()).record(entry)) conflictsChanged()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

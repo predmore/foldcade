@@ -1587,7 +1587,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (libraryId != null && remoteKey != null && route != null) {
             if (foldcade.launchWork.active) return
             val generation = beginLaunch()
-            foldcade.launchProgress.begin(foldcade.shell.tileOf(game.id), game.title)
+            foldcade.launchProgress.carryOn(foldcade.shell.tileOf(game.id), game.title)
             pendingLaunch = index
             foldcade.launchWork.job = foldcade.scope.launch {
                 var notPlaced: SaveNotPlaced? = null
@@ -1890,7 +1890,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             if (fetching && !foldcade.shell.beginDownload(game.backendId, game.remoteKey)) return true
         }
         val generation = beginLaunch(id)
-        foldcade.launchProgress.begin(foldcade.shell.tileOf(id), title)
+        foldcade.launchProgress.carryOn(foldcade.shell.tileOf(id), title)
         foldcade.launchWork.job = foldcade.scope.launch {
             val local = try {
                 try {
@@ -2195,8 +2195,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // A game on the device pulses while Eden's firmware downloads for it. A second press waits for that too.
         if (!fetching && homeGameId(libraryId, game.remoteKey) in foldcade.shell.downloading) return
         val generation = beginLaunch(route.tileId)
-        // A retry or a repair's relaunch starts its line afresh, as a press does.
-        foldcade.launchProgress.begin(route.tileId, title)
+        // The same launch carrying on keeps its line; a retry after Play now, or another game, starts afresh.
+        foldcade.launchProgress.carryOn(route.tileId, title)
         foldcade.suppressSaveConflict = true
         foldcade.launchWork.job = foldcade.scope.launch {
             try {

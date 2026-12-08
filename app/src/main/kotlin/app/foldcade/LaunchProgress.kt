@@ -46,6 +46,17 @@ internal class LaunchProgress(
         postDelayed(SHOW_AFTER_MS) { if (ticket == generation) graceTick += 1 }
     }
 
+    /**
+     * [begin], unless this is the same launch of [tileId] carrying on after a wait of its own (a folder
+     * or core check, startup save preparation). Its line and grace then stand. A launch already handed
+     * to its player, or one whose save check was skipped, starts afresh: that is a new start. Main thread.
+     */
+    fun carryOn(tileId: String, title: String) {
+        val current = status
+        if (current != null && current.tileId == tileId && !current.skipped && current.step != LaunchStep.Opening) return
+        begin(tileId, title)
+    }
+
     /** Main thread. Nothing is shown for the launch any more: it started, failed, asked something or was cancelled. */
     fun end() {
         generation += 1

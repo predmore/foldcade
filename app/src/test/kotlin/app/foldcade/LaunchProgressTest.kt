@@ -141,6 +141,34 @@ class LaunchProgressTest {
         assertFalse(progress.visible(workRunning = false))
     }
 
+    @Test fun theSameLaunchCarryingOnAfterItsOwnWaitKeepsItsLine() {
+        progress.begin("romm:7", "Super Mario 3D Land")
+        advance(LaunchProgress.SHOW_AFTER_MS)
+        progress.step(LaunchStep.CheckingSaves)
+        assertTrue(progress.visible(workRunning = true))
+        // A folder or core check ends its job and calls the launch again for the same game.
+        progress.carryOn("romm:7", "Super Mario 3D Land")
+        assertTrue(progress.visible(workRunning = true))
+        assertEquals(LaunchStep.CheckingSaves, progress.status!!.step)
+    }
+
+    @Test fun anotherGameOrARetryAfterPlayNowStartsAfresh() {
+        progress.begin("romm:7", "Super Mario 3D Land")
+        advance(LaunchProgress.SHOW_AFTER_MS)
+        progress.carryOn("romm:9", "3D Sonic the Hedgehog 2")
+        assertEquals("romm:9", progress.status!!.tileId)
+        assertFalse(progress.visible(workRunning = true))
+
+        progress.step(LaunchStep.CheckingSaves)
+        val wait = progress.newSyncWait()
+        signal(wait, true)
+        advance(LaunchProgress.PLAY_NOW_AFTER_MS)
+        assertTrue(progress.playNow())
+        progress.carryOn("romm:9", "3D Sonic the Hedgehog 2")
+        assertFalse(progress.status!!.skipped)
+        assertEquals(LaunchStep.GettingReady, progress.status!!.step)
+    }
+
     /** Stands in for RomM's sync starting and ending. */
     private fun signal(wait: app.foldcade.plugins.romm.LaunchSyncWait, waiting: Boolean) = wait.waiting(waiting)
 }

@@ -1212,6 +1212,43 @@ class RommClientTest {
     }
 
     @Test
+    fun aKeepBothCutAtAnyChangeNeverLeavesCopiesWithoutTheirConflict() {
+        for (cut in 1..6) {
+            server.recorded.clear()
+            server.route("GET", "/openapi.json") { exchange, _ -> json(exchange, 200, fixture("openapi-5.4.0.json")) }
+            server.route("POST", "/api/sync/negotiate") { exchange, _ ->
+                json(exchange, 200, fixture("negotiate-download.json").replace(""""action": "download"""", """"action": "conflict""""))
+            }
+            server.route("POST", "/api/saves") { exchange, _ -> json(exchange, 200, """{"id":50,"rom_id":1234,"file_name":"mario.srm"}""") }
+            server.route("GET", "/api/saves/99/content") { exchange, _ -> bytes(exchange, 200, SERVER_SAVE.toByteArray()) }
+            server.route("POST", "/api/saves/99/downloaded") { exchange, _ -> json(exchange, 200, """{"id":99}""") }
+            server.route("POST", "/api/sync/sessions/42/complete") { exchange, _ -> json(exchange, 200, fixture("sync-complete.json")) }
+            dir.resolve(".kept").toFile().deleteRecursively()
+            val save = localSave("local")
+            val recorded = mutableListOf<KeptBoth>()
+            runClient(token = { "rmm_test" }) { client ->
+                runCatching {
+                    withContext(cutAfter(cut)) {
+                        client.syncSaves(
+                            deviceId = "3f1c2b9e-8a4d-4c7e-9f21-6d0b5a7e1c34", saves = listOf(save), romIds = listOf(1234),
+                            emulators = listOf("azahar"), destination = { save.file }, keptBoth = { recorded += it },
+                        )
+                    }
+                }
+            }
+            // Either the device save is still in the slot, or RomM's is and the choice between them is recorded.
+            if (Files.readString(save.file) == SERVER_SAVE) {
+                val kept = recorded.single()
+                assertEquals("cut after $cut", "local", Files.readString(kept.localCopy!!))
+                assertEquals("cut after $cut", SERVER_SAVE, Files.readString(kept.remoteCopy!!))
+            } else {
+                assertEquals("cut after $cut", "local", Files.readString(save.file))
+                assertTrue("cut after $cut", recorded.isEmpty())
+            }
+        }
+    }
+
+    @Test
     fun aServerDeleteCutAfterItLandsTakesTheLedgerEntryWithIt() {
         syncRoutes(operation("delete", saveId = null, serverHash = null))
         val save = localSave("progress")

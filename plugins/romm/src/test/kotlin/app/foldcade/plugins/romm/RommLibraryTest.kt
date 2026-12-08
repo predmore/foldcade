@@ -2772,6 +2772,7 @@ internal class ScriptedOps : RommOps {
         emulators: List<String>?,
         destination: (SyncOperation) -> Path,
         ledger: SaveLedger,
+        keptBoth: (app.foldcade.romm.KeptBoth) -> Unit,
     ) = onSync(deviceId, saves, romIds, emulators)
 
     var onBegin: suspend (String, String, String) -> DeviceAuthChallenge = { _, _, _ -> error("begin") }
