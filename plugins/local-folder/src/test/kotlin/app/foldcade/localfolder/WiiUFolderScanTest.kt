@@ -95,6 +95,11 @@ class WiiUFolderScanTest {
         assertEquals("Foldcade Test Title", game.title)
         assertEquals("Mixed", game.folderName)
         assertEquals(uri("Mixed"), game.systemUri)
+        // Outside a system folder a path is from the folder that holds the game, as a loose file's is its own name.
+        assertEquals("Foldcade Test Title/code/test.rpx", game.relativePath)
+        val loose = scan(dir("Games", dir("Mixed", file("Loose.wua")))).games.single()
+        assertEquals("Loose.wua", loose.relativePath)
+        assertEquals(uri("Mixed"), loose.systemUri)
     }
 
     @Test
