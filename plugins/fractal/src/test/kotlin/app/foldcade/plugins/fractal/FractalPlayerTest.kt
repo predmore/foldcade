@@ -66,9 +66,28 @@ class FractalPlayerTest {
         assertEquals(listOf("dev.dfd.fractal"), player.packageNames)
         assertTrue(player.needsLocalFile)
         assertFalse(player.opensByPath)
-        // The GamePad's screen is on the Thor's bottom display.
+        // The GamePad's screen is on the Thor's bottom display, once it is turned on in Fractal.
         assertEquals(StartDisplay.Primary, player.startDisplay)
         assertTrue(player.occupiesBothDisplays)
+        assertEquals(FractalPlayer.FIRST_PLAY_NOTE, player.firstPlayNote)
+    }
+
+    @Test
+    fun theFirstPlayNoteSaysHowToTurnOnTheGamePadScreenInFractalsOwnWords() {
+        val note = checkNotNull(player.firstPlayNote)
+        val lines = note.lines()
+        assertTrue(note, "beta" in lines[0])
+        assertTrue(note, "GamePad screen is off" in lines[0])
+        // Steps the dialog numbers, after its lead, naming Fractal's own menu and switch.
+        assertEquals(3, lines.size)
+        assertTrue(lines[1].startsWith("1. "))
+        assertTrue(lines[1], "press Back" in lines[1] && "Game menu" in lines[1])
+        assertTrue(lines[2].startsWith("2. "))
+        assertTrue(lines[2], "Turn on Show GamePad screen" in lines[2] && "bottom screen" in lines[2])
+        // Foldcade doesn't change the setting for the user, and promises nothing about games.
+        for (word in listOf("http", "official", "download", "compatib", "plays ", "works", "Foldcade")) {
+            assertFalse(word, note.contains(word, ignoreCase = true))
+        }
     }
 
     @Test

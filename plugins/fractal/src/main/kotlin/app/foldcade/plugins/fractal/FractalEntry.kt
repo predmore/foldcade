@@ -54,8 +54,11 @@ class FractalEntry : PluginEntry {
  * and [LaunchFlag.SameStartResumes] has the shell send the same start again,
  * without the clears, to bring it back. Assumed until seen on a device.
  *
- * On the Thor, Fractal is expected to show the GamePad's screen on the bottom display,
- * so it starts on the primary one and takes both. Not yet seen with a running game.
+ * On the Thor it starts on the primary display and takes both. Seen with a running game
+ * on 0.3-beta: the GamePad's screen is off until the user turns on Show GamePad screen in
+ * Fractal's Game menu (Back during a game); Fractal then shows it on the bottom display and
+ * keeps the setting. Foldcade doesn't change Fractal's settings, so [firstPlayNote] says how,
+ * once. Until then the bottom display shows only Foldcade's dimmed backdrop.
  *
  * Its data folder is `Android/data/dev.dfd.fractal/files`, or a folder the user
  * chose in Fractal, which it publishes as the root, `root`, of its documents
@@ -125,6 +128,8 @@ class FractalPlayer : Player, SaveFolderHolder {
         MlcPlace.Unreadable -> SaveSyncState.NeedsSetup(UNREADABLE)
     }
 
+    override val firstPlayNote: String = FIRST_PLAY_NOTE
+
     override fun launchIntent(request: LaunchRequest): PlayerIntent {
         if (request.resolvedPackage !in packageNames) throw PluginException.NotFound("$DISPLAY_NAME isn’t installed.")
         val uri = (request.target as? LaunchTarget.ContentUri)?.uri?.takeIf { it.startsWith("content:") }
@@ -189,6 +194,11 @@ class FractalPlayer : Player, SaveFolderHolder {
         const val MLC_ELSEWHERE: String =
             "Fractal keeps its Wii U storage (mlc01) in another folder, so Foldcade can’t find its saves. Set it back to Fractal’s default folder in Fractal’s settings."
         const val UNREADABLE: String = "Foldcade can’t read Fractal’s settings, so it can’t find its saves. Open Fractal once, then check again."
+        /** Fractal's own labels, as 0.3-beta shows them. */
+        const val FIRST_PLAY_NOTE: String =
+            "Fractal is in beta. Its GamePad screen is off at first.\n" +
+                "1. In a game, press Back to open Fractal’s Game menu.\n" +
+                "2. Turn on Show GamePad screen to see it on the bottom screen."
         const val WRONG_FILE: String = "Fractal opens Wii U games as .wua, .wux, .wud, .iso, .rpx or .wuhb."
     }
 }
