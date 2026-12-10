@@ -2232,8 +2232,11 @@ sealed interface Effect {
     data class ChooseRepairSave(val incidentId: String) : Effect
     data class RetrySaveRepair(val incidentId: String) : Effect
     data class PickFixFolder(val incidentId: String) : Effect
-    /** [setUp] then shows the player's own setup steps, the next thing a folder fix leaves. */
-    data class FinishSaveFix(val incidentId: String, val openSaves: Boolean = true, val setUp: Boolean = false) : Effect
+    /**
+     * [setUp] then shows the player's own setup steps, the next thing a folder fix leaves.
+     * [play] carries on the launch the fix held, through the ordinary launch.
+     */
+    data class FinishSaveFix(val incidentId: String, val openSaves: Boolean = true, val setUp: Boolean = false, val play: Boolean = false) : Effect
     data object CancelSaveFix : Effect
     data class ShowSaveCheck(val playerId: String) : Effect
     data class ConfirmSaveLocation(val incidentId: String) : Effect

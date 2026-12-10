@@ -34,7 +34,7 @@ internal fun SaveFixScreen(app: FoldcadeApp, page: SaveFixPage, controls: Boolea
     val hints = listOfNotNull(
         HintKey(faces.optionsGlyph, SaveProtectionCopy.itsFine).takeIf { canConfirmSaveLocation(incident) },
         // A finished fix has nothing to put off: B just closes it.
-        HintKey(back, SaveProtectionCopy.later).takeIf { incident.repair != RepairState.Done },
+        HintKey(back, if (incident.repair == RepairState.Done) Copy.close else SaveProtectionCopy.later),
     )
     Box(Modifier.fillMaxSize().background(theme.background)) {
         DialogFrame(

@@ -784,7 +784,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is Effect.ChooseRepairSave -> chooseRepairSave(effect.incidentId)
             is Effect.RetrySaveRepair -> retrySaveRepair(effect.incidentId)
             is Effect.PickFixFolder -> pickFixFolder(effect.incidentId)
-            is Effect.FinishSaveFix -> finishSaveFix(effect.incidentId, effect.openSaves, effect.setUp)
+            is Effect.FinishSaveFix -> finishSaveFix(effect.incidentId, effect.openSaves, effect.setUp, effect.play)
             Effect.CancelSaveFix -> { foldcade.hostedAsk = null; cancelLaunches() }
             is Effect.ShowSaveCheck -> showSaveCheck(effect.playerId)
             is Effect.ConfirmSaveLocation -> foldcade.saveProtection.incidents().firstOrNull { it.id == effect.incidentId }?.let {
@@ -4393,10 +4393,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 ?.let(foldcade.shell::saveGame)
         // Settings and Set up saves fix the folder itself, even when the incident remembers the game that found it.
         val fromSettings = foldcade.shell.model.let { it.settings != null || it.saveSetup != null }
+        // A launch this incident stopped: the finished page can carry it on.
+        val held = foldcade.hostedAsk?.pending?.takeIf { incident.appliesTo(it.route.saves) }
         val page = foldcade.shell.openSaveFix(incident, steps ?: app.foldcade.language.SaveProtectionCopy.locationSteps(incident.playerKey), player?.id,
             owner = owner, offline = !foldcade.hasValidatedNetwork(), playerManagesFolder = hosted, fromSettings = fromSettings,
             // The picker opens at a provider emulator's own root, and at the folder a fix ends on: nothing to find.
-            pickerOpensThere = player?.checksProviderSaveRoot == true)
+            pickerOpensThere = player?.checksProviderSaveRoot == true, heldGame = held?.title)
         foldcade.scope.launch { foldcade.refreshSaveFixDetails(incident) }
         if (!hosted && !incident.isEdenGrant && !incident.isEdenSessionChange && !incident.dolphinCustomCard) {
             if (page.hasRommDestination && incident.kind == app.foldcade.language.IncidentKind.MaybeNewSave && incident.repair is app.foldcade.language.RepairState.Choosing)
@@ -4623,7 +4625,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.shell.updateSaveFix(incident.id) { it.copy(offline = !foldcade.hasValidatedNetwork(), note = if (granted) null else it.note) }
     }
 
-    private fun finishSaveFix(id: String, openSaves: Boolean = true, setUp: Boolean = false) {
+    private fun finishSaveFix(id: String, openSaves: Boolean = true, setUp: Boolean = false, play: Boolean = false) {
         val incident = foldcade.saveProtection.incidents().firstOrNull {
             it.id == id && (it.repair == app.foldcade.language.RepairState.Done || it.isEdenSessionChange)
         }
@@ -4631,6 +4633,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val tileId = incident.gameIds.singleOrNull()?.takeIf { incident.hostedCardMismatch || incident.armsX2OutsideCard || incident.besideGame }
             ?: foldcade.hostedAsk?.pending?.route?.tileId ?: foldcade.savePickerRequest?.route?.tileId
             ?: incident.subject?.let { homeGameId(it.libraryId, it.gameId) }
+        // Play carries the held launch on through the ordinary launch, which reads the folder before placing anything.
+        val held = foldcade.hostedAsk?.pending?.takeIf { play && incident.appliesTo(it.route.saves) }
         foldcade.scope.launch {
             withContext(Dispatchers.IO) {
                 // Keep offline-copy references and alternate paths for the next launch's recheck.
@@ -4654,6 +4658,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             foldcade.refreshSaveProtection()
             // Offline the page only closes: Saves would just say it can't reach RomM.
             if (openSaves) withContext(Dispatchers.Main.immediate) { tileId?.let(::openSaves) }
+            // As after an automatic repair ([continueRepairedLaunch]): fresh, so a player still open starts over from the save placed.
+            if (held != null) withContext(Dispatchers.Main.immediate) {
+                if (isDestroyed || isFinishing) return@withContext
+                launchScreen = held.screen
+                launchBackendGame(held.title, held.platformId, held.route, fresh = true)
+            }
         }
     }
 
