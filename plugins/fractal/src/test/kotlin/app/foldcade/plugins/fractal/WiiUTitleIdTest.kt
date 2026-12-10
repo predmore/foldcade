@@ -163,6 +163,20 @@ class WiiUTitleIdTest {
         assertEquals("0005000010184d00", wuaTitleId(Fixture(game, "x.wua")))
     }
 
+    @Test fun anAppXmlInThePaddedLastBlockIsRead() {
+        // ZArchiveWriter.Finalize pads the last block with zeros to a full 64 KiB before compressing it, so even
+        // a tail of a few bytes is a frame that decodes to exactly one block, as the reader requires.
+        val game = storedWua(
+            "0000000000000000_v0/code/a.rpx" to ByteArray(70_000) { (it * 31 % 251).toByte() },
+            "0000000000000000_v0/code/app.xml" to appXml("0005000010184D00"),
+            compress = true,
+        )
+        val records = section(game, 1).first.toInt()
+        // The tail block holds app.xml and the padding, compressed to far less than a block.
+        assertTrue(ByteBuffer.wrap(game).getShort(records + 10).toInt() and 0xFFFF < BLOCK - 1)
+        assertEquals("0005000010184d00", wuaTitleId(Fixture(game, "x.wua")))
+    }
+
     @Test fun anAppXmlAcrossTwoStoredBlocksIsRead() {
         val game = storedWua(
             "0000000000000000_v0/code/a.rpx" to ByteArray(BLOCK - 100) { 0x5A },
@@ -239,7 +253,7 @@ class WiiUTitleIdTest {
          * high half (the low 16 bits, as zarchivecommon.h has it) and 0 in the size's. Offset records reach
          * that far, each past the data pointing back at its start.
          */
-        fun storedWua(vararg files: Pair<String, ByteArray>, farFile: String? = null): ByteArray {
+        fun storedWua(vararg files: Pair<String, ByteArray>, farFile: String? = null, compress: Boolean = false): ByteArray {
             class Node(val name: String, val bytes: ByteArray? = null) {
                 val children = LinkedHashMap<String, Node>()
                 var offset = 0L
@@ -276,15 +290,19 @@ class WiiUTitleIdTest {
                 }
             }
             val blocks = data.size() / BLOCK
+            // As ZArchiveWriter: each 64 KiB block, the zero-padded last one too, compressed unless that doesn't save a byte.
+            val raw = data.toByteArray()
+            val stored = (0 until blocks).map { raw.copyOfRange(it * BLOCK, (it + 1) * BLOCK) }
+                .map { block -> if (compress) com.github.luben.zstd.Zstd.compress(block, 6).takeIf { it.size < BLOCK } ?: block else block }
             val dataRecords = (blocks + 15) / 16
             // 4 GiB on is block 65,536, in record 4,096.
             val recordCount = if (farFile != null) maxOf(dataRecords, (1L shl 32).div(BLOCK).toInt() / 16 + 1) else dataRecords
             val records = ByteBuffer.allocate(recordCount * 40)
             for (record in 0 until recordCount) {
-                records.putLong(if (record < dataRecords) record * 16L * BLOCK else 0L)
-                repeat(16) { records.putShort((BLOCK - 1).toShort()) }
+                records.putLong(if (record < dataRecords) stored.take(record * 16).sumOf { it.size.toLong() } else 0L)
+                repeat(16) { records.putShort(((stored.getOrNull(record * 16 + it)?.size ?: BLOCK) - 1).toShort()) }
             }
-            val sections = listOf(data.toByteArray(), records.array(), names.toByteArray(), tree.array())
+            val sections = listOf(stored.fold(ByteArray(0)) { all, block -> all + block }, records.array(), names.toByteArray(), tree.array())
             val out = ByteArrayOutputStream()
             val footer = ByteBuffer.allocate(144)
             for (section in sections) {
