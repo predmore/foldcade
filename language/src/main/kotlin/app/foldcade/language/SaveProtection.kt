@@ -362,6 +362,13 @@ object SaveProtectionCopy {
     fun besideDoneLocal(folder: String) = "Folder set. Your save beside the ROM is still there. Move it into $folder to keep playing it."
     /** The Fix page once the folder is set and a save can be chosen now. */
     const val guidedDone = "Folder set. Choose your RomM save in Y › Saves."
+    /** The same, when A on [game] waits on the fix: Play carries that launch on. */
+    fun guidedDonePlay(game: String) = "Folder set. Press Play to start $game."
+    /** The same, when copies this fix kept make the save a real choice: Choose save leads, Play is beside it. */
+    const val guidedDoneChooseOrPlay = "Folder set. Choose a save first, or play now."
+    /** The finished fix's button that starts the waiting game, and its checklist step. */
+    const val play = "Play"
+    fun stepPlay(game: String) = "Play $game"
     /** The same, asked from Settings, with no game to choose a save for. */
     fun guidedDoneNoGame(name: String) = "Folder set. Foldcade can see $name’s saves now."
     /** The same, when the player's own setup is still to do. */

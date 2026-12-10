@@ -499,6 +499,86 @@ class SaveProtectionTest {
         assertEquals(SaveProtectionCopy.guidedDoneWithoutLocalCopy, saveFixCard(lost, local.copy(game = "Puzzle")).body)
     }
 
+    /** QA's repro: A on a Wii U game after Fractal was reinstalled, Allow, then the folder picked. The launch still waits. */
+    @Test fun aFolderFixThatHeldALaunchFinishesOnPlay() {
+        val lost = incident.copy(kind = IncidentKind.LostAccess, playerName = "Fractal", repair = RepairState.Done,
+            evidence = Evidence(EvidenceKind.OwnProvider, SaveProtectionCopy.lostProviderFolder("Fractal")))
+        val held = SaveFixPage(lost.id, HostScreen.Bottom, null, game = "Wii U game", hasRommDestination = true,
+            stagedDestinations = emptyMap(), heldGame = "Wii U game")
+        // Play first, Choose save beside it; the card and the checklist point at Play.
+        assertEquals(listOf(SaveFixAction.Play, SaveFixAction.ChooseSave), saveFixActions(lost, held))
+        assertEquals("Play", saveFixLabel(SaveFixAction.Play, lost))
+        assertEquals("Folder set. Press Play to start Wii U game.", saveFixCard(lost, held).body)
+        assertEquals(SaveFixStep("Play Wii U game", SaveFixStepState.Now), saveFixSteps(lost, held).last())
+        val model = PickerModel(1, 1, saveIncidents = listOf(lost), saveFix = held)
+        assertEquals(Effect.FinishSaveFix(lost.id, openSaves = false, play = true), applySaveFix(model, held, Meaning.Activate, 0).second)
+        val second = applySaveFix(model, held, Meaning.MoveRight, 0).first.saveFix!!
+        assertEquals(Effect.FinishSaveFix(lost.id), applySaveFix(model, second, Meaning.Activate, 0).second)
+        // B closes, and the launch with it.
+        assertEquals(Effect.FinishSaveFix(lost.id, openSaves = false), applySaveFix(model, held, Meaning.Back, 0).second)
+
+        // Copies the fix kept may be other progress: choosing is the real step, and Play waits beside it.
+        val kept = lost.copy(kept = listOf("131"))
+        assertEquals(listOf(SaveFixAction.ChooseSave, SaveFixAction.Play), saveFixActions(kept, held))
+        assertEquals("Folder set. Choose a save first, or play now.", saveFixCard(kept, held).body)
+        assertEquals(SaveProtectionCopy.stepChoose, saveFixSteps(kept, held).last().title)
+        assertEquals(listOf(SaveFixAction.ChooseSave, SaveFixAction.Play), saveFixActions(lost.copy(staged = listOf("file:///q")), held))
+        // An automatic repair put RomM's save back already: nothing left to choose first.
+        assertEquals(listOf(SaveFixAction.Play, SaveFixAction.ChooseSave), saveFixActions(kept.copy(automaticDone = true), held))
+
+        // No RomM to choose from: Play alone.
+        val local = held.copy(hasRommDestination = false, stagedDestinations = null)
+        assertEquals(listOf(SaveFixAction.Play), saveFixActions(lost, local))
+        assertEquals("Folder set. Press Play to start Wii U game.", saveFixCard(lost, local).body)
+        // Still so once the page has read the staged copies' destinations, even when there are none.
+        assertEquals("Folder set. Press Play to start Wii U game.", saveFixCard(lost, local.copy(stagedDestinations = emptyMap())).body)
+        assertEquals(SaveProtectionCopy.guidedDoneWithoutLocalCopy, saveFixCard(lost, local.copy(stagedDestinations = emptyMap(), heldGame = null)).body)
+
+        // A save beside the ROM to move into the folder first, with no RomM: Close, as before, not Play.
+        val beside = lost.copy(besideGame = true, besideSource = BesideSaveSource.Progress, bound = lost.bound ?: FolderRef("primary:roms/wiiu", "wiiu"))
+        assertEquals(listOf(SaveFixAction.Close), saveFixActions(beside, local))
+        assertEquals(SaveProtectionCopy.besideDoneLocal(beside.bound!!.label), saveFixCard(beside, local).body)
+
+        // Offline, with setup left, from Settings, or with no launch held: today's single button.
+        assertEquals(listOf(SaveFixAction.Close), saveFixActions(lost, held.copy(offline = true)))
+        assertEquals(listOf(SaveFixAction.SetUp), saveFixActions(lost, held.copy(setupPending = true, fromSettings = true)))
+        assertEquals(listOf(SaveFixAction.Close), saveFixActions(lost, held.copy(fromSettings = true)))
+        assertEquals(listOf(SaveFixAction.ChooseSave), saveFixActions(lost, held.copy(heldGame = null)))
+        assertEquals(SaveProtectionCopy.guidedDone, saveFixCard(lost, held.copy(heldGame = null)).body)
+        // Before the folder is set, the held launch changes nothing.
+        assertEquals(listOf(SaveFixAction.ChooseFolder), saveFixActions(lost.copy(repair = RepairState.Guided), held))
+    }
+
+    @Test fun aFinishedFixsButtonsAndSentenceNeverDisagreeAboutPlay() {
+        val base = incident.copy(kind = IncidentKind.LostAccess, playerName = "Fractal", repair = RepairState.Done,
+            evidence = Evidence(EvidenceKind.OwnProvider, SaveProtectionCopy.lostProviderFolder("Fractal")))
+        val folder = FolderRef("primary:roms/wiiu", "wiiu")
+        val playSentence = SaveProtectionCopy.guidedDonePlay("Wii U game")
+        var cases = 0
+        for (romm in listOf(true, false)) for (staged in listOf(emptyList(), listOf("file:///q"))) for (kept in listOf(emptyList(), listOf("131")))
+        for (beside in listOf(false, true)) for (held in listOf(null, "Wii U game")) for (offline in listOf(false, true))
+        for (destinations in listOf(null, emptyMap(), mapOf("file:///q" to SaveFixCopyDestination.Device), mapOf("file:///q" to SaveFixCopyDestination.Romm))) {
+            val fix = base.copy(staged = staged, kept = kept, bound = if (beside) folder else base.bound,
+                besideGame = beside, besideSource = if (beside) BesideSaveSource.Progress else base.besideSource)
+            val page = SaveFixPage(fix.id, HostScreen.Bottom, null, game = "Wii U game", hasRommDestination = romm,
+                stagedDestinations = destinations, heldGame = held, offline = offline)
+            val actions = saveFixActions(fix, page)
+            val body = saveFixCard(fix, page).body
+            val play = saveFixPlay(fix, page)
+            val where = "romm=$romm staged=$staged kept=$kept beside=$beside held=$held offline=$offline destinations=$destinations"
+            // The buttons and the sentence read the same decision.
+            assertEquals(where, play != SaveFixPlay.None, SaveFixAction.Play in actions)
+            assertEquals(where, play == SaveFixPlay.Leads, actions.firstOrNull() == SaveFixAction.Play)
+            assertEquals(where, play == SaveFixPlay.Leads, body == playSentence)
+            assertEquals(where, play == SaveFixPlay.Beside, body == SaveProtectionCopy.guidedDoneChooseOrPlay)
+            // Play only with a launch held, online; never while a copy or a save beside the ROM still needs attention without RomM.
+            if (play != SaveFixPlay.None) assertTrue(where, held != null && !offline)
+            if (!romm && (staged.isNotEmpty() || kept.isNotEmpty() || beside)) assertEquals(where, SaveFixPlay.None, play)
+            cases++
+        }
+        assertEquals(256, cases)
+    }
+
     @Test fun aFolderFixFromSettingsIsTheFolderAloneEvenWhenTheIncidentRemembersAGame() {
         // QA's repro: Xendroid+ set up and the Disc launched once, then reinstalled, then fixed from Settings › Xendroid+ › Saves.
         val lost = incident.copy(kind = IncidentKind.LostAccess, playerName = "Xendroid+",

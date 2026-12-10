@@ -312,5 +312,20 @@ class ProviderSaveProtectionTest {
         return PlayerSaves(docs, marks, dir.resolve("backups"), dir.resolve("handover"), gameFile = { reader })
     }
 
+    /** A lost own-provider folder fixed while a server-only game waits: the fix must not download the game under the save flow. */
+    @Test fun aLostProviderFolderFixReadsTheHeldGameOnlyWhenItIsOnTheDevice() {
+        val fractal = FolderRef("dev.dfd.fractal.provider:root", "Fractal")
+        val lost = SaveIncident("LostAccess:fractal", IncidentKind.LostAccess, "fractal", "Fractal", emptyList(), fractal, null,
+            Evidence(EvidenceKind.OwnProvider, SaveProtectionCopy.lostProviderFolder("Fractal")), 1, recoveryRequired = true,
+            repair = RepairState.Binding)
+        val onServer = Game("romm", "88", "wiiu", Availability.RemoteOnly, "Wii U game")
+        assertFalse(repairReadsHeldGame(lost, GameRoute("romm:88", onServer, onServer)))
+        val downloaded = onServer.copy(availability = Availability.Cached)
+        assertTrue(repairReadsHeldGame(lost, GameRoute("romm:88", downloaded, downloaded)))
+        // A game copy in a folder plays, and its server copy keeps the save.
+        val inFolder = Game("local-folder", "content://rom", "wiiu", Availability.LocalOnly, "Wii U game")
+        assertTrue(repairReadsHeldGame(lost, GameRoute("romm:88", inFolder, onServer)))
+    }
+
     private fun String.gci() = ByteArray(64).also { toByteArray().copyInto(it) }
 }
