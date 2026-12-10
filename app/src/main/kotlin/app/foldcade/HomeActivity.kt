@@ -4625,6 +4625,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.shell.updateSaveFix(incident.id) { it.copy(offline = !foldcade.hasValidatedNetwork(), note = if (granted) null else it.note) }
     }
 
+    private val saveFixFinishes = SaveFixFinishes()
+
     private fun finishSaveFix(id: String, openSaves: Boolean = true, setUp: Boolean = false, play: Boolean = false) {
         val incident = foldcade.saveProtection.incidents().firstOrNull {
             it.id == id && (it.repair == app.foldcade.language.RepairState.Done || it.isEdenSessionChange)
@@ -4635,36 +4637,41 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             ?: incident.subject?.let { homeGameId(it.libraryId, it.gameId) }
         // Play carries the held launch on through the ordinary launch, which reads the folder before placing anything.
         val held = foldcade.hostedAsk?.pending?.takeIf { play && incident.appliesTo(it.route.saves) }
-        // Taken now, so a second Play while this one waits for the save flow finds no launch to start again.
-        if (held != null) foldcade.hostedAsk = null
+        if (!saveFixFinishes.begin(id)) return
+        // Before the save flow: the page closes and the held launch is taken now, so no later Play or Close
+        // reaches this fix, and nothing clears a launch this Play starts below.
+        foldcade.hostedAsk = null
+        clearPendingLaunch()
+        foldcade.shell.closeSaveFix()
         foldcade.scope.launch {
-            withContext(Dispatchers.IO) {
-                // Keep offline-copy references and alternate paths for the next launch's recheck.
-                foldcade.saveFlow.withLock {
-                    if (incident.isEdenSessionChange) foldcade.saveProtection.close(incident.id)
-                    foldcade.saveProtection.incidents().filter { it.playerKey == incident.playerKey && it.repair == app.foldcade.language.RepairState.Done &&
-                        it.staged.isEmpty() && it.retroArchAlternate() == null }
-                        .forEach { foldcade.saveProtection.close(it.id) }
+            try {
+                withContext(Dispatchers.IO) {
+                    // Keep offline-copy references and alternate paths for the next launch's recheck.
+                    foldcade.saveFlow.withLock {
+                        if (incident.isEdenSessionChange) foldcade.saveProtection.close(incident.id)
+                        foldcade.saveProtection.incidents().filter { it.playerKey == incident.playerKey && it.repair == app.foldcade.language.RepairState.Done &&
+                            it.staged.isEmpty() && it.retroArchAlternate() == null }
+                            .forEach { foldcade.saveProtection.close(it.id) }
+                    }
                 }
-            }
-            withContext(Dispatchers.Main.immediate) {
-                foldcade.hostedAsk = null
-                clearPendingLaunch()
-                foldcade.shell.closeSaveFix()
-                // The folder is set; the player's own setup is next, on the page the fix was opened from.
-                val player = foldcade.plugins.playerIds().mapNotNull(foldcade.plugins::player).firstOrNull { it.saveFolderId() == incident.playerKey }
-                // Its setup is next: the page the fix came from has the focus on it.
-                player?.let { foldcade.shell.focusSetupRow(it.id) }
-                if (setUp) player?.let { showPlayerSetup(it.id) }
-            }
-            foldcade.refreshSaveProtection()
-            // Offline the page only closes: Saves would just say it can't reach RomM.
-            if (openSaves) withContext(Dispatchers.Main.immediate) { tileId?.let(::openSaves) }
-            // As after an automatic repair ([continueRepairedLaunch]): fresh, so a player still open starts over from the save placed.
-            if (held != null) withContext(Dispatchers.Main.immediate) {
-                if (isDestroyed || isFinishing) return@withContext
-                launchScreen = held.screen
-                launchBackendGame(held.title, held.platformId, held.route, fresh = true)
+                withContext(Dispatchers.Main.immediate) {
+                    // The folder is set; the player's own setup is next, on the page the fix was opened from.
+                    val player = foldcade.plugins.playerIds().mapNotNull(foldcade.plugins::player).firstOrNull { it.saveFolderId() == incident.playerKey }
+                    // Its setup is next: the page the fix came from has the focus on it.
+                    player?.let { foldcade.shell.focusSetupRow(it.id) }
+                    if (setUp) player?.let { showPlayerSetup(it.id) }
+                }
+                foldcade.refreshSaveProtection()
+                // Offline the page only closes: Saves would just say it can't reach RomM.
+                if (openSaves) withContext(Dispatchers.Main.immediate) { tileId?.let(::openSaves) }
+                // As after an automatic repair ([continueRepairedLaunch]): fresh, so a player still open starts over from the save placed.
+                if (held != null) withContext(Dispatchers.Main.immediate) {
+                    if (isDestroyed || isFinishing) return@withContext
+                    launchScreen = held.screen
+                    launchBackendGame(held.title, held.platformId, held.route, fresh = true)
+                }
+            } finally {
+                withContext(NonCancellable + Dispatchers.Main.immediate) { saveFixFinishes.end(id) }
             }
         }
     }

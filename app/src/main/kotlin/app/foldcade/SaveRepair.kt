@@ -205,3 +205,18 @@ internal fun repairFolderMatches(expected: String?, actual: String) = expected =
  */
 internal fun repairReadsHeldGame(incident: SaveIncident, route: GameRoute): Boolean =
     incident.appliesTo(route.saves) && route.play.availability != Availability.RemoteOnly
+
+/**
+ * One finish per Fix page. A finish closes the page at once, but key events queued before that
+ * still reach it; any later finish of the same incident is ignored until the first one is done.
+ */
+internal class SaveFixFinishes {
+    private val running = mutableSetOf<String>()
+
+    /** True when [id] may finish now; false while an earlier finish of it is still running. */
+    fun begin(id: String): Boolean = running.add(id)
+
+    fun end(id: String) {
+        running.remove(id)
+    }
+}

@@ -405,4 +405,17 @@ class SaveRepairTest {
         assertFalse(mismatch.appliesTo(game.copy(remoteKey = "another game")))
         assertFalse(mismatch.appliesTo(game.copy(backendId = "local-folder")))
     }
+
+    @Test fun aFixPageFinishesOnceUntilThatFinishIsDone() {
+        val finishes = SaveFixFinishes()
+        // Play, then a Close or a second Play queued while the first waits for the save flow: only Play finishes.
+        assertTrue(finishes.begin("LostAccess:fractal"))
+        assertFalse(finishes.begin("LostAccess:fractal"))
+        assertFalse(finishes.begin("LostAccess:fractal"))
+        // Another incident's page is its own finish.
+        assertTrue(finishes.begin("LostAccess:aps3e"))
+        // Once done, the same incident can be finished again by a later page.
+        finishes.end("LostAccess:fractal")
+        assertTrue(finishes.begin("LostAccess:fractal"))
+    }
 }
