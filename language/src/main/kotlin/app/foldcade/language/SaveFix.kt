@@ -51,9 +51,27 @@ private fun saveFixChoiceMatters(incident: SaveIncident, page: SaveFixPage): Boo
 private fun besideSaveToMove(incident: SaveIncident, page: SaveFixPage): Boolean =
     !page.hasRommDestination && incident.besideSource == BesideSaveSource.Progress && incident.bound != null
 
+/** How Play takes part in a finished fix. The button row, the card's sentence and the checklist all read this one decision. */
+enum class SaveFixPlay {
+    /** No Play: the page keeps its single finish, and its sentence explains what is left. */
+    None,
+    /** Play first, with Choose save beside it when RomM has saves to choose from. */
+    Leads,
+    /** Kept copies may be other progress: Choose save first, Play beside it. */
+    Beside,
+}
+
+fun saveFixPlay(incident: SaveIncident, page: SaveFixPage): SaveFixPlay = when {
+    saveFixRepair(incident, page) != RepairState.Done || !saveFixOffersPlay(page) -> SaveFixPlay.None
+    // Without RomM nothing can be chosen: Play only when no copy and no save beside the ROM still asks for attention.
+    !page.hasRommDestination -> if (incident.staged.isEmpty() && incident.kept.isEmpty() && !besideSaveToMove(incident, page))
+        SaveFixPlay.Leads else SaveFixPlay.None
+    saveFixChoiceMatters(incident, page) -> SaveFixPlay.Beside
+    else -> SaveFixPlay.Leads
+}
+
 /** The finished page leads with Play: its copy and checklist point there, not at Y › Saves. */
-fun saveFixPlaysFirst(incident: SaveIncident, page: SaveFixPage): Boolean =
-    saveFixActions(incident, page).firstOrNull() == SaveFixAction.Play
+fun saveFixPlaysFirst(incident: SaveIncident, page: SaveFixPage): Boolean = saveFixPlay(incident, page) == SaveFixPlay.Leads
 
 /** A destination read from the staged file's sidecar. A missing entry stays unchecked. */
 enum class SaveFixCopyDestination { Romm, Device }
@@ -92,13 +110,12 @@ fun saveFixActions(incident: SaveIncident, page: SaveFixPage): List<SaveFixActio
     }
     return when {
         // A held launch: Play first, and Choose save beside it, unless kept copies make the choice matter.
-        // The card asks to move the save beside the ROM into the folder first: Play would start without it.
-        repair == RepairState.Done && saveFixOffersPlay(page) && !besideSaveToMove(incident, page) -> when {
-            finish != SaveFixAction.ChooseSave -> listOf(SaveFixAction.Play)
-            saveFixChoiceMatters(incident, page) -> listOf(SaveFixAction.ChooseSave, SaveFixAction.Play)
-            else -> listOf(SaveFixAction.Play, SaveFixAction.ChooseSave)
+        repair == RepairState.Done -> when (saveFixPlay(incident, page)) {
+            // A held launch: Play first, and Choose save beside it when RomM has saves to choose from.
+            SaveFixPlay.Leads -> if (finish == SaveFixAction.ChooseSave) listOf(SaveFixAction.Play, SaveFixAction.ChooseSave) else listOf(SaveFixAction.Play)
+            SaveFixPlay.Beside -> listOf(SaveFixAction.ChooseSave, SaveFixAction.Play)
+            SaveFixPlay.None -> listOf(finish)
         }
-        repair == RepairState.Done -> listOf(finish)
         incident.isEdenSessionChange -> listOf(SaveFixAction.OpenEmulator, finish)
         page.hasRommDestination && repair == RepairState.Guided && incident.kind == IncidentKind.MaybeNewSave && incident.subject != null ->
             listOf(SaveFixAction.OpenSaves)
@@ -162,12 +179,17 @@ fun saveFixCard(incident: SaveIncident, page: SaveFixPage): SaveFixCard {
         return SaveFixCard(SaveProtectionCopy.chooseInSaves, page.note)
     if (repair == RepairState.Done) {
         val destinations = page.stagedDestinations
+        // The sentence follows the same Play decision as the buttons, so the two never disagree.
+        when (saveFixPlay(incident, page)) {
+            SaveFixPlay.Leads -> return SaveFixCard(SaveProtectionCopy.guidedDonePlay(page.heldGame.orEmpty()), page.note)
+            SaveFixPlay.Beside -> return SaveFixCard(SaveProtectionCopy.guidedDoneChooseOrPlay, page.note)
+            SaveFixPlay.None -> Unit
+        }
         return SaveFixCard(when {
             besideSaveToMove(incident, page) -> SaveProtectionCopy.besideDoneLocal(incident.bound!!.label)
             // Nothing staged to read: the folder alone, and what is left after it.
             destinations == null && page.folderOnly && incident.staged.isEmpty() -> folderSetCopy(incident, page)
-            destinations == null && !page.hasRommDestination -> if (saveFixPlaysFirst(incident, page))
-                SaveProtectionCopy.guidedDonePlay(page.heldGame.orEmpty()) else "${SaveProtectionCopy.folderSet}."
+            destinations == null && !page.hasRommDestination -> "${SaveProtectionCopy.folderSet}."
             destinations == null && page.folderOnly -> folderSetCopy(incident, page)
             (!page.hasRommDestination || page.game == null) &&
                 incident.staged.any { destinations?.get(it) == SaveFixCopyDestination.Device } -> SaveProtectionCopy.guidedDoneLocal
@@ -176,15 +198,11 @@ fun saveFixCard(incident: SaveIncident, page: SaveFixPage): SaveFixCard {
             !page.hasRommDestination && incident.kept.isNotEmpty() -> SaveProtectionCopy.guidedDoneKeptOnRomm
             // Asked from Settings with nothing to keep: the folder is the whole fix.
             page.folderOnly && incident.staged.isEmpty() -> folderSetCopy(incident, page)
-            // Play is then the only button, so the card says to press it.
-            !page.hasRommDestination -> if (saveFixPlaysFirst(incident, page))
-                SaveProtectionCopy.guidedDonePlay(page.heldGame.orEmpty()) else SaveProtectionCopy.guidedDoneWithoutLocalCopy
+            !page.hasRommDestination -> SaveProtectionCopy.guidedDoneWithoutLocalCopy
             incident.hasBesideBackup && incident.kept.isNotEmpty() -> SaveProtectionCopy.besideNoHead
             // Asked from Settings: there is no game's save to choose.
             page.folderOnly -> folderSetCopy(incident, page)
             page.offline -> SaveProtectionCopy.guidedDoneOffline
-            saveFixPlaysFirst(incident, page) -> SaveProtectionCopy.guidedDonePlay(page.heldGame.orEmpty())
-            saveFixOffersPlay(page) -> SaveProtectionCopy.guidedDoneChooseOrPlay
             else -> SaveProtectionCopy.guidedDone
         }, page.note)
     }

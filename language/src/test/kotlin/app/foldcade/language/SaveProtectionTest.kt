@@ -549,6 +549,36 @@ class SaveProtectionTest {
         assertEquals(listOf(SaveFixAction.ChooseFolder), saveFixActions(lost.copy(repair = RepairState.Guided), held))
     }
 
+    @Test fun aFinishedFixsButtonsAndSentenceNeverDisagreeAboutPlay() {
+        val base = incident.copy(kind = IncidentKind.LostAccess, playerName = "Fractal", repair = RepairState.Done,
+            evidence = Evidence(EvidenceKind.OwnProvider, SaveProtectionCopy.lostProviderFolder("Fractal")))
+        val folder = FolderRef("primary:roms/wiiu", "wiiu")
+        val playSentence = SaveProtectionCopy.guidedDonePlay("Wii U game")
+        var cases = 0
+        for (romm in listOf(true, false)) for (staged in listOf(emptyList(), listOf("file:///q"))) for (kept in listOf(emptyList(), listOf("131")))
+        for (beside in listOf(false, true)) for (held in listOf(null, "Wii U game")) for (offline in listOf(false, true))
+        for (destinations in listOf(null, emptyMap(), mapOf("file:///q" to SaveFixCopyDestination.Device), mapOf("file:///q" to SaveFixCopyDestination.Romm))) {
+            val fix = base.copy(staged = staged, kept = kept, bound = if (beside) folder else base.bound,
+                besideGame = beside, besideSource = if (beside) BesideSaveSource.Progress else base.besideSource)
+            val page = SaveFixPage(fix.id, HostScreen.Bottom, null, game = "Wii U game", hasRommDestination = romm,
+                stagedDestinations = destinations, heldGame = held, offline = offline)
+            val actions = saveFixActions(fix, page)
+            val body = saveFixCard(fix, page).body
+            val play = saveFixPlay(fix, page)
+            val where = "romm=$romm staged=$staged kept=$kept beside=$beside held=$held offline=$offline destinations=$destinations"
+            // The buttons and the sentence read the same decision.
+            assertEquals(where, play != SaveFixPlay.None, SaveFixAction.Play in actions)
+            assertEquals(where, play == SaveFixPlay.Leads, actions.firstOrNull() == SaveFixAction.Play)
+            assertEquals(where, play == SaveFixPlay.Leads, body == playSentence)
+            assertEquals(where, play == SaveFixPlay.Beside, body == SaveProtectionCopy.guidedDoneChooseOrPlay)
+            // Play only with a launch held, online; never while a copy or a save beside the ROM still needs attention without RomM.
+            if (play != SaveFixPlay.None) assertTrue(where, held != null && !offline)
+            if (!romm && (staged.isNotEmpty() || kept.isNotEmpty() || beside)) assertEquals(where, SaveFixPlay.None, play)
+            cases++
+        }
+        assertEquals(256, cases)
+    }
+
     @Test fun aFolderFixFromSettingsIsTheFolderAloneEvenWhenTheIncidentRemembersAGame() {
         // QA's repro: Xendroid+ set up and the Disc launched once, then reinstalled, then fixed from Settings › Xendroid+ › Saves.
         val lost = incident.copy(kind = IncidentKind.LostAccess, playerName = "Xendroid+",
