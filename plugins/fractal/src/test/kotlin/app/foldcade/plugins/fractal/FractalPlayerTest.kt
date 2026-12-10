@@ -189,8 +189,12 @@ internal class Fixture(val bytes: ByteArray, override val fileName: String?) : G
     var reads = 0
         private set
 
+    /** Each read's offset and length, in order. */
+    val readRanges = ArrayList<Pair<Long, Int>>()
+
     override fun read(offset: Long, length: Int): ByteArray? {
         reads += 1
+        readRanges += offset to length
         if (offset < 0 || length < 0) return null
         if (offset >= bytes.size) return ByteArray(0)
         return bytes.copyOfRange(offset.toInt(), minOf(bytes.size.toLong(), offset + length).toInt())
