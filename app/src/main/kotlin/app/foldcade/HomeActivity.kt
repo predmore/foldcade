@@ -414,7 +414,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                                     val copies = foldcade.cachedSaveSpots(player).filterKeys(incident::appliesTo)
                                         .mapValues { (_, spots) -> spots.map { it.copy(folderUri = folder.toString()) } }.toMutableMap()
                                     val route = foldcade.hostedAsk?.pending?.route ?: foldcade.savePickerRequest?.route
-                                    if (route != null && incident.appliesTo(route.saves)) {
+                                    if (route != null && repairReadsHeldGame(incident, route)) {
                                         val target = foldcade.plugins.ensureLocal(route.play.backendId, route.play)
                                         copies[route.saves] = foldcade.playerSaves.probeSpots(player, route.saves, target, folder.toString())
                                     }

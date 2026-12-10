@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.api.plugin.Availability
 import app.foldcade.api.plugin.PluginException
 import app.foldcade.language.IncidentKind
 import app.foldcade.language.RepairState
@@ -196,3 +197,10 @@ internal class SaveRepair(
 }
 
 internal fun repairFolderMatches(expected: String?, actual: String) = expected == null || expected == actual
+
+/**
+ * A folder fix reads the held launch's save in the picked folder only when its game is on the device.
+ * A server-only game would download inside the fix, which holds the save flow; the rebind fences it until its launch reads it.
+ */
+internal fun repairReadsHeldGame(incident: SaveIncident, route: GameRoute): Boolean =
+    incident.appliesTo(route.saves) && route.play.availability != Availability.RemoteOnly
