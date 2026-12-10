@@ -200,7 +200,8 @@ internal fun repairFolderMatches(expected: String?, actual: String) = expected =
 
 /**
  * A folder fix reads the held launch's save in the picked folder only when its game is on the device.
- * A server-only game would download inside the fix, which holds the save flow; the rebind fences it until its launch reads it.
+ * A server-only game would download inside the fix, which holds the save flow. Its launch reads the folder before
+ * placing anything: behind the rebind fence, or for a fix in the same folder, through the ordinary handover.
  */
 internal fun repairReadsHeldGame(incident: SaveIncident, route: GameRoute): Boolean =
     incident.appliesTo(route.saves) && route.play.availability != Availability.RemoteOnly
