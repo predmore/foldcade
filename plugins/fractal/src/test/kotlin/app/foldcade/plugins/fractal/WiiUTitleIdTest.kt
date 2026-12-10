@@ -3,6 +3,7 @@ package app.foldcade.plugins.fractal
 import app.foldcade.api.plugin.GameFileReader
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
+import java.util.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -111,6 +112,39 @@ class WiiUTitleIdTest {
         assertNull(damaged { ByteBuffer.wrap(it).putShort(appXml + 14, 1) })
     }
 
+    @Test fun aFrameCutShortNamesNone() {
+        val zeroed = Fixture.load("zeroed-title.wua")
+        val records = section(zeroed, 1).first.toInt()
+        for (length in 1 until compressedSize(zeroed, 0)) {
+            assertNull("$length", wuaTitleId(Fixture(zeroed.copyOf().also { put16(it, records + 8, length - 1) }, "x.wua")))
+        }
+    }
+
+    /**
+     * ZArchive keeps no checksum per block, so a flipped bit in an `app.xml`'s literals can
+     * decode to a neighbouring id, as it can in a stored block. Cemu would read that same id.
+     * What's checked here is that nothing a damaged frame does escapes as an exception, and
+     * that what's named is still a game's id.
+     */
+    @Test fun aFrameWithBitsFlippedNamesNoneOrAGameAndNeverThrows() {
+        val zeroed = Fixture.load("zeroed-title.wua")
+        val frameBytes = compressedSize(zeroed, 0)
+        val random = Random(26)
+        var named = 0
+        repeat(3000) {
+            val damaged = zeroed.copyOf()
+            repeat(1 + random.nextInt(8)) {
+                val at = random.nextInt(frameBytes)
+                damaged[at] = (damaged[at].toInt() xor (1 shl random.nextInt(8))).toByte()
+            }
+            val id = wuaTitleId(Fixture(damaged, "x.wua")) ?: return@repeat
+            assertTrue(id, GAME_ID.matches(id))
+            named += 1
+        }
+        // Most flips leave the frame unreadable; some land where they change nothing read.
+        assertTrue("$named", named in 1 until 3000)
+    }
+
     @Test fun aStoredBlockIsReadAsIs() {
         // ZArchive stores a block whose compressed size would be a whole block or more.
         val game = storedWua("0000000000000000_v0/code/app.xml" to appXml("0005000010184D00"))
@@ -168,6 +202,7 @@ class WiiUTitleIdTest {
 
     private companion object {
         const val BLOCK = 65_536
+        val GAME_ID = Regex("00050000[0-9a-f]{8}")
 
         fun section(wua: ByteArray, index: Int): Pair<Long, Long> {
             val footer = ByteBuffer.wrap(wua, wua.size - 144, 144).slice()

@@ -184,6 +184,8 @@ dependencies {
     implementation(project(":plugins:xendroid"))
     implementation(project(":plugins:hokkaido"))
     implementation(project(":plugins:fractal"))
+    // :plugins:fractal compiles against zstd-jni's jar; the app ships its AAR, with the native library for each ABI.
+    implementation(variantOf(libs.zstd.jni) { artifactType("aar") })
     implementation(project(":plugins:armsx2"))
     implementation(project(":plugins:azahar"))
     implementation(project(":plugins:droiddeck"))

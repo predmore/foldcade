@@ -1,6 +1,8 @@
 package app.foldcade.plugins.fractal
 
 import app.foldcade.api.plugin.GameFileReader
+import com.github.luben.zstd.Zstd
+import com.github.luben.zstd.ZstdException
 import java.util.Locale
 
 /**
@@ -139,7 +141,7 @@ private class Wua(
         need(offset + compressed <= dataSize)
         val stored = read(dataOffset + offset, compressed)
         if (compressed == BLOCK_BYTES) return stored
-        return Zstd.decompress(stored, BLOCK_BYTES) ?: throw UnreadableWua()
+        return decompressBlock(stored) ?: throw UnreadableWua()
     }
 
     companion object {
@@ -159,6 +161,22 @@ private class Wua(
             return Wua(game, names, treeOffset, treeSize / ENTRY_BYTES, recordsOffset, recordsSize / RECORD_BYTES, dataOffset, dataSize)
         }
     }
+}
+
+/**
+ * A compressed block's 64 KiB, or null when [frame] doesn't decompress to exactly that.
+ * zstd-jni runs the reference zstd library, which writes nothing past the buffer it's
+ * given, so a damaged frame can't make it produce more than a block. The app supplies
+ * zstd-jni's Android library; where it can't load, the block is unreadable like any other.
+ */
+private fun decompressBlock(frame: ByteArray): ByteArray? = try {
+    val block = ByteArray(BLOCK_BYTES)
+    val size = Zstd.decompressByteArray(block, 0, block.size, frame, 0, frame.size)
+    block.takeIf { size == BLOCK_BYTES.toLong() }
+} catch (_: ZstdException) {
+    null
+} catch (_: LinkageError) {
+    null
 }
 
 /** The one Wii U title id an `app.xml` names in its `title_id`, or null when it names none, or more than one. */
