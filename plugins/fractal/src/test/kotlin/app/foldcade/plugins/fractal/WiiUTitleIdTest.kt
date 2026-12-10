@@ -154,6 +154,15 @@ class WiiUTitleIdTest {
         assertNull(wuaTitleId(Fixture(game.copyOf().also { put16(it, records + 8, 999) }, "x.wua")))
     }
 
+    @Test fun anAppXmlPast4GiBIsReadWithTheHighHalvesInZArchivesOrder() {
+        // zarchivecommon.h: the entry's last word extends the size with its upper 16 bits and the offset with
+        // its lower 16. Here the offset's high half is 1 and the size's 0: read the other way round, app.xml
+        // would look gigabytes long and name nothing.
+        val game = storedWua("0000000000000000_v0/code/app.xml" to appXml("0005000010184D00"),
+            farFile = "0000000000000000_v0/code/app.xml")
+        assertEquals("0005000010184d00", wuaTitleId(Fixture(game, "x.wua")))
+    }
+
     @Test fun anAppXmlAcrossTwoStoredBlocksIsRead() {
         val game = storedWua(
             "0000000000000000_v0/code/a.rpx" to ByteArray(BLOCK - 100) { 0x5A },
@@ -225,10 +234,16 @@ class WiiUTitleIdTest {
          * A `.wua` laid out as ZArchive writes one, from paths to file bytes in data order, with
          * every block stored rather than compressed, as ZArchive does when compressing doesn't help.
          */
-        fun storedWua(vararg files: Pair<String, ByteArray>): ByteArray {
+        /**
+         * [farFile], when given, is placed 4 GiB further on: its entry's last word holds 1 in the offset's
+         * high half (the low 16 bits, as zarchivecommon.h has it) and 0 in the size's. Offset records reach
+         * that far, each past the data pointing back at its start.
+         */
+        fun storedWua(vararg files: Pair<String, ByteArray>, farFile: String? = null): ByteArray {
             class Node(val name: String, val bytes: ByteArray? = null) {
                 val children = LinkedHashMap<String, Node>()
                 var offset = 0L
+                var path = ""
             }
             val root = Node("")
             val data = ByteArrayOutputStream()
@@ -236,7 +251,7 @@ class WiiUTitleIdTest {
                 val parts = path.split('/')
                 var folder = root
                 for (part in parts.dropLast(1)) folder = folder.children.getOrPut(part) { Node(part) }
-                folder.children[parts.last()] = Node(parts.last(), bytes).also { it.offset = data.size().toLong() }
+                folder.children[parts.last()] = Node(parts.last(), bytes).also { it.offset = data.size().toLong(); it.path = path }
                 data.write(bytes)
             }
             data.write(ByteArray((BLOCK - data.size() % BLOCK) % BLOCK))
@@ -254,16 +269,19 @@ class WiiUTitleIdTest {
                 }
                 val file = node.bytes
                 if (file != null) {
-                    tree.putInt(nameOffset or Int.MIN_VALUE).putInt(node.offset.toInt()).putInt(file.size).putInt(0)
+                    tree.putInt(nameOffset or Int.MIN_VALUE).putInt(node.offset.toInt()).putInt(file.size).putInt(if (node.path == farFile) 1 else 0)
                 } else {
                     tree.putInt(nameOffset).putInt(firstChild).putInt(node.children.size).putInt(0)
                     firstChild += node.children.size
                 }
             }
             val blocks = data.size() / BLOCK
-            val records = ByteBuffer.allocate((blocks + 15) / 16 * 40)
-            for (record in 0 until (blocks + 15) / 16) {
-                records.putLong(record * 16L * BLOCK)
+            val dataRecords = (blocks + 15) / 16
+            // 4 GiB on is block 65,536, in record 4,096.
+            val recordCount = if (farFile != null) maxOf(dataRecords, (1L shl 32).div(BLOCK).toInt() / 16 + 1) else dataRecords
+            val records = ByteBuffer.allocate(recordCount * 40)
+            for (record in 0 until recordCount) {
+                records.putLong(if (record < dataRecords) record * 16L * BLOCK else 0L)
                 repeat(16) { records.putShort((BLOCK - 1).toShort()) }
             }
             val sections = listOf(data.toByteArray(), records.array(), names.toByteArray(), tree.array())
