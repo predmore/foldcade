@@ -159,7 +159,7 @@ Fractal starts with the Wii U GamePad’s screen off, so nothing from the game s
 1. In a game, press Back to open Fractal’s **Game menu**.
 2. Turn on **Show GamePad screen** to see it on the bottom screen.
 
-Fractal keeps the setting. If the GamePad’s screen shows beside the game on the top screen instead, turn on **GamePad on the second screen** in the same menu.
+Fractal keeps the setting. If the GamePad’s screen shows beside the game on the top screen instead, check that **GamePad on the second screen** is on in the same menu.
 
 Use your own dumps of games you own. In your `wiiu` folder, Foldcade lists each of these as one game:
 
