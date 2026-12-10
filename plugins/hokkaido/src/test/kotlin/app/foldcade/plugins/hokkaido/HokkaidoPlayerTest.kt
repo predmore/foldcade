@@ -193,6 +193,8 @@ class HokkaidoPlayerTest {
         val note = checkNotNull(player.firstPlayNote)
         // Keys and firmware are set up on Hokkaido's own screens, so the note still opens it.
         assertFalse(player.firstPlayNoteInGame)
+        // Nothing to say on the bottom screen under its games.
+        assertNull(player.bottomScreenHint)
         assertTrue(note, "experimental" in note)
         assertTrue(note, "keys and firmware" in note)
         assertTrue(note, "your own console" in note)

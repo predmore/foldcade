@@ -559,7 +559,7 @@ class EmulatorAppSettingsTest {
     }
 
     @Test fun aNoteDoneDuringAGameOffersOnlyPlay() {
-        val note = "Fractal is in beta. Its GamePad screen is off at first.\n1. In a game, press Back to open Fractal’s Game menu.\n" +
+        val note = "Fractal is in beta. Its GamePad screen is off until you turn it on:\n1. In a game, press Back to open Fractal’s Game menu.\n" +
             "2. Turn on Show GamePad screen to see it on the bottom screen."
         val dialog = firstPlayDialog("Fractal", note, HostScreen.Top, inGame = true)
         assertEquals(DialogKind.FirstPlay, dialog.kind)

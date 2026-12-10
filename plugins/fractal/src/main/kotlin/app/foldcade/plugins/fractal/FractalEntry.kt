@@ -58,7 +58,8 @@ class FractalEntry : PluginEntry {
  * on 0.3-beta: the GamePad's screen is off until the user turns on Show GamePad screen in
  * Fractal's Game menu (Back during a game); Fractal then shows it on the bottom display and
  * keeps the setting. Foldcade doesn't change Fractal's settings, so [firstPlayNote] says how,
- * once. Until then the bottom display shows only Foldcade's dimmed backdrop.
+ * once, and [bottomScreenHint] says it again on Foldcade's backdrop on the bottom display,
+ * which is all that shows there until the GamePad screen covers it.
  *
  * Its data folder is `Android/data/dev.dfd.fractal/files`, or a folder the user
  * chose in Fractal, which it publishes as the root, `root`, of its documents
@@ -133,6 +134,9 @@ class FractalPlayer : Player, SaveFolderHolder {
     // The switch is in the Game menu, during a game: Fractal's home screen can't turn it on.
     override val firstPlayNoteInGame: Boolean = true
 
+    // The note is shown once, before the game. This stays under the game until Fractal draws there.
+    override val bottomScreenHint: String = BOTTOM_SCREEN_HINT
+
     override fun launchIntent(request: LaunchRequest): PlayerIntent {
         if (request.resolvedPackage !in packageNames) throw PluginException.NotFound("$DISPLAY_NAME isn’t installed.")
         val uri = (request.target as? LaunchTarget.ContentUri)?.uri?.takeIf { it.startsWith("content:") }
@@ -199,9 +203,16 @@ class FractalPlayer : Player, SaveFolderHolder {
         const val UNREADABLE: String = "Foldcade can’t read Fractal’s settings, so it can’t find its saves. Open Fractal once, then check again."
         /** Fractal's own labels, as 0.3-beta shows them. */
         const val FIRST_PLAY_NOTE: String =
-            "Fractal is in beta. Its GamePad screen is off at first.\n" +
+            "Fractal is in beta. Its GamePad screen is off until you turn it on:\n" +
                 "1. In a game, press Back to open Fractal’s Game menu.\n" +
                 "2. Turn on Show GamePad screen to see it on the bottom screen."
+        /**
+         * On the bottom screen under a Fractal game until the GamePad screen covers it, in
+         * Fractal's own labels, for a user who has left the note behind.
+         */
+        const val BOTTOM_SCREEN_HINT: String =
+            "The GamePad screen is off.\n" +
+                "Press Back to open Fractal’s Game menu, then turn on Show GamePad screen."
         const val WRONG_FILE: String = "Fractal opens Wii U games as .wua, .wux, .wud, .iso, .rpx or .wuhb."
     }
 }

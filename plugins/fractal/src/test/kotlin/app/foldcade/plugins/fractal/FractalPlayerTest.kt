@@ -75,11 +75,28 @@ class FractalPlayerTest {
     }
 
     @Test
+    fun theBottomScreenHintRepeatsTheStepsInFractalsOwnWords() {
+        val hint = checkNotNull(player.bottomScreenHint)
+        assertEquals(FractalPlayer.BOTTOM_SCREEN_HINT, hint)
+        val lines = hint.lines()
+        assertEquals(listOf("The GamePad screen is off.", "Press Back to open Fractal’s Game menu, then turn on Show GamePad screen."), lines)
+        // Fractal's labels, exactly as the note names them.
+        val note = checkNotNull(player.firstPlayNote)
+        for (label in listOf("Back", "Game menu", "Show GamePad screen")) {
+            assertTrue(label, label in hint)
+            assertTrue(label, label in note)
+        }
+        // Short enough to read at a glance on the bottom screen during a game.
+        assertTrue(hint, lines.all { it.length <= 80 })
+        for (word in listOf("http", "Foldcade", "\"")) assertFalse(word, hint.contains(word, ignoreCase = true))
+    }
+
+    @Test
     fun theFirstPlayNoteSaysHowToTurnOnTheGamePadScreenInFractalsOwnWords() {
         val note = checkNotNull(player.firstPlayNote)
         val lines = note.lines()
         assertTrue(note, "beta" in lines[0])
-        assertTrue(note, "GamePad screen is off" in lines[0])
+        assertTrue(note, "GamePad screen is off until you turn it on:" in lines[0])
         // Steps the dialog numbers, after its lead, naming Fractal's own menu and switch.
         assertEquals(3, lines.size)
         assertTrue(lines[1].startsWith("1. "))

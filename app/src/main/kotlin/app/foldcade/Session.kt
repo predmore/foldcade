@@ -40,6 +40,11 @@ data class ExternalApp(
     val guidesOnBottom: Boolean = false,
     /** A launch whose instructions or own presentation need the lower display lit. */
     val keepsBottomLit: Boolean = false,
+    /**
+     * A game on both screens: its player's [app.foldcade.api.plugin.Player.bottomScreenHint], drawn
+     * on Foldcade's bottom screen under the game. The player's own drawing there covers it.
+     */
+    val bottomScreenHint: String? = null,
 )
 
 /**
@@ -81,6 +86,15 @@ data class Session(
         if (externalOn(panel.flip()) != null) return besideApp(panel)
         return if (panel == gridPanel()) Surface.Picker else Surface.Hero
     }
+
+    /**
+     * The hint Foldcade shows on [panel] under a game that holds both screens and may leave that
+     * one empty. Only the bottom screen has one, and only while that game holds it: it is gone
+     * once the game closes or Foldcade comes back to the front.
+     */
+    fun bottomScreenHint(panel: Panel): String? =
+        if (panel != Panel.Bottom) null
+        else bottomApp?.takeIf { it.occupiesBothDisplays && topApp == it }?.bottomScreenHint?.takeIf { it.isNotBlank() }
 
     /** The screen the grid has while no app is beside it. */
     fun gridPanel(): Panel = layout.gridScreen.panel()

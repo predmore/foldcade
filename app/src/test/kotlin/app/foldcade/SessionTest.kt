@@ -57,6 +57,34 @@ class SessionTest {
     private val both = ExternalApp("both-panels", occupiesBothDisplays = true)
 
     @Test
+    fun aBothScreenGamesHintShowsOnTheBottomOnlyWhileItHoldsBothScreens() {
+        val hint = "The GamePad screen is off.\nPress Back to open Fractal’s Game menu, then turn on Show GamePad screen."
+        val fractal = ExternalApp("wiiu-game", occupiesBothDisplays = true, bottomScreenHint = hint)
+        val playing = Session().launch(fractal)
+        // Under the game on the bottom screen, where Foldcade draws only its backdrop.
+        assertNull(playing.surfaceOn(Panel.Bottom))
+        assertEquals(hint, playing.bottomScreenHint(Panel.Bottom))
+        assertNull(playing.bottomScreenHint(Panel.Top))
+        // The player's own screen covering Foldcade's bottom one, and its going away again, keep it.
+        assertEquals(hint, playing.foldcadeResumed(Panel.Bottom).bottomScreenHint(Panel.Bottom))
+        // Gone once Foldcade is in front or the game closes.
+        assertNull(playing.foldcadeResumed(Panel.Top).bottomScreenHint(Panel.Bottom))
+        assertNull(playing.home(Panel.Top).bottomScreenHint(Panel.Bottom))
+        assertNull(playing.clearIfCurrent(Panel.Top, "wiiu-game").bottomScreenHint(Panel.Bottom))
+        // Home on the bottom screen gives it the command center instead.
+        assertNull(playing.home(Panel.Bottom).bottomScreenHint(Panel.Bottom))
+        // Only a game on both screens, and only one with a hint.
+        assertNull(Session().launch(both).bottomScreenHint(Panel.Bottom))
+        assertNull(Session().launch(ExternalApp("wiiu-game", occupiesBothDisplays = true, bottomScreenHint = " ")).bottomScreenHint(Panel.Bottom))
+        val oneScreen = ExternalApp("one-screen", bottomScreenHint = hint)
+        for (panel in Panel.entries) {
+            val session = Session().launch(oneScreen, panel)
+            assertNull(session.bottomScreenHint(Panel.Top))
+            assertNull(session.bottomScreenHint(Panel.Bottom))
+        }
+    }
+
+    @Test
     fun idleIsHeroOnTopAndPickerOnBottom() {
         val session = Session()
         assertEquals(Surface.Hero, session.surfaceOn(Panel.Top))

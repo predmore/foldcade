@@ -154,10 +154,12 @@ Foldcade syncs the saves of the profile signed in as player 1, for disc images (
 
 Fractal is experimental, and every release so far is a beta. Many Wii U games don’t run yet, and some that start have glitches. Foldcade installs its beta APK from GitHub, checks its signing key, and holds each new release for two days. Fractal also has its own updater, which can install newer betas. Updates taken there don’t come through Foldcade.
 
-Fractal starts with the Wii U GamePad’s screen off, so nothing from the game shows on the Thor’s bottom screen. Foldcade doesn’t change Fractal’s settings. Before your first Wii U game, Foldcade reminds you once:
+Fractal starts with the Wii U GamePad’s screen off, so nothing from the game shows on the Thor’s bottom screen. Foldcade doesn’t change Fractal’s settings. Before your first Wii U game, Foldcade tells you once:
 
 1. In a game, press Back to open Fractal’s **Game menu**.
 2. Turn on **Show GamePad screen** to see it on the bottom screen.
+
+While a Wii U game runs with the GamePad screen off, Foldcade shows the same steps on the bottom screen. They go away when the GamePad screen comes on.
 
 Fractal keeps the setting. If the GamePad’s screen shows beside the game on the top screen instead, check that **GamePad on the second screen** is on in the same menu.
 

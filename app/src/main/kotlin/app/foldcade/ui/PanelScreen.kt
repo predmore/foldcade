@@ -666,6 +666,8 @@ private fun PanelBody(
         )
     }
     if (panel == null || screen == null || dark) return
+    // Under a game on both screens that leaves this one empty: its player's line on how to use it.
+    session.bottomScreenHint(panel)?.let { BottomScreenHint(app, it) }
     val artPage = presence(app.shell.artPicker, motion.durationIsland, scale)
     if (!covered) {
         CompositionLocalProvider(LocalBackdropCover provides cover, LocalBackdropCamera provides camera, LocalTilt provides tilt) {
@@ -1011,6 +1013,33 @@ private fun pageBeside(
                 game = about?.game, platform = game?.shortText?.takeIf { it.isNotBlank() })
         }
         else -> null
+    }
+}
+
+/**
+ * A player's [app.foldcade.api.plugin.Player.bottomScreenHint], over the still backdrop under its
+ * game. Small and muted, the first line a little stronger, and it steps a little each minute as the
+ * command center does, so a long game that never uses this screen does not leave it lit in one
+ * place. The player's own drawing here covers it.
+ */
+@Composable
+private fun BottomScreenHint(app: FoldcadeApp, hint: String) {
+    val design = LocalFoldTheme.current.theme.style
+    val theme = foldTheme()
+    val status by app.deviceStatus.status.collectAsStateWithLifecycle()
+    val (driftX, driftY) = CENTER_DRIFT[(status.minute % CENTER_DRIFT.size).toInt()]
+    val lines = hint.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    BoxWithConstraints(Modifier.fillMaxSize().padding(px(24f)), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.widthIn(max = maxWidth * 0.8f).offset(px(driftX), px(driftY)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(px(8f)),
+        ) {
+            lines.forEachIndexed { index, line ->
+                val style = text(theme.muted, design.type.dialogBody, theme).copy(textAlign = TextAlign.Center)
+                BasicText(line, style = if (index == 0) style.copy(fontWeight = design.type.strongWeight) else style)
+            }
+        }
     }
 }
 
