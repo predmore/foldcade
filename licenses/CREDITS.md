@@ -122,3 +122,7 @@ Copyright (c) The XZ for Java authors and contributors
 Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted.
 
 THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+## zstd-jni and Zstandard
+
+`com.github.luben:zstd-jni` 1.6.0-1 decompresses the blocks of Wii U `.wua` archives for the Fractal plugin, so Foldcade can read a game's title id from its `code/app.xml`. zstd-jni is by Luben Karavelov, under the BSD 2-Clause License. It includes Zstandard 1.6.0 by Meta Platforms, Inc. and affiliates, under the BSD 3-Clause License. Both notices are in [zstd_LICENSE.md](zstd_LICENSE.md). The APK packages that file and shows it on the Licenses screen.

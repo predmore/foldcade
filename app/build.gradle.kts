@@ -184,6 +184,8 @@ dependencies {
     implementation(project(":plugins:xendroid"))
     implementation(project(":plugins:hokkaido"))
     implementation(project(":plugins:fractal"))
+    // :plugins:fractal compiles against zstd-jni's jar; the app ships its AAR, with the native library for each ABI.
+    implementation(variantOf(libs.zstd.jni) { artifactType("aar") })
     implementation(project(":plugins:armsx2"))
     implementation(project(":plugins:azahar"))
     implementation(project(":plugins:droiddeck"))
@@ -258,9 +260,10 @@ val renderHomeMusic = tasks.register<RenderHomeMusicTask>("renderHomeMusic") {
 // Package the source notices verbatim in debug and release APKs.
 val packageLicenses = tasks.register<PackageLicensesTask>("packageLicenses") {
     group = "build"
-    description = "Package the Foldcade and MuseScore General MIT notices as APK assets."
+    description = "Package the Foldcade, MuseScore General, and zstd-jni/Zstandard notices as APK assets."
     foldcadeLicense.set(rootProject.layout.projectDirectory.file("LICENSE"))
     museScoreLicense.set(rootProject.layout.projectDirectory.file("licenses/MuseScore_General_License.md"))
+    zstdLicense.set(rootProject.layout.projectDirectory.file("licenses/zstd_LICENSE.md"))
     assetsDir.set(layout.buildDirectory.dir("generated/licenseAssets"))
 }
 
@@ -381,6 +384,10 @@ abstract class PackageLicensesTask : DefaultTask() {
     @get:InputFile
     abstract val museScoreLicense: RegularFileProperty
 
+    /** zstd-jni's BSD-2-Clause and Zstandard's BSD-3-Clause notices: a binary must reproduce both. */
+    @get:InputFile
+    abstract val zstdLicense: RegularFileProperty
+
     @get:OutputDirectory
     abstract val assetsDir: DirectoryProperty
 
@@ -391,6 +398,7 @@ abstract class PackageLicensesTask : DefaultTask() {
         dest.mkdirs()
         foldcadeLicense.get().asFile.copyTo(dest.resolve("Foldcade_LICENSE.txt"), overwrite = true)
         museScoreLicense.get().asFile.copyTo(dest.resolve("MuseScore_General_License.md"), overwrite = true)
+        zstdLicense.get().asFile.copyTo(dest.resolve("zstd_LICENSE.md"), overwrite = true)
     }
 }
 

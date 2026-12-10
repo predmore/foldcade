@@ -48,9 +48,11 @@ import app.foldcade.ui.settingsCard
 /** Asset names for the source notices packaged by packageLicenses. */
 internal const val FOLDCADE_LICENSE_ASSET = "Foldcade_LICENSE.txt"
 internal const val MUSESCORE_LICENSE_ASSET = "MuseScore_General_License.md"
+internal const val ZSTD_LICENSE_ASSET = "zstd_LICENSE.md"
 
 /**
- * Foldcade and MuseScore General MIT notices. Back returns to the left panel.
+ * Foldcade and MuseScore General MIT notices, then zstd-jni's and Zstandard's BSD notices.
+ * Back returns to the left panel.
  * Keys stay on [PanelKeyActivity], so this screen does not name key codes.
  */
 class LicensesActivity : NoticeScrollActivity() {
@@ -74,7 +76,8 @@ class LicensesActivity : NoticeScrollActivity() {
         super.onCreate(savedInstanceState)
         val foldcadeNotice = assets.open(FOLDCADE_LICENSE_ASSET).bufferedReader().use { it.readText() }
         val museScoreNotice = assets.open(MUSESCORE_LICENSE_ASSET).bufferedReader().use { it.readText() }
-        val notice = "Foldcade\n\n${foldcadeNotice.trim()}\n\n$museScoreNotice"
+        val zstdNotice = assets.open(ZSTD_LICENSE_ASSET).bufferedReader().use { it.readText() }
+        val notice = "Foldcade\n\n${foldcadeNotice.trim()}\n\n${museScoreNotice.trim()}\n\n$zstdNotice"
         val app = application as FoldcadeApp
         val paint = app.paintFor(app.shell.model.themeIndex)
         val theme = paint.theme
