@@ -534,6 +534,11 @@ class SaveProtectionTest {
         assertEquals("Folder set. Press Play to start Wii U game.", saveFixCard(lost, local.copy(stagedDestinations = emptyMap())).body)
         assertEquals(SaveProtectionCopy.guidedDoneWithoutLocalCopy, saveFixCard(lost, local.copy(stagedDestinations = emptyMap(), heldGame = null)).body)
 
+        // A save beside the ROM to move into the folder first, with no RomM: Close, as before, not Play.
+        val beside = lost.copy(besideGame = true, besideSource = BesideSaveSource.Progress, bound = lost.bound ?: FolderRef("primary:roms/wiiu", "wiiu"))
+        assertEquals(listOf(SaveFixAction.Close), saveFixActions(beside, local))
+        assertEquals(SaveProtectionCopy.besideDoneLocal(beside.bound!!.label), saveFixCard(beside, local).body)
+
         // Offline, with setup left, from Settings, or with no launch held: today's single button.
         assertEquals(listOf(SaveFixAction.Close), saveFixActions(lost, held.copy(offline = true)))
         assertEquals(listOf(SaveFixAction.SetUp), saveFixActions(lost, held.copy(setupPending = true, fromSettings = true)))

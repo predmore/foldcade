@@ -47,6 +47,10 @@ fun saveFixOffersPlay(page: SaveFixPage): Boolean = page.heldGame != null && !pa
 private fun saveFixChoiceMatters(incident: SaveIncident, page: SaveFixPage): Boolean = page.hasRommDestination && !incident.automaticDone &&
     (incident.kept.isNotEmpty() || incident.staged.isNotEmpty() || incident.hasBesideBackup)
 
+/** With no RomM, a save beside the ROM is still there, and the finished card asks to move it into the folder. */
+private fun besideSaveToMove(incident: SaveIncident, page: SaveFixPage): Boolean =
+    !page.hasRommDestination && incident.besideSource == BesideSaveSource.Progress && incident.bound != null
+
 /** The finished page leads with Play: its copy and checklist point there, not at Y › Saves. */
 fun saveFixPlaysFirst(incident: SaveIncident, page: SaveFixPage): Boolean =
     saveFixActions(incident, page).firstOrNull() == SaveFixAction.Play
@@ -88,7 +92,8 @@ fun saveFixActions(incident: SaveIncident, page: SaveFixPage): List<SaveFixActio
     }
     return when {
         // A held launch: Play first, and Choose save beside it, unless kept copies make the choice matter.
-        repair == RepairState.Done && saveFixOffersPlay(page) -> when {
+        // The card asks to move the save beside the ROM into the folder first: Play would start without it.
+        repair == RepairState.Done && saveFixOffersPlay(page) && !besideSaveToMove(incident, page) -> when {
             finish != SaveFixAction.ChooseSave -> listOf(SaveFixAction.Play)
             saveFixChoiceMatters(incident, page) -> listOf(SaveFixAction.ChooseSave, SaveFixAction.Play)
             else -> listOf(SaveFixAction.Play, SaveFixAction.ChooseSave)
@@ -158,8 +163,7 @@ fun saveFixCard(incident: SaveIncident, page: SaveFixPage): SaveFixCard {
     if (repair == RepairState.Done) {
         val destinations = page.stagedDestinations
         return SaveFixCard(when {
-            !page.hasRommDestination && incident.besideSource == BesideSaveSource.Progress && incident.bound != null ->
-                SaveProtectionCopy.besideDoneLocal(incident.bound.label)
+            besideSaveToMove(incident, page) -> SaveProtectionCopy.besideDoneLocal(incident.bound!!.label)
             // Nothing staged to read: the folder alone, and what is left after it.
             destinations == null && page.folderOnly && incident.staged.isEmpty() -> folderSetCopy(incident, page)
             destinations == null && !page.hasRommDestination -> if (saveFixPlaysFirst(incident, page))
