@@ -172,7 +172,9 @@ fun saveFixCard(incident: SaveIncident, page: SaveFixPage): SaveFixCard {
             !page.hasRommDestination && incident.kept.isNotEmpty() -> SaveProtectionCopy.guidedDoneKeptOnRomm
             // Asked from Settings with nothing to keep: the folder is the whole fix.
             page.folderOnly && incident.staged.isEmpty() -> folderSetCopy(incident, page)
-            !page.hasRommDestination -> SaveProtectionCopy.guidedDoneWithoutLocalCopy
+            // Play is then the only button, so the card says to press it.
+            !page.hasRommDestination -> if (saveFixPlaysFirst(incident, page))
+                SaveProtectionCopy.guidedDonePlay(page.heldGame.orEmpty()) else SaveProtectionCopy.guidedDoneWithoutLocalCopy
             incident.hasBesideBackup && incident.kept.isNotEmpty() -> SaveProtectionCopy.besideNoHead
             // Asked from Settings: there is no game's save to choose.
             page.folderOnly -> folderSetCopy(incident, page)

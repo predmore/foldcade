@@ -530,6 +530,9 @@ class SaveProtectionTest {
         val local = held.copy(hasRommDestination = false, stagedDestinations = null)
         assertEquals(listOf(SaveFixAction.Play), saveFixActions(lost, local))
         assertEquals("Folder set. Press Play to start Wii U game.", saveFixCard(lost, local).body)
+        // Still so once the page has read the staged copies' destinations, even when there are none.
+        assertEquals("Folder set. Press Play to start Wii U game.", saveFixCard(lost, local.copy(stagedDestinations = emptyMap())).body)
+        assertEquals(SaveProtectionCopy.guidedDoneWithoutLocalCopy, saveFixCard(lost, local.copy(stagedDestinations = emptyMap(), heldGame = null)).body)
 
         // Offline, with setup left, from Settings, or with no launch held: today's single button.
         assertEquals(listOf(SaveFixAction.Close), saveFixActions(lost, held.copy(offline = true)))

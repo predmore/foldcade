@@ -4635,6 +4635,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             ?: incident.subject?.let { homeGameId(it.libraryId, it.gameId) }
         // Play carries the held launch on through the ordinary launch, which reads the folder before placing anything.
         val held = foldcade.hostedAsk?.pending?.takeIf { play && incident.appliesTo(it.route.saves) }
+        // Taken now, so a second Play while this one waits for the save flow finds no launch to start again.
+        if (held != null) foldcade.hostedAsk = null
         foldcade.scope.launch {
             withContext(Dispatchers.IO) {
                 // Keep offline-copy references and alternate paths for the next launch's recheck.
