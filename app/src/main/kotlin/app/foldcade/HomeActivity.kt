@@ -4639,10 +4639,18 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val held = foldcade.hostedAsk?.pending?.takeIf { play && incident.appliesTo(it.route.saves) }
         if (!saveFixFinishes.begin(id)) return
         // Before the save flow: the page closes and the held launch is taken now, so no later Play or Close
-        // reaches this fix, and nothing clears a launch this Play starts below.
+        // reaches this fix, and nothing clears the launch this Play starts next.
         foldcade.hostedAsk = null
         clearPendingLaunch()
         foldcade.shell.closeSaveFix()
+        // Play starts the held launch now, as A on its tile does: the tile is launching from this moment, so a
+        // press on it waits for this launch, and nothing between here and the launch can drop it. A finished
+        // incident no longer blocks a launch, and the launch takes the save flow itself, before or after this finish's work.
+        // Fresh, as after an automatic repair ([continueRepairedLaunch]): a player still open starts over from the save placed.
+        if (held != null) {
+            launchScreen = held.screen
+            launchBackendGame(held.title, held.platformId, held.route, fresh = true)
+        }
         foldcade.scope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -4664,12 +4672,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 foldcade.refreshSaveProtection()
                 // Offline the page only closes: Saves would just say it can't reach RomM.
                 if (openSaves) withContext(Dispatchers.Main.immediate) { tileId?.let(::openSaves) }
-                // As after an automatic repair ([continueRepairedLaunch]): fresh, so a player still open starts over from the save placed.
-                if (held != null) withContext(Dispatchers.Main.immediate) {
-                    if (isDestroyed || isFinishing) return@withContext
-                    launchScreen = held.screen
-                    launchBackendGame(held.title, held.platformId, held.route, fresh = true)
-                }
             } finally {
                 withContext(NonCancellable + Dispatchers.Main.immediate) { saveFixFinishes.end(id) }
             }
