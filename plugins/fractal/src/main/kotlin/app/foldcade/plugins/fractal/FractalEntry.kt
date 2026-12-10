@@ -130,6 +130,9 @@ class FractalPlayer : Player, SaveFolderHolder {
 
     override val firstPlayNote: String = FIRST_PLAY_NOTE
 
+    // The switch is in the Game menu, during a game: Fractal's home screen can't turn it on.
+    override val firstPlayNoteInGame: Boolean = true
+
     override fun launchIntent(request: LaunchRequest): PlayerIntent {
         if (request.resolvedPackage !in packageNames) throw PluginException.NotFound("$DISPLAY_NAME isn’t installed.")
         val uri = (request.target as? LaunchTarget.ContentUri)?.uri?.takeIf { it.startsWith("content:") }

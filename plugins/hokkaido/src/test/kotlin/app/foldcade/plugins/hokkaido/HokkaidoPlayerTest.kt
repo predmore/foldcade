@@ -191,6 +191,8 @@ class HokkaidoPlayerTest {
 
     @Test fun theFirstPlayNoteIsPlainAndPromisesNothing() {
         val note = checkNotNull(player.firstPlayNote)
+        // Keys and firmware are set up on Hokkaido's own screens, so the note still opens it.
+        assertFalse(player.firstPlayNoteInGame)
         assertTrue(note, "experimental" in note)
         assertTrue(note, "keys and firmware" in note)
         assertTrue(note, "your own console" in note)

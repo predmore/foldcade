@@ -4851,7 +4851,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private fun firstPlayHeld(player: Player, generation: Int, returnTo: String, retry: () -> Unit): Boolean {
         val note = player.firstPlayNote ?: return false
         if (!launchCurrent(generation) || foldcade.store.firstPlayNoteSeen(player.id)) return false
-        val shown = foldcade.shell.present(firstPlayDialog(player.displayName, note, hostScreen()))
+        val shown = foldcade.shell.present(firstPlayDialog(player.displayName, note, hostScreen(), inGame = player.firstPlayNoteInGame))
         if (shown) firstPlayHold = FirstPlayHold(player.id, generation, returnTo, retry)
         return shown
     }
@@ -4860,7 +4860,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val hold = firstPlayHold ?: return
         firstPlayHold = null
         when (button) {
-            DialogButton.PlayAnyway -> {
+            DialogButton.Play, DialogButton.PlayAnyway -> {
                 firstPlayNoteSeen(hold.playerId)
                 if (launchCurrent(hold.generation)) hold.retry()
             }

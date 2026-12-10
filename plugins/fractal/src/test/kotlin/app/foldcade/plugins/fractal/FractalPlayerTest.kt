@@ -70,6 +70,8 @@ class FractalPlayerTest {
         assertEquals(StartDisplay.Primary, player.startDisplay)
         assertTrue(player.occupiesBothDisplays)
         assertEquals(FractalPlayer.FIRST_PLAY_NOTE, player.firstPlayNote)
+        // Its steps happen during a game, so the note's only way on is Play.
+        assertTrue(player.firstPlayNoteInGame)
     }
 
     @Test

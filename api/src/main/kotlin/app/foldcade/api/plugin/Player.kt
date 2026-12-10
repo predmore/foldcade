@@ -232,6 +232,14 @@ interface Player {
         get() = null
 
     /**
+     * True when what [firstPlayNote] says is done during a game, such as a switch in the player's
+     * in-game menu, rather than on the player's own screens. The shell then offers only Play:
+     * opening the player would cancel the start the note is about. Added in API minor 33.
+     */
+    val firstPlayNoteInGame: Boolean
+        get() = false
+
+    /**
      * What the user does once in the player before it can start any game, such as
      * finishing its first-run setup and installing the console's firmware, or null
      * when it can start. [folder] is the folder the user picked for it, read only,

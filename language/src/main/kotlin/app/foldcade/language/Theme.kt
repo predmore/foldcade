@@ -254,6 +254,8 @@ object Copy {
     const val getPlayer = "Get"
     /** Before a launch, start it without what the dialog offered. */
     const val playAnyway = "Play anyway"
+    /** Starts a held launch when starting it is the dialog's point, as a note whose steps happen in a game. */
+    const val play = "Play"
     /** What Back does on a dialog that only closes. */
     const val close = "Close"
     fun closeRunningTitle(game: String) = "Close $game?"

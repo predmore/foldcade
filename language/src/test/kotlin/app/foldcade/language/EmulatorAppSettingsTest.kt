@@ -558,6 +558,25 @@ class EmulatorAppSettingsTest {
         assertTrue(dialogBodyParts(dialog.body).steps.isEmpty())
     }
 
+    @Test fun aNoteDoneDuringAGameOffersOnlyPlay() {
+        val note = "Fractal is in beta. Its GamePad screen is off at first.\n1. In a game, press Back to open Fractal’s Game menu.\n" +
+            "2. Turn on Show GamePad screen to see it on the bottom screen."
+        val dialog = firstPlayDialog("Fractal", note, HostScreen.Top, inGame = true)
+        assertEquals(DialogKind.FirstPlay, dialog.kind)
+        assertEquals("Before your first Fractal game", dialog.title)
+        // Opening Fractal would cancel the start its steps need, so A starts the game.
+        assertEquals(listOf(DialogButton.Play), dialog.buttons)
+        assertEquals(listOf("Play"), dialog.buttons.map { dialogButtonLabel(it, dialog.subject) })
+        assertEquals(0, dialog.index)
+        // Back still cancels, as it does for every note.
+        assertTrue(dialog.holdsLaunch)
+        assertEquals(BACK_CLOSES, dialog.safeIndex)
+        assertEquals(Copy.cancelLaunch, dialogBackLabel(dialog))
+        assertEquals(2, dialogBodyParts(dialog.body).steps.size)
+        // The default is the note done in the player, as Hokkaido's.
+        assertEquals(firstPlayDialog("Fractal", note, HostScreen.Top).buttons, listOf(DialogButton.OpenPlayer, DialogButton.PlayAnyway))
+    }
+
     @Test fun aBetaOnlyEmulatorSaysSoOnItsPage() {
         val fractal = EmulatorAppSetting("dev.dfd.fractal", "Fractal", systems = "Wii U", repository = "dfdx047/Fractal",
             experimental = true, beta = true)
