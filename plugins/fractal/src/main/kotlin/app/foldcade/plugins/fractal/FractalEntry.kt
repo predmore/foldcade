@@ -212,7 +212,8 @@ class FractalPlayer : Player, SaveFolderHolder {
          */
         const val BOTTOM_SCREEN_HINT: String =
             "The GamePad screen is off.\n" +
-                "Press Back to open Fractal’s Game menu, then turn on Show GamePad screen."
+                "Press Back to open Fractal’s Game menu,\n" +
+                "then turn on Show GamePad screen."
         const val WRONG_FILE: String = "Fractal opens Wii U games as .wua, .wux, .wud, .iso, .rpx or .wuhb."
     }
 }

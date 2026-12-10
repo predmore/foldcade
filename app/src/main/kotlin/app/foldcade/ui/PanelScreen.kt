@@ -18,6 +18,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -666,8 +667,6 @@ private fun PanelBody(
         )
     }
     if (panel == null || screen == null || dark) return
-    // Under a game on both screens that leaves this one empty: its player's line on how to use it.
-    session.bottomScreenHint(panel)?.let { BottomScreenHint(app, it) }
     val artPage = presence(app.shell.artPicker, motion.durationIsland, scale)
     if (!covered) {
         CompositionLocalProvider(LocalBackdropCover provides cover, LocalBackdropCamera provides camera, LocalTilt provides tilt) {
@@ -683,7 +682,10 @@ private fun PanelBody(
             }
             TravelFade(target = drawn.copy(), scale = scale) { shown ->
                 when (shown.surface) {
-                    null, Surface.Dark -> Unit
+                    // Under a game on both screens that leaves this one empty: its player's line on how to use it.
+                    // Here it waits for a launching game's art to grow, and fades in as any surface does.
+                    null -> session.bottomScreenHint(panel)?.let { BottomScreenHint(app, it, scale) }
+                    Surface.Dark -> Unit
                     Surface.Hero -> if (connectHere) Unit else ArtPreviewHero(app, screen, scale, activity::dispatch)
                     Surface.Picker -> Picker(
                         app,
@@ -1023,15 +1025,23 @@ private fun pageBeside(
  * place. The player's own drawing here covers it.
  */
 @Composable
-private fun BottomScreenHint(app: FoldcadeApp, hint: String) {
+private fun BottomScreenHint(app: FoldcadeApp, hint: String, scale: Float) {
     val design = LocalFoldTheme.current.theme.style
     val theme = foldTheme()
     val status by app.deviceStatus.status.collectAsStateWithLifecycle()
     val (driftX, driftY) = CENTER_DRIFT[(status.minute % CENTER_DRIFT.size).toInt()]
     val lines = hint.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    // Read once, then left on for a long game that never uses this screen: it dims after a few minutes.
+    var dim by remember(hint) { mutableStateOf(false) }
+    LaunchedEffect(hint) {
+        delay(BOTTOM_HINT_DIM_AFTER_MS)
+        dim = true
+    }
+    val motion = LocalFoldTheme.current.theme.motion
+    val shade by animateFloatAsState(if (dim) BOTTOM_HINT_DIM else 1f, motion.dissolve(BOTTOM_HINT_DIM_FADE_MS, scale), label = "bottom-hint-dim")
     BoxWithConstraints(Modifier.fillMaxSize().padding(px(24f)), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.widthIn(max = maxWidth * 0.8f).offset(px(driftX), px(driftY)),
+            Modifier.widthIn(max = maxWidth * 0.8f).offset(px(driftX), px(driftY)).graphicsLayer { alpha = shade },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(px(8f)),
         ) {
@@ -1364,6 +1374,11 @@ private fun appLabel(packageName: String?): String? {
 }
 
 /** Where the command center's cluster sits each minute, in px from the centre. Small enough to read as still. */
+/** A player's bottom-screen hint dims to this after [BOTTOM_HINT_DIM_AFTER_MS], over [BOTTOM_HINT_DIM_FADE_MS]. */
+private const val BOTTOM_HINT_DIM = 0.45f
+private const val BOTTOM_HINT_DIM_AFTER_MS = 3 * 60_000L
+private const val BOTTOM_HINT_DIM_FADE_MS = 2_000
+
 private val CENTER_DRIFT = listOf(
     0f to 0f, 14f to 6f, -8f to 16f, 16f to -12f, -16f to -6f, 6f to -16f, -6f to 12f, 10f to 10f,
 )

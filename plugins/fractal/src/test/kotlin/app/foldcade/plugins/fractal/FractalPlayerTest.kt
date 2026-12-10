@@ -79,7 +79,8 @@ class FractalPlayerTest {
         val hint = checkNotNull(player.bottomScreenHint)
         assertEquals(FractalPlayer.BOTTOM_SCREEN_HINT, hint)
         val lines = hint.lines()
-        assertEquals(listOf("The GamePad screen is off.", "Press Back to open Fractal’s Game menu, then turn on Show GamePad screen."), lines)
+        // Broken at the comma, so the setting's name never wraps across lines.
+        assertEquals(listOf("The GamePad screen is off.", "Press Back to open Fractal’s Game menu,", "then turn on Show GamePad screen."), lines)
         // Fractal's labels, exactly as the note names them.
         val note = checkNotNull(player.firstPlayNote)
         for (label in listOf("Back", "Game menu", "Show GamePad screen")) {
