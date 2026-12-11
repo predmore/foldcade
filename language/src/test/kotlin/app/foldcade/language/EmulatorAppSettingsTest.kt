@@ -502,8 +502,9 @@ class EmulatorAppSettingsTest {
             repository = "mamcjr/Swap2-Native", experimental = true, beta = true, playsOnly = ".nup files and Switch 2 game folders")
         val offered = PluginCatalogSetting(PluginCatalogStatus.Ready, latest = "0.2.4.1-beta")
         val caption = emulatorActionCaption(swap2, offered)!!
-        assertTrue(caption, caption.endsWith("Plays only .nup files and Switch 2 game folders, when you choose it under Open with. " +
-            "Foldcade never makes it the default."))
+        assertTrue(caption, caption.endsWith("Plays only .nup files and Switch 2 game folders, chosen under Open with."))
+        // It shares the row's three lines with a release hold's note, about 70 characters, beside the version label.
+        assertTrue(EmulatorAppCopy.playsOnly(".nup files and Switch 2 game folders").length <= 75)
         assertFalse(emulatorActionCaption(swap2.copy(playsOnly = null), offered).orEmpty().contains("Plays only"))
     }
 

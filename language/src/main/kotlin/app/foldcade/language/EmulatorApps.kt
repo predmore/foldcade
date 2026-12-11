@@ -105,8 +105,11 @@ object EmulatorAppCopy {
     fun experimental(systems: String) = "Many $systems games don’t run yet."
     /** Under the release row of one whose games need the console's own files. */
     const val ownKeys = "Needs your own keys and firmware, dumped from your console. Foldcade doesn’t provide them."
-    /** Under the release row of one that plays only [what], each game chosen for it. */
-    fun playsOnly(what: String) = "Plays only $what, when you choose it under Open with. Foldcade never makes it the default."
+    /**
+     * Under the release row of one that plays only [what], each game chosen for it, never by default. Short: it
+     * shares three lines with a release hold's note beside the version.
+     */
+    fun playsOnly(what: String) = "Plays only $what, chosen under Open with."
     /** The signer fact of one signed with a key anyone can use: a match proves nothing, so no tick. */
     const val publicKey = "Public key · unverified"
     /** The same, for an emulator whose every release is a beta: [name] says which. */
