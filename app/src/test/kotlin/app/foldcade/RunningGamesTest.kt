@@ -241,6 +241,15 @@ class RunningGamesTest {
         }
         // Later than that, outside the Home role, the existing rule keeps the run.
         assertFalse(forgetsRunOnReturn(returned = true, homeRecalledOnThisDisplay = false, holdsHomeRole = false))
+
+        // What the shell then keeps: no Resume tile, but the next start still replaces the player's task,
+        // and an update to that player isn't held back for it.
+        val games = RunningGames()
+        games.note(RunningGame("tile", "Game", "nintendo-switch-2", "dev.lichii.android", null, Panel.Top, false, start, null))
+        games.noteHolding("dev.lichii.android", closed = true)
+        assertTrue(games.tiles().isEmpty())
+        assertTrue(games.mayHold("dev.lichii.android"))
+        assertFalse("dev.lichii.android" in games.holdingPackages())
     }
 
     @Test fun aPlayerThatQuitsItselfIsGoneOnDirectReturnButKeepsItsRunThroughHomeOrTheLauncher() {
