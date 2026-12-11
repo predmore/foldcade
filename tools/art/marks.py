@@ -471,7 +471,7 @@ def hidden(c):
     lid = "M4,28 Q32,2 60,28 Q32,50 4,28 Z"
     crease = "M9,30.5 Q32,47 55,30.5 Q32,42 9,30.5 Z"
     lashes = ((9.6, 32, 4.5, 40.5), (23.6, 38, 21.2, 48.5), (40.4, 38, 42.8, 48.5), (54.4, 32, 59.5, 40.5))
-    return [shadow(32, 58, 23, 2.8), body(lid, c, gloss=0.3), recess(crease, c)] + [
+    return [shadow(32, 58, 23, 2.8), body(lid, c, gloss=0.3), recess(crease, c, sym=None)] + [
         body(capsule(x0, y0, x1, y1, 5.4), tone(c, -0.12), gloss=0.12, sym=1) for x0, y0, x1, y1 in lashes]
 
 # name -> (drawing, accent, what it stands for)
