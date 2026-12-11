@@ -67,10 +67,9 @@ def assets():
                    note="Afterglow collection gloss, rims, and the sheet inside; drawn over the glyph, never tinted"), "collections", None)]
     return out
 
-# Symbols whose parts partly overlap on one layer on purpose (Saturn's ring band across the planet, the
-# skull's teeth), or from before this check (hidden's lashes, the trophy's stem, tidy: polish to come).
-# Nothing new goes here: put the part on its own layer (sym=1, 2, ...) or keep it clear.
-OVERLAPS_ALLOWED = {"saturn", "skull", "hidden", "trophy", "tidy"}
+# Symbols whose parts partly overlap on one layer on purpose: Saturn's ring band across the planet, and the
+# skull's teeth. Nothing new goes here: put the part on its own layer (sym=1, 2, ...) or keep it clear.
+OVERLAPS_ALLOWED = {"saturn", "skull"}
 
 def check_overlaps():
     """A symbol layer is one even-odd fill, so two parts that partly overlap cut a hole neither meant."""
