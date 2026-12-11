@@ -59,10 +59,12 @@ class HokkaidoEntry : PluginEntry {
  * since that would load the game over itself; the shell resumes through Hokkaido's launcher,
  * which is a different activity.
  *
- * Saves aren't synced. Both engines keep them under Hokkaido's own data folder, by title id.
- * A Switch 2 game file doesn't show its title id without the console's keys, and Foldcade
- * reads none from a game folder either. Foldcade doesn't guess which save is whose, so this
- * player declares none and the shell shows the game as played on this device only.
+ * Saves aren't synced. Both engines keep them under Hokkaido's own data folder, by title id,
+ * but where Banana Native writes, and what it keeps beside a save, is in a prebuilt library
+ * whose source isn't in Hokkaido's (src/android/banana/UPSTREAM.txt @ android-0.8.1), and
+ * Hokkaido hands it many games by itself. Foldcade can't be certain which folder holds a
+ * game's save, so it doesn't guess: this player declares none and the shell shows the game
+ * as played on this device only.
  *
  * Hokkaido needs the player's own keys and firmware, set up in Hokkaido, before any game starts.
  * Foldcade can't check that, so [firstPlayNote] says it once.

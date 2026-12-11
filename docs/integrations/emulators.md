@@ -201,7 +201,7 @@ A game folder is named for its folder. Foldcade opens a file in Hokkaido by its 
 
 Hokkaido runs each game on one of its two engines, which you choose in Hokkaido’s settings for that game. Foldcade doesn’t choose.
 
-Foldcade doesn’t sync Hokkaido saves. They stay in Hokkaido on this device, and the game’s **Saves** page says so. Hokkaido keeps saves by title ID, which a Switch 2 game file doesn’t show without your console’s keys, so Foldcade can’t tell which save belongs to which game.
+Foldcade doesn’t sync Switch 2 saves. They stay in Hokkaido on this device, and the game’s **Saves** page says so. Hokkaido hands many games to its Banana Native engine, and Foldcade can’t be certain where that engine keeps a game’s save, so it doesn’t guess.
 
 ### PPSSPP: PSP
 
