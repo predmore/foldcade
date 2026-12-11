@@ -4839,7 +4839,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 if (launchCurrent(hold.generation)) hold.retry()
             }
             DialogButton.OpenPlayer -> {
-                firstPlayNoteSeen(hold.playerId)
+                // Only this note: the game-folder note, with its button for Android's page, still comes at the first folder.
+                foldcade.store.setFirstPlayNoteSeen(hold.playerId)
                 cancelLaunches()
                 // Back from the player, Home returns to the game that asked.
                 openPlayerApp(hold.playerId, returnTo = hold.returnTo)
@@ -4850,9 +4851,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     /**
-     * The first-play note says what the game-folder note says, so answering it settles both, and
-     * the held start, a file's or a folder's, isn't stopped twice. Players who answered it before
-     * it said so never had it settled, and see the game-folder note at their first folder.
+     * The first-play note says what the game-folder note says, so Play anyway on it settles both, and
+     * the held start, a file's or a folder's, isn't stopped twice. Open leaves the game-folder note for
+     * the first folder, where its button opens Android's page. Players who answered the first-play note
+     * before it said so never had it settled, and see the game-folder note at their first folder.
      */
     private fun firstPlayNoteSeen(playerId: String) {
         foldcade.store.setFirstPlayNoteSeen(playerId)
@@ -4884,7 +4886,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 foldcade.store.setGameFolderNoteSeen(hold.playerId)
                 // The player comes back from Android's page and presses Play again.
                 cancelLaunches()
-                startFirst(allFilesAccessIntents(HokkaidoPlayer.PACKAGE))
+                // The other screen says how to answer the page, as for Foldcade's own access.
+                if (startFirst(allFilesAccessIntents(HokkaidoPlayer.PACKAGE))) foldcade.shell.setAllFilesPage(true)
             }
             // Back cancels the start; the note comes back next time.
             else -> cancelLaunches()
