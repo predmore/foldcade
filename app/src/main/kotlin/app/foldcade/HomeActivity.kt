@@ -2524,6 +2524,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             plan.player.occupiesBothDisplays,
                             installedIntent,
                             noteStart = { playerIntent?.let { foldcade.noteStarted(plan.player, it) } == true },
+                            bottomScreenHint = plan.player.bottomScreenHint,
                         )
                         if (started) {
                             foldcade.launchProgress.step(LaunchStep.Opening, plan.player.displayName)
@@ -2951,6 +2952,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val started = rememberResume(running, continuing = false) {
             startExternal(tileId, title, platformId ?: running.platformId, running.occupiesBoth, front, resume = true,
                 primary = recomp != null, keepsBottomLit = recomp != null,
+                bottomScreenHint = running.player?.bottomScreenHint,
                 runningApp = recomp?.let { (launchSubject?.takeIf { it.title == title } ?: RunningApp(title))
                     .copy(packageName = running.packageName, recompGuidance = running.recompGuidance) },
             )
@@ -3474,11 +3476,13 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         primary: Boolean = false,
         runningApp: RunningApp? = null,
         keepsBottomLit: Boolean = false,
+        bottomScreenHint: String? = null,
         startFallback: (() -> Intent)? = null,
     ): Boolean {
         val session = foldcade.store.session
         val running = runningApp ?: launchSubject?.takeIf { it.title == title } ?: RunningApp(title)
-        val external = ExternalApp(id, occupiesBoth, guidesOnBottom = running.recompGuidance != null, keepsBottomLit = keepsBottomLit)
+        val external = ExternalApp(id, occupiesBoth, guidesOnBottom = running.recompGuidance != null, keepsBottomLit = keepsBottomLit,
+            bottomScreenHint = bottomScreenHint.takeIf { occupiesBoth })
         foldcade.commandCenter.note(id, running)
         val assignment = displays.assignment(session.defaultDisplayIsTop)
         val displayId = if (occupiesBoth) {
@@ -3600,7 +3604,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             Panel.Top -> assignment.topDisplayId
             Panel.Bottom -> assignment.bottomDisplayId ?: return
         }
-        val external = ExternalApp(game.id, ready.occupiesBothDisplays)
+        val external = ExternalApp(game.id, ready.occupiesBothDisplays,
+            bottomScreenHint = player.bottomScreenHint.takeIf { ready.occupiesBothDisplays })
         val running = foldcade.shell.runningApp(game)
         foldcade.commandCenter.note(game.id, running)
         // Before the play is noted: noting it can reorder a Recent folder under the cursor.
@@ -4851,7 +4856,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private fun firstPlayHeld(player: Player, generation: Int, returnTo: String, retry: () -> Unit): Boolean {
         val note = player.firstPlayNote ?: return false
         if (!launchCurrent(generation) || foldcade.store.firstPlayNoteSeen(player.id)) return false
-        val shown = foldcade.shell.present(firstPlayDialog(player.displayName, note, hostScreen()))
+        val shown = foldcade.shell.present(firstPlayDialog(player.displayName, note, hostScreen(), inGame = player.firstPlayNoteInGame))
         if (shown) firstPlayHold = FirstPlayHold(player.id, generation, returnTo, retry)
         return shown
     }
@@ -4860,7 +4865,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val hold = firstPlayHold ?: return
         firstPlayHold = null
         when (button) {
-            DialogButton.PlayAnyway -> {
+            DialogButton.Play, DialogButton.PlayAnyway -> {
                 firstPlayNoteSeen(hold.playerId)
                 if (launchCurrent(hold.generation)) hold.retry()
             }

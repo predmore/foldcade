@@ -232,6 +232,9 @@ enum class DialogButton {
 
     /** Opens the player [DialogState.subject] names. */
     OpenPlayer,
+
+    /** Starts the launch a dialog holds, when that is what the dialog asks for. */
+    Play,
     TryAgain,
     StartWithoutIt,
     PlayWithoutSaveSync,
@@ -322,6 +325,7 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.AddFolder -> Copy.addFolder
     DialogButton.SignInRomm -> FoundFolderCopy.signInRomm
     DialogButton.PlayAnyway -> Copy.playAnyway
+    DialogButton.Play -> Copy.play
     DialogButton.GetPlayer -> listOfNotNull(Copy.getPlayer, subject).joinToString(" ")
     DialogButton.Wifi -> Copy.wifi
     DialogButton.Dismiss -> Copy.back
@@ -716,13 +720,15 @@ fun playerSetupDialog(playerName: String, steps: String, screen: HostScreen): Di
 /**
  * What to know before [playerName]'s first game from Foldcade, in the player's own words ([note]).
  * Shown once. It opens on Open, since the setup it names happens there; Play anyway starts the game it
- * held. Back cancels that start, and the note comes back next time.
+ * held. When the note is done during a game ([inGame]), Play is all it offers: the player's own
+ * screens can't do it, and opening them would cancel the start. Back cancels that start, and the
+ * note comes back next time.
  */
-fun firstPlayDialog(playerName: String, note: String, screen: HostScreen): DialogState = DialogState(
+fun firstPlayDialog(playerName: String, note: String, screen: HostScreen, inGame: Boolean = false): DialogState = DialogState(
     kind = DialogKind.FirstPlay,
     title = Copy.firstPlayTitle(playerName),
     body = note,
-    buttons = listOf(DialogButton.OpenPlayer, DialogButton.PlayAnyway),
+    buttons = if (inGame) listOf(DialogButton.Play) else listOf(DialogButton.OpenPlayer, DialogButton.PlayAnyway),
     index = 0,
     safeIndex = BACK_CLOSES,
     screen = screen,
