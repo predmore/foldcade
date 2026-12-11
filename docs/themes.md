@@ -81,6 +81,8 @@ Category-only packs can omit colors, style, icons, or scenes. A name is required
 
 An icon's accent is the light behind its tile and its hero glow. How Afterglow's icons are drawn is in [iconography](iconography.md). Badge icons use their own colors unless `tint` is true, which requests the control's semantic tint. Game cover art keeps its normal priority. An app's own launcher icon shows only when no pack fills its `app.` slot.
 
+A light pack inherits Afterglow's marks and app objects in their own colours; only tinted symbols take its ink. They are lit for a dark tile, so on a pure white `surface` the white-topped ones (Play's "!", aPS3e's 3, the My Boy handhelds) lose some of their top edge and Moonlight's pale star fades. Every one still reads. To keep their edges, give tiles an off-white `surface` (around `#FAF8F3`) a step apart from the background, or draw the slots you want lighter in the pack.
+
 The resolved icon carries its accent, tint, and blending metadata together with its image; cache eviction does not change its appearance. Legacy `marks/<name>.png` files contribute `mark.<name>` slots and keep their original Screen blending. Explicit manifest slots take precedence over legacy files in the same pack.
 
 A slot in a family the host names (`button.`, `status.`, `badge.`, `control.`) that Afterglow does not fill is a misspelling, and is reported. The `mark.`, `symbol.` and `app.` families take names of the pack's own.
