@@ -203,7 +203,8 @@ fun scanFolderTree(
             // A Games on Demand or arcade package's data folder belongs to the package beside it.
             if (xbox360 && name.endsWith(".data") && xbox360PackagePlace(relative) != null) continue
             // A failed cleanup or interrupted removal can leave hidden holding files behind. Storage lists them.
-            val (held, children) = childrenOf(frame.entry).partition { it.displayName.startsWith(LOCAL_REMOVAL_PREFIX) }
+            val (held, all) = childrenOf(frame.entry).partition { it.displayName.startsWith(LOCAL_REMOVAL_PREFIX) }
+            var children = all
             // A Wii U game kept as folders is one game, started from its .rpx, wherever it is. Nothing in it is another game,
             // and an update or add-on dumped the same way is none. The scan root is a folder of games, never one itself.
             if (frame.parent != null && !frame.entry.isScanRoot) {
@@ -229,10 +230,11 @@ fun scanFolderTree(
                 }
                 // A Switch 2 game dumped as folders is one game, started from its main.npdm. Like a Switch 2 file, it's one
                 // only in a Switch 2 folder: a Switch game's executable looks the same. Anywhere else it's no game, and
-                // nothing in it is one either.
+                // nothing in its base or updates is one either. The Switch 2 folder itself is never one: a dump extracted
+                // straight into it would hide every game beside it, so only its base and updates are passed over there.
                 val dump = switch2Dump(children, childrenOf)
                 if (dump != null) {
-                    if (folderPlatform?.id == NINTENDO_SWITCH_2_PLATFORM_ID && system != null) {
+                    if (folderPlatform?.id == NINTENDO_SWITCH_2_PLATFORM_ID && system != null && relative.isNotEmpty()) {
                         val base = if (relative.isNotEmpty()) "$relative/" else ""
                         val game = FolderGame(dump.start.documentUri.trim(), dump.start.displayName.trim(),
                             titleFromStem(frame.entry.displayName.trim()), NINTENDO_SWITCH_2_PLATFORM_ID, frame.folderName,
@@ -242,7 +244,8 @@ fun scanFolderTree(
                         found.putIfAbsent(game.documentUri, game)
                         folderGames.add(game.documentUri)
                     }
-                    continue
+                    // Its base and updates are the game. Anything else beside them, a file or a folder, is walked as usual.
+                    children = children.filterNot { it.isDirectory() && it.displayName.trim().lowercase(Locale.ROOT) in SWITCH_2_DUMP_PARTS }
                 }
             }
             if (xbox360 && system != null) {

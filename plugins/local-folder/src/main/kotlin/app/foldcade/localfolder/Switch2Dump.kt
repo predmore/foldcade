@@ -36,6 +36,9 @@ internal fun switch2Dump(children: List<FolderEntry>, childrenOf: (FolderEntry) 
     return Switch2Dump(base, exefs, start)
 }
 
+/** A dump's own folders, lower case: the game itself, never walked for other games. */
+internal val SWITCH_2_DUMP_PARTS: Set<String> = setOf("base", "updates")
+
 private const val BASE = "base"
 private const val EXEFS = "exefs"
 private const val ROMFS = "romfs"

@@ -197,7 +197,7 @@ In your Switch 2 folder, Foldcade lists each of these as one game:
 - a game file, `.nsp`, `.xci`, `.nsz`, `.xcz` or `.nup`
 - a game folder, holding `base/exefs` (with `main` and `main.npdm`) and `base/romfs`, and any updates in `updates/<version>`
 
-A game folder is named for its folder. Hokkaido can open a game folder only with **All files access**. Turn it on in **Settings › Apps › Special app access › All files access › Hokkaido**. A game folder opens only from your device’s own storage or SD card. A game folder outside a Switch 2 folder isn’t listed, and nothing in it is.
+A game folder is named for its folder. Put each game folder in its own folder inside `switch2`. Hokkaido can open a game folder only with **All files access**. Turn it on in **Settings › Apps › Special app access › All files access › Hokkaido**. A game folder opens only from your device’s own storage or SD card. A game folder outside a Switch 2 folder isn’t listed, and nothing in its `base` or `updates` is.
 
 Without All files access, Hokkaido can’t read the folder and refuses the game, sometimes with a message about keys or encryption. If a game folder won’t start, check this first.
 

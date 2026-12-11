@@ -165,6 +165,35 @@ class Switch2FolderScanTest {
     }
 
     @Test
+    fun aDumpExtractedStraightIntoTheSwitch2FolderHidesNoOtherGame() {
+        // base/ and updates/ sit right in switch2, beside other games: switch2 is no one game, and only its base and
+        // updates are passed over, so nothing in them is listed either.
+        val root = dump("switch2")
+        val switch2 = Doc(root.name, root.children!! + listOf(file("Foldcade Test Card.xci"), file("Foldcade Test Other.nup"),
+            dump("Foldcade Test Dump")))
+        val games = scan(dir("ROMs", switch2)).games
+        assertEquals(listOf(
+            "Foldcade Test Card.xci",
+            "Foldcade Test Dump/base/exefs/main.npdm",
+            "Foldcade Test Other.nup",
+        ), games.map { it.relativePath }.sorted())
+        assertTrue(games.all { it.platformId == NINTENDO_SWITCH_2_PLATFORM_ID })
+    }
+
+    @Test
+    fun gamesBesideADumpsOwnFoldersAreStillListed() {
+        val dump = dump("Foldcade Test Dump")
+        val withSiblings = Doc(dump.name, dump.children!! + listOf(file("Foldcade Test Beside.nsp"),
+            dir("Foldcade Test Inner", file("Foldcade Test Inner.xci"))))
+        val games = scan(dir("ROMs", dir("switch2", withSiblings))).games
+        assertEquals(mapOf(
+            "Foldcade Test Dump/base/exefs/main.npdm" to "Foldcade Test Dump",
+            "Foldcade Test Dump/Foldcade Test Beside.nsp" to "Foldcade Test Beside",
+            "Foldcade Test Dump/Foldcade Test Inner/Foldcade Test Inner.xci" to "Foldcade Test Inner",
+        ), games.associate { it.relativePath to it.title })
+    }
+
+    @Test
     fun aDumpOutsideASwitch2FolderIsNoGameAndNothingInItIsOne() {
         val games = scan(dir("ROMs",
             dump("Foldcade Test Loose Dump"),
