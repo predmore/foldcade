@@ -1144,6 +1144,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.checkAwaitedPlayers()
         val homeRecalled = foldcade.homeRecalledOn == displayId
         val leftRun = foldcade.runningGames.forPackage(leftPlayer)
+        val quitAtOnce = leftRun != null && quitRightAfterStart(leftRun.startedAtMillis, System.currentTimeMillis())
         if (leftPlayer != null && forgetsRunOnReturn(
                 returned = returned,
                 homeRecalledOnThisDisplay = homeRecalled,
@@ -1151,9 +1152,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 replacesInPlayer = leftRun?.replacesInPlayer == true,
                 reopenedFromIntent = reopened,
                 hasActivityGrant = leftRun?.activityGrant != null,
+                quitRightAfterStart = quitAtOnce,
             )
         ) {
-            foldcade.runningGames.forget(leftPlayer)
+            // No Resume either way. A quick return keeps the replacement guard, as Close does: the player's menu
+            // may still be open, or, outside the Home role, Recents brought Foldcade over a game that started a
+            // moment ago. The next start then replaces that task instead of opening a second one beside it.
+            if (quitAtOnce) foldcade.runningGames.noteHolding(leftPlayer, closed = true)
+            else foldcade.runningGames.forget(leftPlayer)
         }
         forgetClosedGameActivities(leftRun.takeIf { returned })
         foldcade.refreshStorageAfterPlayerReturn()

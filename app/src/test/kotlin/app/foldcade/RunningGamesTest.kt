@@ -217,6 +217,41 @@ class RunningGamesTest {
         assertNull(resumeFound(emptyList(), menu, game))
     }
 
+    @Test fun aPlayerThatQuitsRightAfterTheStartLeavesNothingToResume() {
+        val start = 1_000_000L
+        // Hokkaido without keys: its own toast, then back to Foldcade in about a second.
+        assertTrue(quitRightAfterStart(start, start + 1_200))
+        assertTrue(quitRightAfterStart(start, start + QUICK_EXIT_MS - 1))
+        assertFalse(quitRightAfterStart(start, start + QUICK_EXIT_MS))
+        assertFalse("A game played for a while, resumed, then left", quitRightAfterStart(start, start + 45 * 60_000))
+        assertFalse("A clock set back since the start", quitRightAfterStart(start, start - 5_000))
+
+        for (holdsHome in listOf(false, true)) {
+            fun forgets(homeRecalled: Boolean = false, reopened: Boolean = false, returned: Boolean = true, grant: Boolean = false) =
+                forgetsRunOnReturn(returned, homeRecalled, holdsHome, reopenedFromIntent = reopened, hasActivityGrant = grant,
+                    quitRightAfterStart = true)
+            // Outside the Home role too: Foldcade came back by itself on the game's screen, so the game never ran.
+            assertTrue(forgets())
+            // A Home press, a launcher reopen or no return at all still keeps it, however soon.
+            assertFalse(forgets(homeRecalled = true))
+            assertFalse(forgets(reopened = true))
+            assertFalse(forgets(returned = false))
+            // A confirmed grant already says when the game's activity ends.
+            assertFalse(forgets(grant = true))
+        }
+        // Later than that, outside the Home role, the existing rule keeps the run.
+        assertFalse(forgetsRunOnReturn(returned = true, homeRecalledOnThisDisplay = false, holdsHomeRole = false))
+
+        // What the shell then keeps: no Resume tile, but the next start still replaces the player's task,
+        // and an update to that player isn't held back for it.
+        val games = RunningGames()
+        games.note(RunningGame("tile", "Game", "nintendo-switch-2", "dev.lichii.android", null, Panel.Top, false, start, null))
+        games.noteHolding("dev.lichii.android", closed = true)
+        assertTrue(games.tiles().isEmpty())
+        assertTrue(games.mayHold("dev.lichii.android"))
+        assertFalse("dev.lichii.android" in games.holdingPackages())
+    }
+
     @Test fun aPlayerThatQuitsItselfIsGoneOnDirectReturnButKeepsItsRunThroughHomeOrTheLauncher() {
         for (holdsHome in listOf(false, true)) {
             fun forgets(homeRecalled: Boolean, reopened: Boolean, returned: Boolean = true) =
