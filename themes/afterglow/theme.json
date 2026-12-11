@@ -394,6 +394,11 @@
       "tint": false,
       "accent": "#3FE06E"
     },
+    "app.com.swap2native": {
+      "file": "icons/app_swap2_native.xml",
+      "tint": false,
+      "accent": "#3CD3F0"
+    },
     "app.com.termux": {
       "file": "icons/app_termux.xml",
       "tint": false,
@@ -469,6 +474,11 @@
       "tint": false,
       "accent": "#6FA0FF"
     },
+    "app.dev.dfd.fractal": {
+      "file": "icons/app_fractal.xml",
+      "tint": false,
+      "accent": "#FF3DA8"
+    },
     "app.dev.eden.eden_emulator": {
       "file": "icons/app_eden.xml",
       "tint": false,
@@ -483,6 +493,11 @@
       "file": "icons/app_eden.xml",
       "tint": false,
       "accent": "#FF5FA8"
+    },
+    "app.dev.lichii.android": {
+      "file": "icons/app_hokkaido.xml",
+      "tint": false,
+      "accent": "#D9C27E"
     },
     "app.io.github.huskydg.magisk": {
       "file": "icons/app_magisk.xml",
@@ -743,6 +758,11 @@
       "file": "icons/app_calendar.xml",
       "tint": false,
       "accent": "#4C8DFF"
+    },
+    "app.xendroid.compose.fork": {
+      "file": "icons/app_xendroid.xml",
+      "tint": false,
+      "accent": "#5BD86A"
     },
     "app.xyz.aethersx2.android": {
       "file": "icons/app_nethersx2.xml",
