@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Foldcade original art, MIT licensed (see LICENSE). Afterglow symbol: Atari 2600-style one-button joystick -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <path
+        android:pathData="M11,33H53A5,5 0 0 1 58,38V51A5,5 0 0 1 53,56H11A5,5 0 0 1 6,51V38A5,5 0 0 1 11,33ZM15.5,38H21.5A2.5,2.5 0 0 1 24,40.5V40.5A2.5,2.5 0 0 1 21.5,43H15.5A2.5,2.5 0 0 1 13,40.5V40.5A2.5,2.5 0 0 1 15.5,38Z"
+        android:fillColor="#FFF4F1EA"
+        android:fillType="evenOdd" />
+    <path
+        android:pathData="M29,29.5H35A4,4 0 0 1 39,33.5V33.5A4,4 0 0 1 35,37.5H29A4,4 0 0 1 25,33.5V33.5A4,4 0 0 1 29,29.5ZM35,32 L35,9 A3,3 0 0 0 29,9 L29,32 A3,3 0 0 0 35,32 Z"
+        android:fillColor="#FFF4F1EA"
+        android:fillType="evenOdd" />
+</vector>

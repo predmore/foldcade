@@ -1145,6 +1145,21 @@
       "tint": false,
       "accent": "#3DDC84"
     },
+    "mark.atari-2600": {
+      "file": "icons/mark_atari_2600.xml",
+      "tint": false,
+      "accent": "#E0A060"
+    },
+    "mark.atari-7800": {
+      "file": "icons/mark_atari_7800.xml",
+      "tint": false,
+      "accent": "#9AA9D6"
+    },
+    "mark.atari-lynx": {
+      "file": "icons/mark_atari_lynx.xml",
+      "tint": false,
+      "accent": "#F08CFF"
+    },
     "mark.cartridge": {
       "file": "icons/mark_cartridge.xml",
       "tint": false,
@@ -1159,6 +1174,11 @@
       "file": "icons/mark_cloud.xml",
       "tint": false,
       "accent": "#40D6FF"
+    },
+    "mark.colecovision": {
+      "file": "icons/mark_colecovision.xml",
+      "tint": false,
+      "accent": "#7FA8D9"
     },
     "mark.collection-body": {
       "file": "icons/mark_collection_body.xml",
@@ -1258,6 +1278,16 @@
       "tint": false,
       "accent": "#A9BCFF"
     },
+    "mark.neo-geo-pocket": {
+      "file": "icons/mark_neo_geo_pocket.xml",
+      "tint": false,
+      "accent": "#9DB4E0"
+    },
+    "mark.neo-geo-pocket-color": {
+      "file": "icons/mark_neo_geo_pocket_color.xml",
+      "tint": false,
+      "accent": "#FF6FA5"
+    },
     "mark.nes": {
       "file": "icons/mark_nes.xml",
       "tint": false,
@@ -1293,6 +1323,16 @@
       "tint": false,
       "accent": "#4CC9FF"
     },
+    "mark.pc-engine": {
+      "file": "icons/mark_pc_engine.xml",
+      "tint": false,
+      "accent": "#FF9E5E"
+    },
+    "mark.pc-engine-cd": {
+      "file": "icons/mark_pc_engine_cd.xml",
+      "tint": false,
+      "accent": "#FF9E5E"
+    },
     "mark.playstation": {
       "file": "icons/mark_playstation.xml",
       "tint": false,
@@ -1318,6 +1358,11 @@
       "tint": false,
       "accent": "#FFC15A"
     },
+    "mark.sega-32x": {
+      "file": "icons/mark_sega_32x.xml",
+      "tint": false,
+      "accent": "#FF3B52"
+    },
     "mark.sega-cd": {
       "file": "icons/mark_sega_cd.xml",
       "tint": false,
@@ -1333,10 +1378,30 @@
       "tint": false,
       "accent": "#B39DFF"
     },
+    "mark.virtual-boy": {
+      "file": "icons/mark_virtual_boy.xml",
+      "tint": false,
+      "accent": "#FF4040"
+    },
     "mark.wii": {
       "file": "icons/mark_wii.xml",
       "tint": false,
       "accent": "#8FDFFF"
+    },
+    "mark.wiiu": {
+      "file": "icons/mark_wiiu.xml",
+      "tint": false,
+      "accent": "#4FD8E8"
+    },
+    "mark.wonderswan": {
+      "file": "icons/mark_wonderswan.xml",
+      "tint": false,
+      "accent": "#C3A6FF"
+    },
+    "mark.wonderswan-color": {
+      "file": "icons/mark_wonderswan_color.xml",
+      "tint": false,
+      "accent": "#FFA24C"
     },
     "mark.xbox360": {
       "file": "icons/mark_xbox360.xml",
@@ -1583,6 +1648,18 @@
       "file": "icons/symbol_art.xml",
       "tint": true
     },
+    "symbol.atari-2600": {
+      "file": "icons/symbol_atari_2600.xml",
+      "tint": true
+    },
+    "symbol.atari-7800": {
+      "file": "icons/symbol_atari_7800.xml",
+      "tint": true
+    },
+    "symbol.atari-lynx": {
+      "file": "icons/symbol_atari_lynx.xml",
+      "tint": true
+    },
     "symbol.cartridge": {
       "file": "icons/symbol_cartridge.xml",
       "tint": true
@@ -1605,6 +1682,10 @@
     },
     "symbol.cloud": {
       "file": "icons/symbol_cloud.xml",
+      "tint": true
+    },
+    "symbol.colecovision": {
+      "file": "icons/symbol_colecovision.xml",
       "tint": true
     },
     "symbol.console": {
@@ -1735,6 +1816,14 @@
       "file": "icons/symbol_music.xml",
       "tint": true
     },
+    "symbol.neo-geo-pocket": {
+      "file": "icons/symbol_neo_geo_pocket.xml",
+      "tint": true
+    },
+    "symbol.neo-geo-pocket-color": {
+      "file": "icons/symbol_neo_geo_pocket_color.xml",
+      "tint": true
+    },
     "symbol.nes": {
       "file": "icons/symbol_nes.xml",
       "tint": true
@@ -1769,6 +1858,14 @@
     },
     "symbol.pc": {
       "file": "icons/symbol_pc.xml",
+      "tint": true
+    },
+    "symbol.pc-engine": {
+      "file": "icons/symbol_pc_engine.xml",
+      "tint": true
+    },
+    "symbol.pc-engine-cd": {
+      "file": "icons/symbol_pc_engine_cd.xml",
       "tint": true
     },
     "symbol.play-badge": {
@@ -1827,6 +1924,10 @@
       "file": "icons/symbol_saves.xml",
       "tint": true
     },
+    "symbol.sega-32x": {
+      "file": "icons/symbol_sega_32x.xml",
+      "tint": true
+    },
     "symbol.sega-cd": {
       "file": "icons/symbol_sega_cd.xml",
       "tint": true
@@ -1883,8 +1984,24 @@
       "file": "icons/symbol_undo.xml",
       "tint": true
     },
+    "symbol.virtual-boy": {
+      "file": "icons/symbol_virtual_boy.xml",
+      "tint": true
+    },
     "symbol.wii": {
       "file": "icons/symbol_wii.xml",
+      "tint": true
+    },
+    "symbol.wiiu": {
+      "file": "icons/symbol_wiiu.xml",
+      "tint": true
+    },
+    "symbol.wonderswan": {
+      "file": "icons/symbol_wonderswan.xml",
+      "tint": true
+    },
+    "symbol.wonderswan-color": {
+      "file": "icons/symbol_wonderswan_color.xml",
       "tint": true
     },
     "symbol.xbox360": {
