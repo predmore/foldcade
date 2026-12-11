@@ -57,7 +57,8 @@ class HokkaidoCatalogTest {
         assertTrue(entry.publicSigner)
         assertNull(entry.maxApkMegabytes)
         assertEquals(setOf(entry.signerSha256), entry.updateSource().signers)
-        assertEquals("https://api.github.com/repos/pavelgajdo/Hokkaido/releases?per_page=10", app.apiUrl())
+        assertEquals("https://api.github.com/repos/pavelgajdo/Hokkaido/releases?per_page=50", app.apiUrl())
+        assertEquals(50, app.releasePageSize)
         assertEquals("dev.lichii.android" in VerifiedAppCatalog.experimentalPackageIds, true)
     }
 
@@ -90,6 +91,41 @@ class HokkaidoCatalogTest {
         // A test build that loses its prerelease mark still isn't offered.
         val unmarked = parseVerifiedAppCandidates(page(release("android-latest", "Hokkaido (latest)", "2026-12-06T08:00:00Z", "3".repeat(64))), app, sdk = 36)
         assertEquals(listOf("android-0.8.0"), unmarked.releases.map { it.tag })
+    }
+
+    @Test fun stableReleasesAreFoundBehindARunOfTestBuilds() {
+        // GitHub lists releases newest created first, so a burst of test builds lands ahead of the stable ones.
+        val tests = (1..20).map {
+            release("android-test-build-$it", "Hokkaido test $it", "2026-12-0${5 + it / 10}T%02d:00:00Z".format(it % 10),
+                "%064d".format(it), prerelease = true)
+        }
+        val list = JSONArray().apply { tests.forEach(::put) }
+        JSONArray(page()).let { stable -> (0 until stable.length()).forEach { list.put(stable.get(it)) } }
+        assertTrue(list.length() > EMULATOR_RELEASE_PAGE_SIZE)
+        assertTrue(list.length() <= app.releasePageSize)
+        val found = parseVerifiedAppCandidates(list.toString(), app, sdk = 36)
+        assertEquals(listOf("android-0.8.1", "android-0.8.0"), found.releases.map { it.tag })
+        // The default page size alone would have read only test builds and found nothing to install.
+        val short = JSONArray().apply { (0 until EMULATOR_RELEASE_PAGE_SIZE).forEach { put(list.get(it)) } }
+        assertTrue(parseVerifiedAppCandidates(short.toString(), app, sdk = 36).releases.isEmpty())
+    }
+
+    @Test fun aLongerReleaseListIsLimitedToGitHubEntriesAndOnePage() {
+        val json = checkNotNull(javaClass.getResource("/emulator-catalog.json")).readText()
+        assertEquals(50, parseEmulatorCatalog(json).single { it.id == "hokkaido" }.releasePageSize)
+        for (bad in listOf("0", "10", "${MAX_EMULATOR_RELEASE_PAGE_SIZE + 1}", "100")) {
+            assertThrows(bad, IllegalArgumentException::class.java) {
+                parseEmulatorCatalog(json.replaceFirst("\"releasePageSize\": 50", "\"releasePageSize\": $bad"))
+            }
+        }
+        // A linked emulator reads no releases, so it may not ask for more of them.
+        assertThrows(IllegalArgumentException::class.java) {
+            parseEmulatorCatalog(json.replaceFirst("\"mode\": \"link-out\"", "\"mode\": \"link-out\", \"releasePageSize\": 20"))
+        }
+        // Every other GitHub emulator keeps the short list.
+        VerifiedAppCatalog.installable.mapNotNull { it.emulator }.filter { it.id != "hokkaido" }.forEach {
+            assertNull(it.id, it.releasePageSize)
+        }
     }
 
     @Test fun theNewestReleaseWaitsOutItsHoldWhileThePreviousOneIsOffered() {

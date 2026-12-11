@@ -249,7 +249,7 @@ internal fun parseVerifiedAppCandidates(
     sdk: Int = android.os.Build.VERSION.SDK_INT,
 ): VerifiedReleaseCandidates {
     val page = JSONArray(json).objects()
-    val candidates = if (app.emulator == null) page else page.take(EMULATOR_RELEASE_PAGE_SIZE)
+    val candidates = if (app.emulator == null) page else page.take(app.releasePageSize)
     val releases = candidates
         .filter { !it.optBoolean("draft") && app.acceptsRelease(it.optString("tag_name"), it.optBoolean("prerelease")) }
         // Newest first, so the failure reported is the newest one's. A bad timestamp sorts last and fails below.

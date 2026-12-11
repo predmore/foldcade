@@ -128,6 +128,8 @@ internal fun publisherDigest(checksums: String, asset: String, allowBare: Boolea
 }
 
 internal const val EMULATOR_RELEASE_PAGE_SIZE = 10
+/** The most releases one check may read: still one request, and well under its 1 MB response cap. */
+internal const val MAX_EMULATOR_RELEASE_PAGE_SIZE = 50
 
 internal enum class VerifiedReleaseSource(val downloadHosts: Set<String>) {
     GitHub(setOf("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")),
@@ -177,6 +179,8 @@ internal class VerifiedApp(
     /** A catalog entry that opted in to a download over [MAX_VERIFIED_APP_APK_BYTES]. */
     val largeDownload get() = maxApkBytes > MAX_VERIFIED_APP_APK_BYTES
     val allowPrereleases get() = recomp?.allowPrereleases ?: (emulator?.allowPrereleases == true)
+    /** How many of the newest GitHub releases one check reads. */
+    val releasePageSize get() = emulator?.releasePageSize ?: EMULATOR_RELEASE_PAGE_SIZE
     val id get() = recomp?.id ?: checkNotNull(emulator).id
 
     /**
@@ -200,7 +204,7 @@ internal class VerifiedApp(
         // Its development builds use /dev. The API has no /stable channel.
         VerifiedReleaseSource.Dolphin -> "https://dolphin-emu.org/update/latest/beta"
         // One bounded request per emulator check, including when the newest tag has no APK.
-        VerifiedReleaseSource.GitHub -> "https://api.github.com/repos/${source.repository}/releases?per_page=$EMULATOR_RELEASE_PAGE_SIZE"
+        VerifiedReleaseSource.GitHub -> "https://api.github.com/repos/${source.repository}/releases?per_page=$releasePageSize"
         VerifiedReleaseSource.Ppsspp, VerifiedReleaseSource.Libretro -> latestReleaseApi(source)
         VerifiedReleaseSource.FDroidPinned -> error("A pinned F-Droid build has no release API")
     }
@@ -255,6 +259,11 @@ internal data class EmulatorCatalogEntry(
     val allowPrereleases: Boolean = false,
     /** Opts in to a download larger than [MAX_VERIFIED_APP_APK_BYTES], up to [MAX_LARGE_VERIFIED_APP_APK_BYTES]. */
     val maxApkMegabytes: Int? = null,
+    /**
+     * How many of its newest GitHub releases one check reads, when [EMULATOR_RELEASE_PAGE_SIZE] is too few:
+     * a publisher whose test builds and rolling tags can fill a short list and hide its stable releases.
+     */
+    val releasePageSize: Int? = null,
     val fdroidBuild: FDroidBuild? = null,
     /** How a linked one can be had: "developer-page" or "play-only". Absent for one whose link is the way. */
     val availability: String? = null,
@@ -350,6 +359,11 @@ internal fun parseEmulatorCatalog(json: String): List<EmulatorCatalogEntry> {
                     require(megabytes * 1024L * 1024 in (MAX_VERIFIED_APP_APK_BYTES + 1)..MAX_LARGE_VERIFIED_APP_APK_BYTES)
                 }
                 require((entry.releaseSource == VerifiedReleaseSource.FDroidPinned) == (entry.fdroidBuild != null))
+                // Still one page of one request, and only GitHub lists more than its newest release.
+                entry.releasePageSize?.let { size ->
+                    require(entry.releaseSource == VerifiedReleaseSource.GitHub)
+                    require(size in (EMULATOR_RELEASE_PAGE_SIZE + 1)..MAX_EMULATOR_RELEASE_PAGE_SIZE)
+                }
                 // Only a GitHub release says it is a prerelease; the other sources have no betas to allow.
                 require(!entry.allowPrereleases || entry.releaseSource == VerifiedReleaseSource.GitHub)
                 entry.fdroidBuild?.let { build ->
@@ -363,7 +377,8 @@ internal fun parseEmulatorCatalog(json: String): List<EmulatorCatalogEntry> {
             }
             "link-out" -> {
                 require(entry.source == null && entry.repository == null && entry.assetGlob == null && entry.signerSha256 == null)
-                require(entry.maxApkMegabytes == null && entry.fdroidBuild == null && !entry.allowPrereleases)
+                require(entry.maxApkMegabytes == null && entry.fdroidBuild == null && !entry.allowPrereleases &&
+                    entry.releasePageSize == null)
                 requirePageUrl(checkNotNull(entry.linkOutUrl))
                 entry.siteUrl?.let(::requirePageUrl)
                 when (entry.availability) {
