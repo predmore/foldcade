@@ -144,7 +144,7 @@ def sort():
 def tidy():
     """Tidy: a broom, sweeping."""
     t = lambda d: xf(d, deg=-32, dx=1, dy=-1)
-    return [outline(t(capsule(32, 5, 32, 24, 6.5))), outline(t(rr(20, 24, 24, 8, 3))),
+    return [outline(t(capsule(32, 5, 32, 24, 6.5)), sym=1), outline(t(rr(20, 24, 24, 8, 3))),
             outline(t(rpoly([(19, 34.5), (45, 34.5), (52, 58), (12, 58)], [2, 2, 2, 2]))),
             outline(t(rr(24.5, 42, 3.4, 11, 1.7))), outline(t(rr(30.3, 42, 3.4, 11, 1.7))), outline(t(rr(36.1, 42, 3.4, 11, 1.7)))]
 

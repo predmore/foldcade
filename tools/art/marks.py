@@ -472,7 +472,7 @@ def hidden(c):
     crease = "M9,30.5 Q32,47 55,30.5 Q32,42 9,30.5 Z"
     lashes = ((9.6, 32, 4.5, 40.5), (23.6, 38, 21.2, 48.5), (40.4, 38, 42.8, 48.5), (54.4, 32, 59.5, 40.5))
     return [shadow(32, 58, 23, 2.8), body(lid, c, gloss=0.3), recess(crease, c)] + [
-        body(capsule(x0, y0, x1, y1, 5.4), tone(c, -0.12), gloss=0.12) for x0, y0, x1, y1 in lashes]
+        body(capsule(x0, y0, x1, y1, 5.4), tone(c, -0.12), gloss=0.12, sym=1) for x0, y0, x1, y1 in lashes]
 
 # name -> (drawing, accent, what it stands for)
 MARKS = {
@@ -546,7 +546,7 @@ def heart():
                     "C34,13.4 37.4,11 41.8,11 C49,11 55,16.8 55,25 C55,38 40,47 32,54 Z")]
 
 def trophy():
-    return [outline("M18,9 H46 V24 Q46,40 32,40 Q18,40 18,24 Z"), outline(rr(28.5, 38, 7, 9, 1)), outline(rr(19, 47, 26, 8, 3)),
+    return [outline("M18,9 H46 V24 Q46,40 32,40 Q18,40 18,24 Z"), outline(rr(28.5, 38, 7, 9, 1), sym=1), outline(rr(19, 47, 26, 8, 3)),
             line("M19,15 H13.5 Q10,15 10,19 Q10,28.5 20.5,30.5 M45,15 H50.5 Q54,15 54,19 Q54,28.5 43.5,30.5", 4)]
 
 def crown():
