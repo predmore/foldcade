@@ -217,12 +217,64 @@ class RunningGamesTest {
         assertNull(resumeFound(emptyList(), menu, game))
     }
 
+    @Test fun aStartSentWhileNoFoldcadeScreenIsVisibleIsNotKeptForResume() {
+        // A, then Home before the start went out: Android aborts a start from an app without a visible window.
+        assertTrue(startSentFromBackground(foldcadeVisible = false, holdsHomeRole = false))
+        // Any visible screen of Foldcade's lets it through: Home on either display, or a page over Home.
+        assertFalse(startSentFromBackground(foldcadeVisible = true, holdsHomeRole = false))
+        // Android lets the Home app start activities from the background, so that start went through.
+        assertFalse(startSentFromBackground(foldcadeVisible = false, holdsHomeRole = true))
+    }
+
+    @Test fun aLikelyAbortedStartKeepsTheRunThePlayerAlreadyHeld() {
+        val games = RunningGames()
+        val paused = RunningGame("paused", "Paused Game", "nintendo-switch-2", "dev.lichii.android", null, Panel.Top, false, 1_000L, null)
+        games.note(paused)
+        val before = games.snapshot()
+        // The start of another game in the same player let go of the paused one as replaced, then Android aborted it.
+        games.forget("dev.lichii.android")
+        games.guardBackgroundStart("dev.lichii.android", before["dev.lichii.android"])
+        // The game still open there keeps its Resume, so the next A brings it back instead of replacing it.
+        assertEquals(paused, games.forPackage("dev.lichii.android"))
+        assertEquals(setOf("paused"), games.tiles())
+
+        // A player with no run yet keeps only the guard: no Paused tile, and the next start replaces its task.
+        games.guardBackgroundStart("com.swap2native", before["com.swap2native"])
+        assertNull(games.forPackage("com.swap2native"))
+        assertTrue(games.mayHold("com.swap2native"))
+        assertFalse("com.swap2native" in games.holdingPackages())
+    }
+
+    @Test fun anyStartedFoldcadeActivityCountsAsVisible() {
+        val visible = VisibleActivities()
+        assertFalse(visible.any)
+        // Home on top, then What's new over it: Home stops after the page starts.
+        visible.started()
+        visible.started()
+        visible.stopped()
+        assertTrue("What's new covers Home", visible.any)
+        // A recreated page: the old one stops after the new one starts.
+        visible.started()
+        visible.stopped()
+        assertTrue(visible.any)
+        // The player comes to the front: the last page stops.
+        visible.stopped()
+        assertFalse(visible.any)
+        // A stop with no start seen never makes it negative, so the next start still counts.
+        visible.stopped()
+        visible.started()
+        assertTrue(visible.any)
+    }
+
     @Test fun aPlayerThatQuitsRightAfterTheStartLeavesNothingToResume() {
         val start = 1_000_000L
         // Hokkaido without keys: its own toast, then back to Foldcade in about a second.
         assertTrue(quitRightAfterStart(start, start + 1_200))
+        // Hokkaido's "Your ROM is encrypted" dialog, read and dismissed, then back to Foldcade.
+        assertTrue(quitRightAfterStart(start, start + 45_000))
         assertTrue(quitRightAfterStart(start, start + QUICK_EXIT_MS - 1))
         assertFalse(quitRightAfterStart(start, start + QUICK_EXIT_MS))
+        assertEquals(60_000L, QUICK_EXIT_MS)
         assertFalse("A game played for a while, resumed, then left", quitRightAfterStart(start, start + 45 * 60_000))
         assertFalse("A clock set back since the start", quitRightAfterStart(start, start - 5_000))
 

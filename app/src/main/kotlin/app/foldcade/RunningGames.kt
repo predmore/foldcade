@@ -108,6 +108,19 @@ internal class RunningGames {
 
     fun forPackage(packageName: String?): RunningGame? = packageName?.let { byPackage[it] }
 
+    /** Every run now, by player, to put one back after a start Android likely aborted ([guardBackgroundStart]). */
+    fun snapshot(): Map<String, RunningGame> = byPackage.toMap()
+
+    /**
+     * A start sent while no Foldcade screen was visible, which Android likely aborted ([startSentFromBackground]).
+     * A player with no run yet keeps only the replacement guard. One that held a resumable run before the start
+     * ([before]) keeps that run: the game it held is still open there, and dropping it would let the next start
+     * replace that task. The start itself may already have let go of it as a replaced game.
+     */
+    fun guardBackgroundStart(packageName: String, before: RunningGame?) {
+        if (before != null) note(before) else noteHolding(packageName, closed = true)
+    }
+
     fun packages(): Set<String> = byPackage.keys.toSet()
 
     /**
@@ -208,8 +221,42 @@ internal fun forgetsRunOnReturn(
 internal fun quitRightAfterStart(startedAtMillis: Long, returnedAtMillis: Long): Boolean =
     returnedAtMillis - startedAtMillis in 0 until QUICK_EXIT_MS
 
-/** How soon after a start a player's own return to Home means it never ran the game. */
-internal const val QUICK_EXIT_MS = 10_000L
+/**
+ * How soon after a start a player's own return to Home means it never ran the game. A player
+ * that refuses a game may say why in its own dialog first, as Hokkaido does for an encrypted ROM
+ * without keys, so this leaves time to read and dismiss it. The cost is outside the Home role:
+ * going back to Foldcade through Recents this soon after a start also drops that game's Resume.
+ * The replacement guard stays, so the next start replaces the task, and at most this much play is lost.
+ */
+internal const val QUICK_EXIT_MS = 60_000L
+
+/**
+ * True when a start is sent while none of Foldcade's screens is visible ([foldcadeVisible]: any of its
+ * activities at least started, Home or not), outside the Home role. Android then aborts it as a background
+ * activity start and doesn't tell the caller, as after A and then a quick Home press while the launch was
+ * still being prepared. Such a start is kept only as a replacement guard, not for Resume: if it did get
+ * through, the next start replaces the task. Any visible window of Foldcade's lets the start through, so a
+ * page over Home, such as What's new or Themes, keeps its Resume. So does the Home app, which Android lets
+ * start activities from the background. Read just before the start: the game arriving stops Foldcade soon after.
+ */
+internal fun startSentFromBackground(foldcadeVisible: Boolean, holdsHomeRole: Boolean): Boolean =
+    !holdsHomeRole && !foldcadeVisible
+
+/** How many of Foldcade's activities are started now, Home or any other page: whether it has a visible window. */
+internal class VisibleActivities {
+    private var started = 0
+
+    val any: Boolean get() = started > 0
+
+    fun started() {
+        started++
+    }
+
+    /** A stop without a matching start, as for an activity created before this count began, never goes below none. */
+    fun stopped() {
+        started = (started - 1).coerceAtLeast(0)
+    }
+}
 
 /**
  * True when the player's front door ([frontDoor], its launcher activity) can bring
