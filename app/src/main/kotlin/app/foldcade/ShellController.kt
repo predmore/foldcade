@@ -945,6 +945,13 @@ class ShellController(
         return ports.firstOrNull()?.let { "${it.displayName} available in ${openWithShortcut()}" }
     }
 
+    /** An installed player outside [platformId] that plays [game] when chosen for it, never by default, such as Swap2-Native. */
+    internal fun installedClaimant(game: Game, platformId: String): String? {
+        val platformPlayers = plugins.playersFor(platformId)
+        return plugins.playersClaiming(game) { player -> player !in platformPlayers && player.packageNames.any(installedPlayers::contains) }
+            .firstOrNull()?.displayName
+    }
+
     internal fun openWithShortcut(): String = "${actionFaces(model.faceMap).optionsGlyph.name.removePrefix("Face")} › Open with"
 
     private fun gameOnShelf(id: String): Game? {

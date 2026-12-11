@@ -977,6 +977,7 @@ class FoldcadeApp : Application() {
                 largeDownload = entry.maxApkBytes > MAX_VERIFIED_APP_APK_BYTES,
                 experimental = entry.experimental,
                 needsOwnKeys = entry.needsOwnKeys,
+                playsOnly = entry.playsOnly,
                 publicSigner = entry.publicSigner,
                 beta = entry.allowPrereleases,
             )

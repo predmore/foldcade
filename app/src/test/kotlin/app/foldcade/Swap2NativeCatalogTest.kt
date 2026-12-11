@@ -63,6 +63,8 @@ class Swap2NativeCatalogTest {
         assertTrue(entry.experimental)
         // It asks for no keys or firmware.
         assertFalse(entry.needsOwnKeys)
+        // Its page says which games it plays, since it's never their default.
+        assertEquals(".nup files and Switch 2 game folders", entry.playsOnly)
         assertTrue(entry.allowPrereleases)
         assertTrue(app.allowPrereleases)
         // About 131 MB, under the usual limit.

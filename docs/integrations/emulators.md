@@ -212,15 +212,15 @@ Swap2-Native is experimental, and every release so far is a beta. It runs only s
 Hokkaido stays the player for Switch 2 games. Foldcade offers Swap2-Native under **Y › Open with** only for these games in your Switch 2 folder, and opens a game in it only when you choose it there:
 
 - a `.nup` file
-- a game folder, holding `base/exefs` (with `main.npdm`) and `base/romfs`
+- a game folder, holding `base/exefs` (with `main` and `main.npdm`) and `base/romfs`
 
-It isn’t offered for `.nsp`, `.xci`, `.nsz` or `.xcz` files.
+It can’t play `.nsp`, `.xci`, `.nsz` or `.xcz` files. If Hokkaido isn’t installed, pressing A on one of these games says so, and that Swap2-Native can be chosen under **Y › Open with**.
 
 Foldcade installs Swap2-Native’s beta APK from GitHub, checks its signing key and the checksum GitHub publishes, and holds each new release for two days. Swap2-Native also has its own updater. Updates taken there skip Foldcade’s checks and its hold. Swap2-Native is MIT. Foldcade only installs it and opens games in it.
 
 Before your first game in Swap2-Native, Foldcade reminds you once:
 
-1. Give Swap2-Native **All files access** in Android’s settings. Without it, no game starts.
+1. Open Swap2-Native and tap **Allow** to give it **All files access**. Without it, no game starts.
 2. The first time you play a game, Swap2-Native opens with the game added. Tap **Play** there once to prepare it. After that, the game starts straight from Foldcade.
 
 Foldcade opens a game in Swap2-Native by its path: the `.nup` file, or the game folder itself. So a game opens only from your device’s own storage or SD card. To play another game, quit the running one in Swap2-Native first.

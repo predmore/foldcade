@@ -161,6 +161,13 @@ class LaunchGateDialogsTest {
         val unknown = missingPlayerDialog("EmuCoreX", screen, canGet = PlayerPages.of("EmuCoreX") != null)
         assertEquals(listOf(DialogButton.Ok), unknown.buttons)
         assertEquals("melonDS also runs these games.", missingPlayerDialog("Azahar", screen, alsoRuns = listOf("melonDS")).detail)
+        // One installed that plays this game only when chosen: no dead end, and still no default.
+        val choice = missingPlayerDialog("Hokkaido", screen, canGet = true, installedChoice = "Swap2-Native", openWith = "Y › Open with")
+        assertEquals("Swap2-Native is installed. Choose it for this game in Y › Open with.", choice.detail)
+        assertEquals(listOf(DialogButton.GetPlayer, DialogButton.NotNow), choice.buttons)
+        assertEquals("melonDS also runs these games.\nmelonDS is installed. Choose it for this game in Open with.",
+            missingPlayerDialog("Azahar", screen, alsoRuns = listOf("melonDS"), installedChoice = "melonDS").detail)
+        assertEquals(null, missingPlayerDialog("Azahar", screen).detail)
     }
 
     @Test fun reLoginOffersSignInAndNotNow() {

@@ -248,6 +248,8 @@ object Copy {
     const val missingPlayerBody = "Foldcade can’t start this game without it."
     /** With its download page known: Get opens it. */
     const val missingPlayerGetBody = "Get it, then start the game again."
+    /** Under the missing player's dialog: another player is installed that plays this game when chosen, never by default. */
+    fun installedChoice(player: String, openWith: String) = "$player is installed. Choose it for this game in $openWith."
     /** "Get Azahar": the missing player's own download page. */
     const val getPlayer = "Get"
     /** Before a launch, start it without what the dialog offered. */

@@ -247,6 +247,11 @@ internal data class EmulatorCatalogEntry(
     /** Its games need the player's own keys and firmware, dumped from their console: its page says so. */
     val needsOwnKeys: Boolean = false,
     /**
+     * The only games of its system it plays, in words for its page, each chosen for it under Open with, and
+     * never their default: Swap2-Native's ".nup files and Switch 2 game folders". Its page says so before install.
+     */
+    val playsOnly: String? = null,
+    /**
      * [signerSha256] is a key anyone can sign with, such as a debug key published with the source. The pin still
      * keeps updates in one line of builds, but the copy here is never called Verified for it.
      */

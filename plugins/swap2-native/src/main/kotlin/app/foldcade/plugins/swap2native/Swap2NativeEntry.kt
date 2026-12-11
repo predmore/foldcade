@@ -132,7 +132,7 @@ class Swap2NativePlayer : GameIdentityPlayer {
 
         const val FIRST_PLAY_NOTE: String =
             "Swap2-Native is experimental and untested on the AYN Thor. It runs only some Switch 2 games, and says so when it can’t run one.\n" +
-                "1. Give Swap2-Native All files access in Android’s settings. Without it, no game starts.\n" +
+                "1. Open Swap2-Native and tap Allow to give it All files access. Without it, no game starts.\n" +
                 "2. The first time you play a game, Swap2-Native opens with the game added. Tap Play there once to prepare it. " +
                 "After that, the game starts straight from Foldcade."
     }

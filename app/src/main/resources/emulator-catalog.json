@@ -123,6 +123,7 @@
       "systems": "Nintendo Switch 2",
       "license": "MIT",
       "experimental": true,
+      "playsOnly": ".nup files and Switch 2 game folders",
       "allowPrereleases": true
     },
     {

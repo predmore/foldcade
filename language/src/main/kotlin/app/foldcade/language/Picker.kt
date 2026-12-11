@@ -561,8 +561,17 @@ fun alsoRunsLine(names: List<String>): String? = when (names.size) {
 /**
  * No installed player runs this game. With [canGet], Get opens [playerName]'s own download
  * page and is focused; OK only closes. [alsoRuns] names the other players that would run it.
+ * [installedChoice] is one installed that plays it only when chosen, never by default, and
+ * [openWith] is where it's chosen: the dialog says so rather than leave a dead end.
  */
-fun missingPlayerDialog(playerName: String, screen: HostScreen, canGet: Boolean = false, alsoRuns: List<String> = emptyList()): DialogState = DialogState(
+fun missingPlayerDialog(
+    playerName: String,
+    screen: HostScreen,
+    canGet: Boolean = false,
+    alsoRuns: List<String> = emptyList(),
+    installedChoice: String? = null,
+    openWith: String = "Open with",
+): DialogState = DialogState(
     kind = DialogKind.MissingPlayer,
     title = Copy.missingPlayerTitle(playerName),
     body = if (canGet) Copy.missingPlayerGetBody else Copy.missingPlayerBody,
@@ -570,7 +579,8 @@ fun missingPlayerDialog(playerName: String, screen: HostScreen, canGet: Boolean 
     index = 0,
     safeIndex = if (canGet) 1 else 0,
     screen = screen,
-    detail = alsoRunsLine(alsoRuns),
+    detail = listOfNotNull(alsoRunsLine(alsoRuns), installedChoice?.let { Copy.installedChoice(it, openWith) })
+        .joinToString("\n").ifEmpty { null },
     subject = playerName,
 )
 

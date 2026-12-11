@@ -497,6 +497,16 @@ class EmulatorAppSettingsTest {
         assertFalse(emulatorActionCaption(hokkaido.copy(needsOwnKeys = false), offered).orEmpty().contains("keys"))
     }
 
+    @Test fun anEmulatorThatPlaysOnlySomeGamesSaysWhichBeforeInstall() {
+        val swap2 = EmulatorAppSetting("com.swap2native", "Swap2-Native", systems = "Nintendo Switch 2",
+            repository = "mamcjr/Swap2-Native", experimental = true, beta = true, playsOnly = ".nup files and Switch 2 game folders")
+        val offered = PluginCatalogSetting(PluginCatalogStatus.Ready, latest = "0.2.4.1-beta")
+        val caption = emulatorActionCaption(swap2, offered)!!
+        assertTrue(caption, caption.endsWith("Plays only .nup files and Switch 2 game folders, when you choose it under Open with. " +
+            "Foldcade never makes it the default."))
+        assertFalse(emulatorActionCaption(swap2.copy(playsOnly = null), offered).orEmpty().contains("Plays only"))
+    }
+
     @Test fun aCopySignedWithAPublicKeyIsNeverCalledVerified() {
         val hokkaido = EmulatorAppSetting("dev.lichii.android", "Hokkaido", systems = "Nintendo Switch 2",
             repository = "pavelgajdo/Hokkaido", experimental = true, publicSigner = true)

@@ -142,6 +142,8 @@ class Swap2NativePlayerTest {
         assertTrue(note, "untested on the AYN Thor" in note)
         assertTrue(note, "only some Switch 2 games" in note)
         assertTrue(note, "All files access" in note)
+        // Swap2-Native asks for it on its own Home: the note's Open goes there, not to Android's settings.
+        assertTrue(note, "Open Swap2-Native and tap Allow" in note)
         assertTrue(note, "Tap Play there once" in note)
         assertTrue(note.lines()[1].startsWith("1. "))
         assertTrue(note.lines()[2].startsWith("2. "))
