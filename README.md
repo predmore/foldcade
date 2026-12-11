@@ -8,7 +8,7 @@ Foldcade is a game launcher for the **AYN Thor** dual-screen handheld. The top s
 
 ## Install Foldcade
 
-1. On your Thor, open [Foldcade v0.1.20 on GitHub Releases](https://github.com/predmore/foldcade/releases/tag/v0.1.20), the latest stable release.
+1. On your Thor, open [the latest Foldcade release on GitHub](https://github.com/predmore/foldcade/releases/latest).
 2. Under **Assets**, tap **foldcade.apk**. This is the signed Android installer.
 3. Open the file. Tap **Install** or, if you already use Foldcade, tap **Update** when Android offers it. Updating in place keeps your library and settings.
 4. Open **Foldcade** from your apps.
@@ -16,8 +16,6 @@ Foldcade is a game launcher for the **AYN Thor** dual-screen handheld. The top s
 If Android asks to allow installs from your browser or file manager, allow it and return to the installer.
 
 For future updates, open **Settings › About**. **Update automatically** can install updates while Foldcade is idle. If Android asks you to approve an update, open its notice in **R1**. When Foldcade shows install instructions on the other screen, press **D-pad Down**, then **D-pad Right**, then **A** to confirm, or **B** to cancel.
-
-**New in v0.1.20.** Install Nintendo 64 ports in **Settings › Recomps** and choose one for a game with **Y › Open with**. [Release notes](https://github.com/predmore/foldcade/releases/tag/v0.1.20)
 
 ## Add your games
 

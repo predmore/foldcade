@@ -33,6 +33,9 @@ jobs:
       - name: Pre-release publish must not leave a draft
         run: bash .github/release/publish-prerelease.test.sh
 
+      - name: README installs the latest release
+        run: bash .github/release/check-readme-install-link.sh
+
   test:
     name: testDebugUnitTest
     runs-on: ubuntu-24.04
