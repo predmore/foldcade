@@ -57,7 +57,7 @@ class VerifiedAppCatalogTest {
             .mapNotNull { queries.childNodes.item(it).attributes?.getNamedItemNS(namespace, "name")?.nodeValue }
             .toSet()
         val emulatorApps = VerifiedAppCatalog.installable.mapNotNull { it.emulator }
-        assertEquals(14, emulatorApps.size)
+        assertEquals(15, emulatorApps.size)
         assertEquals(9, entries.values.count { it.mode == "link-out" })
         assertEquals(emulatorApps.toSet(), entries.values.filter { it.linkOutUrl == null }.toSet())
         assertTrue(entries.getValue("eden").installCandidate)
@@ -442,7 +442,7 @@ class VerifiedAppCatalogTest {
         // the checksum and the two-day hold are what protect it. No other entry may pin it.
         val publicButPinned = mapOf("9d09b2001be0dde93ea0444c536b72270fab3eb1a2fccfd56e1a3c46cc0d7af1" to "hokkaido")
         val pins = entries.values.mapNotNull { entry -> entry.signerSha256?.let { it to entry.id } }
-        assertEquals(14, pins.size)
+        assertEquals(15, pins.size)
         assertTrue(pins.none { (pin, _) -> pin in known })
         assertEquals(publicButPinned.toList(), pins.filter { (pin, _) -> pin in publicButPinned })
         // ...and says so: its copy is never shown as Verified.

@@ -109,6 +109,23 @@
       "allowPrereleases": true
     },
     {
+      "id": "swap2-native",
+      "title": "Swap2-Native",
+      "mode": "install",
+      "packageId": "com.swap2native",
+      "source": "github-release",
+      "repository": "mamcjr/Swap2-Native",
+      "assetGlob": "swap2-native-*.apk",
+      "releaseTagPattern": "v[0-9]+(\\.[0-9]+)+-beta",
+      "signerSha256": "9d6f1e98632da3def8699c908acf8a1387257a35ef58c46c25d7388f34c7c0f1",
+      "minSdk": 33,
+      "abis": ["arm64-v8a"],
+      "systems": "Nintendo Switch 2",
+      "license": "MIT",
+      "experimental": true,
+      "allowPrereleases": true
+    },
+    {
       "id": "aps3e",
       "title": "aPS3e",
       "mode": "install",

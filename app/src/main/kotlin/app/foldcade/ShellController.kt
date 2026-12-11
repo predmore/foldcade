@@ -889,7 +889,9 @@ class ShellController(
         } else null
         val claimants = record?.let {
             plugins.playersClaiming(it) { player ->
-                (needsFallback || player.id == gameChoice?.playerId) &&
+                // An experimental emulator that claims only some of a system's games, as Swap2-Native does for
+                // Switch 2, opens one only when it's chosen for that game under Open with, never on its own.
+                (needsFallback && !experimentalEmulator(player) || player.id == gameChoice?.playerId) &&
                     player !in platformPlayers && player.packageNames.any(installed)
             }
         }.orEmpty()

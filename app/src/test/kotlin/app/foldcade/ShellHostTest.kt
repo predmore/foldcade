@@ -239,6 +239,7 @@ class ShellHostTest {
                 "app.foldcade.plugins.recomp.RecompEntry",
                 "app.foldcade.plugins.retroarch.RetroArchEntry",
                 "app.foldcade.plugins.romm.RommEntry",
+                "app.foldcade.plugins.swap2native.Swap2NativeEntry",
                 "app.foldcade.plugins.xendroid.XendroidEntry",
             ),
             loaded,
@@ -303,6 +304,7 @@ class ShellHostTest {
                 "app.foldcade.plugins.romm.RommEntry",
                 "app.foldcade.plugins.xendroid.XendroidEntry",
                 "app.foldcade.plugins.fractal.FractalEntry",
+                "app.foldcade.plugins.swap2native.Swap2NativeEntry",
             ),
             loaded.map { it.javaClass.name }.toSet(),
         )
@@ -332,6 +334,8 @@ class ShellHostTest {
         // Switch 2 is its own system: Hokkaido plays it alone, and never a Switch game; Eden never a Switch 2 one.
         assertEquals(listOf("hokkaido"), host.playersFor("nintendo-switch-2").map { it.id })
         assertEquals(listOf("hokkaido"), host.playersFor("switch-2").map { it.id })
+        // Swap2-Native has no system of its own: it only claims Switch 2 games, see Switch2PlayerChoiceTest.
+        assertEquals("", host.player("swap2-native")?.platformId)
         assertEquals(listOf("eden"), host.playersFor("nintendo-switch").map { it.id })
         assertEquals(listOf("eden"), host.playersFor("switch").map { it.id })
         assertEquals("dreamcast", host.playersFor("dc").first().platformId)
