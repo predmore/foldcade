@@ -63,8 +63,9 @@ class Swap2NativeEntry : PluginEntry {
  * `.Launch` is a no-history trampoline in its own task. The game runs in a single-task GameActivity
  * in its `:game` process. The same start sent again for the game that runs brings it back
  * (GameActivity.java:694-697), so [LaunchFlag.SameStartResumes]. A different game while one runs gets
- * Swap2-Native's own "stop it first" message (GameActivity.java:698-701), so the start doesn't try to
- * clear its task and replace the game.
+ * Swap2-Native's own "stop it first" message (GameActivity.java:698-701), so the start asks for no
+ * clear-task of its own. The shell still adds one when the player may hold a game, but that reaches only
+ * the trampoline's own empty task (`taskAffinity=""`), never the running game's.
  *
  * Saves aren't synced. Swap2-Native keeps them in its private `Android/data/com.swap2native/files/saves/<title id>`
  * (AppStorage.java:8-29) and has no documents provider to reach them, so this player declares none
