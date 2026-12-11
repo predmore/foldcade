@@ -350,8 +350,9 @@ def _pc_engine(c, t=lambda d: d):
     the game card standing out of the slot in its front."""
     top = "M13,12 H51 Q53,12 54,14 L59,27 H5 L10,14 Q11,12 13,12 Z"
     out = [body(t(top), tone(c, 0.3), gloss=0.15), body(t(rr(5, 27, 54, 25, (0, 0, 5, 5))), c, gloss=0.1)]
-    out += [recess(t(xf(rr(x, 15, 2.6, 9, 1.3), deg=-14, cx=x + 1.3, cy=19.5)), tone(c, 0.3)) for x in (17, 22.5, 28, 33.5, 39, 44.5)]
-    return out + [recess(t(rr(12, 33, 30, 4.4, 2.2)), c), body(t(rr(15, 35.2, 24, 12.8, (0, 0, 2, 2))), tone(c, 0.6), gloss=0.2, sym=1),
+    out += [recess(t(xf(rr(x, 15, 3.4, 9, 1.7), deg=-14, cx=x + 1.7, cy=19.5)), tone(c, 0.3)) for x in (17.5, 25, 32.5, 40)]
+    return out + [recess(t(rr(11, 31.5, 32, 19, 3)), c), body(t(rr(14.2, 34.7, 25.6, 12.6, 1.5)), tone(c, -0.5), gloss=0.15),
+                  body(t(rr(18, 37.4, 18, 5.6, 1)), tone(c, 0.65), gloss=0.3, sym=None),
                   control(t(rr(47, 32.5, 6, 5.5, 1.8)), tone(c, -0.45)), recess(t(rr(45, 42, 9, 4, 1.6)), c, sym=None)]
 
 def pc_engine(c):
@@ -364,13 +365,13 @@ def pc_engine_cd(c):
     return [shadow(28, 60, 22, 2.6), body(ci(46, 13.5, 12) + hole, SILVER, gloss=0.2),
             paint(L(ci(46, 13.5, 12) + hole, fill=_shine(34, 1.5, 58, 25.5))),
             recess(ci(46, 13.5, 4.6) + hole, SILVER),
-            *_pc_engine(c, lambda d: xf(d, s=0.72, dx=-6, dy=10))]
+            *_pc_engine(c, lambda d: xf(d, s=0.8, dx=-5, dy=9))]
 
 def atari_2600(c):
     """Atari 2600-style: the one-button joystick, a square base, the stick, and the button at its corner."""
-    return [shadow(32, 59, 27, 3), body(rr(6, 33, 52, 23, 5), c),
-            control(rr(13, 38, 11, 5, 2.5), "#FF4D3A"),
-            control(rr(25, 29.5, 14, 8, 4), sym=1), control(capsule(32, 32, 32, 9, 6), sym=1)]
+    return [shadow(32, 59, 23, 3), body(rr(12, 28, 40, 29, 6), c),
+            control(rr(16.5, 33, 10, 5, 2.5), "#FF4D3A"),
+            control(rr(25, 26, 14, 8, 4), sym=1), control(capsule(32, 29, 32, 6, 6), sym=1)]
 
 def atari_7800(c):
     """Atari 7800-style: the low wedge console, a cartridge slot across its top, switches along its front."""
@@ -381,15 +382,15 @@ def atari_7800(c):
 
 def atari_lynx(c):
     """Lynx-style: a long handheld, the screen between two grips, a d-pad on the left and two buttons on the right."""
-    shell = "M10,20 H54 Q62,20 62,29 V37 Q62,47 54,48 Q49,48.5 47,44 H17 Q15,48.5 10,48 Q2,47 2,37 V29 Q2,20 10,20 Z"
-    return [shadow(32, 51, 29, 3), body(shell, c), *bezel(18, 22.5, 28, 19, 2, c),
-            control(plus(9.5, 32.5, 4.2, 2.9)), control(ci(56, 29.5, 2.7), tone(c, -0.45)), control(ci(52.5, 37, 2.7), tone(c, -0.45))]
+    shell = ("M9,22 H55 Q62,22 62,30 V40 Q62,49 55.5,49 Q50,49 48.5,43 L48,38 H16 L15.5,43 Q14,49 8.5,49 "
+             "Q2,49 2,40 V30 Q2,22 9,22 Z")
+    return [shadow(32, 52, 29, 2.6), body(shell, c), *bezel(19, 24.5, 26, 11.5, 2, c),
+            control(plus(9.5, 34, 4.2, 2.9)), control(ci(56, 30.5, 2.6), tone(c, -0.45)), control(ci(53, 38.5, 2.6), tone(c, -0.45))]
 
 def _pocket(c, glass):
-    shell = "M15,9 H49 Q58,9 58,18 V44 Q58,55 47,55 H17 Q6,55 6,44 V18 Q6,9 15,9 Z"
-    return [shadow(32, 58, 25, 3), body(shell, c), *bezel(15.5, 13, 33, 24, 2.5, c, glass),
-            recess(ci(16.5, 46, 5.4), c), control(ci(16.5, 46, 4)),
-            control(ci(42, 48, 3.1), tone(c, -0.5)), control(ci(49.5, 43, 3.1), tone(c, -0.5))]
+    return [shadow(32, 55, 28, 3), body(rr(4, 14, 56, 38, 12), c), *bezel(20, 18, 25, 22, 2.5, c, glass),
+            recess(ci(11.5, 33, 5.6), c), control(ci(11.5, 33, 3.1)),
+            control(ci(52, 37, 2.8), tone(c, -0.5)), control(ci(55.5, 29.5, 2.8), tone(c, -0.5))]
 
 def neo_geo_pocket(c):
     """Neo Geo Pocket-style: a small handheld, a round clicking stick under its screen, a grey-green screen."""
@@ -402,7 +403,8 @@ def neo_geo_pocket_color(c):
 def _swan(c, glass):
     shell = "M10,18 H54 Q61,18 61,26 V40 Q61,47 54,47 H10 Q3,47 3,40 V26 Q3,18 10,18 Z"
     return [shadow(32, 50, 29, 3), body(shell, c), *bezel(18, 20.5, 30, 24, 2, c, glass),
-            *[control(d) for d in diamond(10.5, 26.8, 2.9, 1.3)], *[control(d) for d in diamond(10.5, 38.6, 2.9, 1.3)],
+            *[control(d, sym=None) for d in diamond(10.5, 26.8, 2.9, 1.3)], *[control(d, sym=None) for d in diamond(10.5, 38.6, 2.9, 1.3)],
+            control(ci(10.5, 26.8, 3.4), obj=False), control(ci(10.5, 38.6, 3.4), obj=False),
             control(ci(53, 37.2, 2.6), tone(c, -0.5)), control(ci(56.4, 29.6, 2.6), tone(c, -0.5))]
 
 def wonderswan(c):
@@ -423,9 +425,9 @@ def virtual_boy(c):
 
 def colecovision(c):
     """ColecoVision-style: the tall controller, a knob up top, a twelve-key keypad below, buttons on its sides."""
-    keys = [control(rr(x - 2.1, y - 1.7, 4.2, 3.4, 1), tone(c, 0.45)) for y in (29.5, 35.7, 41.9, 48.1) for x in (25, 32, 39)]
-    return [shadow(32, 61, 16, 2.4), control(rr(13.5, 22, 6, 10, 2), sym=1), control(rr(44.5, 22, 6, 10, 2), sym=1),
-            body(rr(18, 4, 28, 56, 5), c), *stick(32, 14, 4.4, c), *keys]
+    keys = [control(rr(x - 2.1, y - 1.7, 4.2, 3.4, 1), tone(c, 0.45)) for y in (33, 39, 45, 51) for x in (25, 32, 39)]
+    return [shadow(32, 61, 16, 2.4), control(rr(13.5, 24, 6, 10, 2), sym=1), control(rr(44.5, 24, 6, 10, 2), sym=1),
+            body(rr(18, 6, 28, 54, 6), c), recess(ci(32, 17, 9.2), c), control(ci(32, 17, 7.4)), control(ci(32, 17, 3.2), tone(RUBBER, 0.35), sym=None), *keys]
 
 # ---------------- generic marks ----------------
 def clamshell(c):
@@ -514,9 +516,9 @@ MARKS = {
     "pc_engine": (pc_engine, "#FF9E5E", "PC Engine-style small square console with a game card"),
     "pc_engine_cd": (pc_engine_cd, "#FF9E5E", "A disc above a PC Engine-style console, for PC Engine CD"),
     "atari_2600": (atari_2600, "#E0A060", "Atari 2600-style one-button joystick"),
-    "atari_7800": (atari_7800, "#9AA9D6", "Atari 7800-style low wedge console"),
+    "atari_7800": (atari_7800, "#B3A6E0", "Atari 7800-style low wedge console"),
     "atari_lynx": (atari_lynx, "#F08CFF", "Lynx-style long handheld with its screen between two grips"),
-    "neo_geo_pocket": (neo_geo_pocket, "#9DB4E0", "Neo Geo Pocket-style handheld with a round stick"),
+    "neo_geo_pocket": (neo_geo_pocket, "#C9C4BC", "Neo Geo Pocket-style handheld with a round stick"),
     "neo_geo_pocket_color": (neo_geo_pocket_color, "#FF6FA5", "Neo Geo Pocket Color-style handheld with a colour screen"),
     "wonderswan": (wonderswan, "#C3A6FF", "WonderSwan-style slim handheld with two four-button pads"),
     "wonderswan_color": (wonderswan_color, "#FFA24C", "WonderSwan Color-style handheld with a colour screen"),

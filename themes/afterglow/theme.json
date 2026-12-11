@@ -1153,7 +1153,7 @@
     "mark.atari-7800": {
       "file": "icons/mark_atari_7800.xml",
       "tint": false,
-      "accent": "#9AA9D6"
+      "accent": "#B3A6E0"
     },
     "mark.atari-lynx": {
       "file": "icons/mark_atari_lynx.xml",
@@ -1281,7 +1281,7 @@
     "mark.neo-geo-pocket": {
       "file": "icons/mark_neo_geo_pocket.xml",
       "tint": false,
-      "accent": "#9DB4E0"
+      "accent": "#C9C4BC"
     },
     "mark.neo-geo-pocket-color": {
       "file": "icons/mark_neo_geo_pocket_color.xml",

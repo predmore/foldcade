@@ -27,9 +27,9 @@
             android:pathData="M4,48 L11.5,26 Q12.5,23 15.5,23 H48.5 Q51.5,23 52.5,26 L60,48 Q61,51 57.5,51 H6.5 Q3,51 4,48 Z">
             <aapt:attr name="android:fillColor">
               <gradient android:type="linear" android:startX="0" android:startY="23" android:endX="0" android:endY="51">
-                <item android:offset="0" android:color="#FFB6C1E1" />
-                <item android:offset="0.45" android:color="#FF9AA9D6" />
-                <item android:offset="1" android:color="#FF5F6985" />
+                <item android:offset="0" android:color="#FFC8BFE9" />
+                <item android:offset="0.45" android:color="#FFB3A6E0" />
+                <item android:offset="1" android:color="#FF6F678B" />
               </gradient>
             </aapt:attr>
         </path>
@@ -59,7 +59,7 @@
             <aapt:attr name="android:fillColor">
               <gradient android:type="linear" android:startX="0" android:startY="27" android:endX="0" android:endY="30.4">
                 <item android:offset="0" android:color="#FF06070A" />
-                <item android:offset="1" android:color="#FF2B2F3C" />
+                <item android:offset="1" android:color="#FF322E3F" />
               </gradient>
             </aapt:attr>
         </path>
@@ -80,9 +80,9 @@
             android:pathData="M9.5,35H54.5A1,1 0 0 1 55.5,36V39A1,1 0 0 1 54.5,40H9.5A1,1 0 0 1 8.5,39V36A1,1 0 0 1 9.5,35Z">
             <aapt:attr name="android:fillColor">
               <gradient android:type="linear" android:startX="0" android:startY="35" android:endX="0" android:endY="40">
-                <item android:offset="0" android:color="#FFDAE0F0" />
-                <item android:offset="0.45" android:color="#FFCCD4EA" />
-                <item android:offset="1" android:color="#FF7E8391" />
+                <item android:offset="0" android:color="#FFE4DFF4" />
+                <item android:offset="0.45" android:color="#FFD9D2F0" />
+                <item android:offset="1" android:color="#FF878295" />
               </gradient>
             </aapt:attr>
         </path>
