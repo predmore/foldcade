@@ -57,7 +57,7 @@ Press **A** on a game still running to return to it. **Y › Restart** starts a 
 
 If Android closes an emulator such as Azahar in the background to free memory, Foldcade can still show **Resume**. Android doesn’t tell Foldcade. Press **A** anyway: Foldcade starts the game again through the save check, so your saved progress is safe.
 
-If an emulator closes by itself within a minute of the start, as when it refuses a game or is missing your keys, Foldcade doesn’t offer **Resume**: **A** starts the game again. If you force-stop an emulator yourself, Foldcade can still show **Resume**, since Android doesn’t tell it. If **A** then opens the emulator’s own menu, use **Y › Restart**.
+If an emulator closes within a minute of the start, on its own or after you dismiss its message, as when it refuses a game or is missing your keys, Foldcade doesn’t offer **Resume**: **A** starts the game again. If you force-stop an emulator yourself, Foldcade can still show **Resume**, since Android doesn’t tell it. Whenever **A** opens the emulator’s own menu instead of your game, use **Y › Restart**.
 
 ## Set up saves on RomM
 
