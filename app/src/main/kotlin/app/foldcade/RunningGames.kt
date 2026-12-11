@@ -1,7 +1,6 @@
 package app.foldcade
 
 import android.content.Intent
-import androidx.lifecycle.Lifecycle
 import app.foldcade.api.plugin.LaunchFlag
 
 /**
@@ -219,15 +218,32 @@ internal fun quitRightAfterStart(startedAtMillis: Long, returnedAtMillis: Long):
 internal const val QUICK_EXIT_MS = 60_000L
 
 /**
- * True when a start is sent while no Home of Foldcade's is visible ([homeStates], at least STARTED),
- * outside the Home role. Android then aborts it as a background activity start and doesn't tell the
- * caller, as after A and then a quick Home press while the launch was still being prepared. Such a
- * start is kept only as a replacement guard, not for Resume: if it did get through, the next start
- * replaces the task. Android lets the Home app start activities from the background, so there the
- * start goes ahead and keeps its Resume. Read just before the start: the game arriving stops Home soon after.
+ * True when a start is sent while none of Foldcade's screens is visible ([foldcadeVisible]: any of its
+ * activities at least started, Home or not), outside the Home role. Android then aborts it as a background
+ * activity start and doesn't tell the caller, as after A and then a quick Home press while the launch was
+ * still being prepared. Such a start is kept only as a replacement guard, not for Resume: if it did get
+ * through, the next start replaces the task. Any visible window of Foldcade's lets the start through, so a
+ * page over Home, such as What's new or Themes, keeps its Resume. So does the Home app, which Android lets
+ * start activities from the background. Read just before the start: the game arriving stops Foldcade soon after.
  */
-internal fun startSentFromBackground(homeStates: Collection<Lifecycle.State>, holdsHomeRole: Boolean): Boolean =
-    !holdsHomeRole && homeStates.none { it.isAtLeast(Lifecycle.State.STARTED) }
+internal fun startSentFromBackground(foldcadeVisible: Boolean, holdsHomeRole: Boolean): Boolean =
+    !holdsHomeRole && !foldcadeVisible
+
+/** How many of Foldcade's activities are started now, Home or any other page: whether it has a visible window. */
+internal class VisibleActivities {
+    private var started = 0
+
+    val any: Boolean get() = started > 0
+
+    fun started() {
+        started++
+    }
+
+    /** A stop without a matching start, as for an activity created before this count began, never goes below none. */
+    fun stopped() {
+        started = (started - 1).coerceAtLeast(0)
+    }
+}
 
 /**
  * True when the player's front door ([frontDoor], its launcher activity) can bring

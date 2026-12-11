@@ -1,5 +1,7 @@
 package app.foldcade
 
+import android.os.Bundle
+import android.app.Activity
 import app.foldcade.language.AboutCopy
 import app.foldcade.language.deviceHas
 import app.foldcade.language.ArtChoices
@@ -1167,8 +1169,8 @@ class FoldcadeApp : Application() {
         }
     }
 
-    /** Where each Home still registered is in its lifecycle, for [startSentFromBackground]. */
-    internal fun homeStates(): List<Lifecycle.State> = homes.values.mapNotNull { it.get()?.lifecycle?.currentState }
+    /** Whether any of Foldcade's activities is visible now, for [startSentFromBackground]. Main thread. */
+    internal val visibleActivities = VisibleActivities()
 
     /**
      * Process-exit times for [packageName], newest history Android still has. For another app's
@@ -1313,6 +1315,15 @@ class FoldcadeApp : Application() {
     override fun onCreate() {
         LaunchTrace.sink = { Log.i("FoldcadeLaunch", it) }
         super.onCreate()
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) = visibleActivities.started()
+            override fun onActivityStopped(activity: Activity) = visibleActivities.stopped()
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
         // RestartActivity's process only brings Home back. It must not load packs or count exits.
         if (getProcessName() != packageName) return
         startupTracing = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0

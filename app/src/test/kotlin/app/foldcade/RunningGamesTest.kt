@@ -1,7 +1,6 @@
 package app.foldcade
 
 import android.content.Intent
-import androidx.lifecycle.Lifecycle
 import app.foldcade.api.plugin.LaunchFlag
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -218,18 +217,34 @@ class RunningGamesTest {
         assertNull(resumeFound(emptyList(), menu, game))
     }
 
-    @Test fun aStartSentWhileNoHomeIsVisibleIsNotKeptForResume() {
-        fun fromBackground(vararg states: Lifecycle.State, holdsHome: Boolean = false) = startSentFromBackground(states.toList(), holdsHome)
+    @Test fun aStartSentWhileNoFoldcadeScreenIsVisibleIsNotKeptForResume() {
         // A, then Home before the start went out: Android aborts a start from an app without a visible window.
-        assertTrue(fromBackground(Lifecycle.State.CREATED))
-        assertTrue(fromBackground(Lifecycle.State.CREATED, Lifecycle.State.DESTROYED))
-        // The Home that sent it is up, or only the other screen's Home is: that is still a visible window.
-        assertFalse(fromBackground(Lifecycle.State.RESUMED))
-        assertFalse(fromBackground(Lifecycle.State.CREATED, Lifecycle.State.RESUMED))
-        // Visible but paused, as while an activity result is delivered just before onResume.
-        assertFalse(fromBackground(Lifecycle.State.STARTED))
+        assertTrue(startSentFromBackground(foldcadeVisible = false, holdsHomeRole = false))
+        // Any visible screen of Foldcade's lets it through: Home on either display, or a page over Home.
+        assertFalse(startSentFromBackground(foldcadeVisible = true, holdsHomeRole = false))
         // Android lets the Home app start activities from the background, so that start went through.
-        assertFalse(fromBackground(Lifecycle.State.CREATED, holdsHome = true))
+        assertFalse(startSentFromBackground(foldcadeVisible = false, holdsHomeRole = true))
+    }
+
+    @Test fun anyStartedFoldcadeActivityCountsAsVisible() {
+        val visible = VisibleActivities()
+        assertFalse(visible.any)
+        // Home on top, then What's new over it: Home stops after the page starts.
+        visible.started()
+        visible.started()
+        visible.stopped()
+        assertTrue("What's new covers Home", visible.any)
+        // A recreated page: the old one stops after the new one starts.
+        visible.started()
+        visible.stopped()
+        assertTrue(visible.any)
+        // The player comes to the front: the last page stops.
+        visible.stopped()
+        assertFalse(visible.any)
+        // A stop with no start seen never makes it negative, so the next start still counts.
+        visible.stopped()
+        visible.started()
+        assertTrue(visible.any)
     }
 
     @Test fun aPlayerThatQuitsRightAfterTheStartLeavesNothingToResume() {

@@ -2788,7 +2788,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     /** True when a start sent now likely never reaches its player, see [app.foldcade.startSentFromBackground]. */
     private fun sendingFromBackground(): Boolean =
-        startSentFromBackground(foldcade.homeStates() + lifecycle.currentState,
+        startSentFromBackground(foldcade.visibleActivities.any || lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED),
             holdsHomeRole = getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME))
 
     /**
