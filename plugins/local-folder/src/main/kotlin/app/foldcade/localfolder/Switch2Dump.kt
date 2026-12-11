@@ -2,7 +2,7 @@ package app.foldcade.localfolder
 
 /**
  * A Switch 2 game dumped as folders, the layout Hokkaido's own library starts: `base/exefs`
- * holding `main.npdm`, with `base/romfs` beside it, and any updates in `updates/<version>`.
+ * holding `main` and `main.npdm`, with `base/romfs` beside it, and any updates in `updates/<version>`.
  * Hokkaido starts the whole folder, so it's one game, and nothing in it is another.
  * [start] is `base/exefs/main.npdm`, the document the game opens by. [base] and [exefs] hold it.
  */
@@ -25,13 +25,19 @@ internal fun switch2Dump(children: List<FolderEntry>, childrenOf: (FolderEntry) 
     val inBase = childrenOf(base)
     val exefs = inBase.folder(EXEFS) ?: return null
     inBase.folder(ROMFS) ?: return null
-    val start = childrenOf(exefs).firstOrNull {
-        !it.isDirectory() && it.documentUri.isNotBlank() && it.displayName.trim().equals(MAIN_NPDM, ignoreCase = true)
-    } ?: return null
+    val inExefs = childrenOf(exefs)
+    fun file(name: String) = inExefs.firstOrNull {
+        !it.isDirectory() && it.documentUri.isNotBlank() && it.displayName.trim().equals(name, ignoreCase = true)
+    }
+    // Hokkaido boots a dump from exefs/main (utils/GameHelper.kt:354-370 @ android-0.8.1), so a folder without it
+    // is never listed. main.npdm is the document Foldcade starts it by, and every dump has one beside main.
+    file(MAIN) ?: return null
+    val start = file(MAIN_NPDM) ?: return null
     return Switch2Dump(base, exefs, start)
 }
 
 private const val BASE = "base"
 private const val EXEFS = "exefs"
 private const val ROMFS = "romfs"
+private const val MAIN = "main"
 private const val MAIN_NPDM = "main.npdm"

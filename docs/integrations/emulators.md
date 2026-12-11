@@ -195,7 +195,7 @@ Put Switch 2 games in a Switch 2 folder, such as `switch2` or `Switch 2`. A Swit
 In your Switch 2 folder, Foldcade lists each of these as one game:
 
 - a game file, `.nsp`, `.xci`, `.nsz`, `.xcz` or `.nup`
-- a game folder, holding `base/exefs` (with `main.npdm`) and `base/romfs`, and any updates in `updates/<version>`
+- a game folder, holding `base/exefs` (with `main` and `main.npdm`) and `base/romfs`, and any updates in `updates/<version>`
 
 A game folder is named for its folder. Foldcade opens a file in Hokkaido by its content link, and a game folder by its path, which Hokkaido can read only with **All files access**, Android’s special access setting for Hokkaido. Without it, Hokkaido says no game is present and closes. A game folder opens only from your device’s own storage or SD card. A game folder outside a Switch 2 folder isn’t listed, and nothing in it is.
 

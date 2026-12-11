@@ -32,9 +32,9 @@ class Switch2FolderScanTest {
     private fun uri(vararg path: String) = "content://t/document/root" + path.joinToString("") { "%2F$it" }
 
     /** A game dumped as folders, with ROM-shaped files inside that are never games of their own. */
-    private fun dump(name: String, exefs: String = "exefs", withRomfs: Boolean = true, start: String = "main.npdm") = dir(name,
+    private fun dump(name: String, exefs: String = "exefs", withRomfs: Boolean = true, start: String = "main.npdm", main: String = "main") = dir(name,
         dir("base",
-            dir(exefs, file(start), file("main"), file("sdk")),
+            dir(exefs, file(start), file(main), file("sdk")),
             *listOfNotNull(if (withRomfs) dir("romfs", file("Inner.nsp"), file("Inner.gba"), dir("Data", file("x.bin"))) else null).toTypedArray(),
         ),
         dir("updates", dir("1.0.1", dir("exefs", file("main.npdm")), dir("romfs", file("Patch.xci")))),
@@ -149,9 +149,14 @@ class Switch2FolderScanTest {
         val games = scan(dir("ROMs", dir("switch2",
             dump("Foldcade Test No Romfs", withRomfs = false),
             dump("Foldcade Test No Npdm", start = "main.bin"),
+            // Hokkaido boots exefs/main, so a folder without it is no game, whatever else it has.
+            dump("Foldcade Test No Main", main = "subsdk0"),
         ))).games
         // Each is walked, so whatever is in it lists as it would anywhere in a Switch 2 folder.
         assertEquals(listOf(
+            "Foldcade Test No Main/base/romfs/Inner.gba" to "game-boy-advance",
+            "Foldcade Test No Main/base/romfs/Inner.nsp" to NINTENDO_SWITCH_2_PLATFORM_ID,
+            "Foldcade Test No Main/updates/1.0.1/romfs/Patch.xci" to NINTENDO_SWITCH_2_PLATFORM_ID,
             "Foldcade Test No Npdm/base/romfs/Inner.gba" to "game-boy-advance",
             "Foldcade Test No Npdm/base/romfs/Inner.nsp" to NINTENDO_SWITCH_2_PLATFORM_ID,
             "Foldcade Test No Npdm/updates/1.0.1/romfs/Patch.xci" to NINTENDO_SWITCH_2_PLATFORM_ID,

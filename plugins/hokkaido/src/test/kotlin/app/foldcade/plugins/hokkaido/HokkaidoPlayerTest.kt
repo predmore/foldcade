@@ -77,6 +77,10 @@ class HokkaidoPlayerTest {
             grantReadUri = true,
             flags = setOf(LaunchFlag.NewTask, LaunchFlag.ClearTop, LaunchFlag.ClearTask),
         ), intent)
+        // Hokkaido hands a profiled game to Banana Native only for a VIEW start with no "game" extra
+        // (activities/EmulationActivity.kt:274-285 @ android-0.8.1), so a folder start must stay exactly that.
+        assertEquals("android.intent.action.VIEW", intent.action)
+        assertTrue(intent.extras.none { it.key == "game" })
 
         val card = "content://com.android.externalstorage.documents/tree/1A2B-3C4D%3A/document/" +
             "1A2B-3C4D%3Aswitch2%2FFoldcade%20Test%2FBase%2FExeFS%2Fmain.npdm"
