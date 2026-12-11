@@ -184,7 +184,9 @@ internal class RunningGames {
  * the player closed. Outside the Home role, reopening Foldcade can cover a live
  * game without a Home recall, so keep tracking it for resume. A player with
  * its own switch/quit protocol also closes on a direct return to non-default
- * Home, while a new intent to reopen Foldcade keeps the run.
+ * Home, while a new intent to reopen Foldcade keeps the run. So does a player that
+ * came back by itself within [QUICK_EXIT_MS] of the game's start ([quitRightAfterStart]),
+ * Home or not: it refused the game, as one missing its keys or BIOS does, and holds nothing.
  * A confirmed activity grant gives a separate signal for when the activity ends.
  */
 internal fun forgetsRunOnReturn(
@@ -194,7 +196,20 @@ internal fun forgetsRunOnReturn(
     replacesInPlayer: Boolean = false,
     reopenedFromIntent: Boolean = false,
     hasActivityGrant: Boolean = false,
-): Boolean = !hasActivityGrant && returned && !homeRecalledOnThisDisplay && !reopenedFromIntent && (holdsHomeRole || replacesInPlayer)
+    quitRightAfterStart: Boolean = false,
+): Boolean = !hasActivityGrant && returned && !homeRecalledOnThisDisplay && !reopenedFromIntent &&
+    (holdsHomeRole || replacesInPlayer || quitRightAfterStart)
+
+/**
+ * True when Home came back within [QUICK_EXIT_MS] of the run's first start. Resumes keep that
+ * first start, so a game played a while and then resumed never counts. A clock that moved back
+ * between the two reads isn't a quick exit.
+ */
+internal fun quitRightAfterStart(startedAtMillis: Long, returnedAtMillis: Long): Boolean =
+    returnedAtMillis - startedAtMillis in 0 until QUICK_EXIT_MS
+
+/** How soon after a start a player's own return to Home means it never ran the game. */
+internal const val QUICK_EXIT_MS = 10_000L
 
 /**
  * True when the player's front door ([frontDoor], its launcher activity) can bring

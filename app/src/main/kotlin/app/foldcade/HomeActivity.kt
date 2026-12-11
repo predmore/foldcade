@@ -1151,6 +1151,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 replacesInPlayer = leftRun?.replacesInPlayer == true,
                 reopenedFromIntent = reopened,
                 hasActivityGrant = leftRun?.activityGrant != null,
+                quitRightAfterStart = leftRun != null && quitRightAfterStart(leftRun.startedAtMillis, System.currentTimeMillis()),
             )
         ) {
             foldcade.runningGames.forget(leftPlayer)
