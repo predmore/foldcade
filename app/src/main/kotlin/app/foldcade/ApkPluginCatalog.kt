@@ -1316,7 +1316,8 @@ internal class ApkPluginCatalog(
                         maxBytes = 1024 * 1024)
                 }
             } else {
-                github.githubReleaseResponse(policy.apiUrl(), maxBytes = 1024 * 1024, revalidate = revalidate,
+                // A longer release list ([VerifiedApp.releasePageSize]) with long notes can pass 1 MB.
+                github.githubReleaseResponse(policy.apiUrl(), maxBytes = RELEASE_LIST_MAX_BYTES, revalidate = revalidate,
                     followRedirects = false, cacheOnly = cacheOnly, canSend = canSend)
             }
             if (response.status == 404) return choose(emptyList(), emptyList())

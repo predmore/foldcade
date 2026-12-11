@@ -128,7 +128,7 @@ internal fun publisherDigest(checksums: String, asset: String, allowBare: Boolea
 }
 
 internal const val EMULATOR_RELEASE_PAGE_SIZE = 10
-/** The most releases one check may read: still one request, and well under its 1 MB response cap. */
+/** The most releases one check may read, still in one request under [RELEASE_LIST_MAX_BYTES]. */
 internal const val MAX_EMULATOR_RELEASE_PAGE_SIZE = 50
 
 internal enum class VerifiedReleaseSource(val downloadHosts: Set<String>) {
