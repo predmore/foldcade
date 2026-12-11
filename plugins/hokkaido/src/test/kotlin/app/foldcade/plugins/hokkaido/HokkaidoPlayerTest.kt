@@ -129,6 +129,14 @@ class HokkaidoPlayerTest {
         // Another provider, or another shape of URI.
         assertNull(dumpFolderPath("content://com.android.externalstorage.documentsx/document/primary%3AA%2Fbase%2Fexefs%2Fmain.npdm"))
         assertNull(dumpFolderPath("content://com.android.providers.downloads.documents/document/primary%3AA%2Fbase%2Fexefs%2Fmain.npdm"))
+        // Foldcade's own found-folders provider writes the same ids, in each build.
+        for (shell in listOf("app.foldcade", "app.foldcade.debug")) {
+            assertEquals("/storage/emulated/0/ROMs/switch2/A", dumpFolderPath(
+                "content://$shell.library/tree/primary%3AROMs/document/primary%3AROMs%2Fswitch2%2FA%2Fbase%2Fexefs%2Fmain.npdm"))
+        }
+        assertNull(dumpFolderPath("content://app.foldcade.romm/document/primary%3AA%2Fbase%2Fexefs%2Fmain.npdm"))
+        assertNull(dumpFolderPath("content://evil.app.foldcade.library/document/primary%3AA%2Fbase%2Fexefs%2Fmain.npdm"))
+        assertNull(dumpFolderPath("content://app.foldcade.library.evil/document/primary%3AA%2Fbase%2Fexefs%2Fmain.npdm"))
         assertNull(dumpFolderPath("$provider/tree/primary%3AA/children"))
         assertNull(dumpFolderPath("file:///storage/emulated/0/A/base/exefs/main.npdm"))
     }

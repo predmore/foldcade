@@ -47,7 +47,8 @@ class HokkaidoEntry : PluginEntry {
  * the game and its newest update from there (utils/GameHelper.kt:349-373). That extra isn't
  * documented, so only a dump uses it, with the dump's `main.npdm` as the data URI to match the
  * filter. Reading the path needs Hokkaido's All files access (utils/GameHelper.kt:160, :389-391);
- * without it Hokkaido says no game is present and closes, so [firstPlayNote] says so.
+ * without it Hokkaido can't read the folder and refuses the game, with a message that may blame
+ * keys or say no game is present, so [firstPlayNote] says to give it that access.
  *
  * Hokkaido then starts the game on the engine chosen for it in Hokkaido, its own or Banana
  * Native, handing the start on to its home screen for the latter (EmulationActivity.kt:274-298,
@@ -140,14 +141,17 @@ internal fun isDumpStart(uri: String): Boolean =
 
 /**
  * The folder a dump's `<game>/base/exefs/main.npdm` is in, `<game>`, as a path in shared storage,
- * or null when [uri] has none. Only Android's external storage provider is read, whose
- * document ids are `primary:<path>`, `home:<path>` (the Documents folder) or `<volume>:<path>`,
- * a removable volume such as `1A2B-3C4D`, as the shell's own SharedPaths does.
+ * or null when [uri] has none. Only two providers are read: Android's external storage provider,
+ * for a folder the player picked, and Foldcade's own found-folders provider (`<shell>.library`,
+ * LibraryFilesProvider), for folders found with All files access. Both write document ids as
+ * `primary:<path>`, `home:<path>` (the Documents folder) or `<volume>:<path>`, a removable
+ * volume such as `1A2B-3C4D`, as the shell's own SharedPaths reads them.
  */
 internal fun dumpFolderPath(uri: String): String? {
-    val prefix = "content://$EXTERNAL_STORAGE/"
-    if (!uri.startsWith(prefix)) return null
-    val segments = uri.removePrefix(prefix).substringBefore('?').substringBefore('#').split('/')
+    if (!uri.startsWith("content://")) return null
+    val authority = uri.removePrefix("content://").substringBefore('/')
+    if (authority != EXTERNAL_STORAGE && !FOLDCADE_LIBRARY.matches(authority)) return null
+    val segments = uri.removePrefix("content://$authority/").substringBefore('?').substringBefore('#').split('/')
     val documentId = when {
         segments.size == 2 && segments[0] == "document" -> segments[1]
         segments.size == 4 && segments[0] == "tree" && segments[2] == "document" -> segments[3]
@@ -191,6 +195,9 @@ private fun percentDecode(text: String): String? {
 
 private const val MAIN_NPDM = "main.npdm"
 private const val EXTERNAL_STORAGE = "com.android.externalstorage.documents"
+
+/** Foldcade's found-folders provider in each of its builds: `app.foldcade.library`, `app.foldcade.debug.library`. */
+private val FOLDCADE_LIBRARY = Regex("""app\.foldcade(\.[a-z]+)?\.library""")
 private const val PRIMARY = "/storage/emulated/0"
 
 /** A removable volume's id, as the provider names it: `1A2B-3C4D`. */
