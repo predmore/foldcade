@@ -249,6 +249,8 @@ val PLATFORM_MARKS: Set<String> = setOf(
     "nes", "snes", "nintendo-64", "gamecube", "wii", "nintendo-switch", "nintendo-switch-2",
     "playstation", "playstation-2", "playstation-3", "psp", "xbox360",
     "genesis", "sega-cd", "master-system", "game-gear", "saturn", "dreamcast",
+    "wiiu", "sega-32x", "pc-engine", "pc-engine-cd", "atari-2600", "atari-7800", "atari-lynx",
+    "neo-geo-pocket", "neo-geo-pocket-color", "wonderswan", "wonderswan-color", "virtual-boy", "colecovision",
 )
 
 const val MARK_CONSOLE: String = "console"

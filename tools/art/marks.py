@@ -330,6 +330,105 @@ def dreamcast(c):
             *stick(12.5, 23.5, 3.3, c), control(plus(13.5, 37, 4.2, 3)),
             *[control(d) for d in diamond(51, 30, 4.2, 2.2)], control(ci(32, 39.5, 1.8))]
 
+def wiiu(c):
+    """Wii U-style: the GamePad, a big screen in a flat slab, a stick above the d-pad and above the buttons.
+    The screen fills the slab, and there are no grips, which sets it apart from the wide handhelds."""
+    return [shadow(32, 54, 29, 3), body(rr(2, 13, 60, 37, 9), c), *bezel(14.5, 16, 35, 29, 2, c),
+            *stick(8.2, 22, 2.8, c), control(plus(8.2, 36, 3.6, 2.6)),
+            *stick(55.8, 22, 2.8, c), *[control(d) for d in diamond(55.8, 36, 3.3, 1.45)],
+            control(ci(32, 47.2, 1.2), tone(c, 0.4), sym=None)]
+
+def sega_32x(c):
+    """32X: the mushroom-shaped add-on rising over the Genesis pad, as Sega CD's disc does, clear of it."""
+    cap = "M33,16 Q33,3 47,3 Q61,3 61,16 Q61,18 59,18 H35 Q33,18 33,16 Z"
+    return [shadow(30, 57, 26, 3), body(rr(41.5, 16, 11, 9, (0, 0, 2, 2)), tone(c, -0.3), gloss=0.1, sym=1),
+            body(cap, tone(c, 0.15)), recess(rr(38, 10.5, 18, 3, 1.5), tone(c, 0.15)),
+            *_genesis_pad(c, lambda d: xf(d, s=0.82, dx=-3, dy=10))]
+
+def _pc_engine(c, t=lambda d: d):
+    """The PC Engine: a small, nearly square console seen from the front and a little above, ribs across its top,
+    the game card standing out of the slot in its front."""
+    top = "M13,12 H51 Q53,12 54,14 L59,27 H5 L10,14 Q11,12 13,12 Z"
+    out = [body(t(top), tone(c, 0.3), gloss=0.15), body(t(rr(5, 27, 54, 25, (0, 0, 5, 5))), c, gloss=0.1)]
+    out += [recess(t(xf(rr(x, 15, 3.4, 9, 1.7), deg=-14, cx=x + 1.7, cy=19.5)), tone(c, 0.3)) for x in (17.5, 25, 32.5, 40)]
+    return out + [recess(t(rr(11, 31.5, 32, 19, 3)), c), body(t(rr(14.2, 34.7, 25.6, 12.6, 1.5)), tone(c, -0.5), gloss=0.15),
+                  body(t(rr(18, 37.4, 18, 5.6, 1)), tone(c, 0.65), gloss=0.3, sym=None),
+                  control(t(rr(47, 32.5, 6, 5.5, 1.8)), tone(c, -0.45)), recess(t(rr(45, 42, 9, 4, 1.6)), c, sym=None)]
+
+def pc_engine(c):
+    """PC Engine-style: the small square console from above, a game card standing out of its front."""
+    return [shadow(32, 58.5, 24, 2.6), *_pc_engine(c)]
+
+def pc_engine_cd(c):
+    """PC Engine CD: a disc rising over the console, clear of it, the way Sega CD's rises over the Genesis pad."""
+    hole = circle_ccw(46, 13.5, 2.6)
+    return [shadow(28, 60, 22, 2.6), body(ci(46, 13.5, 12) + hole, SILVER, gloss=0.2),
+            paint(L(ci(46, 13.5, 12) + hole, fill=_shine(34, 1.5, 58, 25.5))),
+            recess(ci(46, 13.5, 4.6) + hole, SILVER),
+            *_pc_engine(c, lambda d: xf(d, s=0.8, dx=-5, dy=9))]
+
+def atari_2600(c):
+    """Atari 2600-style: the one-button joystick, a square base, the stick, and the button at its corner."""
+    return [shadow(32, 59, 23, 3), body(rr(12, 28, 40, 29, 6), c),
+            control(rr(16.5, 33, 10, 5, 2.5), "#FF4D3A"),
+            control(rr(25, 26, 14, 8, 4), sym=1), control(capsule(32, 29, 32, 6, 6), sym=2)]
+
+def atari_7800(c):
+    """Atari 7800-style: the low wedge console, a cartridge slot across its top, switches along its front."""
+    shell = "M4,48 L11.5,26 Q12.5,23 15.5,23 H48.5 Q51.5,23 52.5,26 L60,48 Q61,51 57.5,51 H6.5 Q3,51 4,48 Z"
+    out = [shadow(32, 54, 29, 3), body(shell, c), recess(rr(20, 27, 24, 3.4, 1.7), c),
+           body(rr(8.5, 35, 47, 5, 1), tone(c, 0.5), gloss=0.35, sym=None)]
+    return out + [control(rr(x, 43, 5, 3.6, 1.2)) for x in (15, 23, 36, 44)]
+
+def atari_lynx(c):
+    """Lynx-style: a long handheld, the screen between two grips, a d-pad on the left and two buttons on the right."""
+    shell = ("M9,22 H55 Q62,22 62,30 V40 Q62,49 55.5,49 Q50,49 48.5,43 L48,38 H16 L15.5,43 Q14,49 8.5,49 "
+             "Q2,49 2,40 V30 Q2,22 9,22 Z")
+    return [shadow(32, 52, 29, 2.6), body(shell, c), *bezel(19, 24.5, 26, 11.5, 2, c),
+            control(plus(9.5, 34, 4.2, 2.9)), control(ci(56, 30.5, 2.6), tone(c, -0.45)), control(ci(53, 38.5, 2.6), tone(c, -0.45))]
+
+def _pocket(c, glass):
+    return [shadow(32, 55, 28, 3), body(rr(4, 14, 56, 38, 12), c), *bezel(20, 18, 25, 22, 2.5, c, glass),
+            recess(ci(11.5, 33, 5.6), c), control(ci(11.5, 33, 3.1)),
+            control(ci(52, 37, 2.8), tone(c, -0.5)), control(ci(55.5, 29.5, 2.8), tone(c, -0.5))]
+
+def neo_geo_pocket(c):
+    """Neo Geo Pocket-style: a small handheld, a round clicking stick under its screen, a grey-green screen."""
+    return _pocket(c, "#CAD8B6")
+
+def neo_geo_pocket_color(c):
+    """Neo Geo Pocket Color-style: the same handheld with a lit colour screen."""
+    return _pocket(c, GLASS)
+
+def _swan(c, glass):
+    shell = "M10,18 H54 Q61,18 61,26 V40 Q61,47 54,47 H10 Q3,47 3,40 V26 Q3,18 10,18 Z"
+    return [shadow(32, 50, 29, 3), body(shell, c), *bezel(18, 20.5, 30, 24, 2, c, glass),
+            *[control(d, sym=None) for d in diamond(10.5, 26.8, 2.9, 1.3)], *[control(d, sym=None) for d in diamond(10.5, 38.6, 2.9, 1.3)],
+            control(ci(10.5, 26.8, 3.4), obj=False), control(ci(10.5, 38.6, 3.4), obj=False),
+            control(ci(53, 37.2, 2.6), tone(c, -0.5)), control(ci(56.4, 29.6, 2.6), tone(c, -0.5))]
+
+def wonderswan(c):
+    """WonderSwan-style: a slim landscape handheld with two four-button pads on the left, a grey-green screen."""
+    return _swan(c, "#CAD8B6")
+
+def wonderswan_color(c):
+    """WonderSwan Color-style: the same handheld with a lit colour screen."""
+    return _swan(c, GLASS)
+
+def virtual_boy(c):
+    """Virtual Boy-style: the visor on its two-legged stand, its eyeshade toward you with two eyes cut in it."""
+    visor = "M5,14 Q5,8 11,8 H53 Q59,8 59,14 V28 Q59,34 53,34 H11 Q5,34 5,28 Z"
+    return [shadow(32, 60, 22, 2.6), body(visor, c),
+            recess(rr(14, 14, 15, 12, 5), c), recess(rr(35, 14, 15, 12, 5), c),
+            body(rr(28.5, 33, 7, 9, 1), "#4A4F5C", gloss=0.1, sym=1),
+            body(capsule(31, 41, 18, 56, 4.2), "#4A4F5C", gloss=0.15, sym=2), body(capsule(33, 41, 46, 56, 4.2), "#4A4F5C", gloss=0.15, sym=3)]
+
+def colecovision(c):
+    """ColecoVision-style: the tall controller, a knob up top, a twelve-key keypad below, buttons on its sides."""
+    keys = [control(rr(x - 2.1, y - 1.7, 4.2, 3.4, 1), tone(c, 0.45)) for y in (33, 39, 45, 51) for x in (25, 32, 39)]
+    return [shadow(32, 61, 16, 2.4), control(rr(13.5, 24, 6, 10, 2), sym=1), control(rr(44.5, 24, 6, 10, 2), sym=1),
+            body(rr(18, 6, 28, 54, 6), c), recess(ci(32, 17, 9.2), c), control(ci(32, 17, 7.4)), control(ci(32, 17, 3.2), tone(RUBBER, 0.35), sym=None), *keys]
+
 # ---------------- generic marks ----------------
 def clamshell(c):
     """Any dual-screen clamshell."""
@@ -412,6 +511,19 @@ MARKS = {
     "game_gear": (game_gear, TEAL, "Game Gear-style landscape handheld"),
     "saturn": (saturn, GOLD, "A ringed planet for Saturn"),
     "dreamcast": (dreamcast, SUNSET, "Dreamcast-style controller with a big memory-card screen"),
+    "wiiu": (wiiu, "#4FD8E8", "Wii U-style GamePad, a big screen in a flat slab"),
+    "sega_32x": (sega_32x, CRIMSON, "A mushroom-shaped add-on above a Genesis-style controller, for 32X"),
+    "pc_engine": (pc_engine, "#FF9E5E", "PC Engine-style small square console with a game card"),
+    "pc_engine_cd": (pc_engine_cd, "#FF9E5E", "A disc above a PC Engine-style console, for PC Engine CD"),
+    "atari_2600": (atari_2600, "#E0A060", "Atari 2600-style one-button joystick"),
+    "atari_7800": (atari_7800, "#B3A6E0", "Atari 7800-style low wedge console"),
+    "atari_lynx": (atari_lynx, "#F08CFF", "Lynx-style long handheld with its screen between two grips"),
+    "neo_geo_pocket": (neo_geo_pocket, "#C9C4BC", "Neo Geo Pocket-style handheld with a round stick"),
+    "neo_geo_pocket_color": (neo_geo_pocket_color, "#FF6FA5", "Neo Geo Pocket Color-style handheld with a colour screen"),
+    "wonderswan": (wonderswan, "#C3A6FF", "WonderSwan-style slim handheld with two four-button pads"),
+    "wonderswan_color": (wonderswan_color, "#FFA24C", "WonderSwan Color-style handheld with a colour screen"),
+    "virtual_boy": (virtual_boy, "#FF4040", "Virtual Boy-style visor on a two-legged stand"),
+    "colecovision": (colecovision, "#7FA8D9", "ColecoVision-style controller with a knob and a keypad"),
     "clamshell": (clamshell, ROSE, "A dual-screen clamshell"),
     "slim": (slim, ORANGE, "Two screens side by side"),
     "handheld": (handheld, HANDHELD, "A landscape handheld"),

@@ -218,3 +218,56 @@ def symbol_layers(parts, color=SYMBOL_INK):
         for p in mine:
             if p.kind == "line": out.append(L(p.d, stroke=color, sw=p.round))
     return out
+
+# ---- the overlap check (docs/iconography.md: parts on one symbol layer must nest or stay apart)
+def _rings(d, steps=8):
+    """A path as closed polygons, one per subpath, with curves and arcs sampled."""
+    t = re.findall(r"[MLCQAZ]|-?\d*\.?\d+(?:e-?\d+)?", xf(d)); rings = []; ring = []; i = 0; cmd = None
+    while i < len(t):
+        if t[i].isalpha():
+            cmd = t[i]; i += 1
+            if cmd == "Z":
+                if ring: rings.append(ring); ring = []
+                continue
+        n = {"M": 2, "L": 2, "C": 6, "Q": 4, "A": 7}[cmd]
+        v = [float(x) for x in t[i:i + n]]; i += n
+        if cmd == "M":
+            if ring: rings.append(ring)
+            ring = [(v[0], v[1])]; cmd = "L"
+        elif cmd == "L": ring.append((v[0], v[1]))
+        elif cmd == "A": ring += _arc(ring[-1], *v)
+        else:
+            p0, ctrl = ring[-1], list(zip(v[0::2], v[1::2]))
+            for k in range(1, steps + 1):
+                s = k / steps; pts = [p0] + ctrl
+                while len(pts) > 1:
+                    pts = [(a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s) for a, b in zip(pts, pts[1:])]
+                ring.append(pts[0])
+    if ring: rings.append(ring)
+    return rings
+
+def _inside(rings, x, y):
+    hit = False
+    for r in rings:
+        for (x1, y1), (x2, y2) in zip(r, r[1:] + r[:1]):
+            if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1): hit = not hit
+    return hit
+
+def symbol_overlaps(parts, step=0.5, slack=3):
+    """Pairs of parts on one symbol layer that partly overlap. The layer is one even-odd fill, so a part
+    fully inside another is a cut (intended), but a partial overlap punches a hole neither part meant."""
+    out = []
+    for layer in sorted({p.sym for p in parts if p.sym is not None}):
+        mine = [p for p in parts if p.sym == layer and p.kind not in ("line", "shadow", "paint") and isinstance(p.d, str)]
+        grid = [(x * step, y * step) for x in range(int(64 / step) + 1) for y in range(int(64 / step) + 1)]
+        cover = []
+        for p in mine:
+            rings = _rings(p.d); xs = [x for r in rings for x, _ in r]; ys = [y for r in rings for _, y in r]
+            box = (min(xs), min(ys), max(xs), max(ys))
+            cover.append({(x, y) for x, y in grid if box[0] <= x <= box[2] and box[1] <= y <= box[3] and _inside(rings, x, y)})
+        for i in range(len(mine)):
+            for j in range(i + 1, len(mine)):
+                a, b = cover[i], cover[j]; both = len(a & b)
+                if both > slack and len(a - b) > slack and len(b - a) > slack:
+                    out.append((layer, i, j, both))
+    return out
