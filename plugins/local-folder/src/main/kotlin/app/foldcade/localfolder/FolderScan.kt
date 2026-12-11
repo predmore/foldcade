@@ -192,7 +192,12 @@ fun scanFolderTree(
             if (!scanRoot && (name in IGNORED_MEDIA_FOLDERS || isSkippedFolder(frame.entry.displayName))) continue
             // ES-DE's data directories can contain theme/demo ROM-shaped assets.
             if (frame.parent?.displayName.equals("ES-DE", ignoreCase = true) && name in ES_DE_DATA_FOLDERS) continue
-            val detected = platformFromFolderName(frame.entry.displayName)
+            // A Switch 2 dump in a Switch 2 folder (see below) is read before the folder's name: there its own name never
+            // makes it another platform's folder, and a game folder named DS is still a Switch 2 game.
+            val inSwitch2 = frame.folderPlatform?.id == NINTENDO_SWITCH_2_PLATFORM_ID
+            val listing = if (inSwitch2) childrenOf(frame.entry) else null
+            val inSwitch2Dump = listing?.let { list -> switch2Dump(list.filterNot { it.displayName.startsWith(LOCAL_REMOVAL_PREFIX) }, childrenOf) }
+            val detected = if (inSwitch2Dump != null) null else platformFromFolderName(frame.entry.displayName)
             val folderPlatform = detected ?: frame.folderPlatform
             val system = if (detected != null) frame.entry else frame.system
             val relative = if (detected != null) "" else frame.relativePath
@@ -203,7 +208,8 @@ fun scanFolderTree(
             // A Games on Demand or arcade package's data folder belongs to the package beside it.
             if (xbox360 && name.endsWith(".data") && xbox360PackagePlace(relative) != null) continue
             // A failed cleanup or interrupted removal can leave hidden holding files behind. Storage lists them.
-            val (held, children) = childrenOf(frame.entry).partition { it.displayName.startsWith(LOCAL_REMOVAL_PREFIX) }
+            val (held, all) = (listing ?: childrenOf(frame.entry)).partition { it.displayName.startsWith(LOCAL_REMOVAL_PREFIX) }
+            var children = all
             // A Wii U game kept as folders is one game, started from its .rpx, wherever it is. Nothing in it is another game,
             // and an update or add-on dumped the same way is none. The scan root is a folder of games, never one itself.
             if (frame.parent != null && !frame.entry.isScanRoot) {
@@ -227,6 +233,23 @@ fun scanFolderTree(
                         continue
                     }
                 }
+            }
+            // A Switch 2 game dumped as folders, in any folder scanned, the scan root too: its base and updates are the
+            // game, so nothing in them is another one, and anything beside them is walked as usual. It's one game, started
+            // from its main.npdm, only inside a Switch 2 folder, since a Switch game's executable looks the same. The folder
+            // that makes a Switch 2 folder, or the scan root, is never one game itself: it would hide every game beside it.
+            val dump = inSwitch2Dump ?: if (inSwitch2) null else switch2Dump(children, childrenOf)
+            if (dump != null) {
+                if (inSwitch2 && system != null) {
+                    val game = FolderGame(dump.start.documentUri.trim(), dump.start.displayName.trim(),
+                        titleFromStem(frame.entry.displayName.trim()), NINTENDO_SWITCH_2_PLATFORM_ID, frame.folderName,
+                        displayName = dump.start.displayName,
+                        relativePath = "$relative/${dump.base.displayName}/${dump.exefs.displayName}/${dump.start.displayName}",
+                        systemUri = system.documentUri)
+                    found.putIfAbsent(game.documentUri, game)
+                    folderGames.add(game.documentUri)
+                }
+                children = children.filterNot { it.isDirectory() && it.displayName.trim().lowercase(Locale.ROOT) in SWITCH_2_DUMP_PARTS }
             }
             if (xbox360 && system != null) {
                 // An extracted game is its folder, started by its default.xex. Nothing in it is another game.

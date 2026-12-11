@@ -530,6 +530,23 @@ class EmulatorAppSettingsTest {
         assertEquals(2, body.steps.size)
     }
 
+    @Test fun theGameFolderNoteHoldsTheLaunchAndOpensOnFileAccess() {
+        val dialog = gameFolderAccessDialog("Hokkaido", HostScreen.Bottom)
+        assertEquals(DialogKind.GameFolderAccess, dialog.kind)
+        assertEquals("Game folders need All files access", dialog.title)
+        assertEquals("Hokkaido opens a game folder only with All files access. Without it, Hokkaido may say the game is encrypted.", dialog.body)
+        assertEquals(listOf(DialogButton.AllowFiles, DialogButton.PlayAnyway), dialog.buttons)
+        assertEquals(listOf("Allow file access", "Play anyway"), dialog.buttons.map { dialogButtonLabel(it, dialog.subject) })
+        assertEquals(0, dialog.index)
+        assertEquals(HostScreen.Bottom, dialog.screen)
+        // Back never starts the game it holds: it cancels.
+        assertTrue(dialog.holdsLaunch)
+        assertEquals(BACK_CLOSES, dialog.safeIndex)
+        assertEquals(Copy.cancelLaunch, dialogBackLabel(dialog))
+        // One paragraph, no steps.
+        assertTrue(dialogBodyParts(dialog.body).steps.isEmpty())
+    }
+
     @Test fun aBetaOnlyEmulatorSaysSoOnItsPage() {
         val fractal = EmulatorAppSetting("dev.dfd.fractal", "Fractal", systems = "Wii U", repository = "dfdx047/Fractal",
             experimental = true, beta = true)

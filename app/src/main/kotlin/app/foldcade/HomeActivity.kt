@@ -62,6 +62,7 @@ import app.foldcade.api.plugin.SaveFolderPart
 import app.foldcade.api.plugin.SaveFolderSearch
 import app.foldcade.api.plugin.SaveSyncState
 import app.foldcade.api.plugin.StartDisplay
+import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import app.foldcade.plugins.recomp.RecompGuidance
 import app.foldcade.plugins.recomp.RecompHandoff
 import app.foldcade.plugins.recomp.RecompPlayer
@@ -1676,6 +1677,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (firstPlayHeld(player, generation, game.id) {
                 Shelf.games.indexOfFirst { it.id == game.id }.takeIf { it >= 0 }?.let { launchGame(it, saveSyncDeclinedFor) }
             }) return
+        if (gameFolderHeld(player, target, generation, game.id) {
+                Shelf.games.indexOfFirst { it.id == game.id }.takeIf { it >= 0 }?.let { launchGame(it, saveSyncDeclinedFor) }
+            }) return
         if (player is RetroArchPlayer && !retroArchChecked) {
             foldcade.launchWork.job = foldcade.scope.launch {
                 if (retroArchHeld(player, generation, game.id, readCores = !coresRead) {
@@ -2357,6 +2361,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 }
             }
         }
+        if (first != null && withContext(Dispatchers.Main.immediate) {
+                gameFolderHeld(first, local, generation, id) { launchBackendGame(title, platformId, route, fresh, saveSyncDeclinedFor, retryStorageRestore) }
+            }) return
         if (first is RecompPlayer) {
             if (first !is SaveFolderHolder) {
                 startRecomp(id, title, game, first, local, generation)
@@ -4013,6 +4020,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 else -> settleRetroArchCores()
             }
             DialogKind.FirstPlay -> answerFirstPlay(effect.button)
+            DialogKind.GameFolderAccess -> answerGameFolderAccess(effect.button)
             DialogKind.EdenRestart -> if (effect.button == DialogButton.ContinueGrant) {
                 val pkg = edenRestartPackage ?: EDEN_PACKAGES.firstOrNull(::packageInstalled)
                 edenRestartPackage = null
@@ -4827,14 +4835,59 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         firstPlayHold = null
         when (button) {
             DialogButton.PlayAnyway -> {
-                foldcade.store.setFirstPlayNoteSeen(hold.playerId)
+                firstPlayNoteSeen(hold.playerId)
                 if (launchCurrent(hold.generation)) hold.retry()
             }
             DialogButton.OpenPlayer -> {
+                // Only this note: the game-folder note, with its button for Android's page, still comes at the first folder.
                 foldcade.store.setFirstPlayNoteSeen(hold.playerId)
                 cancelLaunches()
                 // Back from the player, Home returns to the game that asked.
                 openPlayerApp(hold.playerId, returnTo = hold.returnTo)
+            }
+            // Back cancels the start; the note comes back next time.
+            else -> cancelLaunches()
+        }
+    }
+
+    /**
+     * The first-play note says what the game-folder note says, so Play anyway on it settles both, and
+     * the held start, a file's or a folder's, isn't stopped twice. Open leaves the game-folder note for
+     * the first folder, where its button opens Android's page. Players who answered the first-play note
+     * before it said so never had it settled, and see the game-folder note at their first folder.
+     */
+    private fun firstPlayNoteSeen(playerId: String) {
+        foldcade.store.setFirstPlayNoteSeen(playerId)
+        foldcade.store.setGameFolderNoteSeen(playerId)
+    }
+
+    /**
+     * Before [player]'s first game folder from Foldcade ([target] is a folder's start), once, the note that
+     * it reads one only with its own All files access, which Foldcade can't check. Holds the start like
+     * [firstPlayHeld], whose note comes first and says the same. Main thread.
+     */
+    private fun gameFolderHeld(player: Player, target: LaunchTarget?, generation: Int, returnTo: String, retry: () -> Unit): Boolean {
+        if (player !is HokkaidoPlayer || !player.opensGameFolder(target)) return false
+        if (!launchCurrent(generation) || foldcade.store.gameFolderNoteSeen(player.id)) return false
+        val shown = foldcade.shell.present(gameFolderAccessDialog(player.displayName, hostScreen()))
+        if (shown) firstPlayHold = FirstPlayHold(player.id, generation, returnTo, retry)
+        return shown
+    }
+
+    private fun answerGameFolderAccess(button: DialogButton?) {
+        val hold = firstPlayHold ?: return
+        firstPlayHold = null
+        when (button) {
+            DialogButton.PlayAnyway -> {
+                foldcade.store.setGameFolderNoteSeen(hold.playerId)
+                if (launchCurrent(hold.generation)) hold.retry()
+            }
+            DialogButton.AllowFiles -> {
+                foldcade.store.setGameFolderNoteSeen(hold.playerId)
+                // The player comes back from Android's page and presses Play again.
+                cancelLaunches()
+                // The other screen says how to answer the page, as for Foldcade's own access.
+                if (startFirst(allFilesAccessIntents(HokkaidoPlayer.PACKAGE))) foldcade.shell.setAllFilesPage(true)
             }
             // Back cancels the start; the note comes back next time.
             else -> cancelLaunches()

@@ -34,7 +34,7 @@ A file ending helps Foldcade identify the game. Some endings, like `.iso`, need 
 | Wii | `wii` | `.wbfs`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/) |
 | Wii U | `wiiu` | `.wua`, `.wux`, `.wud`, `.iso`, `.rpx`, `.wuhb`, a game folder with `code`, `content` and `meta` | [Fractal](https://github.com/dfdx047/Fractal/releases) (experimental, beta) |
 | Nintendo Switch | `switch` | `.nsp`, `.xci` | Eden |
-| Nintendo Switch 2 | `switch2` | `.nsp`, `.xci`, `.nsz`, `.xcz`, only in a Switch 2 folder | [Hokkaido](https://github.com/pavelgajdo/Hokkaido/releases/latest) (experimental) |
+| Nintendo Switch 2 | `switch2` | `.nsp`, `.xci`, `.nsz`, `.xcz`, `.nup`, a game folder with `base/exefs` and `base/romfs`, only in a Switch 2 folder | [Hokkaido](https://github.com/pavelgajdo/Hokkaido/releases/latest) (experimental) |
 | Nintendo DS / DSi | `ds` | `.nds`, `.dsi` | [melonDS](https://github.com/rafaelvcaetano/melonDS-android/releases/latest) |
 | Nintendo 3DS | `3ds` | `.cci`, `.zcci`, `.3ds` | [Azahar](https://github.com/azahar-emu/azahar/releases/latest) |
 | PlayStation | `ps1` | `.cue`, `.chd`, `.pbp`, `.img`, `.iso`, `.m3u` | [DuckStation](https://downloads.duckstation.org/android-testing/) |
@@ -186,14 +186,24 @@ Foldcade installs Hokkaido’s release APK from GitHub, checks it against the ch
 
 Hokkaido needs your own keys, firmware and games, dumped from your own console. Foldcade doesn’t provide them, and doesn’t add keys or firmware to Hokkaido as it does for Eden. Before your first Switch 2 game, Foldcade reminds you once:
 
-1. Open Hokkaido and add your keys and firmware.
-2. If games look wrong, try another GPU driver in Hokkaido’s settings.
+1. Open Hokkaido and add your keys and firmware. Dump them from your own console. Foldcade doesn’t provide them.
+2. To play a game folder, give Hokkaido All files access in Android’s settings.
+3. If games look wrong, try another GPU driver in Hokkaido’s settings.
 
 Put Switch 2 games in a Switch 2 folder, such as `switch2` or `Switch 2`. A Switch 2 `.nsp` or `.xci` file looks like a Switch one, and Foldcade can’t tell them apart without your console’s keys, so the folder decides. Anywhere else, these files are Switch games and open in Eden. Hokkaido is offered only for Switch 2 games, and Eden only for Switch games.
 
+In your Switch 2 folder, Foldcade lists each of these as one game:
+
+- a game file, `.nsp`, `.xci`, `.nsz`, `.xcz` or `.nup`
+- a game folder, holding `base/exefs` (with `main` and `main.npdm`) and `base/romfs`, and any updates in `updates/<version>`
+
+A game folder is named for its folder. Put each game folder in its own folder inside `switch2`. Hokkaido can open a game folder only with **All files access**. Turn it on in **Settings › Apps › Special app access › All files access › Hokkaido**. A game folder opens only from your device’s own storage or SD card. A game folder outside a Switch 2 folder isn’t listed, and nothing in its `base` or `updates` is.
+
+Without All files access, Hokkaido can’t read the folder and refuses the game, sometimes with a message about keys or encryption. If a game folder won’t start, check this first.
+
 Hokkaido runs each game on one of its two engines, which you choose in Hokkaido’s settings for that game. Foldcade doesn’t choose.
 
-Foldcade doesn’t sync Hokkaido saves. They stay in Hokkaido on this device, and the game’s **Saves** page says so. Hokkaido keeps saves by title ID, which a Switch 2 game file doesn’t show without your console’s keys, so Foldcade can’t tell which save belongs to which game.
+Foldcade doesn’t sync Switch 2 saves. They stay in Hokkaido on this device, and the game’s **Saves** page says so. Hokkaido hands many games to its Banana Native engine, and Foldcade can’t be certain where that engine keeps a game’s save, so it doesn’t guess.
 
 ### PPSSPP: PSP
 

@@ -511,6 +511,13 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         prefs.edit().putBoolean(FIRST_PLAY_NOTE_PREFIX + playerId, true).apply()
     }
 
+    /** The player's note before its first game folder was answered with Play or Allow, see [app.foldcade.language.gameFolderAccessDialog]. */
+    fun gameFolderNoteSeen(playerId: String): Boolean = prefs.getBoolean(GAME_FOLDER_NOTE_PREFIX + playerId, false)
+
+    fun setGameFolderNoteSeen(playerId: String) {
+        prefs.edit().putBoolean(GAME_FOLDER_NOTE_PREFIX + playerId, true).apply()
+    }
+
     fun setRetroArchCoresOffered() {
         prefs.edit().putBoolean(KEY_RETROARCH_CORES_OFFERED, true).apply()
     }
@@ -894,6 +901,7 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         private const val KEY_USAGE_PROMPTED = "usage_prompted"
         private const val KEY_RETROARCH_CORES_OFFERED = "retroarch_cores_offered"
         private const val FIRST_PLAY_NOTE_PREFIX = "first_play_note_seen:"
+        private const val GAME_FOLDER_NOTE_PREFIX = "game_folder_note_seen:"
         private const val KEY_EDEN_RESTART_PACKAGE = "eden_restart_package"
         private const val KEY_EDEN_RESTART_BOOT = "eden_restart_boot"
         private const val KEY_REFUSED_EDEN_FIRMWARE = "refused_eden_firmware"

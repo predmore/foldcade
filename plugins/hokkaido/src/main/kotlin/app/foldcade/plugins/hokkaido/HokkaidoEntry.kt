@@ -7,6 +7,7 @@ import app.foldcade.api.plugin.LaunchTarget
 import app.foldcade.api.plugin.PLUGIN_API_MINOR
 import app.foldcade.api.plugin.PLUGIN_API_VERSION
 import app.foldcade.api.plugin.Player
+import app.foldcade.api.plugin.PlayerExtra
 import app.foldcade.api.plugin.PlayerIntent
 import app.foldcade.api.plugin.PluginEntry
 import app.foldcade.api.plugin.PluginException
@@ -34,10 +35,25 @@ class HokkaidoEntry : PluginEntry {
  * earlier name, so installs update in place.
  *
  * The launch starts its exported `EmulationActivity` with `VIEW`, the game's content URI as
- * `application/octet-stream`, and a read grant, the same filter that frontends use. Hokkaido
- * reads no file path. It then starts the game on the engine chosen for it in Hokkaido, its own
- * or Banana Native, handing the start on to its home screen for the latter. Foldcade doesn't
- * choose the engine.
+ * `application/octet-stream`, and a read grant, the same filter that frontends use
+ * (src/android/app/src/main/AndroidManifest.xml:81-103 @ android-0.8.1). A file opens by its
+ * content URI when Hokkaido knows its extension, `.nsp`, `.xci`, `.nsz`, `.xcz` and `.nup`
+ * among them (model/Game.kt:121, fragments/EmulationFragment.kt:243-247 @ android-0.8.1).
+ *
+ * A game dumped as folders (see `Switch2Dump.kt` in local-folder) can't open by a content URI.
+ * Hokkaido's own library starts one with the folder's path in the `exefs_path` extra
+ * (model/Game.kt:83-91 @ android-0.8.1), which it reads before the data URI
+ * (activities/EmulationActivity.kt:281-283, fragments/EmulationFragment.kt:241-242), and finds
+ * the game and its newest update from there (utils/GameHelper.kt:349-373). That extra isn't
+ * documented, so only a dump uses it, with the dump's `main.npdm` as the data URI to match the
+ * filter. Reading the path needs Hokkaido's All files access (utils/GameHelper.kt:160, :389-391);
+ * without it Hokkaido can't read the folder and refuses the game, with a message that may blame
+ * keys or say no game is present, so [firstPlayNote] says to give it that access, and the shell says it
+ * again before the first game folder ([opensGameFolder]) for players who saw that note before it did.
+ *
+ * Hokkaido then starts the game on the engine chosen for it in Hokkaido, its own or Banana
+ * Native, handing the start on to its home screen for the latter (EmulationActivity.kt:274-298,
+ * utils/GameEngine.kt:119-125 @ android-0.8.1). Foldcade doesn't choose the engine.
  *
  * The activity is single-top, and any start that carries a file while a game runs is taken as
  * a switch to that file. So the flags clear its task: a new game replaces the running one the
@@ -46,9 +62,11 @@ class HokkaidoEntry : PluginEntry {
  * which is a different activity.
  *
  * Saves aren't synced. Both engines keep them under Hokkaido's own data folder, by title id,
- * but a Switch 2 game file doesn't name its title, and reading it from the file needs the
- * console's keys. Foldcade doesn't guess which save is whose, so this player declares none and
- * the shell shows the game as played on this device only.
+ * but where Banana Native writes, and what it keeps beside a save, is in a prebuilt library
+ * whose source isn't in Hokkaido's (src/android/banana/UPSTREAM.txt @ android-0.8.1), and
+ * Hokkaido hands it many games by itself. Foldcade can't be certain which folder holds a
+ * game's save, so it doesn't guess: this player declares none and the shell shows the game
+ * as played on this device only.
  *
  * Hokkaido needs the player's own keys and firmware, set up in Hokkaido, before any game starts.
  * Foldcade can't check that, so [firstPlayNote] says it once.
@@ -69,15 +87,41 @@ class HokkaidoPlayer : Player {
 
     override val firstPlayNote: String = FIRST_PLAY_NOTE
 
+    /**
+     * The running shell's own found-folders authority, `<its application id>.library`, which the shell sets
+     * once its plugins load. Only that one is read as a path besides Android's external storage provider:
+     * another app could register a lookalike, such as another build's, and serve ids of its choosing.
+     * Null until set, and then only Android's provider is read.
+     */
+    @Volatile
+    var libraryAuthority: String? = null
+
+    /**
+     * True when [target] starts a game folder by its path, as [launchIntent] does, which Hokkaido reads
+     * only with its All files access. False for a file, and for a folder start that is refused.
+     */
+    fun opensGameFolder(target: LaunchTarget?): Boolean {
+        val uri = (target as? LaunchTarget.ContentUri)?.uri ?: return false
+        return isDumpStart(uri) && dumpFolderPath(uri, libraryAuthority) != null
+    }
+
     override fun launchIntent(request: LaunchRequest): PlayerIntent {
         if (request.resolvedPackage !in packageNames) throw PluginException.NotFound("$DISPLAY_NAME isn’t installed.")
         val uri = (request.target as? LaunchTarget.ContentUri)?.uri?.takeIf { it.startsWith("content:") }
             ?: throw PluginException.NotFound("$DISPLAY_NAME opens games from a content link.")
+        val extras = if (isDumpStart(uri)) {
+            val folder = dumpFolderPath(uri, libraryAuthority)
+                ?: throw PluginException.NotFound("$DISPLAY_NAME opens a game folder only from this device’s storage.")
+            listOf(PlayerExtra.Text(EXTRA_EXEFS_PATH, folder))
+        } else {
+            emptyList()
+        }
         return PlayerIntent(
             packageName = request.resolvedPackage,
             componentClass = EMULATION_ACTIVITY,
             action = ACTION_VIEW,
             dataUri = uri,
+            extras = extras,
             mimeType = MIME_TYPE,
             grantReadUri = true,
             flags = setOf(LaunchFlag.NewTask, LaunchFlag.ClearTop, LaunchFlag.ClearTask),
@@ -94,9 +138,83 @@ class HokkaidoPlayer : Player {
         const val ACTION_VIEW: String = "android.intent.action.VIEW"
         const val MIME_TYPE: String = "application/octet-stream"
 
+        /** The game folder Hokkaido's library starts a dump from, a filesystem path (model/Game.kt:83-91 @ android-0.8.1). */
+        const val EXTRA_EXEFS_PATH: String = "exefs_path"
+
         const val FIRST_PLAY_NOTE: String =
             "Hokkaido is experimental and untested on the AYN Thor. A game’s first start can take a while.\n" +
                 "1. Open Hokkaido and add your keys and firmware. Dump them from your own console. Foldcade doesn’t provide them.\n" +
-                "2. If games look wrong, try another GPU driver in Hokkaido’s settings."
+                "2. To play a game folder, give Hokkaido All files access in Android’s settings.\n" +
+                "3. If games look wrong, try another GPU driver in Hokkaido’s settings."
     }
 }
+
+/**
+ * True when [uri] is a Switch 2 dump's start file, `main.npdm`, which Hokkaido can't open by
+ * its content URI. Read from the decoded URI. A provider with opaque ids hides it, and the start
+ * goes as a file's would, which Hokkaido refuses as it would any file it can't open.
+ */
+internal fun isDumpStart(uri: String): Boolean =
+    percentDecode(uri.substringBefore('?').substringBefore('#'))?.substringAfterLast('/')
+        ?.equals(MAIN_NPDM, ignoreCase = true) == true
+
+/**
+ * The folder a dump's `<game>/base/exefs/main.npdm` is in, `<game>`, as a path in shared storage,
+ * or null when [uri] has none. Only two providers are read: Android's external storage provider,
+ * for a folder the player picked, and [libraryAuthority], the running Foldcade's own found-folders
+ * provider (LibraryFilesProvider), for folders found with All files access. Both write document ids as
+ * `primary:<path>`, `home:<path>` (the Documents folder) or `<volume>:<path>`, a removable
+ * volume such as `1A2B-3C4D`, as the shell's own SharedPaths reads them.
+ */
+internal fun dumpFolderPath(uri: String, libraryAuthority: String? = null): String? {
+    if (!uri.startsWith("content://")) return null
+    val authority = uri.removePrefix("content://").substringBefore('/')
+    if (authority != EXTERNAL_STORAGE && (libraryAuthority == null || authority != libraryAuthority)) return null
+    val segments = uri.removePrefix("content://$authority/").substringBefore('?').substringBefore('#').split('/')
+    val documentId = when {
+        segments.size == 2 && segments[0] == "document" -> segments[1]
+        segments.size == 4 && segments[0] == "tree" && segments[2] == "document" -> segments[3]
+        else -> return null
+    }.let(::percentDecode) ?: return null
+    val volume = documentId.substringBefore(':', missingDelimiterValue = "")
+    val root = when {
+        volume == "primary" -> PRIMARY
+        volume == "home" -> "$PRIMARY/Documents"
+        VOLUME.matches(volume) -> "/storage/$volume"
+        else -> return null
+    }
+    val parts = documentId.substringAfter(':').split('/').filter { it.isNotEmpty() }
+    if (parts.any { it == "." || it == ".." || '\u0000' in it }) return null
+    // At least the game's own folder above base/exefs/main.npdm.
+    if (parts.size < 4) return null
+    val (base, exefs, start) = parts.takeLast(3)
+    if (!base.equals("base", ignoreCase = true) || !exefs.equals("exefs", ignoreCase = true) ||
+        !start.equals(MAIN_NPDM, ignoreCase = true)) return null
+    return root + "/" + parts.dropLast(3).joinToString("/")
+}
+
+/** RFC 3986 percent-decoding as UTF-8. Null for a broken escape. */
+private fun percentDecode(text: String): String? {
+    val out = java.io.ByteArrayOutputStream(text.length)
+    var i = 0
+    while (i < text.length) {
+        val c = text[i]
+        if (c == '%') {
+            val byte = text.substring(i + 1, minOf(i + 3, text.length)).takeIf { it.length == 2 }?.toIntOrNull(16)
+                ?: return null
+            out.write(byte)
+            i += 3
+        } else {
+            out.write(c.toString().toByteArray(Charsets.UTF_8))
+            i += 1
+        }
+    }
+    return out.toString(Charsets.UTF_8.name())
+}
+
+private const val MAIN_NPDM = "main.npdm"
+private const val EXTERNAL_STORAGE = "com.android.externalstorage.documents"
+private const val PRIMARY = "/storage/emulated/0"
+
+/** A removable volume's id, as the provider names it: `1A2B-3C4D`. */
+private val VOLUME = Regex("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}")
