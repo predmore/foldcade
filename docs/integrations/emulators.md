@@ -34,7 +34,7 @@ A file ending helps Foldcade identify the game. Some endings, like `.iso`, need 
 | Wii | `wii` | `.wbfs`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/) |
 | Wii U | `wiiu` | `.wua`, `.wux`, `.wud`, `.iso`, `.rpx`, `.wuhb`, a game folder with `code`, `content` and `meta` | [Fractal](https://github.com/dfdx047/Fractal/releases) (experimental, beta) |
 | Nintendo Switch | `switch` | `.nsp`, `.xci` | Eden |
-| Nintendo Switch 2 | `switch2` | `.nsp`, `.xci`, `.nsz`, `.xcz`, `.nup`, a game folder with `base/exefs` and `base/romfs`, only in a Switch 2 folder | [Hokkaido](https://github.com/pavelgajdo/Hokkaido/releases/latest) (experimental) |
+| Nintendo Switch 2 | `switch2` | `.nsp`, `.xci`, `.nsz`, `.xcz`, `.nup`, a game folder with `base/exefs` and `base/romfs`, only in a Switch 2 folder | [Hokkaido](https://github.com/pavelgajdo/Hokkaido/releases/latest) (experimental), [Swap2-Native](https://github.com/mamcjr/Swap2-Native/releases) (experimental, beta, `.nup` and game folders only) |
 | Nintendo DS / DSi | `ds` | `.nds`, `.dsi` | [melonDS](https://github.com/rafaelvcaetano/melonDS-android/releases/latest) |
 | Nintendo 3DS | `3ds` | `.cci`, `.zcci`, `.3ds` | [Azahar](https://github.com/azahar-emu/azahar/releases/latest) |
 | PlayStation | `ps1` | `.cue`, `.chd`, `.pbp`, `.img`, `.iso`, `.m3u` | [DuckStation](https://downloads.duckstation.org/android-testing/) |
@@ -63,7 +63,7 @@ Open **Settings › Emulators › Set up saves** when available. Each emulator m
 
 On Android 17, the folder picker blocks folders under `Android/data`. If your emulator keeps its data or saves there, move that folder to shared storage in the emulator first, then choose the same folder in Foldcade. Your emulator’s steps are below. Some emulators offer their own entry in the folder picker. If your emulator keeps saves in a shared folder, choose that same folder in Foldcade.
 
-[Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Fractal](#fractal-wii-u) · [Eden](#eden-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube)
+[Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Fractal](#fractal-wii-u) · [Eden](#eden-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [Swap2-Native](#swap2-native-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube)
 
 ### Azahar: Nintendo 3DS
 
@@ -204,6 +204,28 @@ Without All files access, Hokkaido can’t read the folder and refuses the game,
 Hokkaido runs each game on one of its two engines, which you choose in Hokkaido’s settings for that game. Foldcade doesn’t choose.
 
 Foldcade doesn’t sync Switch 2 saves. They stay in Hokkaido on this device, and the game’s **Saves** page says so. Hokkaido hands many games to its Banana Native engine, and Foldcade can’t be certain where that engine keeps a game’s save, so it doesn’t guess.
+
+### Swap2-Native: Nintendo Switch 2
+
+Swap2-Native is experimental, and every release so far is a beta. It runs only some Switch 2 games, and says so when it can’t run one. It hasn’t been tested on the AYN Thor. It needs Android 13 or newer.
+
+Hokkaido stays the player for Switch 2 games. Foldcade offers Swap2-Native under **Y › Open with** only for these games in your Switch 2 folder, and opens a game in it only when you choose it there:
+
+- a `.nup` file
+- a game folder, holding `base/exefs` (with `main` and `main.npdm`) and `base/romfs`
+
+It can’t play `.nsp`, `.xci`, `.nsz` or `.xcz` files. If Hokkaido isn’t installed, pressing A on one of these games says so, and that Swap2-Native can be chosen under **Y › Open with**.
+
+Foldcade installs Swap2-Native’s beta APK from GitHub, checks its signing key and the checksum GitHub publishes, and holds each new release for two days. Swap2-Native also has its own updater. Updates taken there skip Foldcade’s checks and its hold. Swap2-Native is MIT. Foldcade only installs it and opens games in it.
+
+Before your first game in Swap2-Native, Foldcade reminds you once:
+
+1. Open Swap2-Native and tap **Allow** to give it **All files access**. Without it, no game starts.
+2. The first time you play a game, Swap2-Native opens with the game added. Tap **Play** there once to prepare it. After that, the game starts straight from Foldcade.
+
+Foldcade opens a game in Swap2-Native by its path: the `.nup` file, or the game folder itself. So a game opens only from your device’s own storage or SD card. To play another game, quit the running one in Swap2-Native first.
+
+Foldcade doesn’t sync Swap2-Native saves. They stay in Swap2-Native on this device, and the game’s **Saves** page says so. Swap2-Native keeps them in its own private folder, which no other app can reach.
 
 ### PPSSPP: PSP
 

@@ -2265,7 +2265,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 if (launchCurrent(generation)) {
                     if (name == null) showNoCompatiblePlayer()
                     else showMissing(name,
-                        foldcade.plugins.playersFor(game.platformId).sortedBy(::playerRank).map { it.displayName }.distinct() - name)
+                        foldcade.plugins.playersFor(game.platformId).sortedBy(::playerRank).map { it.displayName }.distinct() - name, game)
                 }
             }
             return
@@ -2535,7 +2535,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         showMissing(plan.player.displayName, emptyList())
                     }
                     is GameLaunch.Missing -> if (launchCurrent(generation)) {
-                        showMissing(plan.playerName, plan.alsoRuns)
+                        showMissing(plan.playerName, plan.alsoRuns, game)
                     }
                     GameLaunch.NotAFile -> foldcade.retryLibrary()
                 }
@@ -3411,9 +3411,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.shell.showDialog(playerNotice(PlayerChoiceCopy.noCompatiblePlayer, PlayerChoiceCopy.noCompatiblePlayerBody, hostScreen()))
     }
 
-    private fun showMissing(playerName: String, alsoRuns: List<String>) {
+    private fun showMissing(playerName: String, alsoRuns: List<String>, game: Game? = null) {
+        val choice = game?.let { foldcade.shell.installedClaimant(it, it.platformId) }
         foldcade.shell.showDialog(
-            missingPlayerDialog(playerName, hostScreen(), canGet = PlayerPages.of(playerName) != null, alsoRuns = alsoRuns),
+            missingPlayerDialog(playerName, hostScreen(), canGet = PlayerPages.of(playerName) != null, alsoRuns = alsoRuns,
+                installedChoice = choice, openWith = foldcade.shell.openWithShortcut()),
         )
     }
 

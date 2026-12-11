@@ -57,6 +57,8 @@ data class EmulatorAppSetting(
     val experimental: Boolean = false,
     /** Its games need the player's own keys and firmware: its page says so, and that Foldcade has none. */
     val needsOwnKeys: Boolean = false,
+    /** The only games it plays, each chosen for it under Open with, never their default: its page says so. */
+    val playsOnly: String? = null,
     /**
      * Its releases are signed with a key anyone can use, such as a public debug key. A matching signer then
      * only keeps updates in one line of builds, so it is never shown as Verified.
@@ -103,6 +105,11 @@ object EmulatorAppCopy {
     fun experimental(systems: String) = "Many $systems games don’t run yet."
     /** Under the release row of one whose games need the console's own files. */
     const val ownKeys = "Needs your own keys and firmware, dumped from your console. Foldcade doesn’t provide them."
+    /**
+     * Under the release row of one that plays only [what], each game chosen for it, never by default. Short: it
+     * shares three lines with a release hold's note beside the version.
+     */
+    fun playsOnly(what: String) = "Plays only $what, chosen under Open with."
     /** The signer fact of one signed with a key anyone can use: a match proves nothing, so no tick. */
     const val publicKey = "Public key · unverified"
     /** The same, for an emulator whose every release is a beta: [name] says which. */
@@ -270,6 +277,7 @@ fun emulatorActionCaption(
             newerReleaseNote(catalog, style, now),
             // What it needs that no install brings, while Install is what A does: once installed, the player's own note says it.
             EmulatorAppCopy.ownKeys.takeIf { app.needsOwnKeys && !catalog.recompInstalled && !catalog.busy },
+            app.playsOnly?.takeIf { !catalog.recompInstalled && !catalog.busy }?.let(EmulatorAppCopy::playsOnly),
         ).joinToString(" ").ifEmpty { null }
     }
 }

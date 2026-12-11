@@ -26,6 +26,7 @@ include(
     ":plugins:xendroid",
     ":plugins:hokkaido",
     ":plugins:fractal",
+    ":plugins:swap2-native",
     ":plugins:armsx2",
     ":plugins:azahar",
     ":plugins:droiddeck",

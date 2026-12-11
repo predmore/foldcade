@@ -126,7 +126,7 @@ class FractalCatalogTest {
     }
 
     @Test fun everyOtherEmulatorStillRefusesPrereleases() {
-        val others = VerifiedAppCatalog.installable.mapNotNull { it.emulator }.filter { it.id != "fractal" }
+        val others = VerifiedAppCatalog.installable.mapNotNull { it.emulator }.filter { it.id !in setOf("fractal", "swap2-native") }
         assertTrue(others.size >= 10)
         for (other in others) {
             assertFalse(other.id, other.allowPrereleases)
@@ -137,7 +137,7 @@ class FractalCatalogTest {
             assertFalse(other.id, verified.acceptsRelease(tag, prerelease = true))
             assertTrue(other.id, verified.acceptsRelease(tag, prerelease = false))
         }
-        assertEquals(listOf("fractal"), VerifiedAppCatalog.emulators.filter { it.allowPrereleases }.map { it.id })
+        assertEquals(listOf("fractal", "swap2-native"), VerifiedAppCatalog.emulators.filter { it.allowPrereleases }.map { it.id })
         // Xendroid+'s preview, marked prerelease, is still skipped beside its stable releases.
         val xendroid = VerifiedAppCatalog.emulators.single { it.id == "xendroid" }
         val xendroidApp = VerifiedApp(xendroid.updateSource(), emulator = xendroid)

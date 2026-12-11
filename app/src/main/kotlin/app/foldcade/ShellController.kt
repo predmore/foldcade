@@ -889,7 +889,9 @@ class ShellController(
         } else null
         val claimants = record?.let {
             plugins.playersClaiming(it) { player ->
-                (needsFallback || player.id == gameChoice?.playerId) &&
+                // An experimental emulator that claims only some of a system's games, as Swap2-Native does for
+                // Switch 2, opens one only when it's chosen for that game under Open with, never on its own.
+                (needsFallback && !experimentalEmulator(player) || player.id == gameChoice?.playerId) &&
                     player !in platformPlayers && player.packageNames.any(installed)
             }
         }.orEmpty()
@@ -941,6 +943,13 @@ class ShellController(
         }
         if (ports.any { it.displayName == playerLabel }) return null
         return ports.firstOrNull()?.let { "${it.displayName} available in ${openWithShortcut()}" }
+    }
+
+    /** An installed player outside [platformId] that plays [game] when chosen for it, never by default, such as Swap2-Native. */
+    internal fun installedClaimant(game: Game, platformId: String): String? {
+        val platformPlayers = plugins.playersFor(platformId)
+        return plugins.playersClaiming(game) { player -> player !in platformPlayers && player.packageNames.any(installedPlayers::contains) }
+            .firstOrNull()?.displayName
     }
 
     internal fun openWithShortcut(): String = "${actionFaces(model.faceMap).optionsGlyph.name.removePrefix("Face")} › Open with"
