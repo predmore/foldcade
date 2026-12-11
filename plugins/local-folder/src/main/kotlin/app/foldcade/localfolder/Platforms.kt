@@ -119,8 +119,9 @@ internal object PlatformCatalog {
             // A Switch 2 .nsp or .xci has the same container as a Switch one, and its title can't
             // be read without the console's keys, so only its folder says which system it is for.
             folderOverrides = setOf("nsp", "xci"),
-            // Hokkaido also opens compressed packages. It doesn't open a zip or 7z.
-            folderOnlyExtensions = setOf("nsz", "xcz"),
+            // Hokkaido also opens compressed packages and .nup files. It doesn't open a zip or 7z.
+            // A game dumped as folders is one game (Switch2Dump.kt).
+            folderOnlyExtensions = setOf("nsz", "xcz", "nup"),
             sharedArchives = false,
             // IGDB's slug is switch-2.
             aliases = setOf("switch-2", "switch2"),

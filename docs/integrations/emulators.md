@@ -34,7 +34,7 @@ A file ending helps Foldcade identify the game. Some endings, like `.iso`, need 
 | Wii | `wii` | `.wbfs`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/) |
 | Wii U | `wiiu` | `.wua`, `.wux`, `.wud`, `.iso`, `.rpx`, `.wuhb`, a game folder with `code`, `content` and `meta` | [Fractal](https://github.com/dfdx047/Fractal/releases) (experimental, beta) |
 | Nintendo Switch | `switch` | `.nsp`, `.xci` | Eden |
-| Nintendo Switch 2 | `switch2` | `.nsp`, `.xci`, `.nsz`, `.xcz`, only in a Switch 2 folder | [Hokkaido](https://github.com/pavelgajdo/Hokkaido/releases/latest) (experimental) |
+| Nintendo Switch 2 | `switch2` | `.nsp`, `.xci`, `.nsz`, `.xcz`, `.nup`, a game folder with `base/exefs` and `base/romfs`, only in a Switch 2 folder | [Hokkaido](https://github.com/pavelgajdo/Hokkaido/releases/latest) (experimental) |
 | Nintendo DS / DSi | `ds` | `.nds`, `.dsi` | [melonDS](https://github.com/rafaelvcaetano/melonDS-android/releases/latest) |
 | Nintendo 3DS | `3ds` | `.cci`, `.zcci`, `.3ds` | [Azahar](https://github.com/azahar-emu/azahar/releases/latest) |
 | PlayStation | `ps1` | `.cue`, `.chd`, `.pbp`, `.img`, `.iso`, `.m3u` | [DuckStation](https://downloads.duckstation.org/android-testing/) |
@@ -188,8 +188,16 @@ Hokkaido needs your own keys, firmware and games, dumped from your own console. 
 
 1. Open Hokkaido and add your keys and firmware.
 2. If games look wrong, try another GPU driver in Hokkaido’s settings.
+3. To play a game folder, give Hokkaido All files access in Android’s settings.
 
 Put Switch 2 games in a Switch 2 folder, such as `switch2` or `Switch 2`. A Switch 2 `.nsp` or `.xci` file looks like a Switch one, and Foldcade can’t tell them apart without your console’s keys, so the folder decides. Anywhere else, these files are Switch games and open in Eden. Hokkaido is offered only for Switch 2 games, and Eden only for Switch games.
+
+In your Switch 2 folder, Foldcade lists each of these as one game:
+
+- a game file, `.nsp`, `.xci`, `.nsz`, `.xcz` or `.nup`
+- a game folder, holding `base/exefs` (with `main.npdm`) and `base/romfs`, and any updates in `updates/<version>`
+
+A game folder is named for its folder. Foldcade opens a file in Hokkaido by its content link, and a game folder by its path, which Hokkaido can read only with **All files access**, Android’s special access setting for Hokkaido. Without it, Hokkaido says no game is present and closes. A game folder opens only from your device’s own storage or SD card. A game folder outside a Switch 2 folder isn’t listed, and nothing in it is.
 
 Hokkaido runs each game on one of its two engines, which you choose in Hokkaido’s settings for that game. Foldcade doesn’t choose.
 

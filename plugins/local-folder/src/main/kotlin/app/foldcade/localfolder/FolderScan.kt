@@ -227,6 +227,23 @@ fun scanFolderTree(
                         continue
                     }
                 }
+                // A Switch 2 game dumped as folders is one game, started from its main.npdm. Like a Switch 2 file, it's one
+                // only in a Switch 2 folder: a Switch game's executable looks the same. Anywhere else it's no game, and
+                // nothing in it is one either.
+                val dump = switch2Dump(children, childrenOf)
+                if (dump != null) {
+                    if (folderPlatform?.id == NINTENDO_SWITCH_2_PLATFORM_ID && system != null) {
+                        val base = if (relative.isNotEmpty()) "$relative/" else ""
+                        val game = FolderGame(dump.start.documentUri.trim(), dump.start.displayName.trim(),
+                            titleFromStem(frame.entry.displayName.trim()), NINTENDO_SWITCH_2_PLATFORM_ID, frame.folderName,
+                            displayName = dump.start.displayName,
+                            relativePath = "$base${dump.base.displayName}/${dump.exefs.displayName}/${dump.start.displayName}",
+                            systemUri = system.documentUri)
+                        found.putIfAbsent(game.documentUri, game)
+                        folderGames.add(game.documentUri)
+                    }
+                    continue
+                }
             }
             if (xbox360 && system != null) {
                 // An extracted game is its folder, started by its default.xex. Nothing in it is another game.

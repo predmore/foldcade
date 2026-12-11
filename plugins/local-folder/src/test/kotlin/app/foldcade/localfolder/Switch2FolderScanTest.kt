@@ -1,7 +1,9 @@
 package app.foldcade.localfolder
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -15,16 +17,28 @@ class Switch2FolderScanTest {
     private fun dir(name: String, vararg children: Doc) = Doc(name, children.toList())
     private fun file(name: String) = Doc(name)
 
-    private fun scan(root: Doc): FolderScan {
+    private fun scan(root: Doc, listed: MutableList<String> = mutableListOf()): FolderScan {
         val byUri = HashMap<String, Doc>()
         fun entry(doc: Doc, uri: String): FolderEntry {
             byUri[uri] = doc
             return FolderEntry(uri, doc.name, if (doc.children != null) DOCUMENT_DIRECTORY_MIME else "application/octet-stream")
         }
         return scanFolderTree(entry(root, "content://t/document/root")) { parent ->
+            listed += parent.documentUri
             byUri.getValue(parent.documentUri).children.orEmpty().map { child -> entry(child, "${parent.documentUri}%2F${child.name}") }
         }
     }
+
+    private fun uri(vararg path: String) = "content://t/document/root" + path.joinToString("") { "%2F$it" }
+
+    /** A game dumped as folders, with ROM-shaped files inside that are never games of their own. */
+    private fun dump(name: String, exefs: String = "exefs", withRomfs: Boolean = true, start: String = "main.npdm") = dir(name,
+        dir("base",
+            dir(exefs, file(start), file("main"), file("sdk")),
+            *listOfNotNull(if (withRomfs) dir("romfs", file("Inner.nsp"), file("Inner.gba"), dir("Data", file("x.bin"))) else null).toTypedArray(),
+        ),
+        dir("updates", dir("1.0.1", dir("exefs", file("main.npdm")), dir("romfs", file("Patch.xci")))),
+    )
 
     @Test
     fun switch2FoldersAreTheirOwnPlatform() {
@@ -85,5 +99,74 @@ class Switch2FolderScanTest {
             "Foldcade Test Nested.xci" to NINTENDO_SWITCH_2_PLATFORM_ID,
             "Foldcade Test Loose.nsp" to "nintendo-switch",
         ), games)
+    }
+
+    @Test
+    fun aNupIsAGameOnlyInASwitch2Folder() {
+        assertEquals(NINTENDO_SWITCH_2_PLATFORM_ID, resolvePlatform("nup", platformFromFolderName("switch2"))?.id)
+        assertNull(resolvePlatform("nup", platformFromFolderName("switch")))
+        assertNull(resolvePlatform("nup", null))
+        val games = scan(dir("ROMs",
+            dir("switch2", file("Foldcade Test Update.nup")),
+            dir("switch", file("Foldcade Test Switch.nup")),
+            file("Foldcade Test Loose.nup"),
+        )).games
+        assertEquals(listOf("Foldcade Test Update.nup" to NINTENDO_SWITCH_2_PLATFORM_ID), games.map { it.fileName to it.platformId })
+    }
+
+    @Test
+    fun aDumpFolderIsOneGameStartedFromItsMainNpdm() {
+        val listed = mutableListOf<String>()
+        val scan = scan(dir("ROMs", dir("Switch 2",
+            dump("Foldcade Test Dump (USA)"),
+            dir("More", dump("Foldcade Test Nested Dump", exefs = "ExeFS")),
+            file("Foldcade Test Card.xci"),
+        )), listed)
+        assertEquals(mapOf(
+            "Foldcade Test Dump" to "Foldcade Test Dump (USA)/base/exefs/main.npdm",
+            "Foldcade Test Nested Dump" to "More/Foldcade Test Nested Dump/base/ExeFS/main.npdm",
+            "Foldcade Test Card" to "Foldcade Test Card.xci",
+        ), scan.games.associate { it.title to it.relativePath })
+        assertTrue(scan.games.all { it.platformId == NINTENDO_SWITCH_2_PLATFORM_ID })
+        val game = scan.games.single { it.title == "Foldcade Test Dump" }
+        assertEquals(uri("Switch 2", "Foldcade Test Dump (USA)", "base", "exefs", "main.npdm"), game.documentUri)
+        assertEquals("main.npdm", game.fileName)
+        assertEquals("Switch 2", game.folderName)
+        assertEquals(uri("Switch 2"), game.systemUri)
+        // Only base and exefs are opened to find it; its romfs and updates never are.
+        val inside = listed.filter { it.startsWith(uri("Switch 2", "Foldcade Test Dump (USA)")) }
+        assertEquals(listOf(uri("Switch 2", "Foldcade Test Dump (USA)", "base"), uri("Switch 2", "Foldcade Test Dump (USA)", "base", "exefs")),
+            inside.filter { it != uri("Switch 2", "Foldcade Test Dump (USA)") })
+        // A folder game's start file only starts it: Storage measures and removes none of it, and its name is no one game's.
+        assertEquals(emptyList<String>(), scan.knownFiles[game.documentUri])
+        assertFalse(game.documentUri in scan.removalFiles)
+        assertTrue(isSwitch2DumpStart(NINTENDO_SWITCH_2_PLATFORM_ID, "Main.NPDM"))
+        assertFalse(isSwitch2DumpStart("nintendo-switch", "main.npdm"))
+    }
+
+    @Test
+    fun aFolderMissingPartOfADumpIsWalkedAsUsual() {
+        val games = scan(dir("ROMs", dir("switch2",
+            dump("Foldcade Test No Romfs", withRomfs = false),
+            dump("Foldcade Test No Npdm", start = "main.bin"),
+        ))).games
+        // Each is walked, so whatever is in it lists as it would anywhere in a Switch 2 folder.
+        assertEquals(listOf(
+            "Foldcade Test No Npdm/base/romfs/Inner.gba" to "game-boy-advance",
+            "Foldcade Test No Npdm/base/romfs/Inner.nsp" to NINTENDO_SWITCH_2_PLATFORM_ID,
+            "Foldcade Test No Npdm/updates/1.0.1/romfs/Patch.xci" to NINTENDO_SWITCH_2_PLATFORM_ID,
+            "Foldcade Test No Romfs/updates/1.0.1/romfs/Patch.xci" to NINTENDO_SWITCH_2_PLATFORM_ID,
+        ), games.map { it.relativePath to it.platformId }.sortedBy { it.first })
+    }
+
+    @Test
+    fun aDumpOutsideASwitch2FolderIsNoGameAndNothingInItIsOne() {
+        val games = scan(dir("ROMs",
+            dump("Foldcade Test Loose Dump"),
+            dir("switch", dump("Foldcade Test Switch Dump")),
+            dir("gba", dump("Foldcade Test GBA Dump")),
+            file("Foldcade Test.gba"),
+        )).games
+        assertEquals(listOf("Foldcade Test.gba"), games.map { it.fileName })
     }
 }

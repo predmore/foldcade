@@ -60,9 +60,10 @@ private class PlatformMedia(entries: List<MediaEntry>) {
         val path = mediaPath(game.relativePath)?.lowercase(Locale.ROOT) ?: return null
         val stem = path.substringBeforeLast('.', path)
         // Every extracted Xbox 360 game starts from a default.xex: only its whole path or its folder's title name it.
-        // A Wii U game folder's code/<name>.rpx names its engine, which other games share.
+        // A Wii U game folder's code/<name>.rpx names its engine, which other games share. Every Switch 2 dump starts from a main.npdm.
         val sharedName = game.platformId == "xbox360" && isXbox360FolderGameFile(game.fileName) ||
-            game.platformId == "wiiu" && game.relativePath.substringBeforeLast('/', "").substringAfterLast('/').equals("code", ignoreCase = true)
+            game.platformId == "wiiu" && game.relativePath.substringBeforeLast('/', "").substringAfterLast('/').equals("code", ignoreCase = true) ||
+            isSwitch2DumpStart(game.platformId, game.fileName)
         stems[stem]?.let { return choose(it, game.fileName) }
         if (!sharedName) names[stem.substringAfterLast('/')]?.let { return choose(it, game.fileName) }
         paths[path]?.let { return choose(it, game.fileName) }

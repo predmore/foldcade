@@ -5,6 +5,7 @@ import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.LaunchFlag
 import app.foldcade.api.plugin.LaunchRequest
 import app.foldcade.api.plugin.LaunchTarget
+import app.foldcade.api.plugin.PlayerExtra
 import app.foldcade.api.plugin.PlayerIntent
 import app.foldcade.api.plugin.PluginEntry
 import app.foldcade.api.plugin.PluginException
@@ -13,6 +14,7 @@ import app.foldcade.api.plugin.StartDisplay
 import java.util.ServiceLoader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,6 +54,81 @@ class HokkaidoPlayerTest {
         assertFalse(LaunchFlag.GrantWriteUri in intent.flags)
     }
 
+    @Test fun aNupFileStartsTheSameWay() {
+        val nup = uri.replace(".nsp", ".nup")
+        val intent = player.launchIntent(LaunchRequest(game, LaunchTarget.ContentUri(nup), "dev.lichii.android"))
+        assertEquals(nup, intent.dataUri)
+        assertEquals(emptyList<PlayerExtra>(), intent.extras)
+        assertEquals(player.launchIntent(LaunchRequest(game, LaunchTarget.ContentUri(uri), "dev.lichii.android"))
+            .copy(dataUri = nup), intent)
+    }
+
+    @Test fun aGameFolderStartsByItsPathInTheExefsPathExtra() {
+        val start = "content://com.android.externalstorage.documents/tree/primary%3AROMs/document/" +
+            "primary%3AROMs%2Fswitch2%2FFoldcade%20Test%20Dump%2Fbase%2Fexefs%2Fmain.npdm"
+        val intent = player.launchIntent(LaunchRequest(game, LaunchTarget.ContentUri(start), "dev.lichii.android"))
+        assertEquals(PlayerIntent(
+            packageName = "dev.lichii.android",
+            componentClass = "org.yuzu.yuzu_emu.activities.EmulationActivity",
+            action = "android.intent.action.VIEW",
+            dataUri = start,
+            extras = listOf(PlayerExtra.Text("exefs_path", "/storage/emulated/0/ROMs/switch2/Foldcade Test Dump")),
+            mimeType = "application/octet-stream",
+            grantReadUri = true,
+            flags = setOf(LaunchFlag.NewTask, LaunchFlag.ClearTop, LaunchFlag.ClearTask),
+        ), intent)
+
+        val card = "content://com.android.externalstorage.documents/tree/1A2B-3C4D%3A/document/" +
+            "1A2B-3C4D%3Aswitch2%2FFoldcade%20Test%2FBase%2FExeFS%2Fmain.npdm"
+        assertEquals(listOf(PlayerExtra.Text("exefs_path", "/storage/1A2B-3C4D/switch2/Foldcade Test")),
+            player.launchIntent(LaunchRequest(game, LaunchTarget.ContentUri(card), "dev.lichii.android")).extras)
+    }
+
+    @Test fun aGameFolderWithNoPathInSharedStorageIsRefused() {
+        for (start in listOf(
+            "content://app.foldcade.romm/document/switch2%2FFoldcade%20Test%2Fbase%2Fexefs%2Fmain.npdm",
+            "content://com.android.externalstorage.documents/document/primary%3Abase%2Fexefs%2Fmain.npdm",
+            "content://com.android.externalstorage.documents/document/primary%3AROMs%2F..%2Fbase%2Fexefs%2Fmain.npdm",
+        )) {
+            assertThrows(start, PluginException.NotFound::class.java) {
+                player.launchIntent(LaunchRequest(game, LaunchTarget.ContentUri(start), "dev.lichii.android"))
+            }
+        }
+    }
+
+    @Test fun onlyADumpsStartFileIsAGameFolder() {
+        assertTrue(isDumpStart("content://x/document/a%2Fbase%2Fexefs%2FMAIN.NPDM"))
+        assertFalse(isDumpStart(uri))
+        assertFalse(isDumpStart("content://x/document/a%2Fmain.npdm.nsp"))
+        assertFalse(isDumpStart("content://x/document/msf%3A1234"))
+        assertFalse(isDumpStart("content://x/document/a%2Fmain.npdm%2"))
+    }
+
+    @Test fun aDumpFolderPathIsReadOnlyFromExternalStorage() {
+        val provider = "content://com.android.externalstorage.documents"
+        assertEquals("/storage/emulated/0/ROMs/switch2/A",
+            dumpFolderPath("$provider/document/primary%3AROMs%2Fswitch2%2FA%2Fbase%2Fexefs%2Fmain.npdm"))
+        assertEquals("/storage/emulated/0/Documents/switch2/A",
+            dumpFolderPath("$provider/tree/home%3A/document/home%3Aswitch2%2FA%2Fbase%2Fexefs%2Fmain.npdm"))
+        assertEquals("/storage/ABCD-0123/A",
+            dumpFolderPath("$provider/document/ABCD-0123%3AA%2Fbase%2Fexefs%2Fmain.npdm"))
+        // Not the dump's start file, or no folder above base.
+        assertNull(dumpFolderPath("$provider/document/primary%3AA%2Fbase%2Fromfs%2Fmain.npdm"))
+        assertNull(dumpFolderPath("$provider/document/primary%3AA%2Fexefs%2Fmain.npdm"))
+        // Volumes the provider doesn't name that way, and paths that would leave the folder.
+        assertNull(dumpFolderPath("$provider/document/emulated%3AA%2Fbase%2Fexefs%2Fmain.npdm"))
+        assertNull(dumpFolderPath("$provider/document/ABCD-01234%3AA%2Fbase%2Fexefs%2Fmain.npdm"))
+        assertNull(dumpFolderPath("$provider/document/primary%3AA%2F..%2F..%2Fbase%2Fexefs%2Fmain.npdm"))
+        assertNull(dumpFolderPath("$provider/document/primary%3AA%2F.%2Fbase%2Fexefs%2Fmain.npdm"))
+        assertNull(dumpFolderPath("$provider/document/primary%3AA%00%2Fbase%2Fexefs%2Fmain.npdm"))
+        assertNull(dumpFolderPath("$provider/document/primary%3AA%2Fbase%2Fexefs%2Fmain.npdm%G0"))
+        // Another provider, or another shape of URI.
+        assertNull(dumpFolderPath("content://com.android.externalstorage.documentsx/document/primary%3AA%2Fbase%2Fexefs%2Fmain.npdm"))
+        assertNull(dumpFolderPath("content://com.android.providers.downloads.documents/document/primary%3AA%2Fbase%2Fexefs%2Fmain.npdm"))
+        assertNull(dumpFolderPath("$provider/tree/primary%3AA/children"))
+        assertNull(dumpFolderPath("file:///storage/emulated/0/A/base/exefs/main.npdm"))
+    }
+
     @Test fun anythingButAContentLinkOrItsOwnPackageIsRefused() {
         assertThrows(PluginException.NotFound::class.java) {
             player.launchIntent(LaunchRequest(game, LaunchTarget.ContentUri(uri), "dev.eden.eden_emulator"))
@@ -80,6 +157,8 @@ class HokkaidoPlayerTest {
         // Steps the dialog numbers, after its lead.
         assertTrue(note.lines()[1].startsWith("1. "))
         assertTrue(note.lines()[2].startsWith("2. "))
+        assertTrue(note.lines()[3].startsWith("3. "))
+        assertTrue(note, "All files access" in note)
         for (word in listOf("http", "official", "download", "compatib", "plays ", "works")) {
             assertFalse(word, note.contains(word, ignoreCase = true))
         }
