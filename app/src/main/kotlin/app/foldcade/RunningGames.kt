@@ -108,6 +108,19 @@ internal class RunningGames {
 
     fun forPackage(packageName: String?): RunningGame? = packageName?.let { byPackage[it] }
 
+    /** Every run now, by player, to put one back after a start Android likely aborted ([guardBackgroundStart]). */
+    fun snapshot(): Map<String, RunningGame> = byPackage.toMap()
+
+    /**
+     * A start sent while no Foldcade screen was visible, which Android likely aborted ([startSentFromBackground]).
+     * A player with no run yet keeps only the replacement guard. One that held a resumable run before the start
+     * ([before]) keeps that run: the game it held is still open there, and dropping it would let the next start
+     * replace that task. The start itself may already have let go of it as a replaced game.
+     */
+    fun guardBackgroundStart(packageName: String, before: RunningGame?) {
+        if (before != null) note(before) else noteHolding(packageName, closed = true)
+    }
+
     fun packages(): Set<String> = byPackage.keys.toSet()
 
     /**

@@ -226,6 +226,25 @@ class RunningGamesTest {
         assertFalse(startSentFromBackground(foldcadeVisible = false, holdsHomeRole = true))
     }
 
+    @Test fun aLikelyAbortedStartKeepsTheRunThePlayerAlreadyHeld() {
+        val games = RunningGames()
+        val paused = RunningGame("paused", "Paused Game", "nintendo-switch-2", "dev.lichii.android", null, Panel.Top, false, 1_000L, null)
+        games.note(paused)
+        val before = games.snapshot()
+        // The start of another game in the same player let go of the paused one as replaced, then Android aborted it.
+        games.forget("dev.lichii.android")
+        games.guardBackgroundStart("dev.lichii.android", before["dev.lichii.android"])
+        // The game still open there keeps its Resume, so the next A brings it back instead of replacing it.
+        assertEquals(paused, games.forPackage("dev.lichii.android"))
+        assertEquals(setOf("paused"), games.tiles())
+
+        // A player with no run yet keeps only the guard: no Paused tile, and the next start replaces its task.
+        games.guardBackgroundStart("com.swap2native", before["com.swap2native"])
+        assertNull(games.forPackage("com.swap2native"))
+        assertTrue(games.mayHold("com.swap2native"))
+        assertFalse("com.swap2native" in games.holdingPackages())
+    }
+
     @Test fun anyStartedFoldcadeActivityCountsAsVisible() {
         val visible = VisibleActivities()
         assertFalse(visible.any)

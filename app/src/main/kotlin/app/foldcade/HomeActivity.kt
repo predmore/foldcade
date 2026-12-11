@@ -2786,14 +2786,20 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
-    /** True when a start sent now likely never reaches its player, see [app.foldcade.startSentFromBackground]. */
-    private fun sendingFromBackground(): Boolean =
-        startSentFromBackground(foldcade.visibleActivities.any || lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED),
-            holdsHomeRole = getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME))
+    /**
+     * Every run now, when a start sent now likely never reaches its player ([app.foldcade.startSentFromBackground]),
+     * so [noteRunning] can keep a run that player already held. Null when the start goes ahead as usual.
+     */
+    private fun sendingFromBackground(): Map<String, RunningGame>? =
+        foldcade.runningGames.snapshot().takeIf {
+            startSentFromBackground(foldcade.visibleActivities.any || lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED),
+                holdsHomeRole = getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME))
+        }
 
     /**
-     * Records a successful start using the intent the player can resume. A start sent while no Home
-     * was visible ([fromBackground]) keeps only the replacement guard: Android likely aborted it.
+     * Records a successful start using the intent the player can resume. A start sent while no Foldcade
+     * screen was visible ([fromBackground], the runs before it) is likely aborted: the player keeps the run
+     * it already held, or only the replacement guard ([RunningGames.guardBackgroundStart]).
      */
     private fun noteRunning(
         id: String,
@@ -2805,15 +2811,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         saves: LibraryReturn?,
         activityGrant: GameActivityGrant?,
         recompGuidance: RecompGuidance? = null,
-        fromBackground: Boolean,
+        fromBackground: Map<String, RunningGame>?,
     ) {
         val launchFlags = playerIntent.flags
         val started = foldcade.launchWork.retroArchCore?.installedIntent(playerIntent)
             ?.takeIf { it != playerIntent }?.toStartIntent(foldcade.rommFolderAuthority) ?: intent
         val pkg = started.component?.packageName ?: return
         if (pkg == packageName) return
-        if (fromBackground) {
-            foldcade.runningGames.noteHolding(pkg, closed = true)
+        if (fromBackground != null) {
+            foldcade.runningGames.guardBackgroundStart(pkg, fromBackground[pkg])
             return
         }
         val confirmedGrant = activityGrant?.takeIf { it.heldByPlayer(this) == true }
