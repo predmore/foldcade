@@ -11,7 +11,11 @@
         android:fillColor="#FFF4F1EA"
         android:fillType="evenOdd" />
     <path
-        android:pathData="M29,26H35A4,4 0 0 1 39,30V30A4,4 0 0 1 35,34H29A4,4 0 0 1 25,30V30A4,4 0 0 1 29,26ZM35,29 L35,6 A3,3 0 0 0 29,6 L29,29 A3,3 0 0 0 35,29 Z"
+        android:pathData="M29,26H35A4,4 0 0 1 39,30V30A4,4 0 0 1 35,34H29A4,4 0 0 1 25,30V30A4,4 0 0 1 29,26Z"
+        android:fillColor="#FFF4F1EA"
+        android:fillType="evenOdd" />
+    <path
+        android:pathData="M35,29 L35,6 A3,3 0 0 0 29,6 L29,29 A3,3 0 0 0 35,29 Z"
         android:fillColor="#FFF4F1EA"
         android:fillType="evenOdd" />
 </vector>

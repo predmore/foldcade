@@ -371,7 +371,7 @@ def atari_2600(c):
     """Atari 2600-style: the one-button joystick, a square base, the stick, and the button at its corner."""
     return [shadow(32, 59, 23, 3), body(rr(12, 28, 40, 29, 6), c),
             control(rr(16.5, 33, 10, 5, 2.5), "#FF4D3A"),
-            control(rr(25, 26, 14, 8, 4), sym=1), control(capsule(32, 29, 32, 6, 6), sym=1)]
+            control(rr(25, 26, 14, 8, 4), sym=1), control(capsule(32, 29, 32, 6, 6), sym=2)]
 
 def atari_7800(c):
     """Atari 7800-style: the low wedge console, a cartridge slot across its top, switches along its front."""
@@ -421,7 +421,7 @@ def virtual_boy(c):
     return [shadow(32, 60, 22, 2.6), body(visor, c),
             recess(rr(14, 14, 15, 12, 5), c), recess(rr(35, 14, 15, 12, 5), c),
             body(rr(28.5, 33, 7, 9, 1), "#4A4F5C", gloss=0.1, sym=1),
-            body(capsule(31, 41, 18, 56, 4.2), "#4A4F5C", gloss=0.15, sym=1), body(capsule(33, 41, 46, 56, 4.2), "#4A4F5C", gloss=0.15, sym=1)]
+            body(capsule(31, 41, 18, 56, 4.2), "#4A4F5C", gloss=0.15, sym=2), body(capsule(33, 41, 46, 56, 4.2), "#4A4F5C", gloss=0.15, sym=3)]
 
 def colecovision(c):
     """ColecoVision-style: the tall controller, a knob up top, a twelve-key keypad below, buttons on its sides."""
