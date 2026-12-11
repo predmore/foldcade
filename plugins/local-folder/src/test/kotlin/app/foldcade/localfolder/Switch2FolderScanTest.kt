@@ -164,20 +164,39 @@ class Switch2FolderScanTest {
         ), games.map { it.relativePath to it.platformId }.sortedBy { it.first })
     }
 
+    /**
+     * One rule wherever a dump sits: its base and updates are never walked, so nothing in them is a game, and it is
+     * one Switch 2 game only below a Switch 2 folder, never as that folder or the scan root itself.
+     */
     @Test
-    fun aDumpExtractedStraightIntoTheSwitch2FolderHidesNoOtherGame() {
-        // base/ and updates/ sit right in switch2, beside other games: switch2 is no one game, and only its base and
-        // updates are passed over, so nothing in them is listed either.
-        val root = dump("switch2")
-        val switch2 = Doc(root.name, root.children!! + listOf(file("Foldcade Test Card.xci"), file("Foldcade Test Other.nup"),
-            dump("Foldcade Test Dump")))
-        val games = scan(dir("ROMs", switch2)).games
-        assertEquals(listOf(
-            "Foldcade Test Card.xci",
-            "Foldcade Test Dump/base/exefs/main.npdm",
-            "Foldcade Test Other.nup",
-        ), games.map { it.relativePath }.sorted())
-        assertTrue(games.all { it.platformId == NINTENDO_SWITCH_2_PLATFORM_ID })
+    fun aDumpIsOneGameOnlyBelowASwitch2FolderAndNothingInItIsEverAnother() {
+        fun with(dump: Doc, vararg more: Doc) = Doc(dump.name, dump.children!! + more.toList())
+        val cases = listOf(
+            // The scan root is switch2, a dump extracted straight into it, beside other games.
+            "root is switch2" to (with(dump("switch2"), file("Foldcade Test Card.xci"), dump("Foldcade Test Dump")) to
+                listOf("Foldcade Test Card.xci" to "Foldcade Test Card", "Foldcade Test Dump/base/exefs/main.npdm" to "Foldcade Test Dump")),
+            // The scan root is the game folder itself: no Switch 2 folder says what it is, so it's no game, and nothing in it is.
+            "root is the game folder" to (with(dump("Foldcade Test Dump"), file("Foldcade Test.gba")) to
+                listOf("Foldcade Test.gba" to "Foldcade Test")),
+            // A game folder whose name is another platform's stays a Switch 2 game below switch2.
+            "switch2/DS" to (dir("ROMs", dir("switch2", dump("DS"), dump("Switch"), dump("nds"))) to
+                listOf("switch2/DS/base/exefs/main.npdm" to "DS", "switch2/Switch/base/exefs/main.npdm" to "Switch",
+                    "switch2/nds/base/exefs/main.npdm" to "nds")),
+            "switch2/<game>" to (dir("ROMs", dir("switch2", dump("Foldcade Test Dump"))) to
+                listOf("switch2/Foldcade Test Dump/base/exefs/main.npdm" to "Foldcade Test Dump")),
+            // A switch2 folder holding a dump straight in it, below the scan root.
+            "ROMs/switch2 holds base" to (dir("ROMs", with(dump("switch2"), file("Foldcade Test Other.nup"))) to
+                listOf("switch2/Foldcade Test Other.nup" to "Foldcade Test Other")),
+        )
+        for ((name, case) in cases) {
+            val (root, expected) = case
+            val games = scan(root).games
+            // Each game's place below the scan root, read from its document URI.
+            val listed = games.map { it.documentUri.removePrefix(uri()).removePrefix("%2F").replace("%2F", "/") to it.title }
+                .sortedBy { it.first }
+            assertEquals(name, expected.sortedBy { it.first }, listed)
+            assertTrue(name, listed.none { "romfs" in it.first || "updates" in it.first })
+        }
     }
 
     @Test
