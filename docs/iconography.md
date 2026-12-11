@@ -67,7 +67,7 @@ Symbols for marks and glyphs come from the same parts as the objects (next secti
 - A recess or a control on a body becomes a hole.
 - A part inside a hole is solid again. A screen in its bezel, or a stick in its well, shows as a solid shape inside a cut ring.
 - Parts on different symbol layers (`sym=1`, `sym=2`) stack instead of cutting each other. Use a separate layer when two parts overlap but shouldn't cut, for example a note's stem and its head.
-- Overlapping parts on the same layer cut each other where they overlap. Either keep parts on one layer apart, or move one to another layer.
+- Overlapping parts on the same layer cut each other where they overlap. Either keep parts on one layer apart, or move one to another layer. `icons.py` stops when two parts on one layer partly overlap; a part wholly inside another is a cut and passes. `OVERLAPS_ALLOWED` names the few symbols that do it on purpose or predate the check.
 
 Keep every hole and every gap at least 2.5 units wide. Menu rows show symbols at 32dp, where one unit is half a dp. Details smaller than that should be object-only (`sym=None`).
 

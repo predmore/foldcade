@@ -10,7 +10,7 @@ icon it no longer draws is removed. See docs/iconography.md before adding one.
 import json, os, re
 from art import Asset, to_svg, to_vd
 from palette import INK
-from objects import object_layers, symbol_layers
+from objects import object_layers, symbol_layers, symbol_overlaps
 import apps, marks, symbols, verbs
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -67,7 +67,21 @@ def assets():
                    note="Afterglow collection gloss, rims, and the sheet inside; drawn over the glyph, never tinted"), "collections", None)]
     return out
 
+# Symbols whose parts partly overlap on one layer on purpose (Saturn's ring band across the planet, the
+# skull's teeth), or from before this check (hidden's lashes, the trophy's stem, tidy: polish to come).
+# Nothing new goes here: put the part on its own layer (sym=1, 2, ...) or keep it clear.
+OVERLAPS_ALLOWED = {"saturn", "skull", "hidden", "trophy", "tidy"}
+
+def check_overlaps():
+    """A symbol layer is one even-odd fill, so two parts that partly overlap cut a hole neither meant."""
+    drawn = {n: d(a) for n, (d, a, _) in marks.MARKS.items()} | {n: d() for n, (d, _) in marks.GLYPHS.items()} \
+        | {n: d() for n, (d, _) in verbs.VERBS.items()}
+    bad = [n for n, parts in drawn.items() if n not in OVERLAPS_ALLOWED and symbol_overlaps(parts)]
+    if bad: raise SystemExit(f"symbol parts partly overlap on one layer, cutting holes: {', '.join(bad)}. "
+                             "Move one part to its own sym layer (docs/iconography.md).")
+
 def main():
+    check_overlaps()
     made = assets()
     names = [a.name for a, _, _ in made]
     assert len(names) == len(set(names)), "two icons share a name"
