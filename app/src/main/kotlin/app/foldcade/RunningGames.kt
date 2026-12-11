@@ -1,6 +1,7 @@
 package app.foldcade
 
 import android.content.Intent
+import androidx.lifecycle.Lifecycle
 import app.foldcade.api.plugin.LaunchFlag
 
 /**
@@ -208,8 +209,25 @@ internal fun forgetsRunOnReturn(
 internal fun quitRightAfterStart(startedAtMillis: Long, returnedAtMillis: Long): Boolean =
     returnedAtMillis - startedAtMillis in 0 until QUICK_EXIT_MS
 
-/** How soon after a start a player's own return to Home means it never ran the game. */
-internal const val QUICK_EXIT_MS = 10_000L
+/**
+ * How soon after a start a player's own return to Home means it never ran the game. A player
+ * that refuses a game may say why in its own dialog first, as Hokkaido does for an encrypted ROM
+ * without keys, so this leaves time to read and dismiss it. The cost is outside the Home role:
+ * going back to Foldcade through Recents this soon after a start also drops that game's Resume.
+ * The replacement guard stays, so the next start replaces the task, and at most this much play is lost.
+ */
+internal const val QUICK_EXIT_MS = 60_000L
+
+/**
+ * True when a start is sent while no Home of Foldcade's is visible ([homeStates], at least STARTED),
+ * outside the Home role. Android then aborts it as a background activity start and doesn't tell the
+ * caller, as after A and then a quick Home press while the launch was still being prepared. Such a
+ * start is kept only as a replacement guard, not for Resume: if it did get through, the next start
+ * replaces the task. Android lets the Home app start activities from the background, so there the
+ * start goes ahead and keeps its Resume. Read just before the start: the game arriving stops Home soon after.
+ */
+internal fun startSentFromBackground(homeStates: Collection<Lifecycle.State>, holdsHomeRole: Boolean): Boolean =
+    !holdsHomeRole && homeStates.none { it.isAtLeast(Lifecycle.State.STARTED) }
 
 /**
  * True when the player's front door ([frontDoor], its launcher activity) can bring

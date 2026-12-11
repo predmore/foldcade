@@ -1,6 +1,7 @@
 package app.foldcade
 
 import android.content.Intent
+import androidx.lifecycle.Lifecycle
 import app.foldcade.api.plugin.LaunchFlag
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -217,12 +218,29 @@ class RunningGamesTest {
         assertNull(resumeFound(emptyList(), menu, game))
     }
 
+    @Test fun aStartSentWhileNoHomeIsVisibleIsNotKeptForResume() {
+        fun fromBackground(vararg states: Lifecycle.State, holdsHome: Boolean = false) = startSentFromBackground(states.toList(), holdsHome)
+        // A, then Home before the start went out: Android aborts a start from an app without a visible window.
+        assertTrue(fromBackground(Lifecycle.State.CREATED))
+        assertTrue(fromBackground(Lifecycle.State.CREATED, Lifecycle.State.DESTROYED))
+        // The Home that sent it is up, or only the other screen's Home is: that is still a visible window.
+        assertFalse(fromBackground(Lifecycle.State.RESUMED))
+        assertFalse(fromBackground(Lifecycle.State.CREATED, Lifecycle.State.RESUMED))
+        // Visible but paused, as while an activity result is delivered just before onResume.
+        assertFalse(fromBackground(Lifecycle.State.STARTED))
+        // Android lets the Home app start activities from the background, so that start went through.
+        assertFalse(fromBackground(Lifecycle.State.CREATED, holdsHome = true))
+    }
+
     @Test fun aPlayerThatQuitsRightAfterTheStartLeavesNothingToResume() {
         val start = 1_000_000L
         // Hokkaido without keys: its own toast, then back to Foldcade in about a second.
         assertTrue(quitRightAfterStart(start, start + 1_200))
+        // Hokkaido's "Your ROM is encrypted" dialog, read and dismissed, then back to Foldcade.
+        assertTrue(quitRightAfterStart(start, start + 45_000))
         assertTrue(quitRightAfterStart(start, start + QUICK_EXIT_MS - 1))
         assertFalse(quitRightAfterStart(start, start + QUICK_EXIT_MS))
+        assertEquals(60_000L, QUICK_EXIT_MS)
         assertFalse("A game played for a while, resumed, then left", quitRightAfterStart(start, start + 45 * 60_000))
         assertFalse("A clock set back since the start", quitRightAfterStart(start, start - 5_000))
 

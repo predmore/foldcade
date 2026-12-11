@@ -1157,8 +1157,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             )
         ) {
             // No Resume either way. A quick return keeps the replacement guard, as Close does: the player's menu
-            // may still be open, or, outside the Home role, Recents brought Foldcade over a game that started a
-            // moment ago. The next start then replaces that task instead of opening a second one beside it.
+            // may still be open, or, outside the Home role, Recents brought Foldcade over a game that started less
+            // than a minute ago. The next start then replaces that task instead of opening a second one beside it.
             if (quitAtOnce) foldcade.runningGames.noteHolding(leftPlayer, closed = true)
             else foldcade.runningGames.forget(leftPlayer)
         }
@@ -2516,6 +2516,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     is GameLaunch.Installed -> if (installedIntent != null) {
                         val startedAt = System.currentTimeMillis()
                         val activityGrant = markGameActivity(installedIntent, plan.player)
+                        val fromBackground = sendingFromBackground()
                         val started = startExternal(
                             id,
                             title,
@@ -2529,7 +2530,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             foldcade.notePlayerChoiceLaunch(id, game.platformId, resolution, game)
                             val saves = libraryReturn(plan.player, startedAt)
                             if (saves != null) rememberReturn(saves)
-                            noteRunning(id, title, game.platformId, plan.player, playerIntent, installedIntent, saves, activityGrant)
+                            noteRunning(id, title, game.platformId, plan.player, playerIntent, installedIntent, saves, activityGrant,
+                                fromBackground = fromBackground)
                         }
                     } else if (launchCurrent(generation)) {
                         showMissing(plan.player.displayName, emptyList())
@@ -2626,6 +2628,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 foldcade.music.onExternalLaunch()
                 try {
                     val startedAt = System.currentTimeMillis()
+                    val fromBackground = sendingFromBackground()
                     if (startExternal(
                             id, title, game.platformId, false, intent,
                             primary = true,
@@ -2640,7 +2643,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         val saves = returnForStart(startedAt)
                         if (saves != null) rememberReturn(saves)
                         noteRunning(id, title, game.platformId, player, ready.intent, intent, saves, null,
-                            recompGuidance = guidance.takeUnless { entry.usesSecondaryDisplay })
+                            recompGuidance = guidance.takeUnless { entry.usesSecondaryDisplay }, fromBackground = fromBackground)
                     }
                 } catch (failure: RuntimeException) {
                     foldcade.store.update { it.clearIfCurrent(Panel.Top, id) }
@@ -2783,7 +2786,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
-    /** Records a successful start using the intent the player can resume. */
+    /** True when a start sent now likely never reaches its player, see [app.foldcade.startSentFromBackground]. */
+    private fun sendingFromBackground(): Boolean =
+        startSentFromBackground(foldcade.homeStates() + lifecycle.currentState,
+            holdsHomeRole = getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME))
+
+    /**
+     * Records a successful start using the intent the player can resume. A start sent while no Home
+     * was visible ([fromBackground]) keeps only the replacement guard: Android likely aborted it.
+     */
     private fun noteRunning(
         id: String,
         title: String,
@@ -2794,12 +2805,17 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         saves: LibraryReturn?,
         activityGrant: GameActivityGrant?,
         recompGuidance: RecompGuidance? = null,
+        fromBackground: Boolean,
     ) {
         val launchFlags = playerIntent.flags
         val started = foldcade.launchWork.retroArchCore?.installedIntent(playerIntent)
             ?.takeIf { it != playerIntent }?.toStartIntent(foldcade.rommFolderAuthority) ?: intent
         val pkg = started.component?.packageName ?: return
         if (pkg == packageName) return
+        if (fromBackground) {
+            foldcade.runningGames.noteHolding(pkg, closed = true)
+            return
+        }
         val confirmedGrant = activityGrant?.takeIf { it.heldByPlayer(this) == true }
         if (player !is ApkMoonlightPlayer && !resumable(packageManager.getLaunchIntentForPackage(pkg)?.component?.className, started.component?.className, launchFlags)) {
             foldcade.runningGames.noteHolding(pkg, activityGrant = confirmedGrant)
@@ -3596,6 +3612,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val start = intent.toAndroidIntent(foldcade.rommFolderAuthority)
             val activityGrant = markGameActivity(start, player)
             val startedAt = System.currentTimeMillis()
+            val fromBackground = sendingFromBackground()
             foldcade.externalPlay.open(foldcade.plays, game.id, game.title, displayId, intent.packageName) {
                 val options = ActivityOptions.makeBasic().apply { launchDisplayId = displayId }
                 if (start.action == ApkPluginProtocol.PLAY) start.putExtra(ApkPluginProtocol.EXTRA + "TITLE", game.title)
@@ -3626,7 +3643,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     sessionStartedAtMillis = startedAt, edenSession = edenSession,
                     firstLink = if (!syncing) foldcade.saveIncidentCopies.firstLinkSession(saveOwner, player) else null)
                 if (saves != null) rememberReturn(saves)
-                noteRunning(game.id, game.title, game.platformId, player, intent, start, saves, activityGrant)
+                noteRunning(game.id, game.title, game.platformId, player, intent, start, saves, activityGrant,
+                    fromBackground = fromBackground)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

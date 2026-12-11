@@ -1167,7 +1167,15 @@ class FoldcadeApp : Application() {
         }
     }
 
-    /** Process-exit times for [packageName], newest history Android still has. */
+    /** Where each Home still registered is in its lifecycle, for [startSentFromBackground]. */
+    internal fun homeStates(): List<Lifecycle.State> = homes.values.mapNotNull { it.get()?.lifecycle?.currentState }
+
+    /**
+     * Process-exit times for [packageName], newest history Android still has. For another app's
+     * package Android requires DUMP, which Foldcade doesn't hold, so this throws SecurityException
+     * and callers treat it as unknown. A player force-stopped behind Home therefore keeps its
+     * Paused tile until the next A on it.
+     */
     internal fun playerExitTimestamps(packageName: String): List<Long> {
         val manager = getSystemService(ActivityManager::class.java) ?: return emptyList()
         return manager.getHistoricalProcessExitReasons(packageName, 0, 20).map { it.timestamp }
