@@ -48,7 +48,8 @@ class HokkaidoEntry : PluginEntry {
  * documented, so only a dump uses it, with the dump's `main.npdm` as the data URI to match the
  * filter. Reading the path needs Hokkaido's All files access (utils/GameHelper.kt:160, :389-391);
  * without it Hokkaido can't read the folder and refuses the game, with a message that may blame
- * keys or say no game is present, so [firstPlayNote] says to give it that access.
+ * keys or say no game is present, so [firstPlayNote] says to give it that access, and the shell says it
+ * again before the first game folder ([opensGameFolder]) for players who saw that note before it did.
  *
  * Hokkaido then starts the game on the engine chosen for it in Hokkaido, its own or Banana
  * Native, handing the start on to its home screen for the latter (EmulationActivity.kt:274-298,
@@ -85,6 +86,15 @@ class HokkaidoPlayer : Player {
     override fun supportsSaveSync(game: Game): Boolean = false
 
     override val firstPlayNote: String = FIRST_PLAY_NOTE
+
+    /**
+     * True when [target] starts a game folder by its path, as [launchIntent] does, which Hokkaido reads
+     * only with its All files access. False for a file, and for a folder start that is refused.
+     */
+    fun opensGameFolder(target: LaunchTarget?): Boolean {
+        val uri = (target as? LaunchTarget.ContentUri)?.uri ?: return false
+        return isDumpStart(uri) && dumpFolderPath(uri) != null
+    }
 
     override fun launchIntent(request: LaunchRequest): PlayerIntent {
         if (request.resolvedPackage !in packageNames) throw PluginException.NotFound("$DISPLAY_NAME isn’t installed.")
@@ -125,8 +135,8 @@ class HokkaidoPlayer : Player {
         const val FIRST_PLAY_NOTE: String =
             "Hokkaido is experimental and untested on the AYN Thor. A game’s first start can take a while.\n" +
                 "1. Open Hokkaido and add your keys and firmware. Dump them from your own console. Foldcade doesn’t provide them.\n" +
-                "2. If games look wrong, try another GPU driver in Hokkaido’s settings.\n" +
-                "3. To play a game folder, give Hokkaido All files access in Android’s settings."
+                "2. To play a game folder, give Hokkaido All files access in Android’s settings.\n" +
+                "3. If games look wrong, try another GPU driver in Hokkaido’s settings."
     }
 }
 

@@ -88,6 +88,20 @@ class HokkaidoPlayerTest {
             player.launchIntent(LaunchRequest(game, LaunchTarget.ContentUri(card), "dev.lichii.android")).extras)
     }
 
+    @Test fun onlyAFolderStartedByItsPathNeedsAllFilesAccess() {
+        val start = "content://com.android.externalstorage.documents/tree/primary%3AROMs/document/" +
+            "primary%3AROMs%2Fswitch2%2FFoldcade%20Test%20Dump%2Fbase%2Fexefs%2Fmain.npdm"
+        val found = "content://app.foldcade.debug.library/document/primary%3AROMs%2Fswitch2%2FFoldcade%20Test%20Dump%2Fbase%2Fexefs%2Fmain.npdm"
+        assertTrue(player.opensGameFolder(LaunchTarget.ContentUri(start)))
+        assertTrue(player.opensGameFolder(LaunchTarget.ContentUri(found)))
+        // A file, a folder start that is refused, and no content link.
+        assertFalse(player.opensGameFolder(LaunchTarget.ContentUri(uri)))
+        assertFalse(player.opensGameFolder(LaunchTarget.ContentUri(uri.replace(".nsp", ".nup"))))
+        assertFalse(player.opensGameFolder(LaunchTarget.ContentUri("content://app.foldcade.romm/document/switch2%2FFoldcade%20Test%2Fbase%2Fexefs%2Fmain.npdm")))
+        assertFalse(player.opensGameFolder(LaunchTarget.SharedFile("/storage/emulated/0/ROMs/switch2/Foldcade Test Dump/base/exefs/main.npdm", start)))
+        assertFalse(player.opensGameFolder(null))
+    }
+
     @Test fun aGameFolderWithNoPathInSharedStorageIsRefused() {
         for (start in listOf(
             "content://app.foldcade.romm/document/switch2%2FFoldcade%20Test%2Fbase%2Fexefs%2Fmain.npdm",
@@ -170,7 +184,10 @@ class HokkaidoPlayerTest {
         assertTrue(note.lines()[1].startsWith("1. "))
         assertTrue(note.lines()[2].startsWith("2. "))
         assertTrue(note.lines()[3].startsWith("3. "))
-        assertTrue(note, "All files access" in note)
+        // Setup first: keys and firmware, then All files access for game folders, then a tip.
+        assertTrue(note.lines()[1], "keys and firmware" in note.lines()[1])
+        assertTrue(note.lines()[2], "game folder" in note.lines()[2] && "All files access" in note.lines()[2])
+        assertTrue(note.lines()[3], "GPU driver" in note.lines()[3])
         for (word in listOf("http", "official", "download", "compatib", "plays ", "works")) {
             assertFalse(word, note.contains(word, ignoreCase = true))
         }

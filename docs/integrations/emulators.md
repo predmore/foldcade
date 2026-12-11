@@ -186,9 +186,9 @@ Foldcade installs Hokkaido’s release APK from GitHub, checks it against the ch
 
 Hokkaido needs your own keys, firmware and games, dumped from your own console. Foldcade doesn’t provide them, and doesn’t add keys or firmware to Hokkaido as it does for Eden. Before your first Switch 2 game, Foldcade reminds you once:
 
-1. Open Hokkaido and add your keys and firmware.
-2. If games look wrong, try another GPU driver in Hokkaido’s settings.
-3. To play a game folder, give Hokkaido All files access in Android’s settings.
+1. Open Hokkaido and add your keys and firmware. Dump them from your own console. Foldcade doesn’t provide them.
+2. To play a game folder, give Hokkaido All files access in Android’s settings.
+3. If games look wrong, try another GPU driver in Hokkaido’s settings.
 
 Put Switch 2 games in a Switch 2 folder, such as `switch2` or `Switch 2`. A Switch 2 `.nsp` or `.xci` file looks like a Switch one, and Foldcade can’t tell them apart without your console’s keys, so the folder decides. Anywhere else, these files are Switch games and open in Eden. Hokkaido is offered only for Switch 2 games, and Eden only for Switch games.
 
@@ -197,7 +197,9 @@ In your Switch 2 folder, Foldcade lists each of these as one game:
 - a game file, `.nsp`, `.xci`, `.nsz`, `.xcz` or `.nup`
 - a game folder, holding `base/exefs` (with `main` and `main.npdm`) and `base/romfs`, and any updates in `updates/<version>`
 
-A game folder is named for its folder. Foldcade opens a file in Hokkaido by its content link, and a game folder by its path, which Hokkaido can read only with **All files access**, Android’s special access setting for Hokkaido. Without it, Hokkaido can’t read the folder and refuses the game, sometimes with a message about keys or encryption, so check this first. A game folder opens only from your device’s own storage or SD card. A game folder outside a Switch 2 folder isn’t listed, and nothing in it is.
+A game folder is named for its folder. Hokkaido can open a game folder only with **All files access**. Turn it on in **Settings › Apps › Special app access › All files access › Hokkaido**. A game folder opens only from your device’s own storage or SD card. A game folder outside a Switch 2 folder isn’t listed, and nothing in it is.
+
+Without All files access, Hokkaido can’t read the folder and refuses the game, sometimes with a message about keys or encryption. If a game folder won’t start, check this first.
 
 Hokkaido runs each game on one of its two engines, which you choose in Hokkaido’s settings for that game. Foldcade doesn’t choose.
 

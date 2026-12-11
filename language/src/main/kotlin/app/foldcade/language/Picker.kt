@@ -149,6 +149,12 @@ enum class DialogKind {
     /** What to know before a player's first game, once, see [firstPlayDialog]. It holds the launch. */
     FirstPlay,
 
+    /**
+     * Once, before a player's first game folder from Foldcade, when the player can read one only with
+     * its own All files access, see [gameFolderAccessDialog]. It holds the launch.
+     */
+    GameFolderAccess,
+
     /** Something RetroArch needs before the game can start, such as a core. */
     RetroArchSetup,
     RetroArchDownload,
@@ -707,6 +713,25 @@ fun firstPlayDialog(playerName: String, note: String, screen: HostScreen): Dialo
     title = Copy.firstPlayTitle(playerName),
     body = note,
     buttons = listOf(DialogButton.OpenPlayer, DialogButton.PlayAnyway),
+    index = 0,
+    safeIndex = BACK_CLOSES,
+    screen = screen,
+    subject = playerName,
+    holdsLaunch = true,
+)
+
+/**
+ * Before [playerName]'s first game folder from Foldcade: the player reads a folder only with its own
+ * All files access, which Foldcade can't check, and blames the game when it lacks it. Shown once.
+ * It opens on Allow file access, which opens Android's page for that access and cancels the start, so
+ * the player presses Play again when back. Play anyway starts the game it held. Back cancels that
+ * start, and the note comes back next time.
+ */
+fun gameFolderAccessDialog(playerName: String, screen: HostScreen): DialogState = DialogState(
+    kind = DialogKind.GameFolderAccess,
+    title = Copy.gameFolderAccessTitle,
+    body = Copy.gameFolderAccessBody(playerName),
+    buttons = listOf(DialogButton.AllowFiles, DialogButton.PlayAnyway),
     index = 0,
     safeIndex = BACK_CLOSES,
     screen = screen,

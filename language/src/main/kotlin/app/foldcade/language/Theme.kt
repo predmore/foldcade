@@ -317,6 +317,10 @@ object Copy {
     const val playerSetupTitle = "Set up"
     /** Over a player's note before its first game from Foldcade. */
     fun firstPlayTitle(playerName: String) = "Before your first $playerName game"
+    /** Over the note before a player's first game folder, see [gameFolderAccessDialog]. */
+    const val gameFolderAccessTitle = "Game folders need All files access"
+    fun gameFolderAccessBody(playerName: String) =
+        "$playerName opens a game folder only with All files access. Without it, $playerName may say the game is encrypted."
     /** A player's memory cards or other saves, synced through a folder Foldcade hosts. */
     const val hostedSavesTitle = "Sync"
     const val retroArchWrongFolder = "That folder has no cores. Choose RetroArch’s top folder, the one that holds cores, then Use this folder."
