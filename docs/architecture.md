@@ -86,6 +86,7 @@ Release publishing is specified in [releases.md](releases.md).
 `.github/workflows/unit-tests.yml` runs on pull requests and on pushes to `main`.
 
 - **versionCode** checks `versionName` with `.github/release/check-version-bump.sh`.
+  It also checks that README's install section links `releases/latest`, not a pinned Foldcade tag (`.github/release/check-readme-install-link.sh`).
 - **testDebugUnitTest** runs `./gradlew testDebugUnitTest`.
 - **lintDebug** runs `./gradlew lintDebug`, which is `:app:lintDebug` and `:language:lintDebug`. The build fails on lint errors. Existing warnings stay warnings.
 - **generated icons** runs `python3 tools/art/icons.py` and fails when `themes/afterglow/icons/`, `art/svg/`, or the icon slots in `themes/afterglow/theme.json` differ. The script uses the Python standard library only.
