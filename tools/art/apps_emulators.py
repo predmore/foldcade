@@ -327,6 +327,84 @@ def foldcade_moonlight(c):
             body("M50,6 Q51,13 57,14 Q51,15 50,22 Q49,15 43,14 Q49,13 50,6 Z", tone(teal, 0.2), gloss=0.1)]
 
 
+# ---------------- Xbox 360, Wii U, and Switch 2 ----------------
+def xendroid(c):
+    """Xendroid: a chip seen from above at an angle, graphite on top with a lit green core, its pins and edge in the
+    accent. After the chip on its icon, without the letter on it, so its tile never passes for the console."""
+    top = [(32, 9), (58, 24), (32, 39), (6, 24)]
+    edge_l, edge_r = [(6, 24), (32, 39), (32, 45), (6, 30)], [(32, 39), (58, 24), (58, 30), (32, 45)]
+    pins = []
+    for k in range(5):
+        t = 0.16 + k * 0.17
+        for (ax, ay), (bx, by), side in (((6, 30), (32, 45), -1), ((32, 45), (58, 30), 1)):
+            x, y = ax + (bx - ax) * t, ay + (by - ay) * t
+            pins.append(rpoly([(x - 2, y + 1.2 * side - 0.6), (x + 2, y - 1.2 * side + 0.6), (x + 2, y - 1.2 * side + 6.6), (x - 2, y + 1.2 * side + 5.4)], 0.8))
+    core = [(32, 16.5), (45, 24), (32, 31.5), (19, 24)]
+    return ([shadow(32, 56, 26, 3)] + [body(d, tone(c, -0.35), gloss=0.1, sym=1) for d in pins]
+            + [body(rpoly(edge_l, 1), tone(c, -0.2), gloss=0.1), body(rpoly(edge_r, 1), tone(c, -0.45), gloss=0.05),
+               body(rpoly(top, 2.5), "#5A6070", gloss=0.25), recess(rpoly(core, 2), "#5A6070"),
+               screen(rpoly([(32, 19.5), (40, 24), (32, 28.5), (24, 24)], 1.5), tone(c, 0.35), sym=0)])
+
+def _wedge(cx, cy, r, a0, a1):
+    """A melon slice seen side-on: the cut edge straight across the top, the rind curving below it."""
+    pt = lambda a: (cx + r * math.cos(math.radians(a)), cy + r * math.sin(math.radians(a)))
+    (x0, y0), (x1, y1) = pt(a0), pt(a1)
+    return f"M{f(x0)},{f(y0)} A{f(r)},{f(r)} 0 0 1 {f(x1)},{f(y1)} Z"
+
+# The net on a cantaloupe's rind: a jittered lattice, so its cells vary and it never reads as a globe's grid.
+_NET_J = (0.0, 1.3, -1.0, 1.6, -0.6, 1.1, -1.4, 0.8, 1.5, -1.2, 0.4, -1.6, 1.0, -0.3, 1.7, -0.9)
+
+def _net_lines(n=11, cx=30, cy=30, r=25.5):
+    """The net wrapped round the melon: an even lattice pushed through a sphere's curve, so its cells shrink
+    toward the rim and the ball reads round, then jittered so no line runs straight."""
+    k = [-1 + 2 * i / (n - 1) for i in range(n)]
+    ball = lambda t: math.sin(t * math.pi / 2)
+    pts = [[(cx + r * ball(u) + _NET_J[(i * 3 + j * 5) % 16] * 1.25, cy + r * ball(v) + _NET_J[(i * 7 + j * 2 + 4) % 16] * 1.25)
+            for i, u in enumerate(k)] for j, v in enumerate(k)]
+    return [poly(row, close=False) for row in pts] + [poly([pts[j][i] for j in range(n)], close=False) for i in range(n)]
+
+def hokkaido(c):
+    """Hokkaido: a netted melon with a slice of it leaning in front at its lower right, orange flesh in a thin
+    green rind. A cantaloupe, not melonDS's watermelon: a tan net, orange flesh, no screens."""
+    melon = ci(30, 30, 24)
+    net = [L(d, stroke="#F3E6B8", sw=0.55, alpha=0.32) for d in _net_lines()]
+    shade = paint(L(melon, fill=Lin(0, 12, 0, 55, [(0, "#000000", 0), (0.55, "#000000", 0), (1, "#000000", 0.28)])))
+    turn = lambda d: xf(d, deg=-28, cx=42, cy=44)
+    seeds = [control(turn(ellipse(x, 43.2, 0.8, 1.5, 0)), "#FFF1C8") for x in (37, 42, 47)]
+    return ([shadow(34, 59, 25, 3), body(melon, c), paint(G(net, clip=melon)), shade,
+             control(capsule(29, 7.5, 33, 1.5, 3.2), "#7A5134"), body(ellipse(39.5, 5.5, 6, 3, -20), "#6FC25A", gloss=0.2),
+             body(turn(_wedge(42, 34, 17, 22, 158)), "#7DBE5A", gloss=0.15),
+             body(turn(_wedge(42, 34, 15.6, 25, 155)), "#D8EFA0", gloss=0),
+             body(turn(_wedge(42, 34, 14.5, 27, 153)), "#FF9A3C", gloss=0.3)] + seeds)
+
+def _tri(cx, cy, s, up=True):
+    h = s * math.sqrt(3) / 2
+    return [(cx, cy - 2 * h / 3), (cx + s / 2, cy + h / 3), (cx - s / 2, cy + h / 3)] if up else \
+           [(cx - s / 2, cy - h / 3), (cx + s / 2, cy - h / 3), (cx, cy + 2 * h / 3)]
+
+def fractal(c):
+    """Fractal: a Sierpinski triangle as a raised thing, its holes cut through, thick sides in a darker magenta."""
+    S, cx, cy = 54, 32, 34
+    outer = rpoly(_tri(cx, cy, S), 3)
+    h = S * math.sqrt(3) / 2
+    # The middle hole shares the triangle's centre; each corner triangle's hole shares that triangle's centre.
+    # Shrunk from the true fractal so the bars between them stay at least 2.5 units wide in the symbol.
+    holes = [(cx, cy, S / 2 * 0.8)] + [(cx + dx, cy + dy, S / 4 * 0.72) for dx, dy in ((0, -h / 3), (-S / 4, h / 6), (S / 4, h / 6))]
+    cut = lambda x, y, s: rpoly(_tri(x, y, s, up=False), 1.2)
+    sides = [body(xf(outer, dy=0.9 * k), tone(c, -0.2 - 0.08 * k), gloss=0, sym=None) for k in (4, 3, 2, 1)]
+    return [shadow(32, 60, 26, 3), *sides, body(outer, c, gloss=0.3)] + [recess(cut(*hole), c) for hole in holes]
+
+def swap2_native(c):
+    """Swap2-Native: two chunky arrows swapping places, white, with a cyan and a red edge either side.
+    After its icon's swap arrows and their colour fringe, without its numeral."""
+    top = rpoly([(10, 29), (10, 19), (14.5, 14.5), (40, 14.5), (40, 7), (54, 19), (40, 31), (40, 23.5), (19, 23.5), (19, 29)], 1.6)
+    bot = xf(top, deg=180)
+    out = [shadow(32, 61, 24, 3)]
+    for d in (top, bot):
+        out += [body(xf(d, dx=-1.8, dy=1.6), "#FF4D6A", gloss=0, sym=None), body(xf(d, dx=1.8, dy=1.6), c, gloss=0, sym=None)]
+    return out + [body(top, "#F4F6FF", gloss=0.25), body(bot, "#F4F6FF", gloss=0.25)]
+
+
 # name -> (drawing, accent, what it stands for, packages that wear it)
 APPS = {
     # The streaming and PC front-ends Foldcade already draws as places wear the same objects as apps.
@@ -365,5 +443,9 @@ APPS = {
     "ppsspp_gold": (ppsspp, "#F2B51E", "PPSSPP Gold: four gold arrow keys in a cross", ["org.ppsspp.ppssppgold"]),
     "yaba_sanshiro": (yaba_sanshiro, "#7F94C6", "Yaba Sanshiro: a Saturn-style pad with six buttons", ["org.devmiyax.yabasanshioro2", "org.devmiyax.yabasanshioro2.pro"]),
     "flycast": (flycast, "#8C7CFF", "Flycast: a thick spiral", ["com.flycast.emulator"]),
+    "xendroid": (xendroid, "#5BD86A", "Xendroid: a graphite chip with a lit green core", ["xendroid.compose.fork"]),
+    "hokkaido": (hokkaido, "#D9C27E", "Hokkaido: a netted melon with a slice in front", ["dev.lichii.android"]),
+    "fractal": (fractal, "#FF3DA8", "Fractal: a raised Sierpinski triangle", ["dev.dfd.fractal"]),
+    "swap2_native": (swap2_native, "#3CD3F0", "Swap2-Native: two arrows swapping places, with a cyan and a red edge", ["com.swap2native"]),
     "redream": (redream, "#3F8CFF", "Redream: two lightning bolts in a vortex", ["io.recompiled.redream"]),
 }
