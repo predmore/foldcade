@@ -20,7 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HokkaidoPlayerTest {
-    private val player = HokkaidoPlayer()
+    private val player = HokkaidoPlayer().apply { libraryAuthority = "app.foldcade.debug.library" }
     private val game = Game("local-folder", "1", "nintendo-switch-2", Availability.LocalOnly, "Foldcade Test Switch 2")
     private val uri = "content://com.android.externalstorage.documents/tree/primary%3AROMs/document/primary%3AROMs%2Fswitch2%2FFoldcade%20Test.nsp"
 
@@ -100,6 +100,12 @@ class HokkaidoPlayerTest {
         assertFalse(player.opensGameFolder(LaunchTarget.ContentUri("content://app.foldcade.romm/document/switch2%2FFoldcade%20Test%2Fbase%2Fexefs%2Fmain.npdm")))
         assertFalse(player.opensGameFolder(LaunchTarget.SharedFile("/storage/emulated/0/ROMs/switch2/Foldcade Test Dump/base/exefs/main.npdm", start)))
         assertFalse(player.opensGameFolder(null))
+        // Another build's found-folders authority is no folder start: it may be any app's provider.
+        assertFalse(player.opensGameFolder(LaunchTarget.ContentUri(found.replace("app.foldcade.debug.library", "app.foldcade.library"))))
+        assertThrows(PluginException.NotFound::class.java) {
+            player.launchIntent(LaunchRequest(game, LaunchTarget.ContentUri(found.replace("app.foldcade.debug.library", "app.foldcade.library")),
+                "dev.lichii.android"))
+        }
     }
 
     @Test fun aGameFolderWithNoPathInSharedStorageIsRefused() {
@@ -143,11 +149,20 @@ class HokkaidoPlayerTest {
         // Another provider, or another shape of URI.
         assertNull(dumpFolderPath("content://com.android.externalstorage.documentsx/document/primary%3AA%2Fbase%2Fexefs%2Fmain.npdm"))
         assertNull(dumpFolderPath("content://com.android.providers.downloads.documents/document/primary%3AA%2Fbase%2Fexefs%2Fmain.npdm"))
-        // Foldcade's own found-folders provider writes the same ids, in each build.
-        for (shell in listOf("app.foldcade", "app.foldcade.debug")) {
+        // The running Foldcade's own found-folders provider writes the same ids. Each build reads only its own:
+        // on a release install another app could register the debug build's authority, and the other way round.
+        val found = { shell: String -> "content://$shell.library/tree/primary%3AROMs/document/primary%3AROMs%2Fswitch2%2FA%2Fbase%2Fexefs%2Fmain.npdm" }
+        for ((running, other) in listOf("app.foldcade" to "app.foldcade.debug", "app.foldcade.debug" to "app.foldcade")) {
+            assertEquals("/storage/emulated/0/ROMs/switch2/A", dumpFolderPath(found(running), "$running.library"))
+            assertNull(dumpFolderPath(found(other), "$running.library"))
+            assertNull(dumpFolderPath(found("app.foldcade.evil"), "$running.library"))
+            // Android's own provider is read in either build.
             assertEquals("/storage/emulated/0/ROMs/switch2/A", dumpFolderPath(
-                "content://$shell.library/tree/primary%3AROMs/document/primary%3AROMs%2Fswitch2%2FA%2Fbase%2Fexefs%2Fmain.npdm"))
+                "$provider/document/primary%3AROMs%2Fswitch2%2FA%2Fbase%2Fexefs%2Fmain.npdm", "$running.library"))
         }
+        // Before the shell says which is its own, none is read.
+        assertNull(dumpFolderPath(found("app.foldcade")))
+        assertNull(dumpFolderPath(found("app.foldcade.debug")))
         assertNull(dumpFolderPath("content://app.foldcade.romm/document/primary%3AA%2Fbase%2Fexefs%2Fmain.npdm"))
         assertNull(dumpFolderPath("content://evil.app.foldcade.library/document/primary%3AA%2Fbase%2Fexefs%2Fmain.npdm"))
         assertNull(dumpFolderPath("content://app.foldcade.library.evil/document/primary%3AA%2Fbase%2Fexefs%2Fmain.npdm"))

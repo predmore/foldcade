@@ -76,6 +76,7 @@ import app.foldcade.plugins.romm.ROMM_ORIGIN_KEY
 import app.foldcade.plugins.romm.RommArtwork
 import app.foldcade.plugins.eden.EDEN_PACKAGES
 import app.foldcade.plugins.eden.EdenPlayer
+import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import app.foldcade.plugins.romm.RommCoverArt
 import app.foldcade.plugins.romm.RommFirmware
 import app.foldcade.plugins.romm.RommPlugins
@@ -1645,6 +1646,8 @@ class FoldcadeApp : Application() {
                     try {
                         perfMark("entries-start")
                         plugins.load(classLoader)
+                        // Hokkaido reads a game folder's path from this app's found-folders provider, and no other app's.
+                        (plugins.player(HokkaidoPlayer.ID) as? HokkaidoPlayer)?.libraryAuthority = libraryAuthority
                         perfMark("entries-end")
                     } finally {
                         playersLoaded.complete(Unit)

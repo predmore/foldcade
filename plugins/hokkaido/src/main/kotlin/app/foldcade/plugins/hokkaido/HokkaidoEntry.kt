@@ -88,12 +88,21 @@ class HokkaidoPlayer : Player {
     override val firstPlayNote: String = FIRST_PLAY_NOTE
 
     /**
+     * The running shell's own found-folders authority, `<its application id>.library`, which the shell sets
+     * once its plugins load. Only that one is read as a path besides Android's external storage provider:
+     * another app could register a lookalike, such as another build's, and serve ids of its choosing.
+     * Null until set, and then only Android's provider is read.
+     */
+    @Volatile
+    var libraryAuthority: String? = null
+
+    /**
      * True when [target] starts a game folder by its path, as [launchIntent] does, which Hokkaido reads
      * only with its All files access. False for a file, and for a folder start that is refused.
      */
     fun opensGameFolder(target: LaunchTarget?): Boolean {
         val uri = (target as? LaunchTarget.ContentUri)?.uri ?: return false
-        return isDumpStart(uri) && dumpFolderPath(uri) != null
+        return isDumpStart(uri) && dumpFolderPath(uri, libraryAuthority) != null
     }
 
     override fun launchIntent(request: LaunchRequest): PlayerIntent {
@@ -101,7 +110,7 @@ class HokkaidoPlayer : Player {
         val uri = (request.target as? LaunchTarget.ContentUri)?.uri?.takeIf { it.startsWith("content:") }
             ?: throw PluginException.NotFound("$DISPLAY_NAME opens games from a content link.")
         val extras = if (isDumpStart(uri)) {
-            val folder = dumpFolderPath(uri)
+            val folder = dumpFolderPath(uri, libraryAuthority)
                 ?: throw PluginException.NotFound("$DISPLAY_NAME opens a game folder only from this device’s storage.")
             listOf(PlayerExtra.Text(EXTRA_EXEFS_PATH, folder))
         } else {
@@ -152,15 +161,15 @@ internal fun isDumpStart(uri: String): Boolean =
 /**
  * The folder a dump's `<game>/base/exefs/main.npdm` is in, `<game>`, as a path in shared storage,
  * or null when [uri] has none. Only two providers are read: Android's external storage provider,
- * for a folder the player picked, and Foldcade's own found-folders provider (`<shell>.library`,
- * LibraryFilesProvider), for folders found with All files access. Both write document ids as
+ * for a folder the player picked, and [libraryAuthority], the running Foldcade's own found-folders
+ * provider (LibraryFilesProvider), for folders found with All files access. Both write document ids as
  * `primary:<path>`, `home:<path>` (the Documents folder) or `<volume>:<path>`, a removable
  * volume such as `1A2B-3C4D`, as the shell's own SharedPaths reads them.
  */
-internal fun dumpFolderPath(uri: String): String? {
+internal fun dumpFolderPath(uri: String, libraryAuthority: String? = null): String? {
     if (!uri.startsWith("content://")) return null
     val authority = uri.removePrefix("content://").substringBefore('/')
-    if (authority != EXTERNAL_STORAGE && !FOLDCADE_LIBRARY.matches(authority)) return null
+    if (authority != EXTERNAL_STORAGE && (libraryAuthority == null || authority != libraryAuthority)) return null
     val segments = uri.removePrefix("content://$authority/").substringBefore('?').substringBefore('#').split('/')
     val documentId = when {
         segments.size == 2 && segments[0] == "document" -> segments[1]
@@ -205,9 +214,6 @@ private fun percentDecode(text: String): String? {
 
 private const val MAIN_NPDM = "main.npdm"
 private const val EXTERNAL_STORAGE = "com.android.externalstorage.documents"
-
-/** Foldcade's found-folders provider in each of its builds: `app.foldcade.library`, `app.foldcade.debug.library`. */
-private val FOLDCADE_LIBRARY = Regex("""app\.foldcade(\.[a-z]+)?\.library""")
 private const val PRIMARY = "/storage/emulated/0"
 
 /** A removable volume's id, as the provider names it: `1A2B-3C4D`. */
