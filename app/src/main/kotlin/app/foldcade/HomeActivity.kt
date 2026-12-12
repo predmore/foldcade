@@ -5681,7 +5681,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     // A cleanup rule the player previewed and turned on runs here, where they see it, once per opening.
                     val page = foldcade.shell.model.savePicker?.takeIf { it.target == target }
                     val keep = page?.cleanupKeep
-                    if (page != null && keep != null && page.pendingDelete == null && !page.busy && autoCleanedPages.add(target)) {
+                    // Not while any delete of this game still waits out its undo window, from this opening or an earlier one.
+                    val deleting = foldcade.pendingSaveDeletes.keys.any { it.first.gameId == target.gameId }
+                    if (page != null && keep != null && page.pendingDelete == null && !page.busy && !deleting && foldcade.autoCleanedSavePages.add(target)) {
                         val remove = app.foldcade.language.cleanupCandidates(page.saves, keep)
                         if (remove.isNotEmpty()) runSaveCleanup(target, keep, remove.map { it.id }, auto = true)
                     }
@@ -5742,6 +5744,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 if (foldcade.launchWork.active || Panel.entries.any { foldcade.store.session.externalOn(it) != null }) return@withContext app.foldcade.language.SavePickerCopy.deleteBlockedPlaying
                 try {
                     foldcade.saveFlow.withLock {
+                        // Asked again under the lock a launch also takes, so a launch that won it first is seen.
+                        if (gameBusy()) return@withContext app.foldcade.language.SavePickerCopy.deleteBlockedPlaying
                         foldcade.plugins.deleteServerSave(request.owner.backendId, request.owner, saveId, request.player)
                     }
                     app.foldcade.language.SavePickerCopy.deleted(kind)
@@ -5768,10 +5772,17 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
-    /** Saves pages whose cleanup rule already ran this opening, so a save the library skipped never loops. */
-    private val autoCleanedPages = mutableSetOf<app.foldcade.language.SavePickerTarget>()
+    /**
+     * A game's cleanup rule and log are its own on its own server: another server can reuse the same ROM ID
+     * for another game, which must never inherit a rule the player previewed for this one.
+     */
+    private fun cleanupKey(owner: Game): String {
+        val server = if (owner.backendId == RommCredentials.PLUGIN_ID) foldcade.store.rommOrigin().orEmpty() else ""
+        return "${owner.backendId}:$server:${owner.remoteKey}"
+    }
 
-    private fun cleanupKey(owner: Game): String = "${owner.backendId}:${owner.remoteKey}"
+    /** A game being played or launched: its save may still be changing, so nothing is removed. */
+    private fun gameBusy(): Boolean = foldcade.launchWork.active || Panel.entries.any { foldcade.store.session.externalOn(it) != null }
 
     /**
      * Removes [saveIds] for the game's cleanup rule: the saves a preview listed, or on [auto] the rule's
@@ -5787,15 +5798,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.shell.updateSavePicker(target) { it.copy(busy = true, message = null) }
         foldcade.scope.launch {
             val message = withContext(NonCancellable) {
-                if (foldcade.launchWork.active || Panel.entries.any { foldcade.store.session.externalOn(it) != null })
-                    return@withContext app.foldcade.language.SavePickerCopy.cleanupBlockedPlaying
+                if (gameBusy()) return@withContext app.foldcade.language.SavePickerCopy.cleanupBlockedPlaying
+                val day = java.time.format.DateTimeFormatter.ofPattern("MMM d").withLocale(java.util.Locale.getDefault()).format(java.time.LocalDate.now())
                 try {
                     val removed = foldcade.saveFlow.withLock {
+                        // Asked again under the lock a launch also takes, so a launch that won it first is seen.
+                        if (gameBusy()) return@withContext app.foldcade.language.SavePickerCopy.cleanupBlockedPlaying
                         foldcade.plugins.cleanUpServerSaves(request.owner.backendId, request.owner, saveIds, request.player)
                     }
                     if (removed.isNotEmpty()) {
-                        val day = java.time.format.DateTimeFormatter.ofPattern("MMM d").withLocale(java.util.Locale.getDefault())
-                            .format(java.time.LocalDate.now())
                         val line = "Removed ${removed.size} on $day | ${removed.joinToString("; ") { named[it] ?: it }}" + if (auto) " (rule)" else ""
                         withContext(Dispatchers.Main.immediate) { foldcade.store.logSaveCleanup(cleanupKey(request.owner), line) }
                         android.util.Log.i("Foldcade", "Save cleanup for ${request.owner.label}, keep $keep: $line")
@@ -5804,6 +5815,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: app.foldcade.api.plugin.PluginException.SaveDeleteIncomplete) {
+                    // Some may be gone: the log says which it was trying, so a removal is never unrecorded.
+                    val line = "Stopped part way on $day | tried ${saveIds.joinToString("; ") { named[it] ?: it }}" + if (auto) " (rule)" else ""
+                    withContext(NonCancellable + Dispatchers.Main.immediate) { foldcade.store.logSaveCleanup(cleanupKey(request.owner), line) }
+                    android.util.Log.i("Foldcade", "Save cleanup for ${request.owner.label}, keep $keep: $line")
                     app.foldcade.language.SavePickerCopy.cleanupIncomplete
                 } catch (refused: app.foldcade.api.plugin.PluginException.SaveDeleteRefused) {
                     if (refused.why == app.foldcade.api.plugin.SaveDeleteRefusal.ConflictWaiting) app.foldcade.language.SavePickerCopy.deleteRefusedConflict

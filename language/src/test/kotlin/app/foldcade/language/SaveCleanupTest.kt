@@ -52,6 +52,9 @@ class SaveCleanupTest {
         val left = applySavePicker(open, Meaning.MoveLeft).first!!
         assertEquals(3, left.cleanup!!.keep)
         assertEquals(10, applySavePicker(open, Meaning.MoveRight).first!!.cleanup!!.keep)
+        // The three numbers make a ring, so a touch on the hint reaches each.
+        assertEquals(3, applySavePicker(page.copy(cleanup = SaveCleanupPanel(10)), Meaning.MoveRight).first!!.cleanup!!.keep)
+        assertEquals(10, applySavePicker(page.copy(cleanup = SaveCleanupPanel(3)), Meaning.MoveLeft).first!!.cleanup!!.keep)
         val (asked, none) = applySavePicker(left, Meaning.Activate)
         assertNull(none)
         val choice = asked!!.confirmation as SavePickerChoice.Cleanup
@@ -65,11 +68,17 @@ class SaveCleanupTest {
         assertNull(working.cleanup)
     }
 
-    @Test fun withNothingToRemoveARuleIsOnlySetAndXTurnsItOff() {
-        val (set, effect) = applySavePicker(page.copy(cleanup = SaveCleanupPanel(10)), Meaning.Activate)
+    @Test fun withNothingToRemoveTurningTheRuleOnStillAsksFirstAndXTurnsItOff() {
+        val (asked, none) = applySavePicker(page.copy(cleanup = SaveCleanupPanel(10)), Meaning.Activate)
+        assertNull(none)
+        assertEquals(SavePickerChoice.Cleanup(10, emptyList()), asked!!.confirmation)
+        assertEquals(1, asked.confirmIndex)
+        assertNull(asked.cleanupKeep)
+        assertEquals("Turn on cleanup?", SavePickerCopy.confirmationTitle(asked.confirmation!!, "melonDS"))
+        val (set, effect) = applySavePicker(asked.copy(confirmIndex = 0), Meaning.Activate)
         assertEquals(Effect.SetSaveCleanup(target, 10), effect)
         assertEquals(10, set!!.cleanupKeep)
-        assertNull(set.confirmation)
+        assertFalse(set.busy)
         val (off, offEffect) = applySavePicker(page.copy(cleanupKeep = 5, cleanup = SaveCleanupPanel(5)), Meaning.ActivateBottom)
         assertEquals(Effect.SetSaveCleanup(target, null), offEffect)
         assertNull(off!!.cleanupKeep)
@@ -88,8 +97,9 @@ class SaveCleanupTest {
     @Test fun theConfirmationSaysWhatGoesWhatStaysAndWhenItRuns() {
         val choice = SavePickerChoice.Cleanup(5, cleanupCandidates(page.saves, 5))
         assertEquals("Remove 3 saves?", SavePickerCopy.confirmationTitle(choice, "melonDS"))
-        assertEquals("They are removed from RomM for good. Foldcade then keeps the newest 5 backups and kept copies of this game each time you open Saves. " +
-            "Your saves in use and older saves aren’t touched.", SavePickerCopy.confirmationBody(choice, "melonds", "melonDS", DateStyle()))
+        assertEquals("They are removed from RomM for good. Foldcade then keeps the newest 5 backups and kept copies of this game each time you open Saves, " +
+            "removing older ones for good. Your saves in use and older saves aren’t touched.", SavePickerCopy.confirmationBody(choice, "melonds", "melonDS", DateStyle()))
+        assertTrue(SavePickerCopy.cleanupBody(10, 0).startsWith("Nothing is removed now. From then on Foldcade keeps the newest 10"))
         assertEquals("Removed 2 old copies, keeping the newest 5.", SavePickerCopy.cleanedUp(2, 5))
         assertEquals("Cleanup is off", SavePickerCopy.cleanupStatus(null, null))
     }

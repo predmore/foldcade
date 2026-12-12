@@ -188,6 +188,9 @@ class FoldcadeApp : Application() {
      * Read and written on the main thread only.
      */
     internal val pendingSaveDeletes = mutableMapOf<Pair<app.foldcade.language.SavePickerTarget, String>, kotlinx.coroutines.Job>()
+
+    /** Saves page openings whose cleanup rule already ran, app-wide like the page itself, so it runs once per opening. Main thread only. */
+    internal val autoCleanedSavePages = mutableSetOf<app.foldcade.language.SavePickerTarget>()
     internal var savePickerSerial = 0L
     internal var savePickerRequest: SavePickerRequest? = null
 

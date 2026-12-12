@@ -193,8 +193,11 @@ fun applySavePicker(state: SavePickerState, meaning: Meaning): Pair<SavePickerSt
                 is SavePickerChoice.Copy -> state.copy(confirmation = null, busy = true, message = null) to Effect.CopyPickedSave(state.target, confirm.save.id, confirm.destination)
                 is SavePickerChoice.UsePlayer -> state.copy(confirmation = null, busy = true, message = null) to Effect.UseSavePlayer(state.target, confirm.choice)
                 // Nothing leaves RomM yet: the row waits out its undo window first.
-                is SavePickerChoice.Cleanup -> state.copy(confirmation = null, cleanup = null, busy = true, message = null) to
-                    Effect.CleanUpSaves(state.target, confirm.keep, confirm.remove.map { it.id })
+                is SavePickerChoice.Cleanup -> if (confirm.remove.isEmpty())
+                    state.copy(confirmation = null, cleanup = null, cleanupKeep = confirm.keep, message = SavePickerCopy.cleanupRuleOn(confirm.keep)) to
+                        Effect.SetSaveCleanup(state.target, confirm.keep)
+                    else state.copy(confirmation = null, cleanup = null, busy = true, message = null) to
+                        Effect.CleanUpSaves(state.target, confirm.keep, confirm.remove.map { it.id })
                 is SavePickerChoice.Delete -> if (state.pendingDelete != null || !confirm.save.deletable) state.copy(confirmation = null) to null
                     else state.copy(confirmation = null, pendingDelete = confirm.save, message = null) to Effect.DeletePickedSave(state.target, confirm.save.id)
             }
@@ -206,15 +209,11 @@ fun applySavePicker(state: SavePickerState, meaning: Meaning): Pair<SavePickerSt
         val at = SAVE_CLEANUP_CHOICES.indexOf(panel.keep).coerceAtLeast(0)
         return when (meaning) {
             Meaning.Back, Meaning.Menu -> state.copy(cleanup = null) to null
-            Meaning.MoveLeft, Meaning.MoveUp -> state.copy(cleanup = panel.copy(keep = SAVE_CLEANUP_CHOICES[(at - 1).coerceAtLeast(0)])) to null
-            Meaning.MoveRight, Meaning.MoveDown -> state.copy(cleanup = panel.copy(keep = SAVE_CLEANUP_CHOICES[(at + 1).coerceAtMost(SAVE_CLEANUP_CHOICES.lastIndex)])) to null
-            // A turns the rule on at this number, asking first; with nothing to remove it only sets the rule.
-            Meaning.Activate -> {
-                val remove = cleanupCandidates(state.saves, panel.keep)
-                if (remove.isEmpty()) state.copy(cleanup = null, cleanupKeep = panel.keep, message = SavePickerCopy.cleanupRuleOn(panel.keep)) to
-                    Effect.SetSaveCleanup(state.target, panel.keep)
-                else state.copy(confirmation = SavePickerChoice.Cleanup(panel.keep, remove), confirmIndex = 1) to null
-            }
+            // Three numbers in a ring, so a touch on the hint can reach each of them.
+            Meaning.MoveLeft, Meaning.MoveUp -> state.copy(cleanup = panel.copy(keep = SAVE_CLEANUP_CHOICES[(at - 1 + SAVE_CLEANUP_CHOICES.size) % SAVE_CLEANUP_CHOICES.size])) to null
+            Meaning.MoveRight, Meaning.MoveDown -> state.copy(cleanup = panel.copy(keep = SAVE_CLEANUP_CHOICES[(at + 1) % SAVE_CLEANUP_CHOICES.size])) to null
+            // A asks first, Cancel focused, whether it removes saves now or only turns the rule on.
+            Meaning.Activate -> state.copy(confirmation = SavePickerChoice.Cleanup(panel.keep, cleanupCandidates(state.saves, panel.keep)), confirmIndex = 1) to null
             // X turns a rule that is on back off. Nothing is removed.
             Meaning.ActivateBottom -> if (state.cleanupKeep == null) state to null
                 else state.copy(cleanup = null, cleanupKeep = null, message = SavePickerCopy.cleanupRuleOff) to Effect.SetSaveCleanup(state.target, null)
@@ -337,6 +336,7 @@ object SavePickerCopy {
     const val keepNewest = "Keep the newest backups and kept copies"
     /** The cleanup confirmation's button. */
     const val remove = "Remove"
+    const val turnOn = "Turn on"
     /** What the rule would remove now, for the top screen. */
     fun cleanupWouldRemove(count: Int, size: String): String = "Removes $count ${if (count == 1) "save" else "saves"} now, $size"
     const val cleanupNothing = "Nothing to remove now."
@@ -349,11 +349,11 @@ object SavePickerCopy {
     const val cleanupScope = "Saves in use and older saves stay. From now on Foldcade applies this each time you open Saves for this game."
     /** What a cleanup confirm says it does. */
     fun cleanupBody(keep: Int, count: Int): String =
-        "${if (count == 1) "It is" else "They are"} removed from RomM for good. Foldcade then keeps the newest $keep backups and kept copies of this game " +
-            "each time you open Saves. Your saves in use and older saves aren’t touched."
+        (if (count == 0) "Nothing is removed now. From then on Foldcade keeps" else "${if (count == 1) "It is" else "They are"} removed from RomM for good. Foldcade then keeps") +
+            " the newest $keep backups and kept copies of this game each time you open Saves, removing older ones for good. Your saves in use and older saves aren’t touched."
     /** What a cleanup that ran says, now or when the page opened. */
     fun cleanedUp(count: Int, keep: Int): String = "Removed $count old ${if (count == 1) "copy" else "copies"}, keeping the newest $keep."
-    const val cleanupFailed = "Couldn’t reach RomM, so nothing was removed. Try again."
+    const val cleanupFailed = "Couldn’t sync with RomM, so nothing was removed."
     const val cleanupIncomplete = "Couldn’t finish cleaning up. Look over the list and try again."
     const val cleanupBlockedPlaying = "Close the game first. Nothing was removed."
     /** The top screen's line for the rule: on with its number and last run, or off. */
@@ -540,7 +540,11 @@ object SavePickerCopy {
         SavePickerChoice.Setup -> "Set up $player first"
         SavePickerChoice.ResumeStorageSync -> "$resumeDeviceSave?"
         is SavePickerChoice.UsePlayer -> SaveRouteCopy.switchTitle(choice.choice.label)
-        is SavePickerChoice.Cleanup -> if (choice.remove.size == 1) "Remove 1 save?" else "Remove ${choice.remove.size} saves?"
+        is SavePickerChoice.Cleanup -> when (choice.remove.size) {
+            0 -> "Turn on cleanup?"
+            1 -> "Remove 1 save?"
+            else -> "Remove ${choice.remove.size} saves?"
+        }
         is SavePickerChoice.Delete -> when (choice.save.kind) {
             SaveKind.Backup -> "Delete this backup?"
             SaveKind.KeptAfterConflict -> "Delete this kept copy?"

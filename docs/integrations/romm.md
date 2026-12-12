@@ -76,13 +76,13 @@ Backups and kept copies can pile up on RomM. To keep only the newest few for a g
 
 1. Press left or right to choose how many to keep: 3, 5 or 10 of the newest backups and kept copies.
 2. Check the list. It shows exactly which saves would go, with their times and sizes. The top screen shows how much room that frees.
-3. Press **A**, then confirm **Remove**. With nothing to remove yet, **A** turns the rule on without removing anything.
+3. Press **A**, then confirm **Remove**. With nothing to remove yet, confirm **Turn on**: the rule starts without removing anything.
 
 From then on, each time you open **Y › Saves** for that game, Foldcade removes the backups and kept copies past that number and says how many it removed. It runs only there, while you can see it, never in the background. The top screen of **Clean up** shows the rule and its last run.
 
 - The rule is off for every game until you turn it on. To turn it off, open **Clean up** and press **X**.
 - It never removes a save under **In use**, an **Older** save, another app's save, or progress that isn't on RomM yet. RomM keeps its own number of Older saves.
-- It runs with the same checks as **Delete**: Foldcade syncs first and doesn't remove anything while a game is open or two saves are waiting for you to choose.
+- It runs with the same checks as **Delete**: Foldcade syncs first and doesn't remove anything while a game is open, while a delete can still be undone, or while two saves are waiting for you to choose. A rule belongs to the game on the RomM server you set it on.
 
 Foldcade never deletes saves on RomM unless you delete one or turn the cleanup rule on.
 

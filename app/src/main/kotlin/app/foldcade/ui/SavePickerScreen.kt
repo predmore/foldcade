@@ -890,7 +890,7 @@ private fun Confirmation(app: FoldcadeApp, state: SavePickerState, choice: SaveP
         SavePickerChoice.ResumeStorageSync -> SavePickerCopy.resumeDeviceSave
         is SavePickerChoice.UsePlayer -> SaveRouteCopy.use(choice.choice.label)
         is SavePickerChoice.Delete -> SavePickerCopy.delete
-        is SavePickerChoice.Cleanup -> SavePickerCopy.remove
+        is SavePickerChoice.Cleanup -> if (choice.remove.isEmpty()) SavePickerCopy.turnOn else SavePickerCopy.remove
     }
     DialogFrame(
         app = app,
