@@ -183,6 +183,31 @@ class SaveCleanupTest {
         assertNull(openings.next(page, gameBusy = false, deleting = false))
     }
 
+    @Test fun nothingRunsUnderThePanelAConfirmOrCopyAndClosingThemLetsItGoOnce() {
+        val openings = SaveCleanupOpenings()
+        val base = opening(1)
+        val confirm = SavePickerChoice.Cleanup(5, cleanupCandidates(base.saves, 5))
+        for (screen in listOf(base.copy(cleanup = SaveCleanupPanel(10)), base.copy(confirmation = confirm), base.copy(copying = base.saves.first()))) {
+            assertTrue(screen.holdsCleanup)
+            // A preview may say copies stay that the rule would remove: nothing goes under it, and the opening is kept.
+            assertNull(openings.next(screen, gameBusy = false, deleting = false))
+        }
+        // A confirmed run waiting for a game waits under them too (another game's page, as only one is open at a time).
+        val waiting = page.copy(target = SavePickerTarget("lib:romm:3", "romm", "3", "melonds", sessionId = 2), cleanupKeep = 3)
+        openings.settle(waiting.target)
+        val confirmed = SaveCleanupPlan(3, listOf("c1"), auto = false)
+        openings.stoppedForGame(waiting.target, confirmed)
+        assertNull(openings.next(waiting.copy(cleanup = SaveCleanupPanel(3)), gameBusy = false, deleting = false))
+        // Closing the screen says a cleanup may be due, and then each runs once.
+        val (closed, due) = applySavePicker(base.copy(cleanup = SaveCleanupPanel(10)), Meaning.Back)
+        assertEquals(Effect.SaveCleanupDue(base.target), due)
+        assertNotNull(openings.next(closed!!, gameBusy = false, deleting = false))
+        assertEquals(confirmed, openings.next(waiting, gameBusy = false, deleting = false))
+        // Cancelling a confirmation releases it as well; a step that keeps a screen open doesn't.
+        assertEquals(Effect.SaveCleanupDue(base.target), applySavePicker(base.copy(confirmation = confirm, confirmIndex = 1), Meaning.Activate).second)
+        assertNull(applySavePicker(base.copy(cleanup = SaveCleanupPanel(5)), Meaning.MoveRight).second)
+    }
+
     @Test fun confirmingARunSendsExactlyThePreviewedIdsAndNothingElse() {
         val asked = applySavePicker(page.copy(cleanup = SaveCleanupPanel(5)), Meaning.Activate).first!!
         val previewed = (asked.confirmation as SavePickerChoice.Cleanup).remove.map { it.id }
@@ -194,7 +219,7 @@ class SaveCleanupTest {
         val (closed, effect) = applySavePicker(page.copy(cleanupKeep = 5, cleanup = SaveCleanupPanel(3)), Meaning.Back)
         assertNull(closed!!.cleanup)
         assertEquals(5, closed.cleanupKeep)
-        assertNull(effect)
+        assertEquals(Effect.SaveCleanupDue(target), effect)
     }
 
     @Test fun theConfirmationSaysWhatGoesWhatStaysAndWhenItRuns() {

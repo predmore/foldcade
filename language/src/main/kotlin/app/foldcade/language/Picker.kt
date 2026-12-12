@@ -2198,6 +2198,8 @@ sealed interface Effect {
     data object StorageUsageAccess : Effect
     data class OpenSaves(val gameId: String) : Effect
     data class LoadSavePicker(val target: SavePickerTarget) : Effect
+    /** A screen over the Saves page closed: a cleanup held back under it may run now. */
+    data class SaveCleanupDue(val target: SavePickerTarget) : Effect
     data class FixSavePicker(val target: SavePickerTarget) : Effect
     data class SyncSavePicker(val target: SavePickerTarget) : Effect
     data class ResumeStorageSaveSync(val target: SavePickerTarget) : Effect

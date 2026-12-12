@@ -795,6 +795,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 }
             }
             is Effect.LoadSavePicker -> loadSavePicker(effect.target)
+            is Effect.SaveCleanupDue -> if (foldcade.shell.model.savePicker?.target == effect.target) runDueSaveCleanup()
             is Effect.OpenSaveFix -> openSaveFix(effect.incidentId)
             is Effect.ChooseRepairSave -> chooseRepairSave(effect.incidentId)
             is Effect.RetrySaveRepair -> retrySaveRepair(effect.incidentId)

@@ -199,7 +199,8 @@ class SaveCleanupOpenings {
     fun next(page: SavePickerState, gameBusy: Boolean, deleting: Boolean): SaveCleanupPlan? {
         val target = page.target
         forgetOthers(target)
-        if (gameBusy || deleting || page.needsRommSaveChoice || page.loading || page.busy || page.error || page.pendingDelete != null) return null
+        if (gameBusy || deleting || page.needsRommSaveChoice || page.loading || page.busy || page.error || page.pendingDelete != null ||
+            page.holdsCleanup) return null
         confirmedWaiting.remove(target)?.let { return it }
         val keep = page.cleanupKeep ?: return null
         if (!settled.add(target)) return null
@@ -254,7 +255,21 @@ fun cleanupCandidates(saves: List<SavePickerSave>, keep: Int): List<SavePickerSa
             .thenByDescending { it.id })
         .drop(keep.coerceAtLeast(1))
 
+/**
+ * The Clean up panel, a confirmation or Copy is open: the player is reading a list, maybe one that says
+ * which copies stay, so no cleanup runs under it.
+ */
+val SavePickerState.holdsCleanup: Boolean get() = cleanup != null || confirmation != null || copying != null
+
 fun applySavePicker(state: SavePickerState, meaning: Meaning): Pair<SavePickerState?, Effect?> {
+    val (next, effect) = applySavePickerStep(state, meaning)
+    // Closing such a screen with nothing else to do lets a cleanup held back under it go now.
+    // Only a rule that is on can have a cleanup due; turning it off drops any run still waiting.
+    val released = effect == null && state.holdsCleanup && next != null && !next.holdsCleanup && next.cleanupKeep != null
+    return next to (effect ?: Effect.SaveCleanupDue(state.target).takeIf { released })
+}
+
+private fun applySavePickerStep(state: SavePickerState, meaning: Meaning): Pair<SavePickerState?, Effect?> {
     if (state.busy) return state to null
     val confirm = state.confirmation
     if (confirm != null) {
