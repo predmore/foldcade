@@ -104,6 +104,47 @@ internal fun Intent.grantFolderTree(dataUri: String?, folderAuthority: String?) 
     addFlags(Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
 }
 
+/** A grant Foldcade makes on [uri] with `Context.grantUriPermission`, [modeFlags] its `FLAG_GRANT_*` flags. */
+internal data class StartUriGrant(val uri: String, val modeFlags: Int)
+
+/**
+ * The game's grants for a start that carries [flags], [data] and the [clip] URIs, to make again
+ * directly to the player, see [grantStartUris]. Android drops a start's grant with the activity
+ * that received it, so a player that hands the game on to another activity of its own, as Hokkaido
+ * does when Banana Native can't start it, could no longer open it. A direct grant lasts until reboot.
+ * Only URIs on [authorities], Foldcade's own game providers: never another app's, which is not ours
+ * to widen. [data] with the start's read, and its write if the start writes; a clip URI only when it
+ * is a tree the start already grants with its prefix flag, as [grantFolderTree] adds. Never another
+ * clip URI, such as the game-activity mark, whose grant must end with the player's activity.
+ */
+internal fun startUriGrants(data: String?, clip: List<String>, flags: Int, authorities: Set<String>): List<StartUriGrant> {
+    if (flags and Intent.FLAG_GRANT_READ_URI_PERMISSION == 0) return emptyList()
+    val mode = Intent.FLAG_GRANT_READ_URI_PERMISSION or (flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    val grants = mutableListOf<StartUriGrant>()
+    if (data != null && contentAuthority(data) in authorities) grants += StartUriGrant(data, mode)
+    if (flags and Intent.FLAG_GRANT_PREFIX_URI_PERMISSION != 0) {
+        for (uri in clip) {
+            if (contentAuthority(uri) !in authorities || !isTreeUri(uri)) continue
+            grants += StartUriGrant(uri, mode or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+        }
+    }
+    return grants.distinct()
+}
+
+/** The authority of a `content://` URI as written, or null for any other URI. */
+private fun contentAuthority(uri: String): String? {
+    if (!uri.startsWith(CONTENT_SCHEME)) return null
+    val rest = uri.removePrefix(CONTENT_SCHEME)
+    return rest.substring(0, rest.indexOfFirst { it == '/' || it == '?' || it == '#' }.takeIf { it >= 0 } ?: rest.length)
+        .takeIf { it.isNotEmpty() }
+}
+
+/** `content://<authority>/tree/<tree>`, a tree and nothing in it. */
+private fun isTreeUri(uri: String): Boolean {
+    val segments = uri.removePrefix(CONTENT_SCHEME).split('/')
+    return uri.none { it == '?' || it == '#' } && segments.size == 3 && segments[1] == "tree" && segments[2].isNotEmpty()
+}
+
 /**
  * The content URI of [name] beside the file [uri] names, when [uri] is a document
  * in a tree: a RomM download's folder, or a folder the user picked. The tree

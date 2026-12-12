@@ -3635,6 +3635,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         .startShortcut(intent.packageName, shortcutId, null, options.toBundle(), android.os.Process.myUserHandle())
                 } else {
                     foldcade.authorizeApkPluginStart(start)
+                    grantStartUris(start)
                     LaunchTrace.mark("startActivity ${start.component?.packageName ?: start.`package`}")
                     startActivity(start, options.toBundle())
                     if (foldcade.noteStarted(player, intent)) armRestart(start, displayId)
