@@ -1340,6 +1340,13 @@ internal class RommLibrary internal constructor(
                 .sortedWith(compareByDescending<app.foldcade.romm.RommSave> { it.updatedAt }.thenByDescending { it.id })
             val playing = playingSaves(wiring, romId, listed, player?.saveDeclarations(game).orEmpty().map { it.slot }.toSet())
             val doomed = deletableSaves(listed, saveId, playing)
+            // The ledger's "these bytes are already a kept copy" shortcut must not outlive a copy: once any
+            // unslotted copy may be gone, the next conflict uploads its bytes again instead of trusting it.
+            // That holds even when a later call fails, or RomM deleted a copy and only its answer was lost.
+            suspend fun forgetArchivedCopies() = withContext(NonCancellable + Dispatchers.IO) {
+                val ledger = wiring.data.ledger(romId)
+                guardedSaveChange { for (slot in ledger.slots().keys) ledger.update(slot) { it.copy(archivedHash = null) } }
+            }
             var started = false
             try {
                 for (save in doomed) {
@@ -1347,18 +1354,15 @@ internal class RommLibrary internal constructor(
                     ops.deleteSave(save.id)
                 }
             } catch (cancelled: CancellationException) {
+                if (started && doomed.any { it.slot == null }) forgetArchivedCopies()
                 throw cancelled
             } catch (failure: Exception) {
+                if (started && doomed.any { it.slot == null }) forgetArchivedCopies()
                 // Some saves may be gone already, or RomM deleted one and only its answer was lost.
                 if (started) throw PluginException.SaveDeleteIncomplete("The delete did not finish", failure)
                 throw failure
             }
-            // The ledger's "these bytes are already a kept copy" shortcut must not outlive the copy:
-            // the next conflict uploads the bytes again instead of trusting a copy that's gone.
-            if (doomed.any { it.slot == null }) withContext(Dispatchers.IO) {
-                val ledger = wiring.data.ledger(romId)
-                guardedSaveChange { for (slot in ledger.slots().keys) ledger.update(slot) { it.copy(archivedHash = null) } }
-            }
+            if (doomed.any { it.slot == null }) forgetArchivedCopies()
         }
     }
 

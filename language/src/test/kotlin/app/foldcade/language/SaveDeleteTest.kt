@@ -81,6 +81,13 @@ class SaveDeleteTest {
         assertEquals(committed, applySavePicker(committed, Meaning.Back).first)
     }
 
+    @Test fun deletingTheLastRowLeavesTheNewLastRowFocused() {
+        // The page keeps a deleted save's index on reload; past the end, it settles on the last save left.
+        val after = page.copy(saves = page.saves.dropLast(1), index = page.saves.size).settled()
+        assertEquals(page.saves.size - 1, after.index)
+        assertEquals(page.saves[page.saves.size - 2], after.focused)
+    }
+
     @Test fun aSecondDeleteCannotStartWhileOneWaits() {
         val waiting = page.copy(pendingDelete = backup, confirmation = SavePickerChoice.Delete(kept), confirmIndex = 0)
         assertNull(applySavePicker(waiting, Meaning.Activate).second)

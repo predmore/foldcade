@@ -596,12 +596,16 @@ class ServerSavesTest {
         add("v2".toByteArray(), "sav", "melonds", at = 3)
         val twin = add("v1".toByteArray(), null, "melonds", at = 2)
         server[server.indexOf(twin)] = twin.copy(fileName = "foldcade-kept-12345678-1234-1234-1234-123456789abc.sav")
+        hold("v2")
+        data.ledger(ROM).update("sav") { it.copy(archivedHash = "0123456789abcdef0123456789abcdef") }
         ops.onDeleteSave = { id -> if (id == older.id) throw RommUnavailable("dropped") else { server.removeAll { it.id == id }; true } }
         val failure = runCatching { library().deleteServerSave(GAME, older.id.toString(), player) }.exceptionOrNull()
         // Something may already be gone, so the player is told to look again rather than "nothing was deleted".
         assertTrue("$failure", failure is PluginException.SaveDeleteIncomplete)
         assertTrue(server.any { it.id == older.id })
         assertTrue(server.none { it.id == twin.id })
+        // The twin is gone, so the ledger no longer trusts it as the kept copy of those bytes.
+        assertNull(data.ledger(ROM).slot("sav")?.archivedHash)
     }
 
     @Test fun anotherAppsSaveWithTheSameBytesIsNeitherHiddenNorDeletedWithAnOlderVersion() = runBlocking {
