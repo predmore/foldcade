@@ -1555,7 +1555,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val currentIndex = Shelf.games.indexOfFirst { it.id == game.id }
             if (currentIndex >= 0) launchGame(currentIndex, saveSyncDeclinedFor, foldersChecked, coresChecked)
         }) return
-        if (game.emptyShelfHint) return
+        if (game.emptyShelfHint) {
+            foldcade.launchWork.keepGoing()
+            return
+        }
         val shelfCopy = shelfGame(game)
         val route = if (game.libraryId != null && game.remoteKey != null) foldcade.shell.shelfLaunchRoute(game.id, shelfCopy) else null
         val apiGame = route?.play ?: shelfCopy
@@ -2143,8 +2146,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     private fun launchFocused() {
-        val game = foldcade.shell.focusedGame() ?: return
-        if (game.emptyShelfHint || foldcade.launchWork.pending(game.id)) return
+        // A hint tile starts nothing: a launch still working keeps going.
+        val game = foldcade.shell.focusedGame()?.takeUnless { it.emptyShelfHint } ?: return foldcade.launchWork.keepGoing()
+        if (foldcade.launchWork.pending(game.id)) return
         if (game.androidPackage != null) {
             if (launchChosenApp(game.id, game.title, game.platformId) { launchInstalled(game) }) return
             launchInstalled(game)

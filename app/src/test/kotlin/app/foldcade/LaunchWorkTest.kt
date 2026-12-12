@@ -195,5 +195,14 @@ class LaunchWorkTest {
         // Both places where a library launch keeps going say so.
         val shelf = source.substringAfter("private fun launchGame(").substringBefore("\n    private fun ")
         assertEquals(2, Regex("""launchWork\.active\) \{\s*foldcade\.launchWork\.keepGoing\(\)""").findAll(shelf).count())
+        // So do the empty-shelf hint's returns, on the home grid and on the shelf.
+        assertTrue(Regex("""emptyShelfHint\) \{\s*foldcade\.launchWork\.keepGoing\(\)""").containsMatchIn(shelf))
+        val focused = source.substringAfter("private fun launchFocused(").substringBefore("\n    private fun ")
+        assertTrue(focused.contains("takeUnless { it.emptyShelfHint } ?: return foldcade.launchWork.keepGoing()"))
+        // Waiting for startup save preparation is not a return that starts nothing: it begins this press's own
+        // launch (cancelling the one in flight), and its retry later reads this press's aim, so it must stand.
+        val savePrep = source.substringAfter("private fun waitForSavePreparation(").substringBefore("\n    private fun ")
+        assertTrue(savePrep.substringBefore("return true").contains("beginLaunch("))
+        assertFalse(savePrep.contains("keepGoing"))
     }
 }
