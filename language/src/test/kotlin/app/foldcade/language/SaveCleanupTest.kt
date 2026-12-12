@@ -233,6 +233,7 @@ class SaveCleanupTest {
         assertTrue(SavePickerCopy.cleanupBody(10, 0).startsWith("Nothing is removed now. From now on,"))
         assertEquals("Removed 2 old copies. Cleanup is on, keeping the newest 5.", SavePickerCopy.cleanedUp(2, 5))
         assertEquals("Removes 1 old copy now, 8\u00A0KB", SavePickerCopy.cleanupWouldRemove(1, "8 KB"))
+        assertEquals("Keep the newest\u00A03 backups and kept copies", SavePickerCopy.cleanupRule(3))
         assertEquals("Only backups and kept copies go. Saves in use and Older saves stay.", SavePickerCopy.cleanupScope)
         assertEquals("Cleanup is off. Once it’s on, it runs each time you open Saves for this game.", SavePickerCopy.cleanupStatus(null, null, 0))
         assertEquals("Cleanup is on. It runs each time you open Saves.", SavePickerCopy.cleanupStatus(3, null, 0))

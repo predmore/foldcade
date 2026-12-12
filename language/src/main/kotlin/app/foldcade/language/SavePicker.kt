@@ -450,8 +450,8 @@ object SavePickerCopy {
     const val cleanupNothing = "Nothing to remove now."
     const val cleanupRemoves = "These go"
     const val cleanupRuleOff = "Cleanup is off."
-    /** The rule as the panel and the docs say it. */
-    fun cleanupRule(keep: Int) = "Keep the newest $keep backups and kept copies"
+    /** The rule as the panel and the docs say it. Its number never wraps away from "newest". */
+    fun cleanupRule(keep: Int) = "Keep the newest\u00A0$keep backups and kept copies"
     fun cleanupRuleOn(keep: Int) = "Cleanup is on, keeping the newest $keep."
     /** Beside the rule: what it never touches. When it runs is [cleanupStatus]'s to say. */
     const val cleanupScope = "Only backups and kept copies go. Saves in use and Older saves stay."
