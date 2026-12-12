@@ -45,6 +45,7 @@ class SavePickerTopFitTest {
             SavePickerCopy.cleanupStatus(10, null, now),
             SavePickerCopy.cleanupStatus(10, SaveCleanupRun(longAgo, 10), now, DateStyle()),
             SavePickerCopy.cleanupStatus(10, SaveCleanupRun(longAgo, 10, partial = true), now, DateStyle()),
+            SavePickerCopy.cleanupStatus(10, SaveCleanupRun(longAgo, 10, partial = true), now, DateStyle(), shown = 3),
         )
         val removes = listOf(SavePickerCopy.cleanupNothing, SavePickerCopy.cleanupWouldRemove(10, "999.9 KB"))
         // The row's height on the lower screen: 540 dp less the 24 dp margins, the game's name line and the art's top pad.

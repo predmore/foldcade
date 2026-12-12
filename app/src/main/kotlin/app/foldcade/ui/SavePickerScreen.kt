@@ -223,7 +223,7 @@ private fun CleanupOverview(state: SavePickerState, dates: DateStyle, theme: The
         Fact("saves", if (remove.isEmpty()) SavePickerCopy.cleanupNothing
             else SavePickerCopy.cleanupWouldRemove(remove.size, formatSaveSize(remove.sumOf { it.sizeBytes })), theme)
         Fact("shield", SavePickerCopy.cleanupScope, theme)
-        Fact("clock", SavePickerCopy.cleanupStatus(state.cleanupKeep, state.cleanupLast, System.currentTimeMillis(), dates), theme)
+        Fact("clock", SavePickerCopy.cleanupStatus(state.cleanupKeep, state.cleanupLast, System.currentTimeMillis(), dates, shown = keep), theme)
     }
 }
 
@@ -292,11 +292,12 @@ private fun RouteStep(step: SaveRouteStep, theme: Theme) {
 
 /**
  * A fact led by its symbol. It wraps whole, never cut short: the top screen's words are always given
- * room (see [topArtMax]). The symbol stays by the first line, however many lines the words take.
+ * room (see [topArtMax]), in balanced lines so no word is left alone on the last. The symbol stays by the
+ * first line, however many lines the words take.
  */
 @Composable
 private fun Fact(symbol: String, value: String, theme: Theme) {
-    val style = saveStyle(theme.onBackground, theme.style.type.heroMeta, theme).copy(lineBreak = LineBreak.Paragraph)
+    val style = saveStyle(theme.onBackground, theme.style.type.heroMeta, theme).copy(lineBreak = LineBreak.Heading)
     val firstLine = with(LocalDensity.current) { style.fontSize.toDp() * FACT_LINE }
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.height(maxOf(firstLine, FACT_ICON)), contentAlignment = Alignment.Center) {

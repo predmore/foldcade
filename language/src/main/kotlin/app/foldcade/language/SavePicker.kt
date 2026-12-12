@@ -466,12 +466,18 @@ object SavePickerCopy {
     const val cleanupFailed = "Couldn’t sync with RomM, so nothing was removed."
     const val cleanupIncomplete = "Couldn’t finish cleaning up. Look over the list and try again."
     const val cleanupBlockedPlaying = "A game is open, so nothing was removed yet. Cleanup goes ahead when you close it."
-    /** The top screen's line for the rule: off and when it would run, or on with its number, when it runs and its last run. */
-    fun cleanupStatus(keep: Int?, last: SaveCleanupRun?, now: Long, style: DateStyle = DateStyle()): String = when {
-        keep == null -> "Cleanup is off. Once it’s on, it runs each time you open Saves for this game."
-        last == null -> "Cleanup keeps the newest $keep, each time you open Saves for this game."
-        last.partial -> "Cleanup keeps the newest $keep, each time you open Saves. Last run stopped part way ${saidWhen(last.at, now, style)}."
-        else -> "Cleanup keeps the newest $keep, each time you open Saves. Last removed ${oldCopies(last.removed)} ${saidWhen(last.at, now, style)}."
+    /**
+     * The top screen's line for the rule: off and when it would run, or on, when it runs and its last run.
+     * The rule's number is said only when the panel shows another ([shown]): the title above says it otherwise.
+     */
+    fun cleanupStatus(keep: Int?, last: SaveCleanupRun?, now: Long, style: DateStyle = DateStyle(), shown: Int? = keep): String {
+        if (keep == null) return "Cleanup is off. Once it’s on, it runs each time you open Saves for this game."
+        val on = (if (shown == keep) "Cleanup is on." else "Cleanup is on, keeping the newest $keep.") + " It runs each time you open Saves."
+        return when {
+            last == null -> on
+            last.partial -> "$on Last run stopped part way ${saidWhen(last.at, now, style)}."
+            else -> "$on Last removed ${oldCopies(last.removed)} ${saidWhen(last.at, now, style)}."
+        }
     }
     /** "today, 2:05 PM", or "on Dec 9, 2:05 PM", in the middle of a sentence. */
     private fun saidWhen(at: Long, now: Long, style: DateStyle): String {
