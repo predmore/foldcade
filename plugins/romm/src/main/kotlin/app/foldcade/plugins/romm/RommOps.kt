@@ -93,6 +93,9 @@ internal interface RommOps : AutoCloseable {
 
     suspend fun uploadSave(romId: Long, fileName: String, slot: String, emulator: String?, deviceId: String, hash: String, bytes: ByteArray): Long
 
+    /** Deletes one save by id. False when RomM has no such save. */
+    suspend fun deleteSave(saveId: Long): Boolean
+
     suspend fun artwork(uri: String): ByteArray
 }
 
@@ -174,6 +177,8 @@ internal class ClientRommOps(private val client: RommClient) : RommOps {
 
     override suspend fun uploadSave(romId: Long, fileName: String, slot: String, emulator: String?, deviceId: String, hash: String, bytes: ByteArray) =
         client.uploadSave(romId, fileName, slot, emulator, deviceId, null, hash, bytes, overwrite = true)
+
+    override suspend fun deleteSave(saveId: Long) = client.deleteSave(saveId)
 
     override suspend fun artwork(uri: String) = client.artwork(uri)
 

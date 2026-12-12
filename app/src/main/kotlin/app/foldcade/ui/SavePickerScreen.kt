@@ -125,7 +125,7 @@ internal fun SavePickerTop(app: FoldcadeApp, state: SavePickerState, dates: Date
                             TopArt(app, art, subject.save?.screenshotUri, Modifier.fillMaxHeight().widthIn(max = artMax))
                             val shown = subject.save
                             if (shown != null) SaveFacts(shown, saveNames(state.saves, state.ownSlots, dates, System.currentTimeMillis(), withTime = true)[shown.id] ?: SavePickerCopy.slot(shown), dates, theme, Modifier.weight(1f),
-                                resume = state.showsResumeOnCard, device = state.deviceName)
+                                resume = state.showsResumeOnCard, device = state.deviceName, deleting = state.pendingDelete?.id == shown.id)
                             else Overview(state, theme, scale, Modifier.weight(1f))
                         }
                     }
@@ -165,7 +165,8 @@ private fun TopArt(app: FoldcadeApp, art: RunningApp?, screenshot: String?, modi
  * chip, then when, where it came from (a Backup's folder), and how big, each led by its symbol.
  */
 @Composable
-private fun SaveFacts(save: SavePickerSave, name: String, dates: DateStyle, theme: Theme, modifier: Modifier, resume: Boolean = false, device: String? = null) {
+private fun SaveFacts(save: SavePickerSave, name: String, dates: DateStyle, theme: Theme, modifier: Modifier, resume: Boolean = false, device: String? = null,
+    deleting: Boolean = false) {
     val design = theme.style
     Column(
         modifier
@@ -182,7 +183,9 @@ private fun SaveFacts(save: SavePickerSave, name: String, dates: DateStyle, them
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        SavePickerCopy.tag(save)?.let { Tag(it, if (save.playing) theme.focus else theme.muted) }
+        // A save waiting out its delete says so here too, as its row does.
+        if (deleting) Tag(SavePickerCopy.deletingTag, design.colors.attention)
+        else SavePickerCopy.tag(save)?.let { Tag(it, if (save.playing) theme.focus else theme.muted) }
         // What the save is and why it's here; a save named by its day and time already says when.
         val kind = SavePickerCopy.kindLine(save, device)
         if (kind != null) Fact(if (save.kind == SaveKind.Older) "hourglass" else if (save.kept) "shield" else "saves", kind, theme, lines = 2)
@@ -289,6 +292,13 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
     val back = promptKeyOf(model.faceMap.backKey) ?: PromptKey.FaceB
     val art = app.shell.savePickerArt(state.target)
     val press = { meaning: Meaning -> dispatch(app.shell.onMeaning(meaning, screen)) }
+        // A delete waiting out its undo window names the save it is about to remove.
+        val pendingText = state.pendingDelete?.let { pending ->
+            val names = saveNames(state.saves, state.ownSlots, dates, System.currentTimeMillis(), withTime = true)
+            SavePickerCopy.deleting(names[pending.id] ?: SavePickerCopy.slot(pending), datedName(pending, state.ownSlots))
+        }
+        val note = presence(pendingText ?: state.message, theme.motion.durationFocus, scale)
+        val hints = savePickerHints(state, model.faceMap)
     Box(Modifier.fillMaxSize().background(theme.background)) {
         Column(
             Modifier.fillMaxSize().padding(horizontal = design.saves.edgeDp.dp, vertical = BOTTOM_EDGE_V),
@@ -371,32 +381,39 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
                         CardMode.Destinations -> DestinationList(app, state.copy(copying = state.copying ?: copying), art, dates, scale, dispatch)
                     }
                 }
-                val message = presence(state.message, theme.motion.durationFocus, scale)
-                message.shown?.let { text ->
-                    Box(Modifier.fillMaxSize().padding(CARD_PAD), contentAlignment = Alignment.BottomCenter) {
-                        BasicText(
-                            text,
-                            modifier = Modifier
-                                .rise { message.progress.value }
-                                .clip(RoundedCornerShape(design.shape.toastCornerDp.dp))
-                                .background(theme.surface.copy(alpha = design.dialog.toastAlpha))
-                                .border(design.settings.borderDp.dp, theme.onBackground.copy(alpha = design.dialog.borderAlpha), RoundedCornerShape(design.shape.toastCornerDp.dp))
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            style = saveStyle(theme.onBackground, design.type.dialogBody, theme).copy(textAlign = TextAlign.Center),
-                            maxLines = 3,
-                        )
-                    }
-                }
             }
-            val hints = savePickerHints(state, model.faceMap)
             Row(
-                Modifier.fillMaxWidth().height(HINT_HEIGHT),
+                // A note takes the hints' place at the foot, so it never covers a save.
+                Modifier.fillMaxWidth().height(HINT_HEIGHT).graphicsLayer { alpha = 1f - note.progress.value },
                 horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val options = actionFaces(model.faceMap).optionsGlyph
                 hints.forEach { hint ->
-                    Row(Modifier.hostPress { press(if (hint.key == options) Meaning.Options else Meaning.Activate) }) { HintWord(model, hint) }
+                    val bottom = actionFaces(model.faceMap).bottomGlyph
+                    Row(Modifier.hostPress { press(when (hint.key) { options -> Meaning.Options; bottom -> Meaning.ActivateBottom; else -> Meaning.Activate }) }) { HintWord(model, hint) }
+                }
+            }
+        }
+        // The note sits where the hints were, solid, with its one action beside it: "Deleting your save from
+        // Dec 7, 7:00 PM  X Undo". It never covers a row of the list.
+        note.shown?.let { text ->
+            Box(Modifier.fillMaxSize().padding(horizontal = design.saves.edgeDp.dp, vertical = NOTE_EDGE), contentAlignment = Alignment.BottomCenter) {
+                Row(
+                    Modifier
+                        .rise { note.progress.value }
+                        .clip(RoundedCornerShape(design.shape.toastCornerDp.dp))
+                        .background(theme.surface)
+                        .border(design.settings.borderDp.dp, theme.onBackground.copy(alpha = design.dialog.borderAlpha), RoundedCornerShape(design.shape.toastCornerDp.dp))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    BasicText(text, modifier = Modifier.weight(1f, fill = false),
+                        style = saveStyle(theme.onBackground, design.type.dialogBody, theme).copy(textAlign = TextAlign.Center), maxLines = 2)
+                    if (pendingText != null) hints.forEach { hint ->
+                        Row(Modifier.hostPress { press(Meaning.ActivateBottom) }) { HintWord(model, hint) }
+                    }
                 }
             }
         }
@@ -527,6 +544,7 @@ private fun SaveList(app: FoldcadeApp, state: SavePickerState, art: RunningApp?,
             SaveRow(
                 app, save, names[save.id] ?: SavePickerCopy.slot(save), relativeSaveWhen(save.updatedAtMillis, now, dates), dates, art.takeIf { thumbs }, thumbs, focused, scale,
                 Modifier.selectionSlot(slots, index).keepInView(focused).hostPress { dispatch(app.shell.touchSavePickerSave(state.target, save.id)) },
+                deleting = state.pendingDelete?.id == save.id,
             )
         }
     }
@@ -579,7 +597,8 @@ private fun DestinationList(app: FoldcadeApp, state: SavePickerState, art: Runni
  * is not this device, how long ago, and Playing on the one Foldcade plays. A Backup rests quieter.
  */
 @Composable
-private fun SaveRow(app: FoldcadeApp, save: SavePickerSave, name: String, whenText: String, dates: DateStyle, art: RunningApp?, thumb: Boolean, focused: Boolean, scale: Float, modifier: Modifier) {
+private fun SaveRow(app: FoldcadeApp, save: SavePickerSave, name: String, whenText: String, dates: DateStyle, art: RunningApp?, thumb: Boolean, focused: Boolean, scale: Float, modifier: Modifier,
+    deleting: Boolean = false) {
     val theme = LocalFoldTheme.current.theme
     val design = theme.style
     val lit = eased(if (focused) 1f else 0f, theme.motion.durationFocus, scale)
@@ -608,7 +627,8 @@ private fun SaveRow(app: FoldcadeApp, save: SavePickerSave, name: String, whenTe
         }
         // A save named by its day and time already says when.
         if (!name.startsWith(whenText) && !saveNameSaysTime(name, save.updatedAtMillis, dates)) BasicText(whenText, modifier = meta, style = saveStyle(theme.muted, design.type.hint, theme), maxLines = 1, softWrap = false)
-        SavePickerCopy.tag(save)?.let { Tag(it, if (save.playing) theme.focus else theme.muted) }
+        if (deleting) Tag(SavePickerCopy.deletingTag, theme.style.colors.attention)
+        else SavePickerCopy.tag(save)?.let { Tag(it, if (save.playing) theme.focus else theme.muted) }
     }
 }
 
@@ -792,7 +812,9 @@ private fun Confirmation(app: FoldcadeApp, state: SavePickerState, choice: SaveP
     val copyTo = (choice as? SavePickerChoice.Copy)?.destination
     val names = saveNames(state.saves, state.ownSlots, dates, System.currentTimeMillis(), withTime = true)
     val destination = copyTo?.let { destinationName(it, state.saves, names, state.ownSlots) }.orEmpty()
-    val copied = (choice as? SavePickerChoice.Copy)?.save?.let { names[it.id] }
+    // The save a copy or a delete acts on, by its name on the page.
+    val acted = (choice as? SavePickerChoice.Copy)?.save ?: (choice as? SavePickerChoice.Delete)?.save
+    val copied = acted?.let { names[it.id] }
     // A slot named by its day is named by whose it is; the day is the save there now, which is kept.
     val generic = copyTo != null && genericSlot(copyTo.slot, state.ownSlots)
     val current = copyTo?.let { keptSave(it, state.saves, destination, state.ownSlots) }
@@ -803,13 +825,14 @@ private fun Confirmation(app: FoldcadeApp, state: SavePickerState, choice: SaveP
         SavePickerChoice.Setup -> Copy.setUp
         SavePickerChoice.ResumeStorageSync -> SavePickerCopy.resumeDeviceSave
         is SavePickerChoice.UsePlayer -> SaveRouteCopy.use(choice.choice.label)
+        is SavePickerChoice.Delete -> SavePickerCopy.delete
     }
     DialogFrame(
         app = app,
         title = SavePickerCopy.confirmationTitle(choice, state.playerName, destination, generic, replaces = current != null),
         body = SavePickerCopy.confirmationBody(choice, state.target.playerId, state.playerName, dates, state.restartsOpenGame, state.ownSlots, current,
             state.deviceName, restoresSync = state.needsRommSaveChoice, copied = copied,
-            copiedDated = (choice as? SavePickerChoice.Copy)?.save?.let { datedName(it, state.ownSlots) } == true),
+            copiedDated = acted?.let { datedName(it, state.ownSlots) } == true),
         buttons = listOf(action, SavePickerCopy.cancel),
         focused = state.confirmIndex,
         // B is Cancel, which wears Back's key.
@@ -855,6 +878,8 @@ private val BOTTOM_GAP = 12.dp
 private val HINT_HEIGHT = 28.dp
 private val ROW_GAP = 4.dp
 private val SECTION_GAP = 8.dp
+/** The foot note's distance from the screen's bottom edge: it sits on the hints' row. */
+private val NOTE_EDGE = 8.dp
 private val ROW_PAD = 12.dp
 private val CARD_INSET = 4.dp
 private val CARD_PAD = 24.dp

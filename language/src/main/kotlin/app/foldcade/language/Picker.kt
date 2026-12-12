@@ -2205,6 +2205,9 @@ sealed interface Effect {
     data class UseSavePlayer(val target: SavePickerTarget, val choice: PlayerChoice) : Effect
     data class PlayPickedSave(val target: SavePickerTarget, val saveId: String) : Effect
     data class CopyPickedSave(val target: SavePickerTarget, val saveId: String, val destination: SaveDestination) : Effect
+    /** Delete a kept copy on the Saves page once its undo window passes, unless [UndoPickedSaveDelete] comes first. */
+    data class DeletePickedSave(val target: SavePickerTarget, val saveId: String) : Effect
+    data class UndoPickedSaveDelete(val target: SavePickerTarget, val saveId: String) : Effect
     /**
      * Launch the game at [index]: on the Play on screen for A, or on the other screen when
      * [elsewhere] (X). [PickerModel.playOn] says which screen that is.

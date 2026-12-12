@@ -61,6 +61,7 @@ class LocalFolderBackendTest {
                 "serverSaveBackups",
                 "serverSaveOrigins",
                 "serverSaveListing",
+                "deleteServerSave",
                 "saveReceipts", "saveServiceState", "keepAsBackups",
                 "syncServerSaves",
                 "playServerSave",

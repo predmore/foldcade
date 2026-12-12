@@ -1293,17 +1293,7 @@ internal class RommLibrary internal constructor(
                 listedBackups[wiring.data.romSaves(romId)] = listed.filter { it.slot == null && it.fileName.matches(KEPT_BACKUP_NAME) }
                     .mapTo(HashSet()) { it.id.toString() }
                 val backupFolders = runInterruptible(Dispatchers.IO) { wiring.data.backupFolders(romId) }
-                val slots = player?.saveDeclarations(game).orEmpty().map { it.slot }.toSet()
-                val ledger = wiring.data.ledger(romId)
-                val playing = slots.mapNotNull { slot ->
-                    val held = wiring.data.slotFile(romId, slot)
-                    val matchesLedger = runInterruptible(Dispatchers.IO) {
-                        Files.isRegularFile(held) && ledger.slot(slot)?.syncedHash == md5File(held)
-                    }
-                    val hash = if (matchesLedger) runInterruptible(Dispatchers.IO) { app.foldcade.romm.rommSaveHash(held) } else null
-                    listed.firstOrNull { it.slot == slot && hash != null && it.contentHash?.lowercase() == hash }?.id
-                        ?: listed.firstOrNull { it.slot == slot }?.id
-                }.toSet()
+                val playing = playingSaves(wiring, romId, listed, player?.saveDeclarations(game).orEmpty().map { it.slot }.toSet())
                 app.foldcade.api.plugin.ServerSaveListing(listed.map { save ->
                     app.foldcade.api.plugin.ServerSave(
                         save.id.toString(), save.slot, save.emulator,
@@ -1315,6 +1305,64 @@ internal class RommLibrary internal constructor(
                     )
                 }, kinds)
             }
+        }
+    }
+
+    /**
+     * The save each of [slots] loads here: the version whose bytes this device holds and last agreed
+     * with RomM, else the slot's newest. [listed] is newest first.
+     */
+    private suspend fun playingSaves(wiring: RommWiring, romId: Long, listed: List<app.foldcade.romm.RommSave>, slots: Set<String>): Set<Long> {
+        val ledger = wiring.data.ledger(romId)
+        return slots.mapNotNull { slot ->
+            val held = wiring.data.slotFile(romId, slot)
+            val matchesLedger = runInterruptible(Dispatchers.IO) {
+                Files.isRegularFile(held) && ledger.slot(slot)?.syncedHash == md5File(held)
+            }
+            val hash = if (matchesLedger) runInterruptible(Dispatchers.IO) { app.foldcade.romm.rommSaveHash(held) } else null
+            listed.firstOrNull { it.slot == slot && hash != null && it.contentHash?.lowercase() == hash }?.id
+                ?: listed.firstOrNull { it.slot == slot }?.id
+        }.toSet()
+    }
+
+    /**
+     * Deletes one kept copy and the unslotted copies of its bytes, one RomM call per save, after a
+     * strict sync so no progress held here is only on this device. Everything is decided again from
+     * a fresh listing under the ROM's lock, never from what the page showed.
+     */
+    override suspend fun deleteServerSave(game: Game, saveId: String, player: Player?) {
+        serverSaveWork(game) { wiring, ops, romId ->
+            // Held progress reaches RomM first; a sync that can't finish refuses the delete.
+            strictSaveSync(wiring, ops, romId, player?.id)
+            if (runInterruptible(Dispatchers.IO) { SaveConflictLog(wiring.data.conflictsFile()).hasUnresolved(romId) })
+                throw PluginException.SaveDeleteRefused(app.foldcade.api.plugin.SaveDeleteRefusal.ConflictWaiting)
+            val listed = ops.listSaves(romId, wiring.rememberedDevice!!.deviceId).filter { it.romId == romId }
+                .sortedWith(compareByDescending<app.foldcade.romm.RommSave> { it.updatedAt }.thenByDescending { it.id })
+            val playing = playingSaves(wiring, romId, listed, player?.saveDeclarations(game).orEmpty().map { it.slot }.toSet())
+            val doomed = deletableSaves(listed, saveId, playing)
+            // The ledger's "these bytes are already a kept copy" shortcut must not outlive a copy: once any
+            // unslotted copy may be gone, the next conflict uploads its bytes again instead of trusting it.
+            // That holds even when a later call fails, or RomM deleted a copy and only its answer was lost.
+            suspend fun forgetArchivedCopies() = withContext(NonCancellable + Dispatchers.IO) {
+                val ledger = wiring.data.ledger(romId)
+                guardedSaveChange { for (slot in ledger.slots().keys) ledger.update(slot) { it.copy(archivedHash = null) } }
+            }
+            var started = false
+            try {
+                for (save in doomed) {
+                    started = true
+                    ops.deleteSave(save.id)
+                }
+            } catch (cancelled: CancellationException) {
+                if (started && doomed.any { it.slot == null }) forgetArchivedCopies()
+                throw cancelled
+            } catch (failure: Exception) {
+                if (started && doomed.any { it.slot == null }) forgetArchivedCopies()
+                // Some saves may be gone already, or RomM deleted one and only its answer was lost.
+                if (started) throw PluginException.SaveDeleteIncomplete("The delete did not finish", failure)
+                throw failure
+            }
+            if (doomed.any { it.slot == null }) forgetArchivedCopies()
         }
     }
 

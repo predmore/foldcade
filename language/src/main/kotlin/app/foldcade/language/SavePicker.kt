@@ -20,6 +20,12 @@ data class SavePickerSave(
 ) {
     /** A copy kept for safety rather than one a slot plays: it rests quieter in the list. */
     val kept: Boolean get() = !playing && (kind == SaveKind.Older || kind == SaveKind.Backup || kind == SaveKind.KeptAfterConflict)
+
+    /**
+     * Only a save under Older saves and copies (an Older save, a Backup or a Kept copy) can be deleted.
+     * The save played here, every slot's newest save and other apps' saves never offer it; the library checks again against a fresh listing before it deletes.
+     */
+    val deletable: Boolean get() = kept
 }
 
 /**
@@ -48,6 +54,8 @@ data class SaveDestination(val slot: String, val emulator: String?, val source: 
 sealed interface SavePickerChoice {
     data class Play(val save: SavePickerSave) : SavePickerChoice
     data class Copy(val save: SavePickerSave, val destination: SaveDestination) : SavePickerChoice
+    /** Delete an Older save, a Backup or a Kept copy from RomM for good, after a short window to undo. */
+    data class Delete(val save: SavePickerSave) : SavePickerChoice
     data object Setup : SavePickerChoice
     data object ResumeStorageSync : SavePickerChoice
     /** Play the game with an emulator Foldcade syncs. [from] is the one it leaves, when there is one. */
@@ -82,6 +90,10 @@ data class SavePickerState(
     /** The game has a RomM copy. Without one there is no list to load: the card holds the route. */
     val onRomm: Boolean = true,
     val storagePickFailed: Boolean = false,
+    /** A kept copy confirmed for deletion that can still be undone. RomM is not asked until the window passes. */
+    val pendingDelete: SavePickerSave? = null,
+    /** The undo window for [pendingDelete] has closed and RomM is being asked: it can no longer be taken back. */
+    val deleteCommitted: Boolean = false,
 ) {
     val focused: SavePickerSave? get() = copying ?: saves.getOrNull(index - 1)
     val needsRommSaveChoice: Boolean get() = (health as? SaveStatus.NotSyncing)?.needsRommSaveChoice == true
@@ -149,6 +161,9 @@ fun applySavePicker(state: SavePickerState, meaning: Meaning): Pair<SavePickerSt
                     else state.copy(confirmation = null, busy = true, message = null) to Effect.PlayPickedSave(state.target, confirm.save.id)
                 is SavePickerChoice.Copy -> state.copy(confirmation = null, busy = true, message = null) to Effect.CopyPickedSave(state.target, confirm.save.id, confirm.destination)
                 is SavePickerChoice.UsePlayer -> state.copy(confirmation = null, busy = true, message = null) to Effect.UseSavePlayer(state.target, confirm.choice)
+                // Nothing leaves RomM yet: the row waits out its undo window first.
+                is SavePickerChoice.Delete -> if (state.pendingDelete != null || !confirm.save.deletable) state.copy(confirmation = null) to null
+                    else state.copy(confirmation = null, pendingDelete = confirm.save, message = null) to Effect.DeletePickedSave(state.target, confirm.save.id)
             }
             else -> state to null
         }
@@ -164,6 +179,12 @@ fun applySavePicker(state: SavePickerState, meaning: Meaning): Pair<SavePickerSt
             else -> state to null
         }
     }
+    // While a delete waits out its window, X takes it back, and so does B, which was Cancel a moment ago:
+    // leaving never deletes behind the player's back. Once RomM is being asked, the page waits for its answer.
+    val pending = state.pendingDelete
+    if (pending != null && state.deleteCommitted) return state to null
+    if (pending != null && (meaning == Meaning.ActivateBottom || meaning == Meaning.Back))
+        return state.copy(pendingDelete = null, message = SavePickerCopy.deleteUndone) to Effect.UndoPickedSaveDelete(state.target, pending.id)
     if (meaning == Meaning.Back) return null to null
     if (state.loading) return state to null
     if (state.error) return when {
@@ -175,7 +196,7 @@ fun applySavePicker(state: SavePickerState, meaning: Meaning): Pair<SavePickerSt
     return when (meaning) {
         Meaning.MoveUp -> state.copy(index = (state.index - 1).coerceAtLeast(state.firstIndex), message = null) to null
         Meaning.MoveDown -> state.copy(index = (state.index + 1).coerceAtMost(state.saves.size), message = null) to null
-        Meaning.Activate -> if (state.index == 0) when {
+        Meaning.Activate -> if (pending != null) state to null else if (state.index == 0) when {
             state.canResumeStorageSync -> state.copy(confirmation = SavePickerChoice.ResumeStorageSync, confirmIndex = 1) to null
             state.routeInCard || state.health is SaveStatus.DeviceOnly -> routeActivate(state)
             state.health is SaveStatus.Problem || state.health is SaveStatus.NotSyncing && !state.needsRommSaveChoice ->
@@ -193,7 +214,14 @@ fun applySavePicker(state: SavePickerState, meaning: Meaning): Pair<SavePickerSt
                 SaveRouteCopy.cantLoad(state.playerName, (state.route?.action as? SaveRouteAction.UsePlayer)?.choice?.label) else SavePickerCopy.unsupported) to null
             else -> state.copy(confirmation = state.focused?.let(SavePickerChoice::Play), confirmIndex = 1) to null
         }
-        Meaning.Options -> (if (state.needsRommSaveChoice) state else state.copy(copying = state.focused, destinationIndex = 0)) to null
+        Meaning.Options -> (if (state.needsRommSaveChoice || pending != null) state else state.copy(copying = state.focused, destinationIndex = 0)) to null
+        // X asks to delete a kept copy; a save in use says why it stays.
+        Meaning.ActivateBottom -> when {
+            state.index == 0 || state.needsRommSaveChoice -> state to null
+            state.focused?.deletable == true -> state.copy(confirmation = SavePickerChoice.Delete(state.focused!!), confirmIndex = 1, message = null) to null
+            state.focused != null -> state.copy(message = SavePickerCopy.cantDeleteInUse) to null
+            else -> state to null
+        }
         else -> state to null
     }
 }
@@ -236,6 +264,30 @@ object SavePickerCopy {
     const val copy = "Copy"
     /** The copy confirmation's button when the slot holds a save the copy replaces. */
     const val replace = "Replace"
+    /** X's word on a kept copy, and the delete confirmation's button. */
+    const val delete = "Delete"
+    /** X's word while a delete can still be taken back. */
+    const val undo = "Undo"
+    const val deleted = "Save deleted"
+    /** What a finished delete says, in the words its confirmation used. */
+    fun deleted(kind: SaveKind?): String = when (kind) {
+        SaveKind.Backup -> "Backup deleted"
+        SaveKind.KeptAfterConflict -> "Kept copy deleted"
+        SaveKind.Older -> "Older save deleted"
+        else -> deleted
+    }
+    /** The row tag while its delete can still be undone. */
+    const val deletingTag = "Deleting"
+    const val deleteUndone = "Not deleted. Your save stays."
+    const val undoTooLate = "Too late to undo. Deleting…"
+    const val cantDeleteInUse = "Saves in use stay. Only older saves and copies can be deleted."
+    const val deleteRefusedInUse = "That save is in use now, so it stays."
+    const val deleteRefusedConflict = "Choose between this game’s two saves first. Nothing was deleted."
+    const val deleteFailed = "Couldn’t reach RomM, so nothing was deleted. Try again."
+    const val deleteIncomplete = "Couldn’t finish deleting. Look over the list and try again."
+    const val deleteBlockedPlaying = "Close the game first. Nothing was deleted."
+    /** The undo toast while a delete waits: "Deleting your save from Dec 4, 6:39 PM". */
+    fun deleting(name: String, dated: Boolean): String = "Deleting ${if (dated) "your save from ${inSentence(name)}" else "your $name save"}"
     const val copyTo = "Copy to"
     const val syncNow = "Sync now"
     const val copied = "Save copied"
@@ -394,6 +446,11 @@ object SavePickerCopy {
         SavePickerChoice.Setup -> "Set up $player first"
         SavePickerChoice.ResumeStorageSync -> "$resumeDeviceSave?"
         is SavePickerChoice.UsePlayer -> SaveRouteCopy.switchTitle(choice.choice.label)
+        is SavePickerChoice.Delete -> when (choice.save.kind) {
+            SaveKind.Backup -> "Delete this backup?"
+            SaveKind.KeptAfterConflict -> "Delete this kept copy?"
+            else -> "Delete this older save?"
+        }
     }
 
     /** Whose slot [destination] is, as a player says it, or null when no one is known. */
@@ -466,6 +523,19 @@ object SavePickerCopy {
         SavePickerChoice.Setup -> "Set up save syncing before playing a save from RomM."
         SavePickerChoice.ResumeStorageSync -> "Foldcade backs up your save here. Your progress may become the save other devices load. Your other saves stay in Saves."
         is SavePickerChoice.UsePlayer -> SaveRouteCopy.switchBody(choice.choice.label, choice.from, choice.playedHere)
+        is SavePickerChoice.Delete -> deleteBody(choice.save, copied ?: saveWhen(choice.save.updatedAtMillis, now, style), copiedDated || copied == null, device)
+    }
+
+    /**
+     * What a delete does, naming the save by its time and where it came from: "Your save from Dec 4, 6:39 PM will be
+     * removed from RomM for good. It came from AYN Thor. Your saves in use aren’t touched." [name] is its name on the page.
+     */
+    fun deleteBody(save: SavePickerSave, name: String, dated: Boolean, device: String? = null): String {
+        val what = if (dated) "Your save from ${inSentence(name)}" else "Your $name save"
+        val from = playedBy(save, device)?.let { " It came from $it." } ?: ""
+        // A copy a sync set aside may be the only copy of that run.
+        val only = if (save.kind == SaveKind.KeptAfterConflict) " It may hold progress your other saves don’t." else ""
+        return "$what will be removed from RomM for good.$only$from Your saves in use aren’t touched."
     }
 }
 
@@ -608,9 +678,12 @@ fun savePickerHints(state: SavePickerState, faces: FaceMap): List<HintKey> {
     // The card's own button carries A: Wi-Fi or Try again, or Set up saves.
     if (state.error || state.setupInCard || state.routeInCard || state.resumeStorageSyncInCard) return emptyList()
     if (state.copying != null) return if (state.destinations().isEmpty()) emptyList() else listOf(HintKey(confirm, SavePickerCopy.copy))
+    // A delete waiting out its window: X takes it back, and nothing else acts until it's done.
+    if (state.pendingDelete != null) return if (state.deleteCommitted) emptyList() else listOf(HintKey(actionFaces(faces).bottomGlyph, SavePickerCopy.undo))
     // Picking a RomM save is what syncs the game again, so A says so rather than only Play.
     if (state.focused != null) return listOfNotNull(HintKey(confirm, if (state.showsResumeOnCard && state.copying == null) SavePickerCopy.playAndSync else SavePickerCopy.play),
-        HintKey(actionFaces(faces).optionsGlyph, SavePickerCopy.copy).takeUnless { state.needsRommSaveChoice })
+        HintKey(actionFaces(faces).optionsGlyph, SavePickerCopy.copy).takeUnless { state.needsRommSaveChoice },
+        HintKey(actionFaces(faces).bottomGlyph, SavePickerCopy.delete).takeIf { state.focused?.deletable == true && !state.needsRommSaveChoice })
     if (state.needsRommSaveChoice) return if (state.canResumeStorageSync) listOf(HintKey(confirm, SavePickerCopy.resumeDeviceSave)) else emptyList()
     return when (state.health) {
         is SaveStatus.Problem, is SaveStatus.NotSyncing -> listOf(HintKey(confirm, Copy.setUp))

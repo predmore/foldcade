@@ -181,6 +181,13 @@ class FoldcadeApp : Application() {
 
     /** One save flow at a time: a launch's placement, or a return's read-back. */
     internal val saveFlow = ObservableMutex()
+
+    /**
+     * Save deletes waiting out their undo window, by Saves page and save. App-wide, as both screens'
+     * activities dispatch the page's keys: Undo from either one cancels the delete the other started.
+     * Read and written on the main thread only.
+     */
+    internal val pendingSaveDeletes = mutableMapOf<Pair<app.foldcade.language.SavePickerTarget, String>, kotlinx.coroutines.Job>()
     internal var savePickerSerial = 0L
     internal var savePickerRequest: SavePickerRequest? = null
 

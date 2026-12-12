@@ -2055,6 +2055,32 @@ class RommClientTest {
     }
 
     @Test
+    fun deletingSendsOneIdAndTreatsAMissingSaveAsAlreadyGone() {
+        val bodies = mutableListOf<String>()
+        server.route("POST", "/api/saves/delete") { exchange, body ->
+            val text = body.toString(Charsets.UTF_8)
+            bodies += text
+            if (text.contains("404")) json(exchange, 404, """{"detail":"Save with ID 404 not found"}""")
+            else json(exchange, 200, text.substringAfter("[").substringBefore("]").let { "[$it]" })
+        }
+        runClient(token = { "rmm_test" }) { client ->
+            assertTrue(client.deleteSave(17))
+            assertFalse(client.deleteSave(404))
+        }
+        assertEquals(listOf("""{"saves":[17]}""", """{"saves":[404]}"""), bodies)
+        assertTrue(server.recorded.all { it.method == "POST" && header(it, "Authorization") == "Bearer rmm_test" })
+    }
+
+    @Test
+    fun aDeleteRomMDoesNotConfirmIsAFailureNotASuccess() {
+        server.route("POST", "/api/saves/delete") { exchange, _ -> json(exchange, 200, "[18]") }
+        val failed = runCatching { runClient(token = { "rmm_test" }) { it.deleteSave(17) } }.exceptionOrNull()
+        assertTrue(failed.toString(), failed is RommResponseException)
+        server.route("POST", "/api/saves/delete") { exchange, _ -> json(exchange, 500, "{}") }
+        assertTrue(runCatching { runClient(token = { "rmm_test" }) { it.deleteSave(17) } }.exceptionOrNull() is RommException)
+    }
+
+    @Test
     fun onlyAnExplicitUploadOverwritesAndNeitherUploadRequestsAutocleanup() {
         server.route("POST", "/api/saves") { exchange, _ -> json(exchange, 200, """{"id":19}""") }
         runClient(token = { "rmm_test" }) { client ->

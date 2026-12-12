@@ -38,6 +38,7 @@ class RommOpenApiContractTest {
             "post" to "/api/saves",
             "get" to "/api/saves/{id}/content",
             "post" to "/api/saves/{id}/downloaded",
+            "post" to "/api/saves/delete",
             "post" to "/api/sync/sessions/{session_id}/complete",
             "get" to "/api/users/me",
             "get" to "/api/firmware",

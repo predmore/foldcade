@@ -512,6 +512,9 @@ class PluginHost(
     suspend fun serverSaveListing(libraryId: String, game: Game, player: Player? = null): app.foldcade.api.plugin.ServerSaveListing =
         offMain(libraryId) { requireLibrary(libraryId).serverSaveListing(game, player) }
 
+    suspend fun deleteServerSave(libraryId: String, game: Game, saveId: String, player: Player? = null) =
+        offMain(libraryId) { requireLibrary(libraryId).deleteServerSave(game, saveId, player) }
+
     suspend fun syncServerSaves(libraryId: String, game: Game, player: Player? = null): SyncResult =
         offMain(libraryId) { requireLibrary(libraryId).syncServerSaves(game, player) }
 
