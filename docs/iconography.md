@@ -38,7 +38,7 @@ Resource themes can override any slot (see [themes](themes.md)). A symbol is mar
 ## The rules
 
 1. **One shape per idea.** Use the shape people already know. A house is Home, a shelf of game cases is the library, a cloud is the server, and a folder is a folder.
-2. **Platforms are the thing you hold, seen from the front.** Draw the controller or the handheld, not a logo. When two platforms' controllers look alike, draw what differs: the Master System's d-pad is square, and Sega CD is the Genesis pad with a disc above it. When the difference is too small to read on a tile, draw the console instead. The three PlayStation controllers are nearly the same, so the PlayStations are their consoles: the first a grey box with a round lid, the PlayStation 2 lying down in two tiers, the PlayStation 3 a slab with a curved top. Saturn is the planet.
+2. **Platforms are the thing you hold, seen from the front.** Draw the controller or the handheld, not a logo. When two platforms' controllers look alike, draw what differs: the Master System's d-pad is square, and Sega CD is the Genesis pad with a disc above it. A Colour model that is its original's shape wears its screen in three bands of colour, which stand apart as three bars in the symbol: the Neo Geo Pocket Color and the WonderSwan Color. When the difference is too small to read on a tile, draw the console instead. The three PlayStation controllers are nearly the same, so the PlayStations are their consoles: the first a grey box with a round lid, the PlayStation 2 lying down in two tiers, the PlayStation 3 a slab with a curved top. Saturn is the planet.
 3. **Shape says what it is, colour says which one.** A device is a platform, a folder is a folder or a collection, and a house, a shelf, or a cloud is a place.
 4. **Symbols are one ink.** No gradients, gloss, rims, or glows in the art. The host draws focus.
 5. **Colour in a symbol means state.** Teal (`#3EE6C0`) means on or held. Rose (`#FF5C7A`) means it needs you. Warm amber (`style.colors.attention`, Afterglow `#FFC48A`) marks saves that need protection. Ink at 30% means off. Nothing else is coloured.
@@ -79,7 +79,7 @@ Drawn in `tools/art/verbs.py`, in the same style as the collection glyphs: one b
 - **Two verbs that are close share a shape and differ in one detail.** Delete is a bin and Remove download the same bin with a down arrow cut where its ribs would be. Show is an open eye and Hide a shut one.
 - **No slashes.** A crossed-out symbol means off (rule 5's 30% ink), not an action.
 
-A verb that reuses a place's symbol keeps it: Show on Home and New games on Home wear `symbol.home`, Move to Games or Apps wears the folder it goes to, and Recently played wears `symbol.clock`.
+A place that shares a verb's idea wears the verb's shape: Hidden is Hide's shut eye, a lid and four lashes, drawn as an object for its tile. A verb that reuses a place's symbol keeps it: Show on Home and New games on Home wear `symbol.home`, Move to Games or Apps wears the folder it goes to, and Recently played wears `symbol.clock`.
 
 ## Objects
 
