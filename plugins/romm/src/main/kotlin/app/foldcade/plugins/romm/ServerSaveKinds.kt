@@ -78,5 +78,6 @@ internal fun cleanupDeletable(listed: List<RommSave>, saveIds: List<String>, pla
             emptyList()
         }
         save.takeIf { allowed.any { it.id == save.id } }
-    }
+    // Oldest first: a run RomM cuts short leaves the newer copies, the ones the rule keeps longest.
+    }.sortedWith(compareBy<RommSave> { it.updatedAt }.thenBy { it.id })
 }

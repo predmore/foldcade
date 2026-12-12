@@ -198,7 +198,9 @@ const val SAVE_CLEANUP_DEFAULT = 5
  */
 fun cleanupCandidates(saves: List<SavePickerSave>, keep: Int): List<SavePickerSave> =
     saves.filter { !it.playing && (it.kind == SaveKind.Backup || it.kind == SaveKind.KeptAfterConflict) }
-        .sortedWith(compareByDescending<SavePickerSave> { it.updatedAtMillis }.thenByDescending { it.id })
+        // Ties go to the higher RomM id, compared as a number as RomM orders them: "100" is newer than "99".
+        .sortedWith(compareByDescending<SavePickerSave> { it.updatedAtMillis }.thenByDescending { it.id.toLongOrNull() ?: Long.MIN_VALUE }
+            .thenByDescending { it.id })
         .drop(keep.coerceAtLeast(1))
 
 fun applySavePicker(state: SavePickerState, meaning: Meaning): Pair<SavePickerState?, Effect?> {

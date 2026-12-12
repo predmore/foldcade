@@ -734,6 +734,39 @@ class ServerSavesTest {
         assertNull(data.ledger(ROM).slot("sav")?.archivedHash)
     }
 
+    @Test fun cleanupRemovesTheOldestFirstSoACutShortRunKeepsTheNewer() = runBlocking {
+        add("v2".toByteArray(), "sav", "melonds", at = 5)
+        val oldest = kept("a", at = 1)
+        val middle = kept("b", at = 2, conflict = true)
+        val newer = kept("c", at = 3)
+        hold("v2")
+        val deleted = deleteRecorder()
+        // The page sends its preview newest first; RomM is still asked oldest first.
+        library().cleanUpServerSaves(GAME, listOf(newer, middle, oldest).map { it.id.toString() }, player)
+        assertEquals(listOf(oldest.id, middle.id, newer.id), deleted)
+    }
+
+    @Test fun aLedgerThatCantBeClearedAfterRemovalsStillSaysTheCleanupDidntFinish() = runBlocking {
+        add("v2".toByteArray(), "sav", "melonds", at = 5)
+        val a = kept("a", at = 1)
+        hold("v2")
+        val folder = data.romSaves(ROM)
+        val writable = Files.getPosixFilePermissions(folder)
+        ops.onDeleteSave = { id ->
+            server.removeAll { it.id == id }
+            // The ledger can no longer be written once RomM has removed the copy.
+            Files.setPosixFilePermissions(folder, java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x"))
+            true
+        }
+        val failure = try {
+            runCatching { library().cleanUpServerSaves(GAME, listOf(a.id.toString()), player) }.exceptionOrNull()
+        } finally {
+            Files.setPosixFilePermissions(folder, writable)
+        }
+        assertTrue("$failure", failure is PluginException.SaveDeleteIncomplete)
+        assertTrue(server.none { it.id == a.id })
+    }
+
     @Test fun syncNowUploadsHeldProgressWithoutAnInstalledPlayer() = runBlocking {
         hold("waiting progress", synced = false)
         library().syncServerSaves(GAME, null)

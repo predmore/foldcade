@@ -1373,21 +1373,29 @@ internal class RommLibrary internal constructor(
             guardedSaveChange { for (slot in ledger.slots().keys) ledger.update(slot) { it.copy(archivedHash = null) } }
         }
         var started = false
+        var outcome: Throwable? = null
         try {
             for (save in doomed) {
                 started = true
                 ops.deleteSave(save.id)
             }
         } catch (cancelled: CancellationException) {
-            if (started && doomed.any { it.slot == null }) forgetArchivedCopies()
-            throw cancelled
+            outcome = cancelled
         } catch (failure: Exception) {
-            if (started && doomed.any { it.slot == null }) forgetArchivedCopies()
             // Some saves may be gone already, or RomM deleted one and only its answer was lost.
-            if (started) throw PluginException.SaveDeleteIncomplete("The delete did not finish", failure)
-            throw failure
+            outcome = if (started) PluginException.SaveDeleteIncomplete("The delete did not finish", failure) else failure
         }
-        if (doomed.any { it.slot == null }) forgetArchivedCopies()
+        // Once a delete started, nothing may report "nothing was removed": a ledger that can't be cleared
+        // leaves the delete incomplete rather than replacing what happened.
+        if (started && doomed.any { it.slot == null }) {
+            try {
+                forgetArchivedCopies()
+            } catch (ledger: Exception) {
+                if (outcome == null) outcome = PluginException.SaveDeleteIncomplete("The saves were removed but the ledger kept them", ledger)
+                else outcome.addSuppressed(ledger)
+            }
+        }
+        outcome?.let { throw it }
     }
 
     override suspend fun serverSaveBackups(game: Game): Set<String> =

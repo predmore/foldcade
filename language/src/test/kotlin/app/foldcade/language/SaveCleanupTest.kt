@@ -33,6 +33,10 @@ class SaveCleanupTest {
         val tieA = save("t1", null, SaveKind.Backup, 5)
         val tieB = save("t2", null, SaveKind.Backup, 5)
         assertEquals(listOf("t1"), cleanupCandidates(listOf(playingCopy, tieA, tieB), 1).map { it.id })
+        // Ids are RomM's numbers: at the same time, "100" is newer than "99", so "99" is the one that goes.
+        val older = save("99", null, SaveKind.Backup, 7)
+        val newer = save("100", null, SaveKind.Backup, 7)
+        assertEquals(listOf("99"), cleanupCandidates(listOf(older, newer), 1).map { it.id })
         // A rule never keeps fewer than one.
         assertEquals(listOf("t1"), cleanupCandidates(listOf(tieA, tieB), 0).map { it.id })
     }
