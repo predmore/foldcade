@@ -816,7 +816,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 // This run is the one the player previewed: its reload, even after a part-way stop, runs nothing more.
                 foldcade.saveCleanupOpenings.settle(effect.target)
                 foldcade.store.setSaveCleanupKeep(cleanupKey(request.owner), effect.keep)
-                runSaveCleanup(effect.target, effect.keep, effect.saveIds, auto = false)
+                runSaveCleanup(effect.target, app.foldcade.language.SaveCleanupPlan(effect.keep, effect.saveIds, auto = false))
             }
             is Effect.SetSaveCleanup -> foldcade.savePickerRequest?.takeIf { it.target == effect.target }?.let { request ->
                 // A rule turned on or changed here with nothing to remove first runs at the next opening, never on a reload of this one.
@@ -1172,6 +1172,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val returned = displayId != null && foldcade.externalPlay.endIfDisplayHome(foldcade.plays, displayId) && !leftAndroidGame
         // A companion resume (lid, Move) can have consumed the pause while the game was still open.
         foldcade.refreshSavesOnReturn(returnedFromGame = returned)
+        // A cleanup that waited for a game to close goes now, on the Saves page still open.
+        runDueSaveCleanup()
         // A player opened for its setup is read first, on its own: its games' labels wait for that read.
         foldcade.checkAwaitedPlayers()
         val homeRecalled = foldcade.homeRecalledOn == displayId
@@ -5683,14 +5685,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             health = foldcade.shell.savePickerHealth(target), ownSlots = request.player?.saveDeclarations(request.owner).orEmpty().map { it.slot }).settled()
                     }
                     // A cleanup rule the player previewed and turned on runs here, where they see it, once per opening.
-                    val page = foldcade.shell.model.savePicker?.takeIf { it.target == target }
-                    val keep = page?.cleanupKeep
-                    // Not while any delete of this game still waits out its undo window, from this opening or an earlier one.
-                    val deleting = foldcade.pendingSaveDeletes.keys.any { it.first.gameId == target.gameId }
-                    if (page != null && keep != null && page.pendingDelete == null && !page.busy && !deleting && foldcade.saveCleanupOpenings.claim(target)) {
-                        val remove = app.foldcade.language.cleanupCandidates(page.saves, keep)
-                        if (remove.isNotEmpty()) runSaveCleanup(target, keep, remove.map { it.id }, auto = true)
-                    }
+                    runDueSaveCleanup()
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -5793,7 +5788,20 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * candidates when Saves opens. The library syncs first and checks each one again; whatever it
      * removes is logged with its name and time.
      */
-    private fun runSaveCleanup(target: app.foldcade.language.SavePickerTarget, keep: Int, saveIds: List<String>, auto: Boolean) {
+    /**
+     * Runs the cleanup due on the open Saves page, if any: a confirmed run that waited for a game to close,
+     * or the rule's own run once per opening. Asked after each load and when Foldcade comes back from a game.
+     */
+    private fun runDueSaveCleanup() {
+        val page = foldcade.shell.model.savePicker ?: return
+        if (foldcade.savePickerRequest?.target != page.target) return
+        // Not while any delete of this game still waits out its undo window, from this opening or an earlier one.
+        val deleting = foldcade.pendingSaveDeletes.keys.any { it.first.gameId == page.target.gameId }
+        foldcade.saveCleanupOpenings.next(page, gameBusy(), deleting)?.let { runSaveCleanup(page.target, it) }
+    }
+
+    private fun runSaveCleanup(target: app.foldcade.language.SavePickerTarget, plan: app.foldcade.language.SaveCleanupPlan) {
+        val (keep, saveIds, auto) = plan
         val request = foldcade.savePickerRequest?.takeIf { it.target == target } ?: return
         val named = foldcade.shell.model.savePicker?.takeIf { it.target == target }?.let { page ->
             val names = app.foldcade.language.saveNames(page.saves, page.ownSlots, dateStyle(this), System.currentTimeMillis(), withTime = true)
@@ -5801,12 +5809,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }.orEmpty()
         foldcade.shell.updateSavePicker(target) { it.copy(busy = true, busyNote = app.foldcade.language.SavePickerCopy.removing(saveIds.size), message = null) }
         foldcade.scope.launch {
+            // A game open before anything was removed: the run waits for it to close rather than being lost.
+            var stoppedForGame = false
             val message = withContext(NonCancellable) {
-                if (gameBusy()) return@withContext app.foldcade.language.SavePickerCopy.cleanupBlockedPlaying
+                if (gameBusy()) return@withContext app.foldcade.language.SavePickerCopy.cleanupBlockedPlaying.also { stoppedForGame = true }
                 try {
                     val removed = foldcade.saveFlow.withLock {
                         // Asked again under the lock a launch also takes, so a launch that won it first is seen.
-                        if (gameBusy()) return@withContext app.foldcade.language.SavePickerCopy.cleanupBlockedPlaying
+                        if (gameBusy()) return@withContext app.foldcade.language.SavePickerCopy.cleanupBlockedPlaying.also { stoppedForGame = true }
                         foldcade.plugins.cleanUpServerSaves(request.owner.backendId, request.owner, saveIds, request.player)
                     }
                     if (removed.isNotEmpty()) {
@@ -5833,6 +5843,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 }
             }
             withContext(NonCancellable + Dispatchers.Main.immediate) {
+                if (stoppedForGame) foldcade.saveCleanupOpenings.stoppedForGame(target, plan)
                 val last = foldcade.store.saveCleanupLog(cleanupKey(request.owner)).firstNotNullOfOrNull(app.foldcade.language.SaveCleanupRun::parse)
                 foldcade.shell.updateSavePicker(target) { it.copy(busy = false, busyNote = null, message = message ?: it.message, cleanupLast = last) }
                 if (foldcade.shell.model.savePicker?.target == target) loadSavePicker(target)

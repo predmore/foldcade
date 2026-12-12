@@ -82,7 +82,7 @@ From then on, each time you open **Y › Saves** for that game, Foldcade removes
 
 - The rule is off for every game until you turn it on. To turn it off, open **Clean up** and press **X**.
 - It never removes a save under **In use**, an **Older** save, another app's save, or progress that isn't on RomM yet. RomM keeps its own number of Older saves.
-- It runs with the same checks as **Delete**: Foldcade syncs first and doesn't remove anything while a game is open, while a delete can still be undone, or while two saves are waiting for you to choose. A rule belongs to the game on the RomM server you set it on.
+- It runs with the same checks as **Delete**: Foldcade syncs first and doesn't remove anything while a delete can still be undone, while two saves are waiting for you to choose, or while **Saves** asks you to pick which save to play. While a game is open it waits, and goes ahead when you close the game. A rule belongs to the game on the RomM server you set it on.
 
 Foldcade never deletes saves on RomM unless you delete one or turn the cleanup rule on.
 

@@ -119,26 +119,68 @@ class SaveCleanupTest {
         assertNull(aSays(page.copy(cleanupKeep = 10, cleanup = SaveCleanupPanel(10))))
     }
 
+    private fun opening(session: Long, keep: Int? = 3) = page.copy(target = target.copy(sessionId = session), cleanupKeep = keep)
+
     @Test fun theRuleRunsByItselfOncePerOpeningAndNeverAfterAConfirmedRunInIt() {
-        val first = target.copy(sessionId = 1)
         val openings = SaveCleanupOpenings()
-        // An opening's first load may run the rule, and its later reloads may not.
-        assertTrue(openings.claim(first))
-        assertFalse(openings.claim(first))
+        // An opening's first load runs the rule on its candidates, and its later reloads don't.
+        val first = opening(1)
+        assertEquals(SaveCleanupPlan(3, listOf("c5", "c4", "c3", "c2", "c1"), auto = true), openings.next(first, gameBusy = false, deleting = false))
+        assertNull(openings.next(first, gameBusy = false, deleting = false))
         // A run the player confirmed settles its opening before it starts: the reload it ends with,
         // even after a part-way stop, removes nothing the preview didn't list.
-        val confirmed = target.copy(sessionId = 2)
-        openings.settle(confirmed)
-        assertFalse(openings.claim(confirmed))
-        assertFalse(openings.claim(confirmed))
-        // Turning the rule on or changing it with nothing to remove waits for the next opening too.
-        val turnedOn = target.copy(sessionId = 3)
-        openings.settle(turnedOn)
-        assertFalse(openings.claim(turnedOn))
-        // The next opening of the game may run it again.
-        assertTrue(openings.claim(target.copy(sessionId = 4)))
-        // Another game's opening is its own.
-        assertTrue(openings.claim(SavePickerTarget("lib:romm:3", "romm", "3", "melonds", sessionId = 4)))
+        val confirmed = opening(2)
+        openings.settle(confirmed.target)
+        assertNull(openings.next(confirmed, gameBusy = false, deleting = false))
+        // The next opening of the game may run it again; another game's opening is its own.
+        assertNotNull(openings.next(opening(3), gameBusy = false, deleting = false))
+        val other = page.copy(target = SavePickerTarget("lib:romm:3", "romm", "3", "melonds", sessionId = 3), cleanupKeep = 3)
+        assertNotNull(openings.next(other, gameBusy = false, deleting = false))
+        // No rule, no run.
+        assertNull(openings.next(opening(4, keep = null), gameBusy = false, deleting = false))
+    }
+
+    @Test fun nothingRunsWhileTheGameWaitsForASaveChoiceAndTheOpeningIsntUsedUp() {
+        val openings = SaveCleanupOpenings()
+        val waiting = opening(1).copy(health = SaveStatus.NotSyncing(detail = SavePickerCopy.resumeStorageSync, needsRommSaveChoice = true))
+        assertTrue(waiting.needsRommSaveChoice)
+        assertNull(openings.next(waiting, gameBusy = false, deleting = false))
+        // Nor while a delete can be undone, or the page is still loading or working.
+        assertNull(openings.next(opening(1), gameBusy = false, deleting = true))
+        assertNull(openings.next(opening(1).copy(loading = true), gameBusy = false, deleting = false))
+        assertNull(openings.next(opening(1).copy(busy = true), gameBusy = false, deleting = false))
+        // Once the choice is made, the same opening still runs the rule.
+        assertNotNull(openings.next(opening(1), gameBusy = false, deleting = false))
+    }
+
+    @Test fun aGameOpenWhenTheRuleWouldRunDoesntUseUpTheOpeningItRunsOnceTheGameCloses() {
+        val openings = SaveCleanupOpenings()
+        val page = opening(1)
+        assertNull(openings.next(page, gameBusy = true, deleting = false))
+        val plan = openings.next(page, gameBusy = false, deleting = false)!!
+        assertTrue(plan.auto)
+        // A game that opened between the check and the run gives the opening back too.
+        openings.stoppedForGame(page.target, plan)
+        assertNull(openings.next(page, gameBusy = true, deleting = false))
+        assertEquals(plan, openings.next(page, gameBusy = false, deleting = false))
+        assertNull(openings.next(page, gameBusy = false, deleting = false))
+    }
+
+    @Test fun aConfirmedRunStoppedByAnOpenGameRunsTheConfirmedIdsOnceTheGameClosesAndNothingElse() {
+        val openings = SaveCleanupOpenings()
+        val page = opening(1)
+        val confirmed = SaveCleanupPlan(3, listOf("c2", "c1"), auto = false)
+        openings.settle(page.target)
+        openings.stoppedForGame(page.target, confirmed)
+        assertNull(openings.next(page, gameBusy = true, deleting = false))
+        // Exactly what the player confirmed, though the rule's candidates on this page are more.
+        assertEquals(confirmed, openings.next(page, gameBusy = false, deleting = false))
+        // Once, and the opening stays settled: no run of the rule's own follows.
+        assertNull(openings.next(page, gameBusy = false, deleting = false))
+        // Turning the rule off meanwhile drops a confirmed run still waiting.
+        openings.stoppedForGame(page.target, confirmed)
+        openings.settle(page.target)
+        assertNull(openings.next(page, gameBusy = false, deleting = false))
     }
 
     @Test fun confirmingARunSendsExactlyThePreviewedIdsAndNothingElse() {

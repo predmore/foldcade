@@ -169,29 +169,54 @@ data class SavePickerState(
  */
 data class SaveCleanupPanel(val keep: Int)
 
+/** A cleanup to run now: [saveIds] at [keep], the rule's own run when [auto]. */
+data class SaveCleanupPlan(val keep: Int, val saveIds: List<String>, val auto: Boolean)
+
 /**
- * Which Saves openings the cleanup rule may still run in by itself. It runs at most once per opening, and
- * never in an opening where the player already confirmed a run or changed the rule: that run's reload, or
- * a reload after it stopped part way, must not remove copies the preview didn't list. Main thread only.
+ * When the cleanup rule may run in a Saves opening. By itself it runs at most once per opening, and never
+ * in an opening where the player already confirmed a run or changed the rule: that run's reload, or a
+ * reload after it stopped part way, must not remove copies the preview didn't list. Nothing runs while
+ * the page waits for the player to choose a save, a delete can still be undone, or a game is open; a game
+ * that was open when a run began doesn't use the opening up, and the run goes once the game closes.
+ * Main thread only.
  */
 class SaveCleanupOpenings {
     private val settled = mutableSetOf<SavePickerTarget>()
+    /** Runs the player confirmed that stopped before any delete because a game was open. */
+    private val confirmedWaiting = mutableMapOf<SavePickerTarget, SaveCleanupPlan>()
 
     /** The player confirmed a run or changed the rule in this opening: nothing runs by itself here after it. */
     fun settle(target: SavePickerTarget) {
         forgetOthers(target)
         settled += target
+        confirmedWaiting.remove(target)
     }
 
-    /** True once per opening, and only while nothing in it was confirmed: the automatic run may go. */
-    fun claim(target: SavePickerTarget): Boolean {
+    /**
+     * What runs now on [page], if anything: a confirmed run that waited for a game to close, else the
+     * rule's own run, once per opening.
+     */
+    fun next(page: SavePickerState, gameBusy: Boolean, deleting: Boolean): SaveCleanupPlan? {
+        val target = page.target
         forgetOthers(target)
-        return settled.add(target)
+        if (gameBusy || deleting || page.needsRommSaveChoice || page.loading || page.busy || page.error || page.pendingDelete != null) return null
+        confirmedWaiting.remove(target)?.let { return it }
+        val keep = page.cleanupKeep ?: return null
+        if (!settled.add(target)) return null
+        return cleanupCandidates(page.saves, keep).takeIf { it.isNotEmpty() }?.let { remove -> SaveCleanupPlan(keep, remove.map { it.id }, auto = true) }
+    }
+
+    /** [run] found a game open before it removed anything: it goes again once the game closes. */
+    fun stoppedForGame(target: SavePickerTarget, run: SaveCleanupPlan) {
+        forgetOthers(target)
+        // The rule's own run gives the opening back; a confirmed run keeps exactly what the player confirmed.
+        if (run.auto) settled.remove(target) else confirmedWaiting[target] = run
     }
 
     /** Earlier openings of the same game are over. */
     private fun forgetOthers(target: SavePickerTarget) {
         settled.removeAll { it.gameId == target.gameId && it != target }
+        confirmedWaiting.keys.removeAll { it.gameId == target.gameId && it != target }
     }
 }
 
@@ -426,7 +451,7 @@ object SavePickerCopy {
         (if (count == 0) "Nothing needed removing." else "Removed ${oldCopies(count)}.") + " Cleanup is on, keeping the newest $keep."
     const val cleanupFailed = "Couldn’t sync with RomM, so nothing was removed."
     const val cleanupIncomplete = "Couldn’t finish cleaning up. Look over the list and try again."
-    const val cleanupBlockedPlaying = "Close the game first. Nothing was removed."
+    const val cleanupBlockedPlaying = "A game is open, so nothing was removed yet. Cleanup goes ahead when you close it."
     /** The top screen's line for the rule: on with its number and last run, or off. */
     fun cleanupStatus(keep: Int?, last: SaveCleanupRun?, now: Long, style: DateStyle = DateStyle()): String = when {
         keep == null -> "Cleanup is off"
