@@ -75,8 +75,8 @@ To clear out saves you no longer need, highlight an **Older** save, a **Backup**
 Backups and kept copies can pile up on RomM. To keep only the newest few for a game, open **Y › Saves** and press **Start**.
 
 1. Press left or right to choose how many to keep: 3, 5 or 10 of the newest backups and kept copies.
-2. Check the list. It shows exactly which saves would go, with their times and sizes. The top screen shows how much room that frees.
-3. Press **A**, then confirm **Remove**. With nothing to remove yet, confirm **Turn on**: the rule starts without removing anything.
+2. Check the list. It shows exactly which backups and kept copies would go, with their times and sizes. The top screen shows how much room that frees.
+3. Press **A**, then confirm **Remove and turn on**. With nothing to remove yet, confirm **Turn on**: the rule starts without removing anything. To change the number later, choose another and confirm.
 
 From then on, each time you open **Y › Saves** for that game, Foldcade removes the backups and kept copies past that number and says how many it removed. It runs only there, while you can see it, never in the background. The top screen of **Clean up** shows the rule and its last run.
 

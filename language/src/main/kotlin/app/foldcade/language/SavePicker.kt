@@ -60,9 +60,12 @@ sealed interface SavePickerChoice {
     data object ResumeStorageSync : SavePickerChoice
     /**
      * Turn the game's cleanup rule on at [keep], removing [remove] now. The page previewed exactly these.
-     * [change] is a rule already on at another number.
+     * [was] is the rule before it, null when it was off, so the confirm says whether it turns the rule on or changes it.
      */
-    data class Cleanup(val keep: Int, val remove: List<SavePickerSave>, val change: Boolean = false) : SavePickerChoice
+    data class Cleanup(val keep: Int, val remove: List<SavePickerSave>, val was: Int? = null) : SavePickerChoice {
+        val turnsOn: Boolean get() = was == null
+        val changes: Boolean get() = was != null && was != keep
+    }
     /** Play the game with an emulator Foldcade syncs. [from] is the one it leaves, when there is one. */
     data class UsePlayer(val choice: PlayerChoice, val from: String?, val playedHere: Boolean) : SavePickerChoice
 }
@@ -224,7 +227,7 @@ fun applySavePicker(state: SavePickerState, meaning: Meaning): Pair<SavePickerSt
             Meaning.Activate -> {
                 val remove = cleanupCandidates(state.saves, panel.keep)
                 if (remove.isEmpty() && state.cleanupKeep == panel.keep) state to null
-                else state.copy(confirmation = SavePickerChoice.Cleanup(panel.keep, remove, change = state.cleanupKeep != null && state.cleanupKeep != panel.keep),
+                else state.copy(confirmation = SavePickerChoice.Cleanup(panel.keep, remove, was = state.cleanupKeep),
                     confirmIndex = 1) to null
             }
             // X turns a rule that is on back off. Nothing is removed.
@@ -347,9 +350,13 @@ object SavePickerCopy {
     const val keepChoice = "Keep"
     /** The panel's choice row, before its number. */
     const val keepNewest = "Keep the newest backups and kept copies"
-    /** The cleanup confirmation's button. */
+    /** The cleanup confirmation's buttons: what it removes now, and whether it turns the rule on or changes it. */
     const val remove = "Remove"
     const val turnOn = "Turn on"
+    const val removeAndTurnOn = "Remove and turn on"
+    const val removeAndChange = "Remove and change"
+    /** Under the panel's choice while a rule is on, whatever number is shown. */
+    fun cleanupOnNow(keep: Int) = "Cleanup is on, keeping the newest $keep."
     /** What the rule would remove now, for the top screen. */
     fun cleanupWouldRemove(count: Int, size: String): String = "Removes ${oldCopies(count)} now, $size"
     fun oldCopies(count: Int): String = "$count old ${if (count == 1) "copy" else "copies"}"
@@ -357,17 +364,18 @@ object SavePickerCopy {
     fun removing(count: Int): String = "Removing ${oldCopies(count)}…"
     const val cleanupNothing = "Nothing to remove now."
     const val cleanupRemoves = "These go"
-    const val cleanupRuleOff = "Cleanup is off. Nothing was removed."
+    const val cleanupRuleOff = "Cleanup is off."
     /** The rule as the panel and the docs say it. */
     fun cleanupRule(keep: Int) = "Keep the newest $keep backups and kept copies"
     fun cleanupRuleOn(keep: Int) = "Cleanup is on: keeping the newest $keep."
     /** Under the panel's choice: what the rule never touches, and when it runs. */
-    fun cleanupScope(on: Boolean): String = "Saves in use and Older saves stay. " +
+    fun cleanupScope(on: Boolean): String = "Only backups and kept copies are removed. Saves in use and Older saves stay. " +
         (if (on) "Foldcade applies this each time you open Saves for this game." else "Once it’s on, Foldcade applies this each time you open Saves for this game.")
     /** What a cleanup confirm says it does. */
     fun cleanupBody(keep: Int, count: Int): String =
-        (if (count == 0) "Nothing is removed now. From then on Foldcade keeps" else "${if (count == 1) "It is" else "They are"} removed from RomM for good. Foldcade then keeps") +
-            " the newest $keep backups and kept copies of this game each time you open Saves, removing any past that for good. Saves in use and Older saves aren’t touched."
+        (if (count == 0) "Nothing is removed now. " else if (count == 1) "It’s removed from RomM for good. " else "They’re removed from RomM for good. ") +
+            "From now on, each time you open Saves for this game, Foldcade keeps the newest $keep backups and kept copies and removes the rest. " +
+            "Saves in use and Older saves aren’t touched."
     /** What a cleanup that ran says, now or when the page opened. */
     fun cleanedUp(count: Int, keep: Int): String =
         (if (count == 0) "Nothing needed removing." else "Removed ${oldCopies(count)}.") + " Cleanup is on: keeping the newest $keep."
@@ -559,9 +567,10 @@ object SavePickerCopy {
         SavePickerChoice.ResumeStorageSync -> "$resumeDeviceSave?"
         is SavePickerChoice.UsePlayer -> SaveRouteCopy.switchTitle(choice.choice.label)
         is SavePickerChoice.Cleanup -> when {
-            choice.remove.isNotEmpty() -> "Remove ${oldCopies(choice.remove.size)}?"
-            choice.change -> "Keep the newest ${choice.keep} instead?"
-            else -> "Turn on cleanup?"
+            choice.remove.isEmpty() -> if (choice.changes) "Keep the newest ${choice.keep} instead?" else "Turn on cleanup?"
+            choice.turnsOn -> "Remove ${oldCopies(choice.remove.size)} and turn on cleanup?"
+            choice.changes -> "Remove ${oldCopies(choice.remove.size)} and keep the newest ${choice.keep}?"
+            else -> "Remove ${oldCopies(choice.remove.size)}?"
         }
         is SavePickerChoice.Delete -> when (choice.save.kind) {
             SaveKind.Backup -> "Delete this backup?"

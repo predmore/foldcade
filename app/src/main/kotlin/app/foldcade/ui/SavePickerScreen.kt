@@ -222,7 +222,7 @@ private fun CleanupOverview(state: SavePickerState, dates: DateStyle, theme: The
             maxLines = 2, overflow = TextOverflow.Ellipsis)
         Fact("saves", if (remove.isEmpty()) SavePickerCopy.cleanupNothing
             else SavePickerCopy.cleanupWouldRemove(remove.size, formatSaveSize(remove.sumOf { it.sizeBytes })), theme, lines = 2)
-        Fact("shield", SavePickerCopy.cleanupScope(state.cleanupKeep != null), theme, lines = 3)
+        Fact("shield", SavePickerCopy.cleanupScope(state.cleanupKeep != null), theme, lines = 4)
         Fact("clock", SavePickerCopy.cleanupStatus(state.cleanupKeep, state.cleanupLast), theme, lines = 2)
     }
 }
@@ -474,6 +474,11 @@ private fun CleanupPreview(state: SavePickerState, dates: DateStyle, scale: Floa
         ) {
             BasicText(SavePickerCopy.keepNewest, modifier = Modifier.weight(1f), style = saveStyle(theme.onBackground, design.type.menuRow, theme, bold = true), maxLines = 1)
             BasicText("‹  $keep  ›", style = saveStyle(theme.onBackground, design.type.menuRow, theme, bold = true), maxLines = 1)
+        }
+        // Whether a rule stands, here too, not only on the top screen.
+        state.cleanupKeep?.let { on ->
+            BasicText(SavePickerCopy.cleanupOnNow(on), modifier = Modifier.padding(horizontal = ROW_PAD),
+                style = saveStyle(theme.focus, design.type.hint, theme, bold = true), maxLines = 1)
         }
         SectionLabel(if (remove.isEmpty()) SavePickerCopy.cleanupNothing else SavePickerCopy.cleanupRemoves)
         val scroll = rememberScrollState()
@@ -891,9 +896,10 @@ private fun Confirmation(app: FoldcadeApp, state: SavePickerState, choice: SaveP
         is SavePickerChoice.UsePlayer -> SaveRouteCopy.use(choice.choice.label)
         is SavePickerChoice.Delete -> SavePickerCopy.delete
         is SavePickerChoice.Cleanup -> when {
-            choice.remove.isNotEmpty() -> SavePickerCopy.remove
-            choice.change -> SavePickerCopy.change
-            else -> SavePickerCopy.turnOn
+            choice.remove.isEmpty() -> if (choice.changes) SavePickerCopy.change else SavePickerCopy.turnOn
+            choice.turnsOn -> SavePickerCopy.removeAndTurnOn
+            choice.changes -> SavePickerCopy.removeAndChange
+            else -> SavePickerCopy.remove
         }
     }
     DialogFrame(
