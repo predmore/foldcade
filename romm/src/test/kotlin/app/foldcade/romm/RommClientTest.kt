@@ -1297,6 +1297,72 @@ class RommClientTest {
         assertEquals("earlier local", Files.readString(keptDir.resolve("local.sav")))
     }
 
+    private fun conflictRoutes(onContent: () -> Unit = {}) {
+        server.route("GET", "/openapi.json") { exchange, _ -> json(exchange, 200, fixture("openapi-5.4.0.json")) }
+        server.route("POST", "/api/sync/negotiate") { exchange, _ ->
+            json(exchange, 200, fixture("negotiate-download.json").replace(""""action": "download"""", """"action": "conflict""""))
+        }
+        server.route("POST", "/api/saves") { exchange, _ -> json(exchange, 200, """{"id":50,"rom_id":1234,"file_name":"mario.srm"}""") }
+        server.route("GET", "/api/saves/99/content") { exchange, _ ->
+            onContent()
+            bytes(exchange, 200, SERVER_SAVE.toByteArray())
+        }
+        server.route("POST", "/api/saves/99/downloaded") { exchange, _ -> json(exchange, 200, """{"id":99}""") }
+        server.route("POST", "/api/sync/sessions/42/complete") { exchange, _ -> json(exchange, 200, fixture("sync-complete.json")) }
+    }
+
+    @Test
+    fun aKeepBothThatFailsAfterTheReplaceStillKeepsTheDevicesSave() {
+        // The ledger cannot be written once RomM's copy is in the slot. Nothing puts the slot back,
+        // so this device's save must already be beside it.
+        val ledgerFile = dir.resolve("ledger.json")
+        val ledger = SaveLedger(ledgerFile)
+        ledger.markSynced("autosave", md5Hex("synced before".toByteArray()), "azahar")
+        conflictRoutes(onContent = {
+            Files.delete(ledgerFile)
+            Files.createDirectories(ledgerFile.resolve("in-the-way"))
+        })
+        dir.resolve(".kept").toFile().deleteRecursively()
+        val save = localSave("local")
+        val recorded = mutableListOf<KeptBoth>()
+        runClient(token = { "rmm_test" }) { client ->
+            runCatching {
+                client.syncSaves(
+                    deviceId = "3f1c2b9e-8a4d-4c7e-9f21-6d0b5a7e1c34", saves = listOf(save), romIds = listOf(1234),
+                    emulators = listOf("azahar"), destination = { save.file }, ledger = ledger, keptBoth = { recorded += it },
+                )
+            }
+        }
+        // The ledger write failed after the replace, so no conflict was recorded; the copies are what is left.
+        assertTrue(recorded.isEmpty())
+        assertEquals(SERVER_SAVE, Files.readString(save.file))
+        assertEquals("local", Files.readString(dir.resolve(".kept").resolve("local.sav")))
+        assertEquals(SERVER_SAVE, Files.readString(dir.resolve(".kept").resolve("remote.sav")))
+        Files.list(dir.resolve(".kept")).use { files -> assertTrue(files.noneMatch { it.fileName.toString().endsWith(".pending") }) }
+    }
+
+    @Test
+    fun aKeepBothThatCannotKeepItsCopiesLeavesTheSlotAndRecordsNothing() {
+        // `.kept` is a file, so no copy can be written beside the slot.
+        dir.resolve(".kept").toFile().deleteRecursively()
+        Files.writeString(dir.resolve(".kept"), "in the way")
+        conflictRoutes()
+        val save = localSave("local")
+        val recorded = mutableListOf<KeptBoth>()
+        runClient(token = { "rmm_test" }) { client ->
+            runCatching {
+                client.syncSaves(
+                    deviceId = "3f1c2b9e-8a4d-4c7e-9f21-6d0b5a7e1c34", saves = listOf(save), romIds = listOf(1234),
+                    emulators = listOf("azahar"), destination = { save.file }, keptBoth = { recorded += it },
+                )
+            }
+        }
+        assertEquals("local", Files.readString(save.file))
+        assertTrue(recorded.isEmpty())
+        assertTrue(server.recorded.none { it.path == "/api/saves/99/downloaded" })
+        Files.delete(dir.resolve(".kept"))
+    }
+
     @Test
     fun theFencedReplaceIsOnlyTheRenameAndItsRecords() {
         // A cut waits only for the step already inside the fence. Hashing runs before it.
