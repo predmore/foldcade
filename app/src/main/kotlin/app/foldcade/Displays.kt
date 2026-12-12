@@ -52,7 +52,8 @@ fun Context.startOnDisplay(intent: Intent, displayId: Int, multipleTask: Boolean
 /**
  * Gives [intent]'s player the game grants [startUriGrants] names directly as well, so the
  * player keeps reading the game after the activity the start reached is gone. They are
- * never revoked; Android drops them at reboot. A grant Android refuses leaves the start's own.
+ * never revoked; Android drops them at reboot, or when either app is stopped, updated or removed.
+ * A grant Android refuses leaves the start's own.
  */
 internal fun Context.grantStartUris(intent: Intent) {
     val player = intent.component?.packageName ?: intent.`package` ?: return

@@ -111,7 +111,8 @@ internal data class StartUriGrant(val uri: String, val modeFlags: Int)
  * The game's grants for a start that carries [flags], [data] and the [clip] URIs, to make again
  * directly to the player, see [grantStartUris]. Android drops a start's grant with the activity
  * that received it, so a player that hands the game on to another activity of its own, as Hokkaido
- * does when Banana Native can't start it, could no longer open it. A direct grant lasts until reboot.
+ * does when Banana Native can't start it, could no longer open it. A direct grant lasts until reboot,
+ * or until either app is stopped, updated or removed.
  * Only URIs on [authorities], Foldcade's own game providers: never another app's, which is not ours
  * to widen. [data] with the start's read, and its write if the start writes; a clip URI only when it
  * is a tree the start already grants with its prefix flag, as [grantFolderTree] adds. Never another
