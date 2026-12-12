@@ -55,7 +55,7 @@ fun Context.startOnDisplay(intent: Intent, displayId: Int, multipleTask: Boolean
  * never revoked; Android drops them at reboot. A grant Android refuses leaves the start's own.
  */
 internal fun Context.grantStartUris(intent: Intent) {
-    val player = intent.component?.packageName ?: return
+    val player = intent.component?.packageName ?: intent.`package` ?: return
     if (player == packageName) return
     val clip = intent.clipData?.let { clip -> (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri?.toString() } }.orEmpty()
     val authorities = setOf("$packageName.romm.cache", "$packageName.romm.folders", packageName + LibraryFilesProvider.AUTHORITY_SUFFIX)
