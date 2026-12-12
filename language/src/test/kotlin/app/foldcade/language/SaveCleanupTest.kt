@@ -232,10 +232,10 @@ class SaveCleanupTest {
             "and removes the rest. Saves in use and Older saves aren’t touched.", SavePickerCopy.confirmationBody(choice, "melonds", "melonDS", DateStyle()))
         assertTrue(SavePickerCopy.cleanupBody(10, 0).startsWith("Nothing is removed now. From now on,"))
         assertEquals("Removed 2 old copies. Cleanup is on, keeping the newest 5.", SavePickerCopy.cleanedUp(2, 5))
-        assertEquals("Removes 1 old copy now, 8 KB", SavePickerCopy.cleanupWouldRemove(1, "8 KB"))
-        assertTrue(SavePickerCopy.cleanupScope(false).contains("Once it’s on"))
-        assertFalse(SavePickerCopy.cleanupScope(true).contains("Once it’s on"))
-        assertEquals("Cleanup is off", SavePickerCopy.cleanupStatus(null, null, 0))
+        assertEquals("Removes 1 old copy now, 8\u00A0KB", SavePickerCopy.cleanupWouldRemove(1, "8 KB"))
+        assertEquals("Only backups and kept copies go. Saves in use and Older saves stay.", SavePickerCopy.cleanupScope)
+        assertEquals("Cleanup is off. Once it’s on, it runs each time you open Saves for this game.", SavePickerCopy.cleanupStatus(null, null, 0))
+        assertEquals("Cleanup keeps the newest 3, each time you open Saves for this game.", SavePickerCopy.cleanupStatus(3, null, 0))
         // A rule already standing at this number only says what goes now.
         assertEquals("They’re removed from RomM for good. Saves in use and Older saves aren’t touched.",
             SavePickerCopy.confirmationBody(choice.copy(was = 5), "melonds", "melonDS", DateStyle()))
@@ -249,7 +249,7 @@ class SaveCleanupTest {
         assertEquals(run, SaveCleanupRun.parse(line))
         assertNull(SaveCleanupRun.parse("Removed 3 on Dec 12 | old style"))
         val style = DateStyle()
-        assertTrue(SavePickerCopy.cleanupStatus(3, run, now, style).startsWith("Cleanup keeps the newest 3 · Last removed 3 old copies today, "))
+        assertTrue(SavePickerCopy.cleanupStatus(3, run, now, style).startsWith("Cleanup keeps the newest 3, each time you open Saves. Last removed 3 old copies today, "))
         val earlier = SaveCleanupRun(now - 5 * 86_400_000L, 1)
         assertTrue(SavePickerCopy.cleanupStatus(3, earlier, now, style).contains("Last removed 1 old copy on Dec 7, "))
         assertTrue(SavePickerCopy.cleanupStatus(3, SaveCleanupRun(now, 0, partial = true), now, style).contains("Last run stopped part way today"))

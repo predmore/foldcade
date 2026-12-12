@@ -442,8 +442,8 @@ object SavePickerCopy {
     const val removeAndChange = "Remove and change"
     /** Under the panel's choice while a rule is on, whatever number is shown. */
     fun cleanupOnNow(keep: Int) = "Cleanup is on, keeping the newest $keep."
-    /** What the rule would remove now, for the top screen. */
-    fun cleanupWouldRemove(count: Int, size: String): String = "Removes ${oldCopies(count)} now, $size"
+    /** What the rule would remove now, for the top screen. The size never wraps between its number and unit. */
+    fun cleanupWouldRemove(count: Int, size: String): String = "Removes ${oldCopies(count)} now, ${size.replace(' ', '\u00A0')}"
     fun oldCopies(count: Int): String = "$count old ${if (count == 1) "copy" else "copies"}"
     /** The card while a cleanup runs. */
     fun removing(count: Int): String = "Removing ${oldCopies(count)}…"
@@ -453,9 +453,8 @@ object SavePickerCopy {
     /** The rule as the panel and the docs say it. */
     fun cleanupRule(keep: Int) = "Keep the newest $keep backups and kept copies"
     fun cleanupRuleOn(keep: Int) = "Cleanup is on, keeping the newest $keep."
-    /** Under the panel's choice: what the rule never touches, and when it runs. */
-    fun cleanupScope(on: Boolean): String = "Only backups and kept copies are removed. Saves in use and Older saves stay. " +
-        (if (on) "Foldcade applies this each time you open Saves for this game." else "Once it’s on, Foldcade applies this each time you open Saves for this game.")
+    /** Beside the rule: what it never touches. When it runs is [cleanupStatus]'s to say. */
+    const val cleanupScope = "Only backups and kept copies go. Saves in use and Older saves stay."
     /** What a cleanup confirm says it does. */
     fun cleanupBody(keep: Int, count: Int, standing: Boolean = false): String =
         (if (count == 0) "Nothing is removed now. " else if (count == 1) "It’s removed from RomM for good. " else "They’re removed from RomM for good. ") +
@@ -467,12 +466,12 @@ object SavePickerCopy {
     const val cleanupFailed = "Couldn’t sync with RomM, so nothing was removed."
     const val cleanupIncomplete = "Couldn’t finish cleaning up. Look over the list and try again."
     const val cleanupBlockedPlaying = "A game is open, so nothing was removed yet. Cleanup goes ahead when you close it."
-    /** The top screen's line for the rule: on with its number and last run, or off. */
+    /** The top screen's line for the rule: off and when it would run, or on with its number, when it runs and its last run. */
     fun cleanupStatus(keep: Int?, last: SaveCleanupRun?, now: Long, style: DateStyle = DateStyle()): String = when {
-        keep == null -> "Cleanup is off"
-        last == null -> "Cleanup keeps the newest $keep"
-        last.partial -> "Cleanup keeps the newest $keep · Last run stopped part way ${saidWhen(last.at, now, style)}"
-        else -> "Cleanup keeps the newest $keep · Last removed ${oldCopies(last.removed)} ${saidWhen(last.at, now, style)}"
+        keep == null -> "Cleanup is off. Once it’s on, it runs each time you open Saves for this game."
+        last == null -> "Cleanup keeps the newest $keep, each time you open Saves for this game."
+        last.partial -> "Cleanup keeps the newest $keep, each time you open Saves. Last run stopped part way ${saidWhen(last.at, now, style)}."
+        else -> "Cleanup keeps the newest $keep, each time you open Saves. Last removed ${oldCopies(last.removed)} ${saidWhen(last.at, now, style)}."
     }
     /** "today, 2:05 PM", or "on Dec 9, 2:05 PM", in the middle of a sentence. */
     private fun saidWhen(at: Long, now: Long, style: DateStyle): String {
