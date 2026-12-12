@@ -169,6 +169,32 @@ data class SavePickerState(
  */
 data class SaveCleanupPanel(val keep: Int)
 
+/**
+ * Which Saves openings the cleanup rule may still run in by itself. It runs at most once per opening, and
+ * never in an opening where the player already confirmed a run or changed the rule: that run's reload, or
+ * a reload after it stopped part way, must not remove copies the preview didn't list. Main thread only.
+ */
+class SaveCleanupOpenings {
+    private val settled = mutableSetOf<SavePickerTarget>()
+
+    /** The player confirmed a run or changed the rule in this opening: nothing runs by itself here after it. */
+    fun settle(target: SavePickerTarget) {
+        forgetOthers(target)
+        settled += target
+    }
+
+    /** True once per opening, and only while nothing in it was confirmed: the automatic run may go. */
+    fun claim(target: SavePickerTarget): Boolean {
+        forgetOthers(target)
+        return settled.add(target)
+    }
+
+    /** Earlier openings of the same game are over. */
+    private fun forgetOthers(target: SavePickerTarget) {
+        settled.removeAll { it.gameId == target.gameId && it != target }
+    }
+}
+
 /** A cleanup that removed [removed] copies at [at], or [partial]ly, stopping part way. */
 data class SaveCleanupRun(val at: Long, val removed: Int, val partial: Boolean = false) {
     /** The log line: this run, then what it says in words after " | ". */

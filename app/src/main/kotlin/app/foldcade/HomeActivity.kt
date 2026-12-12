@@ -813,10 +813,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is Effect.CopyPickedSave -> changeServerSave(effect.target, effect.saveId, effect.destination)
             is Effect.DeletePickedSave -> deletePickedSave(effect.target, effect.saveId)
             is Effect.CleanUpSaves -> foldcade.savePickerRequest?.takeIf { it.target == effect.target }?.let { request ->
+                // This run is the one the player previewed: its reload, even after a part-way stop, runs nothing more.
+                foldcade.saveCleanupOpenings.settle(effect.target)
                 foldcade.store.setSaveCleanupKeep(cleanupKey(request.owner), effect.keep)
                 runSaveCleanup(effect.target, effect.keep, effect.saveIds, auto = false)
             }
             is Effect.SetSaveCleanup -> foldcade.savePickerRequest?.takeIf { it.target == effect.target }?.let { request ->
+                // A rule turned on or changed here with nothing to remove first runs at the next opening, never on a reload of this one.
+                foldcade.saveCleanupOpenings.settle(effect.target)
                 foldcade.store.setSaveCleanupKeep(cleanupKey(request.owner), effect.keep)
                 android.util.Log.i("Foldcade", "Save cleanup for ${request.owner.label}: ${effect.keep?.let { "keep the newest $it" } ?: "off"}")
             }
@@ -5683,7 +5687,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     val keep = page?.cleanupKeep
                     // Not while any delete of this game still waits out its undo window, from this opening or an earlier one.
                     val deleting = foldcade.pendingSaveDeletes.keys.any { it.first.gameId == target.gameId }
-                    if (page != null && keep != null && page.pendingDelete == null && !page.busy && !deleting && foldcade.autoCleanedSavePages.add(target)) {
+                    if (page != null && keep != null && page.pendingDelete == null && !page.busy && !deleting && foldcade.saveCleanupOpenings.claim(target)) {
                         val remove = app.foldcade.language.cleanupCandidates(page.saves, keep)
                         if (remove.isNotEmpty()) runSaveCleanup(target, keep, remove.map { it.id }, auto = true)
                     }

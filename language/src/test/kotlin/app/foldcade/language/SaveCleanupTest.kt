@@ -119,6 +119,35 @@ class SaveCleanupTest {
         assertNull(aSays(page.copy(cleanupKeep = 10, cleanup = SaveCleanupPanel(10))))
     }
 
+    @Test fun theRuleRunsByItselfOncePerOpeningAndNeverAfterAConfirmedRunInIt() {
+        val first = target.copy(sessionId = 1)
+        val openings = SaveCleanupOpenings()
+        // An opening's first load may run the rule, and its later reloads may not.
+        assertTrue(openings.claim(first))
+        assertFalse(openings.claim(first))
+        // A run the player confirmed settles its opening before it starts: the reload it ends with,
+        // even after a part-way stop, removes nothing the preview didn't list.
+        val confirmed = target.copy(sessionId = 2)
+        openings.settle(confirmed)
+        assertFalse(openings.claim(confirmed))
+        assertFalse(openings.claim(confirmed))
+        // Turning the rule on or changing it with nothing to remove waits for the next opening too.
+        val turnedOn = target.copy(sessionId = 3)
+        openings.settle(turnedOn)
+        assertFalse(openings.claim(turnedOn))
+        // The next opening of the game may run it again.
+        assertTrue(openings.claim(target.copy(sessionId = 4)))
+        // Another game's opening is its own.
+        assertTrue(openings.claim(SavePickerTarget("lib:romm:3", "romm", "3", "melonds", sessionId = 4)))
+    }
+
+    @Test fun confirmingARunSendsExactlyThePreviewedIdsAndNothingElse() {
+        val asked = applySavePicker(page.copy(cleanup = SaveCleanupPanel(5)), Meaning.Activate).first!!
+        val previewed = (asked.confirmation as SavePickerChoice.Cleanup).remove.map { it.id }
+        val (_, effect) = applySavePicker(asked.copy(confirmIndex = 0), Meaning.Activate)
+        assertEquals(Effect.CleanUpSaves(target, 5, previewed), effect)
+    }
+
     @Test fun backClosesThePanelWithoutChangingTheRule() {
         val (closed, effect) = applySavePicker(page.copy(cleanupKeep = 5, cleanup = SaveCleanupPanel(3)), Meaning.Back)
         assertNull(closed!!.cleanup)
