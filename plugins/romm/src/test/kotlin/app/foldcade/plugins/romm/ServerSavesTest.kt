@@ -402,6 +402,40 @@ class ServerSavesTest {
         assertEquals(setOf(backup.id.toString()), library.serverSaveBackups(GAME))
     }
 
+    @Test fun everySaveIsNamedByWhatItIsToTheGame() = runBlocking {
+        val first = add("v1".toByteArray(), "sav", "melonds", at = 1)
+        val head = add("v2".toByteArray(), "sav", "melonds", at = 3)
+        // Same time: the higher ID is the newer version, as every slot choice orders them.
+        val tieLow = add("a1".toByteArray(), "autosave", "melonds", at = 5)
+        val tieHigh = add("a2".toByteArray(), "autosave", "melonds", at = 5)
+        val backup = add("kept".toByteArray(), null, "melonds", at = 2)
+        server[server.indexOf(backup)] = backup.copy(fileName = "foldcade-kept-12345678-1234-1234-1234-123456789abc.sav")
+        val conflict = add("conflict".toByteArray(), null, "melonds", at = 4)
+        server[server.indexOf(conflict)] = conflict.copy(fileName = "Tetris DS (USA) [2026-12-09_21-14-03-1a2b3c4d].sav")
+        val loose = add("web".toByteArray(), null, "melonds", at = 6)
+        server[server.indexOf(loose)] = loose.copy(fileName = "Tetris DS (USA) [backup].sav")
+        // A slotted save is a slot version whatever its name says.
+        val slottedStamp = add("named".toByteArray(), "slot2", "melonds", at = 7)
+        server[server.indexOf(slottedStamp)] = slottedStamp.copy(fileName = "foldcade-kept-12345678-1234-1234-1234-123456789abc.sav")
+        // The Backup a save choice keeps of the head it replaced, while that head stays as an older version.
+        val twin = add("v1".toByteArray(), null, "melonds", at = 8)
+        server[server.indexOf(twin)] = twin.copy(fileName = "foldcade-kept-87654321-1234-1234-1234-123456789abc.sav")
+        val library = library()
+        library.serverSaves(GAME, player)
+        val kinds = library.serverSaveKinds(GAME)
+        assertEquals(ServerSaveKind.Duplicate, kinds[twin.id.toString()])
+        assertEquals(ServerSaveKind.Older, kinds[first.id.toString()])
+        assertEquals(ServerSaveKind.Current, kinds[head.id.toString()])
+        assertEquals(ServerSaveKind.Older, kinds[tieLow.id.toString()])
+        assertEquals(ServerSaveKind.Current, kinds[tieHigh.id.toString()])
+        assertEquals(ServerSaveKind.Backup, kinds[backup.id.toString()])
+        assertEquals(ServerSaveKind.KeptAfterConflict, kinds[conflict.id.toString()])
+        assertEquals(ServerSaveKind.Unslotted, kinds[loose.id.toString()])
+        assertEquals(ServerSaveKind.Current, kinds[slottedStamp.id.toString()])
+        // Backups stay known by name, whether or not the page shows them.
+        assertEquals(setOf(backup.id.toString(), twin.id.toString()), library.serverSaveBackups(GAME))
+    }
+
     @Test fun syncNowUploadsHeldProgressWithoutAnInstalledPlayer() = runBlocking {
         hold("waiting progress", synced = false)
         library().syncServerSaves(GAME, null)

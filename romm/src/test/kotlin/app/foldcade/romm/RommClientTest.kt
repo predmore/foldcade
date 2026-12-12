@@ -812,6 +812,16 @@ class RommClientTest {
     }
 
     @Test
+    fun theSaveManagerKnowsAConflictCopyByTheNameSyncGivesIt() {
+        assertTrue(isArchiveFileName(archiveFileName("Pokemon - Black (USA).sav", archiveStamp())))
+        assertTrue(isArchiveFileName(archiveFileName("save", archiveStamp())))
+        assertTrue(isArchiveFileName(archiveFileName("Tetris DS (USA).zip", archiveStamp())))
+        assertFalse(isArchiveFileName("Pokemon [Rev 1].sav"))
+        assertFalse(isArchiveFileName("mario.srm"))
+        assertFalse(isArchiveFileName("foldcade-kept-12345678-1234-1234-1234-123456789abc.sav"))
+    }
+
+    @Test
     fun deleteMatchesFileNameAndEmulatorAndMovesTheFileToTrash() {
         server.route("GET", "/openapi.json") { exchange, _ ->
             json(exchange, 200, fixture("openapi-5.4.0.json"))

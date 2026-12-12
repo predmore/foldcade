@@ -193,6 +193,7 @@ internal class RommLibrary internal constructor(
 
     private val listedBackups = java.util.concurrent.ConcurrentHashMap<java.nio.file.Path, Set<String>>()
     private val listedOrigins = java.util.concurrent.ConcurrentHashMap<java.nio.file.Path, Map<String, app.foldcade.api.plugin.ServerSaveOrigin>>()
+    private val listedKinds = java.util.concurrent.ConcurrentHashMap<java.nio.file.Path, Map<String, app.foldcade.api.plugin.ServerSaveKind>>()
 
     override val id = ROMM_LIBRARY_ID
     override val displayName = "RomM"
@@ -1285,9 +1286,10 @@ internal class RommLibrary internal constructor(
                         origin.id == wiring.rememberedDevice!!.deviceId,
                     )
                 }.toMap()
-                listedBackups[wiring.data.romSaves(romId)] = listed.filter {
-                    it.slot == null && it.fileName.matches(Regex("""foldcade-kept-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.(sav|zip)"""))
-                }.mapTo(HashSet()) { it.id.toString() }
+                val kinds = serverSaveKinds(listed)
+                listedKinds[wiring.data.romSaves(romId)] = kinds.mapKeys { (id, _) -> id.toString() }
+                listedBackups[wiring.data.romSaves(romId)] = listed.filter { it.slot == null && it.fileName.matches(KEPT_BACKUP_NAME) }
+                    .mapTo(HashSet()) { it.id.toString() }
                 val backupFolders = runInterruptible(Dispatchers.IO) { wiring.data.backupFolders(romId) }
                 val slots = player?.saveDeclarations(game).orEmpty().map { it.slot }.toSet()
                 val ledger = wiring.data.ledger(romId)
@@ -1319,6 +1321,9 @@ internal class RommLibrary internal constructor(
 
     override suspend fun serverSaveOrigins(game: Game): Map<String, app.foldcade.api.plugin.ServerSaveOrigin> =
         listedOrigins[gate.wiring().data.romSaves(game.romId())].orEmpty()
+
+    override suspend fun serverSaveKinds(game: Game): Map<String, app.foldcade.api.plugin.ServerSaveKind> =
+        listedKinds[gate.wiring().data.romSaves(game.romId())].orEmpty()
 
     override suspend fun syncServerSaves(game: Game, player: Player?): SyncResult = serverSaveWork(game) { wiring, ops, romId ->
         strictSaveSync(wiring, ops, romId, player?.id).toResult()

@@ -509,6 +509,9 @@ class PluginHost(
     suspend fun serverSaveOrigins(libraryId: String, game: Game): Map<String, app.foldcade.api.plugin.ServerSaveOrigin> =
         offMain(libraryId) { requireLibrary(libraryId).serverSaveOrigins(game) }
 
+    suspend fun serverSaveKinds(libraryId: String, game: Game): Map<String, app.foldcade.api.plugin.ServerSaveKind> =
+        offMain(libraryId) { requireLibrary(libraryId).serverSaveKinds(game) }
+
     suspend fun syncServerSaves(libraryId: String, game: Game, player: Player? = null): SyncResult =
         offMain(libraryId) { requireLibrary(libraryId).syncServerSaves(game, player) }
 

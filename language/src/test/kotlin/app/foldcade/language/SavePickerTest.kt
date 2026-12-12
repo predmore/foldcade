@@ -34,10 +34,10 @@ class SavePickerTest {
         val zone = ZoneId.systemDefault()
         val now = System.currentTimeMillis()
         val made = java.time.ZonedDateTime.ofInstant(Instant.ofEpochMilli(now), zone).withHour(0).withMinute(5).toInstant().toEpochMilli()
-        val here = SavePickerSave("130", "title", "azahar", null, made, 569, true, null,
+        val here = SavePickerSave("130", "title", "azahar", null, made, 569, false, null,
             origin = SavePickerOrigin("foldcade", "Foldcade", true), emulatorLabel = "Azahar")
         val style = DateStyle(is24Hour = true)
-        assertEquals("From Azahar on this Thor, today, 00:05. Older saves stay in Saves.",
+        assertEquals("From Azahar on this Thor, today, 00:05. Your other saves stay in Saves.",
             SavePickerCopy.confirmationBody(SavePickerChoice.Play(here), "azahar", "Azahar", style, device = "Thor", now = now))
         assertTrue(SavePickerCopy.confirmationBody(SavePickerChoice.Play(here), "azahar", "Azahar", style, now = now).startsWith("From Azahar on this device, "))
         assertEquals("Thor", SavePickerCopy.thisDeviceName("AYN", "AYN Thor"))
@@ -114,7 +114,7 @@ class SavePickerTest {
     }
 
     @Test fun syncingThisDevicesSaveWarnsItCanBecomeTheHead() {
-        assertEquals("Foldcade backs up your save here. Your progress may become the save other devices load. Older saves stay in Saves.",
+        assertEquals("Foldcade backs up your save here. Your progress may become the save other devices load. Your other saves stay in Saves.",
             SavePickerCopy.confirmationBody(SavePickerChoice.ResumeStorageSync, target.playerId, "melonDS", DateStyle()))
     }
 
@@ -236,7 +236,12 @@ class SavePickerTest {
             assertEquals("$short · autosave", SavePickerCopy.row(from))
             assertEquals(detail, SavePickerCopy.sourceDetail(from))
             // This device's own save names its emulator on this device; other devices keep their name.
-            val from_ = if (origin.thisDevice) "From melonds on this device" else "From $detail"
+            // Another Foldcade names its emulator on that device, with no middle dot inside the sentence.
+            val from_ = when {
+                origin.thisDevice -> "From melonds on this device"
+                origin.client == "foldcade" -> "From melonds on Steam Deck"
+                else -> "From $detail"
+            }
             assertTrue(SavePickerCopy.confirmationBody(SavePickerChoice.Play(from), "melonds", "melonDS", DateStyle()).startsWith("$from_, "))
             val choosing = state.copy(saves = listOf(from.copy(slot = "manual")), copying = save)
             assertEquals(short, choosing.destinations().first().source)
@@ -265,7 +270,7 @@ class SavePickerTest {
                 val page = state.copy(restartsOpenGame = open, ownSlots = listOf("sav"))
                 val choice = SavePickerChoice.Copy(save, SaveDestination(slot, "melonds", "Device"))
                 val body = SavePickerCopy.confirmationBody(choice, page.target.playerId, page.playerName, DateStyle(), page.restartsOpenGame, page.ownSlots)
-                assertTrue(body.startsWith("Device plays this one next."))
+                assertTrue(body.startsWith("Next time, Device loads"))
                 assertEquals("open=$open slot=$slot", open && slot in page.ownSlots, body.contains(SavePickerCopy.restartOpen))
             }
         }
@@ -275,19 +280,27 @@ class SavePickerTest {
         val argosy = SaveDestination("autosave", "azahar", "Argosy")
         val choice = SavePickerChoice.Copy(save, argosy)
         // A slot named by its day is named by its owner; the day is the save kept there.
-        assertEquals("Copy to Argosy’s save?", SavePickerCopy.confirmationTitle(choice, "Azahar", "Oct 8", generic = true))
-        assertEquals("Argosy plays this one next. Its Oct 8 save is kept on RomM.", SavePickerCopy.copyBody(argosy, "Oct 8"))
+        assertEquals("Replace Argosy’s save?", SavePickerCopy.confirmationTitle(choice, "Azahar", "Oct 8", generic = true))
+        assertEquals("Next time, Argosy loads this save. Its save from Oct 8 stays on RomM.", SavePickerCopy.copyBody(argosy, "Oct 8"))
+        // The copied save is named by its time, so it is never read as the slot's own save behind the dialog.
+        // Dated names read mid-sentence, as the Play confirm says them.
+        assertEquals("Next time, Argosy loads your save from today, 2:05 PM. Its save from yesterday, 9:30 PM stays on RomM.",
+            SavePickerCopy.copyBody(argosy, "Yesterday, 9:30 PM", copied = "Today, 2:05 PM", copiedDated = true))
+        assertEquals("Next time, Argosy loads your Chapter 3 save. Its save from Dec 9, 9:30 PM stays on RomM.",
+            SavePickerCopy.copyBody(argosy, "Dec 9, 9:30 PM", copied = "Chapter 3"))
+        assertEquals("Your save from today, 2:05 PM becomes the save in that slot.",
+            SavePickerCopy.copyBody(SaveDestination("x", null, SavePickerCopy.unknown), null, "Today, 2:05 PM", copiedDated = true))
         // A slot someone named keeps its name.
         val named = SavePickerChoice.Copy(save, SaveDestination("Slot 2", "azahar", "Argosy"))
         assertEquals("Copy to Slot 2?", SavePickerCopy.confirmationTitle(named, "Azahar", "Slot 2", generic = false))
-        assertEquals("Argosy plays this one next. Its current save is kept on RomM.", SavePickerCopy.copyBody(named.destination, SavePickerCopy.currentSave))
+        assertEquals("Next time, Argosy loads this save. Its current save stays on RomM.", SavePickerCopy.copyBody(named.destination, SavePickerCopy.currentSave))
         // This device, an empty slot, and no known owner.
         val here = SaveDestination("sav", "azahar", SavePickerCopy.thisDevice)
-        assertEquals("Copy to this device’s save?", SavePickerCopy.confirmationTitle(SavePickerChoice.Copy(save, here), "Azahar", "Empty slot", generic = true))
-        assertEquals("This device plays this one next.", SavePickerCopy.copyBody(here, null))
+        assertEquals("Copy to this device’s save?", SavePickerCopy.confirmationTitle(SavePickerChoice.Copy(save, here), "Azahar", "Empty slot", generic = true, replaces = false))
+        assertEquals("Next time, this device loads this save.", SavePickerCopy.copyBody(here, null))
         val nobody = SaveDestination("sav", null, SavePickerCopy.unknown)
         assertEquals("Copy to Oct 8?", SavePickerCopy.confirmationTitle(SavePickerChoice.Copy(save, nobody), "Azahar", "Oct 8", generic = true))
-        assertEquals("This becomes the save in that slot. The Oct 8 save is kept on RomM.", SavePickerCopy.copyBody(nobody, "Oct 8"))
+        assertEquals("This becomes the save in that slot. The save from Oct 8 stays on RomM.", SavePickerCopy.copyBody(nobody, "Oct 8"))
     }
 
     @Test fun twoDevicesSharingASlotNameAreOneDestinationAndItsNewestSaveIsTheOneKept() {
@@ -308,7 +321,7 @@ class SavePickerTest {
         assertEquals("Oct 8", shown)
         // RomM's copy writes over the newest save in that slot string, so that is the one named as kept.
         assertEquals("Oct 8", keptSave(sav, page.saves, shown, page.ownSlots))
-        assertEquals("Argosy plays this one next. Its Oct 8 save is kept on RomM.",
+        assertEquals("Next time, Argosy loads this save. Its save from Oct 8 stays on RomM.",
             SavePickerCopy.copyBody(sav, keptSave(sav, page.saves, shown, page.ownSlots)))
         // An own slot no device has used yet keeps nothing.
         val title = destinations.last()
@@ -326,7 +339,7 @@ class SavePickerTest {
         assertEquals("2h ago", relativeSaveWhen(now - 7_200_000, now, DateStyle(), ZoneId.of("UTC")))
         assertEquals("Oct 3", relativeSaveWhen(Instant.parse("2026-10-03T10:00:00Z").toEpochMilli(), now, DateStyle(), ZoneId.of("UTC")))
         val warning = SavePickerCopy.confirmationBody(SavePickerChoice.Play(save.copy(emulator = "azahar")), "melonds", "melonDS", DateStyle())
-        assertTrue(warning.contains("Older saves stay in Saves."))
+        assertTrue(warning.contains("Your other saves stay in Saves."))
         assertTrue(warning.contains("Made by azahar. It may not load in melonDS."))
     }
 

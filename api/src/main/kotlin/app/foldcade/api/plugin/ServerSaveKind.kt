@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: MIT
+package app.foldcade.api.plugin
+
+/**
+ * What a server save is to its game, so a save manager can say it plainly. Added in API minor 34.
+ * A slot's newest version is [Current]; the versions under it are [Older]. Unslotted copies are
+ * the library's own [Backup]s, the copies it kept when two saves differed ([KeptAfterConflict]),
+ * or anyone else's [Unslotted] save. An unslotted copy with the same content as a version still in a
+ * slot is a [Duplicate]: a save manager shows that save once, as its slot version.
+ */
+enum class ServerSaveKind { Current, Older, Backup, KeptAfterConflict, Unslotted, Duplicate }

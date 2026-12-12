@@ -1025,6 +1025,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.onNetworkBack = { foldcade.shell.model.savePicker?.takeIf { it.error }?.let { retrySavePicker(it.target) } }
         applyDialogPreview(intent)
         applySaveConflictPreview(intent)
+        applySavesPreview(intent)
         applyShelfPreview(intent)
         applySettingsPreview(intent)
         applyStoragePreview(intent)
@@ -1312,6 +1313,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         acceptFolderLibrary(intent)
         applyDialogPreview(intent)
         applySaveConflictPreview(intent)
+        applySavesPreview(intent)
         applyShelfPreview(intent)
         applySettingsPreview(intent)
         applyStoragePreview(intent)
@@ -1353,6 +1355,16 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         val target = intent.getStringExtra(EXTRA_SETTINGS_PREVIEW) ?: return
         foldcade.shell.previewSettings(target.substringBefore('/'), target.substringAfter('/', "").ifEmpty { null })?.let(::dispatch)
+    }
+
+    /** Debug builds: `--es foldcade.saves lib:romm:2` opens that game's **Y › Saves** page, so a device check needs no key path. */
+    private fun applySavesPreview(intent: Intent) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        val gameId = intent.getStringExtra("foldcade.saves") ?: return
+        foldcade.scope.launch {
+            foldcade.awaitPlugins()
+            withContext(Dispatchers.Main.immediate) { if (!isDestroyed && !isFinishing) openSaves(gameId) }
+        }
     }
 
     private fun applySaveConflictPreview(intent: Intent) {
@@ -5577,17 +5589,20 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 val listed = foldcade.plugins.serverSaves(request.owner.backendId, request.owner, request.player)
                 val backups = foldcade.plugins.serverSaveBackups(request.owner.backendId, request.owner)
                 val origins = foldcade.plugins.serverSaveOrigins(request.owner.backendId, request.owner)
+                val kinds = foldcade.plugins.serverSaveKinds(request.owner.backendId, request.owner)
                 // RomM names an emulator by its id; players know it by its name.
                 val names = foldcade.plugins.playerIds().mapNotNull { foldcade.plugins.player(it) }
                     .associate { it.id.substringBefore('.').lowercase() to it.displayName }
-                val saves = listed.map {
+                // A copy of bytes a slot still holds is shown once, as that slot's version.
+                val saves = listed.filter { kinds[it.id] != app.foldcade.api.plugin.ServerSaveKind.Duplicate }.map {
                     // A source names the emulator only when it is an emulator's id outright.
                     val label = it.emulator?.substringBefore('.')?.lowercase()?.let(names::get)
                         ?: it.source?.takeIf { _ -> it.emulator == null }?.lowercase()?.let(names::get)
                     val origin = origins[it.id]?.let { detail -> app.foldcade.language.SavePickerOrigin(detail.client, detail.deviceName, detail.thisDevice) }
                     app.foldcade.language.SavePickerSave(it.id, it.slot, it.emulator, it.source, it.updatedAtMillis, it.sizeBytes, it.playing, it.screenshotUri, it.id in backups, origin, label,
-                        folderLabel = it.source.takeIf { _ -> request.owner.backendId == RommCredentials.PLUGIN_ID && it.id in backups })
-                }
+                        folderLabel = it.source.takeIf { _ -> request.owner.backendId == RommCredentials.PLUGIN_ID && it.id in backups },
+                        kind = saveKind(kinds[it.id], backup = it.id in backups, slot = it.slot))
+                }.let { app.foldcade.language.managerOrder(it) }
                 withContext(Dispatchers.Main.immediate) {
                     foldcade.shell.updateSavePicker(target) { previous ->
                         val id = previous.focused?.id
@@ -5603,6 +5618,21 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 val offline = !foldcade.hasValidatedNetwork()
                 withContext(Dispatchers.Main.immediate) { foldcade.shell.updateSavePicker(target) { it.copy(loading = false, error = true, offline = offline) } }
             }
+        }
+    }
+
+    /** A library that names no kinds still has slots and Backups: a slotted save reads as current, an unslotted one as unslotted. */
+    private fun saveKind(kind: app.foldcade.api.plugin.ServerSaveKind?, backup: Boolean, slot: String?): app.foldcade.language.SaveKind = when (kind) {
+        app.foldcade.api.plugin.ServerSaveKind.Current -> app.foldcade.language.SaveKind.Current
+        app.foldcade.api.plugin.ServerSaveKind.Older -> app.foldcade.language.SaveKind.Older
+        app.foldcade.api.plugin.ServerSaveKind.Backup -> app.foldcade.language.SaveKind.Backup
+        app.foldcade.api.plugin.ServerSaveKind.KeptAfterConflict -> app.foldcade.language.SaveKind.KeptAfterConflict
+        app.foldcade.api.plugin.ServerSaveKind.Unslotted -> app.foldcade.language.SaveKind.Unslotted
+        // Not shown; a duplicate reads as the Backup it is if one ever reaches here.
+        app.foldcade.api.plugin.ServerSaveKind.Duplicate, null -> when {
+            backup -> app.foldcade.language.SaveKind.Backup
+            slot.isNullOrBlank() -> app.foldcade.language.SaveKind.Unslotted
+            else -> app.foldcade.language.SaveKind.Current
         }
     }
 

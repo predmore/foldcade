@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -55,6 +56,7 @@ import app.foldcade.language.Meaning
 import app.foldcade.language.HintKey
 import app.foldcade.language.PromptKey
 import app.foldcade.language.SaveDestination
+import app.foldcade.language.SaveKind
 import app.foldcade.language.SaveProtectionCopy
 import app.foldcade.language.SaveStatus
 import app.foldcade.language.SavePickerChoice
@@ -76,8 +78,11 @@ import app.foldcade.language.promptKeyOf
 import app.foldcade.language.relativeSaveWhen
 import app.foldcade.language.savePickerHints
 import app.foldcade.language.saveNames
+import app.foldcade.language.datedName
+import app.foldcade.language.keptFrom
 import app.foldcade.language.saveNameSaysTime
 import app.foldcade.language.destinationName
+import app.foldcade.language.destinationDetail
 
 /**
  * The top screen shows what the bottom has focused, large, over the game's own hero art:
@@ -119,8 +124,8 @@ internal fun SavePickerTop(app: FoldcadeApp, state: SavePickerState, dates: Date
                         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TOP_GAP)) {
                             TopArt(app, art, subject.save?.screenshotUri, Modifier.fillMaxHeight().widthIn(max = artMax))
                             val shown = subject.save
-                            if (shown != null) SaveFacts(shown, saveNames(state.saves, state.ownSlots, dates, System.currentTimeMillis())[shown.id] ?: SavePickerCopy.slot(shown), dates, theme, Modifier.weight(1f),
-                                resume = state.showsResumeOnCard)
+                            if (shown != null) SaveFacts(shown, saveNames(state.saves, state.ownSlots, dates, System.currentTimeMillis(), withTime = true)[shown.id] ?: SavePickerCopy.slot(shown), dates, theme, Modifier.weight(1f),
+                                resume = state.showsResumeOnCard, device = state.deviceName)
                             else Overview(state, theme, scale, Modifier.weight(1f))
                         }
                     }
@@ -160,10 +165,12 @@ private fun TopArt(app: FoldcadeApp, art: RunningApp?, screenshot: String?, modi
  * chip, then when, where it came from (a Backup's folder), and how big, each led by its symbol.
  */
 @Composable
-private fun SaveFacts(save: SavePickerSave, name: String, dates: DateStyle, theme: Theme, modifier: Modifier, resume: Boolean = false) {
+private fun SaveFacts(save: SavePickerSave, name: String, dates: DateStyle, theme: Theme, modifier: Modifier, resume: Boolean = false, device: String? = null) {
     val design = theme.style
     Column(
         modifier
+            // One height for every save, tagged or not, so the card and its date hold still as focus moves.
+            .heightIn(min = FACTS_MIN_HEIGHT)
             .clip(RoundedCornerShape(design.metrics.cardCornerDp.dp))
             .background(theme.surface.copy(alpha = design.hero.cardAlpha))
             .padding(CARD_PAD),
@@ -175,9 +182,10 @@ private fun SaveFacts(save: SavePickerSave, name: String, dates: DateStyle, them
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (save.playing) Tag(SavePickerCopy.playing, theme.focus)
-        else if (save.backup) Tag(SavePickerCopy.backup, theme.muted)
-        // A save named by its day and time already says when.
+        SavePickerCopy.tag(save)?.let { Tag(it, if (save.playing) theme.focus else theme.muted) }
+        // What the save is and why it's here; a save named by its day and time already says when.
+        val kind = SavePickerCopy.kindLine(save, device)
+        if (kind != null) Fact(if (save.kind == SaveKind.Older) "hourglass" else if (save.kept) "shield" else "saves", kind, theme, lines = 2)
         if (!saveNameSaysTime(name, save.updatedAtMillis, dates)) Fact("clock", saveWhen(save.updatedAtMillis, System.currentTimeMillis(), dates), theme)
         val folder = save.folderLabel
         if (folder != null) Fact("folder", SavePickerCopy.fromFolder(folder), theme, lines = 2)
@@ -287,7 +295,8 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
             verticalArrangement = Arrangement.spacedBy(BOTTOM_GAP),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HeaderPill(if (state.copying == null) SavePickerCopy.title else SavePickerCopy.copyTo, back, enabled = !state.busy, scale = scale) { press(Meaning.Back) }
+                HeaderPill(if (state.copying == null) SavePickerCopy.title else SavePickerCopy.copyTo, back, enabled = !state.busy, scale = scale,
+                    count = state.saves.size.takeIf { state.copying == null && !state.loading && !state.error && it > 0 }) { press(Meaning.Back) }
                 Spacer(Modifier.weight(1f))
                 StatusChip(
                     state.health,
@@ -492,14 +501,16 @@ private fun SaveList(app: FoldcadeApp, state: SavePickerState, art: RunningApp?,
     val scroll = rememberScrollState()
     val now = System.currentTimeMillis()
     val focus = (state.index - 1).takeIf { it >= 0 }
-    val names = saveNames(state.saves, state.ownSlots, dates, now)
+    val names = saveNames(state.saves, state.ownSlots, dates, now, withTime = true)
     // Pictures only when RomM holds a screenshot: otherwise every row wore the same console mark.
     val thumbs = state.saves.any { it.screenshotUri != null }
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
             .wholeRows(state.saves.size)
-            .menuFade(scroll)
+            // The group labels break the list's whole-row pitch, so a row the card's edge cuts fades out rather than showing sliced.
+            .menuFade(scroll, fade = LocalFoldTheme.current.theme.style.saves.rowHeightDp.dp * 0.6f)
             // The card's inset sits outside the scroll and only the ring's room inside it, so a
             // row beyond either end shows less than its own empty margin, a thumbnail's included.
             .padding(CARD_INSET)
@@ -508,20 +519,32 @@ private fun SaveList(app: FoldcadeApp, state: SavePickerState, art: RunningApp?,
             .selectionHighlight(slots, focus, ring = state.confirmation == null, scale = scale),
         verticalArrangement = Arrangement.spacedBy(ROW_GAP),
     ) {
+        val keptFrom = keptFrom(state.saves)
         state.saves.forEachIndexed { index, save ->
             val focused = focus == index
+            if (index == 0 && keptFrom != null) SectionLabel(SavePickerCopy.inUseSection, top = false)
+            if (index == keptFrom) SectionLabel(SavePickerCopy.keptSection)
             SaveRow(
-                app, save, names[save.id] ?: SavePickerCopy.slot(save), relativeSaveWhen(save.updatedAtMillis, now, dates), art.takeIf { thumbs }, thumbs, focused, scale,
+                app, save, names[save.id] ?: SavePickerCopy.slot(save), relativeSaveWhen(save.updatedAtMillis, now, dates), dates, art.takeIf { thumbs }, thumbs, focused, scale,
                 Modifier.selectionSlot(slots, index).keepInView(focused).hostPress { dispatch(app.shell.touchSavePickerSave(state.target, save.id)) },
             )
         }
+    }
+    // The list holds whole rows, so nothing peeks past the card's foot: a quiet mark says more saves wait below.
+    val theme = LocalFoldTheme.current.theme
+    val more = eased(if (scroll.value < scroll.maxValue) 1f else 0f, theme.motion.durationFocus, scale)
+    BasicText(
+        "▾",
+        modifier = Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = more.value },
+        style = saveStyle(theme.onBackground.copy(alpha = theme.style.menu.labelRestAlpha), theme.style.type.heroMeta, theme, bold = true),
+    )
     }
 }
 
 @Composable
 private fun DestinationList(app: FoldcadeApp, state: SavePickerState, art: RunningApp?, dates: DateStyle, scale: Float, dispatch: (Effect?) -> Unit) {
     val destinations = state.destinations()
-    val names = saveNames(state.saves, state.ownSlots, dates, System.currentTimeMillis())
+    val names = saveNames(state.saves, state.ownSlots, dates, System.currentTimeMillis(), withTime = true)
     if (destinations.isEmpty()) {
         CardNote("folder", SavePickerCopy.noDestinations, pulse = false, scale = scale)
         return
@@ -544,7 +567,7 @@ private fun DestinationList(app: FoldcadeApp, state: SavePickerState, art: Runni
         destinations.forEachIndexed { index, destination ->
             val focused = state.destinationIndex == index
             DestinationRow(
-                destination, destinationName(destination, state.saves, names, state.ownSlots), focused, scale,
+                destination, destinationDetail(destination, state.saves, names, state.ownSlots), focused, scale,
                 Modifier.selectionSlot(slots, index).keepInView(focused).hostPress { dispatch(app.shell.touchSavePickerDestination(state.target, destination)) },
             )
         }
@@ -556,40 +579,53 @@ private fun DestinationList(app: FoldcadeApp, state: SavePickerState, art: Runni
  * is not this device, how long ago, and Playing on the one Foldcade plays. A Backup rests quieter.
  */
 @Composable
-private fun SaveRow(app: FoldcadeApp, save: SavePickerSave, name: String, whenText: String, art: RunningApp?, thumb: Boolean, focused: Boolean, scale: Float, modifier: Modifier) {
+private fun SaveRow(app: FoldcadeApp, save: SavePickerSave, name: String, whenText: String, dates: DateStyle, art: RunningApp?, thumb: Boolean, focused: Boolean, scale: Float, modifier: Modifier) {
     val theme = LocalFoldTheme.current.theme
     val design = theme.style
     val lit = eased(if (focused) 1f else 0f, theme.motion.durationFocus, scale)
     val lift = bouncy(if (focused) 1f else 0f, scale)
-    val rest = if (save.backup) design.saves.backupAlpha else design.menu.labelRestAlpha
+    val rest = if (save.kept) design.saves.backupAlpha else design.menu.labelRestAlpha
     Row(
         modifier.fillMaxWidth().height(design.saves.rowHeightDp.dp).padding(horizontal = ROW_PAD),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (thumb) Thumb(app, save.screenshotUri, if (save.backup) "shield" else art?.mark, lit, lift, rest)
+        if (thumb) Thumb(app, save.screenshotUri, if (save.kept) "shield" else art?.mark, lit, lift, rest)
         BasicText(
             name,
             modifier = Modifier.weight(1f).graphicsLayer { alpha = rest + (1f - rest) * lit.value },
-            style = saveStyle(theme.onBackground, design.type.menuRow, theme, bold = true),
+            // A kept copy's name rests in the muted ink, so the saves in use read first even once the label scrolls away.
+            style = saveStyle(if (save.kept && !focused) theme.muted else theme.onBackground, design.type.menuRow, theme, bold = true),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        val meta = Modifier.graphicsLayer { alpha = if (save.backup) rest + (1f - rest) * lit.value else 1f }
+        val meta = Modifier.graphicsLayer { alpha = if (save.kept) rest + (1f - rest) * lit.value else 1f }
         if (save.origin?.thisDevice != true || save.folderLabel != null) {
             Row(meta.widthIn(max = SOURCE_MAX), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(Modifier.size(MARK_SIZE), contentAlignment = Alignment.Center) { SymbolIcon(if (save.folderLabel != null) "folder" else "handheld", 1f, theme.muted) }
                 BasicText(SavePickerCopy.source(save), style = saveStyle(theme.muted, design.type.hint, theme), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        // A save named by its day already says when; "5m ago" beside Today still adds something.
-        if (!name.startsWith(whenText)) BasicText(whenText, modifier = meta, style = saveStyle(theme.muted, design.type.hint, theme), maxLines = 1, softWrap = false)
-        if (save.playing) Tag(SavePickerCopy.playing, theme.focus)
-        else if (save.backup) Tag(SavePickerCopy.backup, theme.muted)
+        // A save named by its day and time already says when.
+        if (!name.startsWith(whenText) && !saveNameSaysTime(name, save.updatedAtMillis, dates)) BasicText(whenText, modifier = meta, style = saveStyle(theme.muted, design.type.hint, theme), maxLines = 1, softWrap = false)
+        SavePickerCopy.tag(save)?.let { Tag(it, if (save.playing) theme.focus else theme.muted) }
     }
 }
 
-/** A slot to copy into: its slot, and whose it is. */
+/** A quiet, unfocusable label over the page's kept copies, so the saves in use read apart from them. */
+@Composable
+private fun SectionLabel(text: String, top: Boolean = true) {
+    val theme = LocalFoldTheme.current.theme
+    BasicText(
+        text,
+        modifier = Modifier.fillMaxWidth().padding(start = ROW_PAD, end = ROW_PAD, top = if (top) SECTION_GAP else 0.dp, bottom = SECTION_GAP),
+        style = saveStyle(theme.muted, theme.style.type.hint, theme, bold = true),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** A slot to copy into: whose it is, then what it holds now. */
 @Composable
 private fun DestinationRow(destination: SaveDestination, name: String, focused: Boolean, scale: Float, modifier: Modifier) {
     val theme = LocalFoldTheme.current.theme
@@ -601,14 +637,15 @@ private fun DestinationRow(destination: SaveDestination, name: String, focused: 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Box(Modifier.size(MARK_SIZE * 1.6f), contentAlignment = Alignment.Center) { SymbolIcon("handheld", 1f, theme.muted) }
         BasicText(
-            name,
+            destination.source,
             modifier = Modifier.weight(1f).graphicsLayer { alpha = rest + (1f - rest) * lit.value },
             style = saveStyle(theme.onBackground, design.type.menuRow, theme, bold = true),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        BasicText(destination.source, modifier = Modifier.widthIn(max = SOURCE_MAX * 1.5f), style = saveStyle(theme.muted, design.type.hint, theme),
+        BasicText(name, modifier = Modifier.widthIn(max = SOURCE_MAX * 2.5f), style = saveStyle(theme.muted, design.type.hint, theme),
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -672,7 +709,7 @@ internal fun CardNote(
 
 /** The page's name with the Back glyph, as Settings and Play activity wear it. A tap goes back. */
 @Composable
-private fun HeaderPill(title: String, back: PromptKey, enabled: Boolean, scale: Float, onBack: () -> Unit) {
+private fun HeaderPill(title: String, back: PromptKey, enabled: Boolean, scale: Float, count: Int? = null, onBack: () -> Unit) {
     val theme = LocalFoldTheme.current.theme
     val ready = eased(if (enabled) 1f else 0f, theme.motion.durationFocus, scale)
     Row(
@@ -688,6 +725,8 @@ private fun HeaderPill(title: String, back: PromptKey, enabled: Boolean, scale: 
         SlideSwap(target = title, scale = scale, distance = 16.dp, vertical = true, direction = { _, to -> if (to == SavePickerCopy.title) -1 else 1 }) { shown ->
             BasicText(shown, style = saveStyle(theme.onBackground, theme.style.type.heroTitle, theme, bold = true, display = true), maxLines = 1)
         }
+        // How many saves the list holds, so a list longer than the card says so before it scrolls.
+        if (count != null) BasicText(count.toString(), style = saveStyle(theme.muted, theme.style.type.heroTitle, theme, display = true), maxLines = 1)
     }
 }
 
@@ -751,24 +790,26 @@ private fun healthBadge(health: SaveStatus, theme: Theme): Pair<Int, Color> = wh
 @Composable
 private fun Confirmation(app: FoldcadeApp, state: SavePickerState, choice: SavePickerChoice, dates: DateStyle, modifier: Modifier, onButton: (Int) -> Unit) {
     val copyTo = (choice as? SavePickerChoice.Copy)?.destination
-    val destination = copyTo?.let {
-        destinationName(it, state.saves, saveNames(state.saves, state.ownSlots, dates, System.currentTimeMillis()), state.ownSlots)
-    }.orEmpty()
+    val names = saveNames(state.saves, state.ownSlots, dates, System.currentTimeMillis(), withTime = true)
+    val destination = copyTo?.let { destinationName(it, state.saves, names, state.ownSlots) }.orEmpty()
+    val copied = (choice as? SavePickerChoice.Copy)?.save?.let { names[it.id] }
     // A slot named by its day is named by whose it is; the day is the save there now, which is kept.
     val generic = copyTo != null && genericSlot(copyTo.slot, state.ownSlots)
     val current = copyTo?.let { keptSave(it, state.saves, destination, state.ownSlots) }
     val action = when (choice) {
         is SavePickerChoice.Play -> SavePickerCopy.play
-        is SavePickerChoice.Copy -> SavePickerCopy.copy
+        // A copy over a slot's save is a replace, as the title says.
+        is SavePickerChoice.Copy -> if (current != null) SavePickerCopy.replace else SavePickerCopy.copy
         SavePickerChoice.Setup -> Copy.setUp
         SavePickerChoice.ResumeStorageSync -> SavePickerCopy.resumeDeviceSave
         is SavePickerChoice.UsePlayer -> SaveRouteCopy.use(choice.choice.label)
     }
     DialogFrame(
         app = app,
-        title = SavePickerCopy.confirmationTitle(choice, state.playerName, destination, generic),
+        title = SavePickerCopy.confirmationTitle(choice, state.playerName, destination, generic, replaces = current != null),
         body = SavePickerCopy.confirmationBody(choice, state.target.playerId, state.playerName, dates, state.restartsOpenGame, state.ownSlots, current,
-            state.deviceName, restoresSync = state.needsRommSaveChoice),
+            state.deviceName, restoresSync = state.needsRommSaveChoice, copied = copied,
+            copiedDated = (choice as? SavePickerChoice.Copy)?.save?.let { datedName(it, state.ownSlots) } == true),
         buttons = listOf(action, SavePickerCopy.cancel),
         focused = state.confirmIndex,
         // B is Cancel, which wears Back's key.
@@ -813,6 +854,7 @@ private val BOTTOM_EDGE_V = 16.dp
 private val BOTTOM_GAP = 12.dp
 private val HINT_HEIGHT = 28.dp
 private val ROW_GAP = 4.dp
+private val SECTION_GAP = 8.dp
 private val ROW_PAD = 12.dp
 private val CARD_INSET = 4.dp
 private val CARD_PAD = 24.dp
@@ -849,6 +891,8 @@ private val TOP_EDGE_H = 40.dp
 private val TOP_EDGE_V = 24.dp
 private val TOP_GAP = 32.dp
 private val FACT_ICON = 24.dp
+/** Room for a save's name, its tag, a two-line kind line, where it came from and its size. */
+private val FACTS_MIN_HEIGHT = 300.dp
 private const val COVER_PX = 1024
 private const val OBJECT_FILL = 0.8f
 

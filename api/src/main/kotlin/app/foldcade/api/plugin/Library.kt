@@ -120,6 +120,9 @@ interface LibraryBackend {
     /** Optional origins by save ID from the latest [serverSaves] listing. No I/O. */
     suspend fun serverSaveOrigins(game: Game): Map<String, ServerSaveOrigin> = emptyMap()
 
+    /** Each save's [ServerSaveKind] by ID, from the latest [serverSaves] listing. No I/O. Added in API minor 34. */
+    suspend fun serverSaveKinds(game: Game): Map<String, ServerSaveKind> = emptyMap()
+
     /** Sync held bytes now, even with no installed player. Refuse offline or incomplete syncs. */
     suspend fun syncServerSaves(game: Game, player: Player? = null): SyncResult =
         throw PluginException.Unavailable("Server save sync is not supported")
