@@ -795,6 +795,59 @@ class ServerSavesTest {
         assertTrue(activity.last() is GameActivity.Synced)
     }
 
+    // FP-36: on the Thor, Play on the save marked Playing uploaded its unchanged bytes, RomM made a twin version, and the
+    // save in use moved to Older. Playing or copying the bytes a slot already holds must leave RomM as it was.
+    @Test fun playingTheSaveAlreadyInUseAddsNoVersionAndStillPlacesIt() = runBlocking {
+        hold("current")
+        val head = server.single()
+        val placed = library().playServerSave(GAME, player, head.id.toString()) { events += "commit-hook" }
+        assertEquals(listOf("sync", "download:${head.id}", "commit-hook"), events)
+        assertEquals(listOf(head), server)
+        assertEquals("current", Files.readString(data.slotFile(ROM, "sav")))
+        assertEquals(md5File(data.slotFile(ROM, "sav")), data.ledger(ROM).slot("sav")?.syncedHash)
+        assertEquals("sav", placed.single().slot)
+        assertTrue(library().unsyncedSaves().isEmpty())
+        assertFalse(SaveSelection(data.romSaves(ROM)).pending())
+    }
+
+    @Test fun playingABackupThatHoldsTheHeadsBytesAddsNoVersion() = runBlocking {
+        hold("current")
+        val copy = add("current".toByteArray(), null, "melonds")
+        val before = server.toList()
+        library().playServerSave(GAME, player, copy.id.toString())
+        assertFalse(events.any { it.startsWith("upload") || it.startsWith("archive") })
+        assertEquals(before, server)
+        assertEquals("current", Files.readString(data.slotFile(ROM, "sav")))
+    }
+
+    @Test fun playingDifferentBytesStillUploadsThemOnceAsTheNewHead() = runBlocking {
+        hold("current")
+        val older = add("older".toByteArray(), "sav", "melonds", at = -10)
+        library().playServerSave(GAME, player, older.id.toString())
+        assertEquals(1, events.count { it == "upload:sav:melonds" })
+        val head = server.filter { it.slot == "sav" }.maxBy { it.updatedAt }
+        assertArrayEquals("older".toByteArray(), bytes[head.id])
+        assertEquals("older", Files.readString(data.slotFile(ROM, "sav")))
+    }
+
+    @Test fun theHeadsBytesUnderAnotherPlayerStillUploadSoTheSlotFollowsThisPlayer() = runBlocking {
+        hold("current")
+        val foreign = add("choice".toByteArray(), "sav", "drastic", at = 50)
+        library().playServerSave(GAME, player, foreign.id.toString())
+        assertEquals(1, events.count { it == "upload:sav:melonds" })
+        assertEquals("choice", Files.readString(data.slotFile(ROM, "sav")))
+    }
+
+    @Test fun copyingTheBytesADestinationAlreadyHoldsAddsNoVersion() = runBlocking {
+        hold("current")
+        add("target".toByteArray(), "autosave", "argosy")
+        val source = add("target".toByteArray(), null, "argosy")
+        val before = server.toList()
+        assertTrue(library().copyServerSave(GAME, source.id.toString(), "autosave", "argosy", player).isEmpty())
+        assertFalse(events.any { it.startsWith("upload") || it.startsWith("archive") })
+        assertEquals(before, server)
+    }
+
     @Test fun everyIncompleteSyncRefusesBeforeDownloadingOrChangingLocalBytes() = runBlocking {
         val chosen = add("choice".toByteArray(), "autosave", "melonds")
         for (result in listOf(report().copy(queued = listOf("sav")), report().copy(failed = listOf("bad")), report().copy(completedSession = false), report())) {
