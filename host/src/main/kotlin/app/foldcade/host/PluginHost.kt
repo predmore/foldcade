@@ -515,6 +515,9 @@ class PluginHost(
     suspend fun deleteServerSave(libraryId: String, game: Game, saveId: String, player: Player? = null) =
         offMain(libraryId) { requireLibrary(libraryId).deleteServerSave(game, saveId, player) }
 
+    suspend fun cleanUpServerSaves(libraryId: String, game: Game, saveIds: List<String>, player: Player? = null): List<String> =
+        offMain(libraryId) { requireLibrary(libraryId).cleanUpServerSaves(game, saveIds, player) }
+
     suspend fun syncServerSaves(libraryId: String, game: Game, player: Player? = null): SyncResult =
         offMain(libraryId) { requireLibrary(libraryId).syncServerSaves(game, player) }
 

@@ -51,6 +51,9 @@ object BackupSettings {
             "player_save_folder_skipped:", "player_hosted_saves_skipped:",
             // Auto-update is an opt-in for the port installed on this device.
             "recomp_auto_update:",
+            // A cleanup rule removes saves on RomM, so it starts only from a preview the player confirmed on this
+            // device; a restore never brings one. Its log describes this device's runs.
+            "save_cleanup_keep:", "save_cleanup_log:",
         ).map { BackupKey(it, BackupDisposition.DeviceOnly) }
 
     fun classify(key: String): BackupKey? = keys.singleOrNull { it.matches(key) }

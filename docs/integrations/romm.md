@@ -70,7 +70,21 @@ To clear out saves you no longer need, highlight an **Older** save, a **Backup**
 - Saves under **In use** can't be deleted: the save you're playing, the newest save of each other device or app, and saves other apps put on RomM.
 - If Foldcade is waiting for you to choose between two saves of the game, choose first.
 
-Foldcade never deletes saves on RomM by itself.
+### Clean up old copies automatically
+
+Backups and kept copies can pile up on RomM. To keep only the newest few for a game, open **Y › Saves** and press **Start**.
+
+1. Press left or right to choose how many to keep: 3, 5 or 10 of the newest backups and kept copies.
+2. Check the list. It shows exactly which backups and kept copies would go, with their times and sizes. The top screen shows how much room that frees.
+3. Press **A**, then confirm **Remove and turn on**. With nothing to remove yet, confirm **Turn on**: the rule starts without removing anything. To change the number later, choose another and confirm.
+
+From then on, each time you open **Y › Saves** for that game, Foldcade removes the backups and kept copies past that number and says how many it removed. It runs only there, while you can see it, never in the background. The top screen of **Clean up** shows the rule and its last run.
+
+- The rule is off for every game until you turn it on. To turn it off, open **Clean up** and press **X**.
+- It never removes a save under **In use**, an **Older** save, another app's save, or progress that isn't on RomM yet. RomM keeps its own number of Older saves.
+- It runs with the same checks as **Delete**: Foldcade syncs first and doesn't remove anything while a delete can still be undone, while two saves are waiting for you to choose, or while **Saves** asks you to pick which save to play. While a game is open it waits, and goes ahead when you close the game. A rule belongs to the game on the RomM server you set it on.
+
+Foldcade never deletes saves on RomM unless you delete one or turn the cleanup rule on.
 
 ## Choose a save
 
