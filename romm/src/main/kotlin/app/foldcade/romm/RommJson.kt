@@ -198,6 +198,18 @@ internal fun completeBody(operationsCompleted: Int, operationsFailed: Int): Stri
     put("operations_failed", operationsFailed)
 }.toString()
 
+/** `{"saves":[id]}`: one id, so RomM never deletes some of a batch and then refuses the rest. */
+internal fun deleteSavesBody(saveId: Long): String = buildJsonObject {
+    put("saves", kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(saveId)) })
+}.toString()
+
+/** RomM answers a delete with the ids it was asked to delete. */
+internal fun parseDeletedIds(bytes: ByteArray): List<Long> {
+    val array = parseElement(bytes.toString(Charsets.UTF_8)) as? JsonArray
+        ?: throw RommResponseException("RomM delete response is not a list")
+    return array.map { it.jsonPrimitive.longOrNull ?: throw RommResponseException("RomM delete response holds a non-id") }
+}
+
 internal fun confirmBody(deviceId: String, contentHash: String): String = buildJsonObject {
     put("device_id", deviceId)
     put("content_hash", contentHash)

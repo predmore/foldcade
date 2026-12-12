@@ -155,6 +155,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import app.foldcade.ui.PanelHost
 
+/** How long a confirmed save delete can be undone before RomM is asked. */
+private const val SAVE_DELETE_UNDO_MS = 8_000L
+
 abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     protected abstract val launchesCompanion: Boolean
 
@@ -808,6 +811,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is Effect.UseSavePlayer -> useSavePlayer(effect.target, effect.choice)
             is Effect.PlayPickedSave -> changeServerSave(effect.target, effect.saveId)
             is Effect.CopyPickedSave -> changeServerSave(effect.target, effect.saveId, effect.destination)
+            is Effect.DeletePickedSave -> deletePickedSave(effect.target, effect.saveId)
+            // Too late: the window closed and RomM is being asked. Say so rather than "Kept".
+            is Effect.UndoPickedSaveDelete -> foldcade.pendingSaveDeletes.remove(effect.target to effect.saveId)?.cancel()
+                ?: foldcade.shell.updateSavePicker(effect.target) { it.copy(message = app.foldcade.language.SavePickerCopy.undoTooLate) }
             is Effect.ResolveSaveConflict -> resolveSaveConflict(effect)
             null -> Unit
         }
@@ -5656,7 +5663,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     if (!stillLatest()) return@withContext
                     foldcade.shell.updateSavePicker(target) { previous ->
                         val id = previous.focused?.id
-                        val index = if (previous.index == 0) 0 else (saves.indexOfFirst { it.id == id } + 1).coerceAtLeast(0)
+                        // A save that left the list (as one just deleted) keeps focus where it was, on the row that took its place.
+                        val index = if (previous.index == 0) 0 else saves.indexOfFirst { it.id == id }.let { if (it >= 0) it + 1 else previous.index }
                         previous.copy(saves = saves, index = index, loading = false, error = false,
                             health = foldcade.shell.savePickerHealth(target), ownSlots = request.player?.saveDeclarations(request.owner).orEmpty().map { it.slot }).settled()
                     }
@@ -5685,6 +5693,61 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             backup -> app.foldcade.language.SaveKind.Backup
             slot.isNullOrBlank() -> app.foldcade.language.SaveKind.Unslotted
             else -> app.foldcade.language.SaveKind.Current
+        }
+    }
+
+    /**
+     * A confirmed delete waits [SAVE_DELETE_UNDO_MS] for Undo, then asks the library, which syncs first and
+     * checks every rule again against a fresh listing. Nothing on RomM changes before the window passes,
+     * and a delete whose page closed still goes, since the player confirmed it.
+     */
+    private fun deletePickedSave(target: app.foldcade.language.SavePickerTarget, saveId: String) {
+        val request = foldcade.savePickerRequest?.takeIf { it.target == target } ?: return
+        val key = target to saveId
+        foldcade.pendingSaveDeletes.remove(key)?.cancel()
+        foldcade.pendingSaveDeletes[key] = foldcade.scope.launch {
+            delay(SAVE_DELETE_UNDO_MS)
+            val job = currentCoroutineContext()[Job]
+            // The window closes on the main thread, where Undo runs: one of them wins, never both.
+            val committed = withContext(NonCancellable + Dispatchers.Main.immediate) {
+                (job?.isActive == true && foldcade.pendingSaveDeletes[key] === job).also { if (it) foldcade.pendingSaveDeletes.remove(key) }
+            }
+            if (!committed) return@launch
+            // Past this point the delete goes ahead: the page stops offering Undo.
+            val kind = withContext(NonCancellable + Dispatchers.Main.immediate) {
+                foldcade.shell.model.savePicker?.pendingDelete?.takeIf { it.id == saveId }?.kind
+            }
+            withContext(NonCancellable + Dispatchers.Main.immediate) {
+                foldcade.shell.updateSavePicker(target) { it.copy(deleteCommitted = it.pendingDelete?.id == saveId || it.deleteCommitted) }
+            }
+            val message = withContext(NonCancellable) {
+                // An emulator on either display may still be writing the save the sync reads first.
+                if (foldcade.launchWork.active || Panel.entries.any { foldcade.store.session.externalOn(it) != null }) return@withContext app.foldcade.language.SavePickerCopy.deleteBlockedPlaying
+                try {
+                    foldcade.saveFlow.withLock {
+                        foldcade.plugins.deleteServerSave(request.owner.backendId, request.owner, saveId, request.player)
+                    }
+                    app.foldcade.language.SavePickerCopy.deleted(kind)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (incomplete: app.foldcade.api.plugin.PluginException.SaveDeleteIncomplete) {
+                    app.foldcade.language.SavePickerCopy.deleteIncomplete
+                } catch (refused: app.foldcade.api.plugin.PluginException.SaveDeleteRefused) {
+                    when (refused.why) {
+                        app.foldcade.api.plugin.SaveDeleteRefusal.ConflictWaiting -> app.foldcade.language.SavePickerCopy.deleteRefusedConflict
+                        else -> app.foldcade.language.SavePickerCopy.deleteRefusedInUse
+                    }
+                } catch (_: Exception) {
+                    app.foldcade.language.SavePickerCopy.deleteFailed
+                }
+            }
+            withContext(NonCancellable + Dispatchers.Main.immediate) {
+                foldcade.shell.updateSavePicker(target) { page ->
+                    val done = page.pendingDelete?.id == saveId
+                    page.copy(pendingDelete = page.pendingDelete.takeUnless { done }, deleteCommitted = page.deleteCommitted && !done, message = message)
+                }
+                if (foldcade.shell.model.savePicker?.target == target) loadSavePicker(target)
+            }
         }
     }
 

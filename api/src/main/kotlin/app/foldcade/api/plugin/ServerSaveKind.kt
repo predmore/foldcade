@@ -12,3 +12,10 @@ enum class ServerSaveKind { Current, Older, Backup, KeptAfterConflict, Unslotted
 
 /** One listing of a game's server saves and the kind of each, by save ID. Added in API minor 34. */
 data class ServerSaveListing(val saves: List<ServerSave>, val kinds: Map<String, ServerSaveKind>)
+
+/**
+ * Why a server save delete was refused. [InUse]: it is a slot's newest save, the one a player
+ * loads here, or a save another app keeps outside any slot. [ConflictWaiting]: two saves of this
+ * game still wait for a choice. Added in API minor 35.
+ */
+enum class SaveDeleteRefusal { InUse, ConflictWaiting }

@@ -692,6 +692,27 @@ class RommClient(
         }
     }
 
+    /**
+     * Deletes the one save [saveId] on RomM, which removes its row, file and screenshot for good
+     * (RomM 5.4.1 `POST /api/saves/delete`, backend/endpoints/saves.py:824-862). RomM matches each id
+     * to this user and stops at the first it can't find after deleting the ones before it, so this
+     * sends one id per call. True when RomM deleted it; false when RomM has no such save, which is
+     * what a retry after a lost response sees.
+     */
+    suspend fun deleteSave(saveId: Long): Boolean {
+        val raw = exchange(
+            api("/saves/delete"),
+            "POST",
+            authenticated = true,
+            body = deleteSavesBody(saveId),
+            contentType = "application/json",
+        )
+        if (raw.status == 404) return false
+        raw.require(200)
+        if (saveId !in parseDeletedIds(raw.body)) throw RommResponseException("RomM did not confirm deleting save $saveId")
+        return true
+    }
+
     suspend fun confirmSaveDownloaded(saveId: Long, deviceId: String, contentHash: String) {
         val raw = exchange(
             api("/saves/$saveId/downloaded"),

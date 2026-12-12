@@ -128,6 +128,17 @@ interface LibraryBackend {
     suspend fun serverSaveListing(game: Game, player: Player? = null): ServerSaveListing =
         ServerSaveListing(serverSaves(game, player), emptyMap())
 
+    /**
+     * Delete server save [saveId] for good, with any unslotted copies of the same bytes. Only a
+     * copy kept for safety can go: an [ServerSaveKind.Older] version, a [ServerSaveKind.Backup] or a
+     * copy [ServerSaveKind.KeptAfterConflict]. Held progress syncs first, and an incomplete sync
+     * refuses with [PluginException.Unavailable]. A slot's newest save, the save [player] loads, and
+     * other apps' unslotted saves refuse with [PluginException.SaveDeleteRefused], as does a game
+     * with a save conflict waiting. A save already gone is not an error. Added in API minor 35.
+     */
+    suspend fun deleteServerSave(game: Game, saveId: String, player: Player? = null): Unit =
+        throw PluginException.Unavailable("Deleting a server save is not supported")
+
     /** Sync held bytes now, even with no installed player. Refuse offline or incomplete syncs. */
     suspend fun syncServerSaves(game: Game, player: Player? = null): SyncResult =
         throw PluginException.Unavailable("Server save sync is not supported")

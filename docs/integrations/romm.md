@@ -60,7 +60,17 @@ If the game is only in a folder on your Thor, **Y › Saves** can show the file 
 
 The top screen shows the highlighted save in full: when it was made, what it is and why it's there (such as **This Thor's save from before another one replaced it** or **The save Argosy plays next**), which device and emulator made it, and its size. Times are in your local time. A Backup that holds the same save as an Older one is listed once.
 
-Foldcade doesn't delete saves on RomM. Backups and kept copies stay until you remove them in RomM. RomM may limit how many Older saves it keeps.
+RomM may limit how many Older saves it keeps.
+
+### Delete an older save or copy
+
+To clear out saves you no longer need, highlight an **Older** save, a **Backup** or a **Kept copy** and press **X**, then confirm **Delete**. The confirmation names the save by its time and the device it came from. For about 8 seconds the row reads **Deleting**, and **X** or **B** undoes it. After that, RomM removes the save for good. If a Backup holds the same save as the one you delete, it goes too (Saves shows them as one row).
+
+- Foldcade syncs your progress first. If it can't reach RomM, nothing is deleted.
+- Saves under **In use** can't be deleted: the save you're playing, the newest save of each other device or app, and saves other apps put on RomM.
+- If Foldcade is waiting for you to choose between two saves of the game, choose first.
+
+Foldcade never deletes saves on RomM by itself.
 
 ## Choose a save
 

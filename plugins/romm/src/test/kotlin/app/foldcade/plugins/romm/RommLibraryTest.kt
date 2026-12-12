@@ -2698,6 +2698,7 @@ internal class ScriptedOps : RommOps {
     var onDownloadSave: suspend (app.foldcade.romm.RommSave, String, Path) -> Unit = { _, _, _ -> error("download save") }
     var onArchive: suspend (app.foldcade.romm.RommSave, String, String, ByteArray) -> Long = { _, _, _, _ -> error("archive save") }
     var onUploadSave: suspend (Long, String, String, String?, String, String, ByteArray) -> Long = { _, _, _, _, _, _, _ -> error("upload save") }
+    var onDeleteSave: suspend (Long) -> Boolean = { error("delete save") }
     var onRegister: suspend (RegisteredDevice?, String, String) -> RegisteredDevice =
         { _, _, version -> RegisteredDevice("device-1", version) }
     var hostnames = mutableListOf<String?>()
@@ -2724,6 +2725,7 @@ internal class ScriptedOps : RommOps {
 
     override suspend fun uploadArchive(save: app.foldcade.romm.RommSave, deviceId: String, hash: String, bytes: ByteArray) = onArchive(save, deviceId, hash, bytes)
     override suspend fun uploadSave(romId: Long, fileName: String, slot: String, emulator: String?, deviceId: String, hash: String, bytes: ByteArray) = onUploadSave(romId, fileName, slot, emulator, deviceId, hash, bytes)
+    override suspend fun deleteSave(saveId: Long) = onDeleteSave(saveId)
     override suspend fun artwork(uri: String) = onArtwork(uri)
     override suspend fun platforms() = onPlatforms()
 
