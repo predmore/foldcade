@@ -58,6 +58,8 @@ sealed interface SavePickerChoice {
     data class Delete(val save: SavePickerSave) : SavePickerChoice
     data object Setup : SavePickerChoice
     data object ResumeStorageSync : SavePickerChoice
+    /** Turn the game's cleanup rule on at [keep], removing [remove] now. The page previewed exactly these. */
+    data class Cleanup(val keep: Int, val remove: List<SavePickerSave>) : SavePickerChoice
     /** Play the game with an emulator Foldcade syncs. [from] is the one it leaves, when there is one. */
     data class UsePlayer(val choice: PlayerChoice, val from: String?, val playedHere: Boolean) : SavePickerChoice
 }
@@ -94,12 +96,20 @@ data class SavePickerState(
     val pendingDelete: SavePickerSave? = null,
     /** The undo window for [pendingDelete] has closed and RomM is being asked: it can no longer be taken back. */
     val deleteCommitted: Boolean = false,
+    /** The game's cleanup rule: keep this many of Foldcade's newest Backups and Kept copies. Null is off, as every game starts. */
+    val cleanupKeep: Int? = null,
+    /** The last time the rule removed saves for this game, as the page says it. */
+    val cleanupLast: String? = null,
+    /** The Clean up panel, open with the rule it previews. */
+    val cleanup: SaveCleanupPanel? = null,
 ) {
     val focused: SavePickerSave? get() = copying ?: saves.getOrNull(index - 1)
     val needsRommSaveChoice: Boolean get() = (health as? SaveStatus.NotSyncing)?.needsRommSaveChoice == true
     val canResumeStorageSync: Boolean get() = needsRommSaveChoice && canPlay && ownSlots.isNotEmpty() && !loading && !error &&
         (health as? SaveStatus.NotSyncing)?.destination != NoDestinationWhy.SignedOut &&
         (!onRomm || saves.isEmpty() || storagePickFailed)
+    /** The game has Backups or Kept copies a cleanup rule could keep in check. */
+    val hasCleanableCopies: Boolean get() = saves.any { !it.playing && (it.kind == SaveKind.Backup || it.kind == SaveKind.KeptAfterConflict) }
     val resumeStorageSyncInCard: Boolean get() = canResumeStorageSync && (saves.isEmpty() || !onRomm)
 
     /**
@@ -145,6 +155,27 @@ data class SavePickerState(
     }
 }
 
+/**
+ * The Clean up panel: which rule it shows. Its preview is [cleanupCandidates] of the page's saves at
+ * [keep], so what the panel lists is exactly what a confirm removes.
+ */
+data class SaveCleanupPanel(val keep: Int)
+
+/** How many of a game's Backups and Kept copies the rule can keep. */
+val SAVE_CLEANUP_CHOICES = listOf(3, 5, 10)
+const val SAVE_CLEANUP_DEFAULT = 5
+
+/**
+ * What a cleanup rule keeping [keep] would remove from [saves]: Foldcade's own Backups and Kept
+ * copies past the newest [keep], newest first. Nothing else is ever a candidate: not a save in use,
+ * not the save played here, not an Older version (RomM keeps its own number of those, and some are
+ * other devices' history), not another app's save, and not a copy hidden as a duplicate.
+ */
+fun cleanupCandidates(saves: List<SavePickerSave>, keep: Int): List<SavePickerSave> =
+    saves.filter { !it.playing && (it.kind == SaveKind.Backup || it.kind == SaveKind.KeptAfterConflict) }
+        .sortedWith(compareByDescending<SavePickerSave> { it.updatedAtMillis }.thenByDescending { it.id })
+        .drop(keep.coerceAtLeast(1))
+
 fun applySavePicker(state: SavePickerState, meaning: Meaning): Pair<SavePickerState?, Effect?> {
     if (state.busy) return state to null
     val confirm = state.confirmation
@@ -162,9 +193,31 @@ fun applySavePicker(state: SavePickerState, meaning: Meaning): Pair<SavePickerSt
                 is SavePickerChoice.Copy -> state.copy(confirmation = null, busy = true, message = null) to Effect.CopyPickedSave(state.target, confirm.save.id, confirm.destination)
                 is SavePickerChoice.UsePlayer -> state.copy(confirmation = null, busy = true, message = null) to Effect.UseSavePlayer(state.target, confirm.choice)
                 // Nothing leaves RomM yet: the row waits out its undo window first.
+                is SavePickerChoice.Cleanup -> state.copy(confirmation = null, cleanup = null, busy = true, message = null) to
+                    Effect.CleanUpSaves(state.target, confirm.keep, confirm.remove.map { it.id })
                 is SavePickerChoice.Delete -> if (state.pendingDelete != null || !confirm.save.deletable) state.copy(confirmation = null) to null
                     else state.copy(confirmation = null, pendingDelete = confirm.save, message = null) to Effect.DeletePickedSave(state.target, confirm.save.id)
             }
+            else -> state to null
+        }
+    }
+    val panel = state.cleanup
+    if (panel != null) {
+        val at = SAVE_CLEANUP_CHOICES.indexOf(panel.keep).coerceAtLeast(0)
+        return when (meaning) {
+            Meaning.Back, Meaning.Menu -> state.copy(cleanup = null) to null
+            Meaning.MoveLeft, Meaning.MoveUp -> state.copy(cleanup = panel.copy(keep = SAVE_CLEANUP_CHOICES[(at - 1).coerceAtLeast(0)])) to null
+            Meaning.MoveRight, Meaning.MoveDown -> state.copy(cleanup = panel.copy(keep = SAVE_CLEANUP_CHOICES[(at + 1).coerceAtMost(SAVE_CLEANUP_CHOICES.lastIndex)])) to null
+            // A turns the rule on at this number, asking first; with nothing to remove it only sets the rule.
+            Meaning.Activate -> {
+                val remove = cleanupCandidates(state.saves, panel.keep)
+                if (remove.isEmpty()) state.copy(cleanup = null, cleanupKeep = panel.keep, message = SavePickerCopy.cleanupRuleOn(panel.keep)) to
+                    Effect.SetSaveCleanup(state.target, panel.keep)
+                else state.copy(confirmation = SavePickerChoice.Cleanup(panel.keep, remove), confirmIndex = 1) to null
+            }
+            // X turns a rule that is on back off. Nothing is removed.
+            Meaning.ActivateBottom -> if (state.cleanupKeep == null) state to null
+                else state.copy(cleanup = null, cleanupKeep = null, message = SavePickerCopy.cleanupRuleOff) to Effect.SetSaveCleanup(state.target, null)
             else -> state to null
         }
     }
@@ -216,6 +269,9 @@ fun applySavePicker(state: SavePickerState, meaning: Meaning): Pair<SavePickerSt
         }
         Meaning.Options -> (if (state.needsRommSaveChoice || pending != null) state else state.copy(copying = state.focused, destinationIndex = 0)) to null
         // X asks to delete a kept copy; a save in use says why it stays.
+        // Start opens Clean up, previewing the rule this game has, or the usual number.
+        Meaning.Menu -> if (state.needsRommSaveChoice || pending != null || state.saves.isEmpty()) state to null
+            else state.copy(cleanup = SaveCleanupPanel(state.cleanupKeep ?: SAVE_CLEANUP_DEFAULT), message = null) to null
         Meaning.ActivateBottom -> when {
             state.index == 0 || state.needsRommSaveChoice -> state to null
             state.focused?.deletable == true -> state.copy(confirmation = SavePickerChoice.Delete(state.focused!!), confirmIndex = 1, message = null) to null
@@ -269,6 +325,44 @@ object SavePickerCopy {
     /** X's word while a delete can still be taken back. */
     const val undo = "Undo"
     const val deleted = "Save deleted"
+    /** Start's word on the Saves page, and the Clean up panel's title. */
+    const val cleanUp = "Clean up"
+    /** The panel's A when the rule would remove saves now. */
+    const val cleanUpNow = "Clean up"
+    /** The panel's A when nothing goes now and it only sets the rule. */
+    const val keepRule = "Keep this rule"
+    const val turnOff = "Turn off"
+    const val keepChoice = "Keep"
+    /** The panel's choice row, before its number. */
+    const val keepNewest = "Keep the newest backups and kept copies"
+    /** The cleanup confirmation's button. */
+    const val remove = "Remove"
+    /** What the rule would remove now, for the top screen. */
+    fun cleanupWouldRemove(count: Int, size: String): String = "Removes $count ${if (count == 1) "save" else "saves"} now, $size"
+    const val cleanupNothing = "Nothing to remove now."
+    const val cleanupRemoves = "These go"
+    const val cleanupRuleOff = "Cleanup is off. Nothing was removed."
+    /** The rule as the panel and the docs say it. */
+    fun cleanupRule(keep: Int) = "Keep the newest $keep backups and kept copies"
+    fun cleanupRuleOn(keep: Int) = "Cleanup is on: keeping the newest $keep."
+    /** Under the panel's choice: what the rule never touches, and when it runs. */
+    const val cleanupScope = "Saves in use and older saves stay. From now on Foldcade applies this each time you open Saves for this game."
+    /** What a cleanup confirm says it does. */
+    fun cleanupBody(keep: Int, count: Int): String =
+        "${if (count == 1) "It is" else "They are"} removed from RomM for good. Foldcade then keeps the newest $keep backups and kept copies of this game " +
+            "each time you open Saves. Your saves in use and older saves aren’t touched."
+    /** What a cleanup that ran says, now or when the page opened. */
+    fun cleanedUp(count: Int, keep: Int): String = "Removed $count old ${if (count == 1) "copy" else "copies"}, keeping the newest $keep."
+    const val cleanupFailed = "Couldn’t reach RomM, so nothing was removed. Try again."
+    const val cleanupIncomplete = "Couldn’t finish cleaning up. Look over the list and try again."
+    const val cleanupBlockedPlaying = "Close the game first. Nothing was removed."
+    /** The top screen's line for the rule: on with its number and last run, or off. */
+    fun cleanupStatus(keep: Int?, last: String?): String = when {
+        keep == null -> "Cleanup is off"
+        last == null -> "Cleanup keeps the newest $keep"
+        else -> "Cleanup keeps the newest $keep · $last"
+    }
+
     /** What a finished delete says, in the words its confirmation used. */
     fun deleted(kind: SaveKind?): String = when (kind) {
         SaveKind.Backup -> "Backup deleted"
@@ -446,6 +540,7 @@ object SavePickerCopy {
         SavePickerChoice.Setup -> "Set up $player first"
         SavePickerChoice.ResumeStorageSync -> "$resumeDeviceSave?"
         is SavePickerChoice.UsePlayer -> SaveRouteCopy.switchTitle(choice.choice.label)
+        is SavePickerChoice.Cleanup -> if (choice.remove.size == 1) "Remove 1 save?" else "Remove ${choice.remove.size} saves?"
         is SavePickerChoice.Delete -> when (choice.save.kind) {
             SaveKind.Backup -> "Delete this backup?"
             SaveKind.KeptAfterConflict -> "Delete this kept copy?"
@@ -523,6 +618,7 @@ object SavePickerCopy {
         SavePickerChoice.Setup -> "Set up save syncing before playing a save from RomM."
         SavePickerChoice.ResumeStorageSync -> "Foldcade backs up your save here. Your progress may become the save other devices load. Your other saves stay in Saves."
         is SavePickerChoice.UsePlayer -> SaveRouteCopy.switchBody(choice.choice.label, choice.from, choice.playedHere)
+        is SavePickerChoice.Cleanup -> cleanupBody(choice.keep, choice.remove.size)
         is SavePickerChoice.Delete -> deleteBody(choice.save, copied ?: saveWhen(choice.save.updatedAtMillis, now, style), copiedDated || copied == null, device)
     }
 
@@ -678,12 +774,20 @@ fun savePickerHints(state: SavePickerState, faces: FaceMap): List<HintKey> {
     // The card's own button carries A: Wi-Fi or Try again, or Set up saves.
     if (state.error || state.setupInCard || state.routeInCard || state.resumeStorageSyncInCard) return emptyList()
     if (state.copying != null) return if (state.destinations().isEmpty()) emptyList() else listOf(HintKey(confirm, SavePickerCopy.copy))
+    val cleanupPanel = state.cleanup
+    if (cleanupPanel != null) return listOfNotNull(
+        HintKey(PromptKey.DpadSides, SavePickerCopy.keepChoice),
+        HintKey(confirm, if (cleanupCandidates(state.saves, cleanupPanel.keep).isEmpty()) SavePickerCopy.keepRule else SavePickerCopy.cleanUpNow),
+        HintKey(actionFaces(faces).bottomGlyph, SavePickerCopy.turnOff).takeIf { state.cleanupKeep != null },
+    )
     // A delete waiting out its window: X takes it back, and nothing else acts until it's done.
     if (state.pendingDelete != null) return if (state.deleteCommitted) emptyList() else listOf(HintKey(actionFaces(faces).bottomGlyph, SavePickerCopy.undo))
     // Picking a RomM save is what syncs the game again, so A says so rather than only Play.
     if (state.focused != null) return listOfNotNull(HintKey(confirm, if (state.showsResumeOnCard && state.copying == null) SavePickerCopy.playAndSync else SavePickerCopy.play),
         HintKey(actionFaces(faces).optionsGlyph, SavePickerCopy.copy).takeUnless { state.needsRommSaveChoice },
-        HintKey(actionFaces(faces).bottomGlyph, SavePickerCopy.delete).takeIf { state.focused?.deletable == true && !state.needsRommSaveChoice })
+        HintKey(actionFaces(faces).bottomGlyph, SavePickerCopy.delete).takeIf { state.focused?.deletable == true && !state.needsRommSaveChoice },
+        // Start is named only when there are copies a rule could keep in check, or a rule is on.
+        HintKey(PromptKey.Start, SavePickerCopy.cleanUp).takeIf { !state.needsRommSaveChoice && (state.cleanupKeep != null || state.hasCleanableCopies) })
     if (state.needsRommSaveChoice) return if (state.canResumeStorageSync) listOf(HintKey(confirm, SavePickerCopy.resumeDeviceSave)) else emptyList()
     return when (state.health) {
         is SaveStatus.Problem, is SaveStatus.NotSyncing -> listOf(HintKey(confirm, Copy.setUp))

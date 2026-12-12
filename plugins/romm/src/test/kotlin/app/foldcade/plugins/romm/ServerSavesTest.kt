@@ -657,6 +657,83 @@ class ServerSavesTest {
         assertNotNull(data.ledger(ROM).slot("sav")?.syncedHash)
     }
 
+    // ---- Cleanup rule: only Foldcade's own copies, only what the preview named ----
+
+    private fun kept(bytes: String, at: Long, conflict: Boolean = false): RommSave {
+        val save = add(bytes.toByteArray(), null, "melonds", at = at)
+        val name = if (conflict) "Tetris DS (USA) [2026-12-09_21-14-03-1a2b3c4d].sav" else "foldcade-kept-${java.util.UUID.randomUUID()}.sav"
+        return save.copy(fileName = name).also { server[server.indexOf(save)] = it }
+    }
+
+    @Test fun cleanupRemovesTheBackupsAndKeptCopiesItWasGivenOneIdPerCallAfterOneSync() = runBlocking {
+        add("head".toByteArray(), "sav", "melonds", at = 9)
+        val a = kept("a", at = 1)
+        val b = kept("b", at = 2, conflict = true)
+        val c = kept("c", at = 3)
+        hold("head")
+        val deleted = deleteRecorder()
+        val removed = library().cleanUpServerSaves(GAME, listOf(a.id.toString(), b.id.toString()), player)
+        assertEquals(listOf(a.id.toString(), b.id.toString()), removed)
+        assertEquals(listOf(a.id, b.id), deleted)
+        assertEquals(listOf("sync", "delete:${a.id}", "delete:${b.id}"), events)
+        assertTrue(server.any { it.id == c.id })
+    }
+
+    @Test fun cleanupNeverRemovesASlotVersionTheSaveInUseOrAnotherAppsSave() = runBlocking {
+        val older = add("v1".toByteArray(), "sav", "melonds", at = 1)
+        val head = add("v2".toByteArray(), "sav", "melonds", at = 5)
+        val argosy = add("argosy".toByteArray(), "autosave", "azahar", at = 6)
+        val web = add("web".toByteArray(), null, null, at = 2)
+        server[server.indexOf(web)] = web.copy(fileName = "tetris.sav")
+        hold("v2")
+        val deleted = deleteRecorder()
+        val ids = listOf(older, head, argosy, web).map { it.id.toString() }
+        assertTrue(library().cleanUpServerSaves(GAME, ids, player).isEmpty())
+        assertTrue(deleted.isEmpty())
+    }
+
+    @Test fun cleanupSkipsACopyOfASlotVersionsBytesAndAnIdRomMNoLongerLists() = runBlocking {
+        add("v1".toByteArray(), "sav", "melonds", at = 1)
+        add("v2".toByteArray(), "sav", "melonds", at = 5)
+        val twin = kept("v1", at = 2)
+        val real = kept("other", at = 3)
+        val deleted = deleteRecorder()
+        val removed = library().cleanUpServerSaves(GAME, listOf(twin.id.toString(), "999", real.id.toString()), player)
+        assertEquals(listOf(real.id.toString()), removed)
+        assertEquals(listOf(real.id), deleted)
+    }
+
+    @Test fun cleanupRefusesWhenHeldProgressCantSyncOrAConflictWaits() = runBlocking {
+        add("v2".toByteArray(), "sav", "melonds", at = 5)
+        val a = kept("a", at = 1)
+        val deleted = deleteRecorder()
+        ops.onSync = { _, _, _, _ -> events += "sync"; throw RommUnavailable("offline") }
+        hold("new progress", synced = false)
+        assertNotNull(runCatching { library().cleanUpServerSaves(GAME, listOf(a.id.toString()), player) }.exceptionOrNull())
+        assertTrue(deleted.isEmpty())
+        syncNormally()
+        hold("v2")
+        val local = root.resolve("l.sav").also { writeDurably(it, "l".toByteArray()) }
+        val remote = root.resolve("r.sav").also { writeDurably(it, "r".toByteArray()) }
+        SaveConflictLog(data.conflictsFile()).record(ConflictEntry("$ROM:sav", ROM, "sav", "Tetris", "This device", 1, 1, md5File(local),
+            "RomM", 2, 1, md5File(remote), local.toString(), remote.toString(), data.slotFile(ROM, "sav").toString(), ConflictStatus.Open, null))
+        val refused = runCatching { library().cleanUpServerSaves(GAME, listOf(a.id.toString()), player) }.exceptionOrNull()
+        assertTrue("$refused", refused is PluginException.SaveDeleteRefused && refused.why == SaveDeleteRefusal.ConflictWaiting)
+        assertTrue(deleted.isEmpty())
+    }
+
+    @Test fun cleanupThatStopsPartWaySaysSoAndForgetsTheArchivedShortcut() = runBlocking {
+        add("v2".toByteArray(), "sav", "melonds", at = 5)
+        val a = kept("a", at = 1)
+        val b = kept("b", at = 2)
+        hold("v2")
+        data.ledger(ROM).update("sav") { it.copy(archivedHash = "0123456789abcdef0123456789abcdef") }
+        ops.onDeleteSave = { id -> if (id == b.id) throw RommUnavailable("dropped") else { server.removeAll { it.id == id }; true } }
+        val failure = runCatching { library().cleanUpServerSaves(GAME, listOf(a.id.toString(), b.id.toString()), player) }.exceptionOrNull()
+        assertTrue("$failure", failure is PluginException.SaveDeleteIncomplete)
+        assertNull(data.ledger(ROM).slot("sav")?.archivedHash)
+    }
+
     @Test fun syncNowUploadsHeldProgressWithoutAnInstalledPlayer() = runBlocking {
         hold("waiting progress", synced = false)
         library().syncServerSaves(GAME, null)
