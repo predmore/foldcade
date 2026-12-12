@@ -220,9 +220,9 @@ private fun CleanupOverview(state: SavePickerState, dates: DateStyle, theme: The
     Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         BasicText(SavePickerCopy.cleanupRule(keep), style = saveStyle(theme.onBackground, design.type.heroTitle, theme, bold = true, display = true),
             maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Fact("shield", if (remove.isEmpty()) SavePickerCopy.cleanupNothing
+        Fact("saves", if (remove.isEmpty()) SavePickerCopy.cleanupNothing
             else SavePickerCopy.cleanupWouldRemove(remove.size, formatSaveSize(remove.sumOf { it.sizeBytes })), theme, lines = 2)
-        Fact("saves", SavePickerCopy.cleanupScope, theme, lines = 3)
+        Fact("shield", SavePickerCopy.cleanupScope(state.cleanupKeep != null), theme, lines = 3)
         Fact("clock", SavePickerCopy.cleanupStatus(state.cleanupKeep, state.cleanupLast), theme, lines = 2)
     }
 }
@@ -385,7 +385,7 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
                 ) { shown ->
                     when (shown) {
                         CardMode.Loading -> CardNote("cloud", SavePickerCopy.loading, pulse = true, scale = scale)
-                        CardMode.Busy -> CardNote("cloud", SavePickerCopy.working, pulse = true, scale = scale)
+                        CardMode.Busy -> CardNote(if (state.busyNote != null) "saves" else "cloud", state.busyNote ?: SavePickerCopy.working, pulse = true, scale = scale)
                         // Can't reach RomM wears the not-syncing cloud; no saves yet wears the saves symbol. Neither is a download.
                         // Its way on is a button in the card, as Set up saves is (review-D S-C).
                         CardMode.Error -> CardNote(null, if (state.offline) SavePickerCopy.offline else SavePickerCopy.error, pulse = false, scale = scale,
@@ -890,7 +890,11 @@ private fun Confirmation(app: FoldcadeApp, state: SavePickerState, choice: SaveP
         SavePickerChoice.ResumeStorageSync -> SavePickerCopy.resumeDeviceSave
         is SavePickerChoice.UsePlayer -> SaveRouteCopy.use(choice.choice.label)
         is SavePickerChoice.Delete -> SavePickerCopy.delete
-        is SavePickerChoice.Cleanup -> if (choice.remove.isEmpty()) SavePickerCopy.turnOn else SavePickerCopy.remove
+        is SavePickerChoice.Cleanup -> when {
+            choice.remove.isNotEmpty() -> SavePickerCopy.remove
+            choice.change -> SavePickerCopy.change
+            else -> SavePickerCopy.turnOn
+        }
     }
     DialogFrame(
         app = app,

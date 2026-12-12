@@ -66,6 +66,24 @@ class SaveCleanupTest {
         assertEquals(Effect.CleanUpSaves(target, 3, listOf("c5", "c4", "c3", "c2", "c1")), effect)
         assertTrue(working!!.busy)
         assertNull(working.cleanup)
+        // The rule is on from the confirm, so the panel never shows it off after its first run.
+        assertEquals(3, working.cleanupKeep)
+        assertEquals("Removing 5 old copies…", working.busyNote)
+    }
+
+    @Test fun aRuleAlreadyOnAsksOnlyToChangeItsNumberAndNotAtAllToKeepIt() {
+        // Unchanged, with nothing to remove: A asks nothing.
+        val same = page.copy(cleanupKeep = 10, cleanup = SaveCleanupPanel(10))
+        assertEquals(same to null, applySavePicker(same, Meaning.Activate))
+        // Another number with nothing to remove asks to change it.
+        val wider = page.copy(saves = page.saves.filterNot { it.id in setOf("c1", "c2", "c3") }, cleanupKeep = 3, cleanup = SaveCleanupPanel(5))
+        val asked = applySavePicker(wider, Meaning.Activate).first!!
+        val choice = asked.confirmation as SavePickerChoice.Cleanup
+        assertTrue(choice.change)
+        assertEquals("Keep the newest 5 instead?", SavePickerCopy.confirmationTitle(choice, "melonDS"))
+        val (changed, effect) = applySavePicker(asked.copy(confirmIndex = 0), Meaning.Activate)
+        assertEquals(Effect.SetSaveCleanup(target, 5), effect)
+        assertEquals(5, changed!!.cleanupKeep)
     }
 
     @Test fun withNothingToRemoveTurningTheRuleOnStillAsksFirstAndXTurnsItOff() {
@@ -87,6 +105,16 @@ class SaveCleanupTest {
         assertNull(applySavePicker(page.copy(cleanup = SaveCleanupPanel(5)), Meaning.ActivateBottom).second)
     }
 
+    @Test fun thePanelsANamesWhatItDoes() {
+        val faces = FaceMap.standard()
+        val a = promptKeyOf(faces.confirmKey)!!
+        fun aSays(state: SavePickerState) = savePickerHints(state, faces).firstOrNull { it.key == a }?.label
+        assertEquals("Clean up", aSays(page.copy(cleanup = SaveCleanupPanel(5))))
+        assertEquals("Turn on", aSays(page.copy(cleanup = SaveCleanupPanel(10))))
+        assertEquals("Change", aSays(page.copy(cleanupKeep = 5, cleanup = SaveCleanupPanel(10))))
+        assertNull(aSays(page.copy(cleanupKeep = 10, cleanup = SaveCleanupPanel(10))))
+    }
+
     @Test fun backClosesThePanelWithoutChangingTheRule() {
         val (closed, effect) = applySavePicker(page.copy(cleanupKeep = 5, cleanup = SaveCleanupPanel(3)), Meaning.Back)
         assertNull(closed!!.cleanup)
@@ -96,11 +124,15 @@ class SaveCleanupTest {
 
     @Test fun theConfirmationSaysWhatGoesWhatStaysAndWhenItRuns() {
         val choice = SavePickerChoice.Cleanup(5, cleanupCandidates(page.saves, 5))
-        assertEquals("Remove 3 saves?", SavePickerCopy.confirmationTitle(choice, "melonDS"))
+        assertEquals("Remove 3 old copies?", SavePickerCopy.confirmationTitle(choice, "melonDS"))
+        assertEquals("Remove 1 old copy?", SavePickerCopy.confirmationTitle(SavePickerChoice.Cleanup(5, choice.remove.take(1)), "melonDS"))
         assertEquals("They are removed from RomM for good. Foldcade then keeps the newest 5 backups and kept copies of this game each time you open Saves, " +
-            "removing older ones for good. Your saves in use and older saves aren’t touched.", SavePickerCopy.confirmationBody(choice, "melonds", "melonDS", DateStyle()))
+            "removing any past that for good. Saves in use and Older saves aren’t touched.", SavePickerCopy.confirmationBody(choice, "melonds", "melonDS", DateStyle()))
         assertTrue(SavePickerCopy.cleanupBody(10, 0).startsWith("Nothing is removed now. From then on Foldcade keeps the newest 10"))
-        assertEquals("Removed 2 old copies, keeping the newest 5.", SavePickerCopy.cleanedUp(2, 5))
+        assertEquals("Removed 2 old copies. Cleanup is on: keeping the newest 5.", SavePickerCopy.cleanedUp(2, 5))
+        assertEquals("Removes 1 old copy now, 8 KB", SavePickerCopy.cleanupWouldRemove(1, "8 KB"))
+        assertTrue(SavePickerCopy.cleanupScope(false).contains("Once it’s on"))
+        assertFalse(SavePickerCopy.cleanupScope(true).contains("Once it’s on"))
         assertEquals("Cleanup is off", SavePickerCopy.cleanupStatus(null, null))
     }
 }

@@ -5795,7 +5795,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val names = app.foldcade.language.saveNames(page.saves, page.ownSlots, dateStyle(this), System.currentTimeMillis(), withTime = true)
             page.saves.filter { it.id in saveIds }.associate { it.id to (names[it.id] ?: it.id) }
         }.orEmpty()
-        foldcade.shell.updateSavePicker(target) { it.copy(busy = true, message = null) }
+        foldcade.shell.updateSavePicker(target) { it.copy(busy = true, busyNote = app.foldcade.language.SavePickerCopy.removing(saveIds.size), message = null) }
         foldcade.scope.launch {
             val message = withContext(NonCancellable) {
                 if (gameBusy()) return@withContext app.foldcade.language.SavePickerCopy.cleanupBlockedPlaying
@@ -5829,7 +5829,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
             withContext(NonCancellable + Dispatchers.Main.immediate) {
                 val last = foldcade.store.saveCleanupLog(cleanupKey(request.owner)).firstOrNull()?.substringBefore(" | ")
-                foldcade.shell.updateSavePicker(target) { it.copy(busy = false, message = message ?: it.message, cleanupLast = last) }
+                foldcade.shell.updateSavePicker(target) { it.copy(busy = false, busyNote = null, message = message ?: it.message, cleanupLast = last) }
                 if (foldcade.shell.model.savePicker?.target == target) loadSavePicker(target)
             }
         }
