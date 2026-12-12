@@ -138,7 +138,7 @@ class PluginContractTest {
         assertTrue(GameFileReader::class.java.methods.single { it.name == "getFileName" }.isDefault)
         assertNull(object : GameFileReader { override fun read(offset: Long, length: Int): ByteArray? = null }.fileName)
         assertTrue(LibraryBackend::class.java.methods.single { it.name == "unsyncedSaves" }.isDefault)
-        for (name in listOf("saveReceipts", "saveServiceState", "keepAsBackups", "serverSaves", "serverSaveOrigins", "serverSaveKinds", "syncServerSaves", "playServerSave", "copyServerSave", "romFileHashes")) {
+        for (name in listOf("saveReceipts", "saveServiceState", "keepAsBackups", "serverSaves", "serverSaveOrigins", "serverSaveListing", "syncServerSaves", "playServerSave", "copyServerSave", "romFileHashes")) {
             assertTrue(LibraryBackend::class.java.methods.single { it.name == name }.isDefault)
         }
         val bind = PluginEntry::class.java.methods.single { it.name == "bind" }
@@ -300,7 +300,7 @@ class PluginContractTest {
                 "serverSaves",
                 "serverSaveBackups",
                 "serverSaveOrigins",
-                "serverSaveKinds",
+                "serverSaveListing",
                 "saveReceipts", "saveServiceState", "keepAsBackups",
                 "syncServerSaves",
                 "playServerSave",

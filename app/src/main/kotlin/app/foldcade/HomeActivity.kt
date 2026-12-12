@@ -5580,16 +5580,21 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (!openSaves(target.gameId, message, owner = target.libraryId to target.remoteKey)) foldcade.shell.updateSavePicker(target) { it.copy(busy = false, message = message) }
     }
 
+    /** The Saves page's load in flight. A newer load cancels it, so only the latest listing is shown. */
+    private val savePickerLoad = LatestLoad()
+
     private fun loadSavePicker(target: app.foldcade.language.SavePickerTarget) {
         val request = foldcade.savePickerRequest?.takeIf { it.target == target } ?: return
         // A game RomM doesn't have has no list to ask for.
         if (request.route.servers.isEmpty()) return
-        foldcade.scope.launch {
+        savePickerLoad.start(foldcade.scope) {
             try {
-                val listed = foldcade.plugins.serverSaves(request.owner.backendId, request.owner, request.player)
+                // The kinds come with the listing they describe, so no other load can relabel these rows.
+                val listing = foldcade.plugins.serverSaveListing(request.owner.backendId, request.owner, request.player)
+                val listed = listing.saves
+                val kinds = listing.kinds
                 val backups = foldcade.plugins.serverSaveBackups(request.owner.backendId, request.owner)
                 val origins = foldcade.plugins.serverSaveOrigins(request.owner.backendId, request.owner)
-                val kinds = foldcade.plugins.serverSaveKinds(request.owner.backendId, request.owner)
                 // RomM names an emulator by its id; players know it by its name.
                 val names = foldcade.plugins.playerIds().mapNotNull { foldcade.plugins.player(it) }
                     .associate { it.id.substringBefore('.').lowercase() to it.displayName }
@@ -5599,11 +5604,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     val label = it.emulator?.substringBefore('.')?.lowercase()?.let(names::get)
                         ?: it.source?.takeIf { _ -> it.emulator == null }?.lowercase()?.let(names::get)
                     val origin = origins[it.id]?.let { detail -> app.foldcade.language.SavePickerOrigin(detail.client, detail.deviceName, detail.thisDevice) }
-                    app.foldcade.language.SavePickerSave(it.id, it.slot, it.emulator, it.source, it.updatedAtMillis, it.sizeBytes, it.playing, it.screenshotUri, it.id in backups, origin, label,
-                        folderLabel = it.source.takeIf { _ -> request.owner.backendId == RommCredentials.PLUGIN_ID && it.id in backups },
-                        kind = saveKind(kinds[it.id], backup = it.id in backups, slot = it.slot))
+                    // A library that names kinds says which saves are its Backups in this same listing.
+                    val backup = if (kinds.isEmpty()) it.id in backups else kinds[it.id] == app.foldcade.api.plugin.ServerSaveKind.Backup
+                    app.foldcade.language.SavePickerSave(it.id, it.slot, it.emulator, it.source, it.updatedAtMillis, it.sizeBytes, it.playing, it.screenshotUri, backup, origin, label,
+                        folderLabel = it.source.takeIf { _ -> request.owner.backendId == RommCredentials.PLUGIN_ID && backup },
+                        kind = saveKind(kinds[it.id], backup = backup, slot = it.slot))
                 }.let { app.foldcade.language.managerOrder(it) }
                 withContext(Dispatchers.Main.immediate) {
+                    // A newer load owns the page now.
+                    if (!savePickerLoad.isLatest(currentCoroutineContext()[Job])) return@withContext
                     foldcade.shell.updateSavePicker(target) { previous ->
                         val id = previous.focused?.id
                         val index = if (previous.index == 0) 0 else (saves.indexOfFirst { it.id == id } + 1).coerceAtLeast(0)
@@ -5616,7 +5625,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             } catch (_: Exception) {
                 // With no network at all, the page sends the player to Wi-Fi and reloads once it is back.
                 val offline = !foldcade.hasValidatedNetwork()
-                withContext(Dispatchers.Main.immediate) { foldcade.shell.updateSavePicker(target) { it.copy(loading = false, error = true, offline = offline) } }
+                withContext(Dispatchers.Main.immediate) {
+                    if (savePickerLoad.isLatest(currentCoroutineContext()[Job])) foldcade.shell.updateSavePicker(target) { it.copy(loading = false, error = true, offline = offline) }
+                }
             }
         }
     }

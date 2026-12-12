@@ -120,8 +120,13 @@ interface LibraryBackend {
     /** Optional origins by save ID from the latest [serverSaves] listing. No I/O. */
     suspend fun serverSaveOrigins(game: Game): Map<String, ServerSaveOrigin> = emptyMap()
 
-    /** Each save's [ServerSaveKind] by ID, from the latest [serverSaves] listing. No I/O. Added in API minor 34. */
-    suspend fun serverSaveKinds(game: Game): Map<String, ServerSaveKind> = emptyMap()
+    /**
+     * Every server version for this game, as [serverSaves] lists them, with each one's [ServerSaveKind]
+     * from that same listing, so a save manager never labels one listing's saves with another's kinds.
+     * The default lists [serverSaves] and names no kinds. Added in API minor 34.
+     */
+    suspend fun serverSaveListing(game: Game, player: Player? = null): ServerSaveListing =
+        ServerSaveListing(serverSaves(game, player), emptyMap())
 
     /** Sync held bytes now, even with no installed player. Refuse offline or incomplete syncs. */
     suspend fun syncServerSaves(game: Game, player: Player? = null): SyncResult =

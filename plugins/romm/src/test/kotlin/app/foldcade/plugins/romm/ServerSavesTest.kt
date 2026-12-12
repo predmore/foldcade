@@ -421,8 +421,7 @@ class ServerSavesTest {
         val twin = add("v1".toByteArray(), null, "melonds", at = 8)
         server[server.indexOf(twin)] = twin.copy(fileName = "foldcade-kept-87654321-1234-1234-1234-123456789abc.sav")
         val library = library()
-        library.serverSaves(GAME, player)
-        val kinds = library.serverSaveKinds(GAME)
+        val kinds = library.serverSaveListing(GAME, player).kinds
         assertEquals(ServerSaveKind.Duplicate, kinds[twin.id.toString()])
         assertEquals(ServerSaveKind.Older, kinds[first.id.toString()])
         assertEquals(ServerSaveKind.Current, kinds[head.id.toString()])
@@ -434,6 +433,22 @@ class ServerSavesTest {
         assertEquals(ServerSaveKind.Current, kinds[slottedStamp.id.toString()])
         // Backups stay known by name, whether or not the page shows them.
         assertEquals(setOf(backup.id.toString(), twin.id.toString()), library.serverSaveBackups(GAME))
+    }
+
+    @Test fun aListingKeepsItsOwnKindsWhenAnotherListingLandsAfterIt() = runBlocking {
+        val first = add("v1".toByteArray(), "sav", "melonds", at = 1)
+        val library = library()
+        val before = library.serverSaveListing(GAME, player)
+        // Another listing, as an overlapping load or a launch check makes, after a newer head landed.
+        val newer = add("v2".toByteArray(), "sav", "melonds", at = 2)
+        val after = library.serverSaveListing(GAME, player)
+        assertEquals(ServerSaveKind.Current, before.kinds[first.id.toString()])
+        assertEquals(setOf(first.id.toString()), before.kinds.keys)
+        assertEquals(before.saves.map { it.id }.toSet(), before.kinds.keys)
+        assertEquals(ServerSaveKind.Older, after.kinds[first.id.toString()])
+        assertEquals(ServerSaveKind.Current, after.kinds[newer.id.toString()])
+        // A plain listing still lists every version.
+        assertEquals(listOf(newer.id.toString(), first.id.toString()), library.serverSaves(GAME, player).map { it.id })
     }
 
     @Test fun syncNowUploadsHeldProgressWithoutAnInstalledPlayer() = runBlocking {

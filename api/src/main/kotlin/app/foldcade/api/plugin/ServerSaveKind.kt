@@ -9,3 +9,6 @@ package app.foldcade.api.plugin
  * slot is a [Duplicate]: a save manager shows that save once, as its slot version.
  */
 enum class ServerSaveKind { Current, Older, Backup, KeptAfterConflict, Unslotted, Duplicate }
+
+/** One listing of a game's server saves and the kind of each, by save ID. Added in API minor 34. */
+data class ServerSaveListing(val saves: List<ServerSave>, val kinds: Map<String, ServerSaveKind>)
