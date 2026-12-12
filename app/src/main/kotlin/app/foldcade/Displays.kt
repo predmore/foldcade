@@ -45,7 +45,28 @@ fun Context.startOnDisplay(intent: Intent, displayId: Int, multipleTask: Boolean
     val options = ActivityOptions.makeBasic()
     options.launchDisplayId = displayId
     (applicationContext as? FoldcadeApp)?.authorizeApkPluginStart(intent)
+    grantStartUris(intent)
     startActivity(intent, options.toBundle())
+}
+
+/**
+ * Gives [intent]'s player the game grants [startUriGrants] names directly as well, so the
+ * player keeps reading the game after the activity the start reached is gone. They are
+ * never revoked; Android drops them at reboot, or when either app is stopped, updated or removed.
+ * A grant Android refuses leaves the start's own.
+ */
+internal fun Context.grantStartUris(intent: Intent) {
+    val player = intent.component?.packageName ?: intent.`package` ?: return
+    if (player == packageName) return
+    val clip = intent.clipData?.let { clip -> (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri?.toString() } }.orEmpty()
+    val authorities = setOf("$packageName.romm.cache", "$packageName.romm.folders", packageName + LibraryFilesProvider.AUTHORITY_SUFFIX)
+    for (grant in startUriGrants(intent.dataString, clip, intent.flags, authorities)) {
+        try {
+            grantUriPermission(player, Uri.parse(grant.uri), grant.modeFlags)
+        } catch (_: RuntimeException) {
+            // The start still carries its own grant.
+        }
+    }
 }
 
 /** CLEAR_TASK needs Android to look for the task to clear. MULTIPLE_TASK skips that lookup. */

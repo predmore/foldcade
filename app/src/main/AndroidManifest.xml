@@ -269,7 +269,8 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- Players open RomM downloads through this provider. Not exported: a player gets
-             one URI at a time through FLAG_GRANT_READ_URI_PERMISSION on the launch intent. -->
+             one URI at a time through FLAG_GRANT_READ_URI_PERMISSION on the launch intent,
+             made again directly to the started player (grantStartUris). -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.romm.cache"
