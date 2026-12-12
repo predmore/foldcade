@@ -60,3 +60,24 @@ internal fun deletableSaves(listed: List<RommSave>, saveId: String, playing: Set
     // The twins go first: if a call fails part way, the save the player chose is still listed, not a stray copy of it.
     return twins + target
 }
+
+/**
+ * Which of [saveIds] a cleanup rule may remove from [listed], in the order asked: only Foldcade's own
+ * Backups and Kept copies that are listed on their own (not a duplicate of a slot version), each passing
+ * every [deletableSaves] check. Unlike a single delete it removes no twins: it takes only what the
+ * player's preview named. An ID that fails any check, or that RomM no longer lists, is skipped.
+ */
+internal fun cleanupDeletable(listed: List<RommSave>, saveIds: List<String>, playing: Set<Long>): List<RommSave> {
+    val kinds = serverSaveKinds(listed)
+    return saveIds.distinct().mapNotNull { id ->
+        val save = listed.singleOrNull { it.id.toString() == id } ?: return@mapNotNull null
+        if (kinds[save.id] != ServerSaveKind.Backup && kinds[save.id] != ServerSaveKind.KeptAfterConflict) return@mapNotNull null
+        val allowed = try {
+            deletableSaves(listed, id, playing)
+        } catch (_: app.foldcade.api.plugin.PluginException.SaveDeleteRefused) {
+            emptyList()
+        }
+        save.takeIf { allowed.any { it.id == save.id } }
+    // Oldest first: a run RomM cuts short leaves the newer copies, the ones the rule keeps longest.
+    }.sortedWith(compareBy<RommSave> { it.updatedAt }.thenBy { it.id })
+}

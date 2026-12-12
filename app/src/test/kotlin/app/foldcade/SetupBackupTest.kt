@@ -40,6 +40,9 @@ class SetupBackupTest {
         assertEquals("Persisted keys need a backup decision", emptyList<String>(), unclassified)
         assertEquals(BackupDisposition.DeviceOnly, BackupSettings.classify("player_save_mark:game")?.disposition)
         assertEquals(BackupDisposition.DeviceOnly, BackupSettings.classify("storage_save_restore:game")?.disposition)
+        // A rule that deletes saves on RomM never arrives by restore.
+        assertEquals(BackupDisposition.DeviceOnly, BackupSettings.classify("save_cleanup_keep:romm:https://romm.example:42")?.disposition)
+        assertEquals(BackupDisposition.DeviceOnly, BackupSettings.classify("save_cleanup_log:romm:https://romm.example:42")?.disposition)
     }
 
     @Test fun interruptedApplyIsReplayedBeforeStoresOpenAndUndoCopyStaysIntact() {

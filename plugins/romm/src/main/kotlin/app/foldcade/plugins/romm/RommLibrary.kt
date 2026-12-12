@@ -1332,38 +1332,70 @@ internal class RommLibrary internal constructor(
      */
     override suspend fun deleteServerSave(game: Game, saveId: String, player: Player?) {
         serverSaveWork(game) { wiring, ops, romId ->
-            // Held progress reaches RomM first; a sync that can't finish refuses the delete.
-            strictSaveSync(wiring, ops, romId, player?.id)
-            if (runInterruptible(Dispatchers.IO) { SaveConflictLog(wiring.data.conflictsFile()).hasUnresolved(romId) })
-                throw PluginException.SaveDeleteRefused(app.foldcade.api.plugin.SaveDeleteRefusal.ConflictWaiting)
-            val listed = ops.listSaves(romId, wiring.rememberedDevice!!.deviceId).filter { it.romId == romId }
-                .sortedWith(compareByDescending<app.foldcade.romm.RommSave> { it.updatedAt }.thenByDescending { it.id })
-            val playing = playingSaves(wiring, romId, listed, player?.saveDeclarations(game).orEmpty().map { it.slot }.toSet())
-            val doomed = deletableSaves(listed, saveId, playing)
-            // The ledger's "these bytes are already a kept copy" shortcut must not outlive a copy: once any
-            // unslotted copy may be gone, the next conflict uploads its bytes again instead of trusting it.
-            // That holds even when a later call fails, or RomM deleted a copy and only its answer was lost.
-            suspend fun forgetArchivedCopies() = withContext(NonCancellable + Dispatchers.IO) {
-                val ledger = wiring.data.ledger(romId)
-                guardedSaveChange { for (slot in ledger.slots().keys) ledger.update(slot) { it.copy(archivedHash = null) } }
-            }
-            var started = false
-            try {
-                for (save in doomed) {
-                    started = true
-                    ops.deleteSave(save.id)
-                }
-            } catch (cancelled: CancellationException) {
-                if (started && doomed.any { it.slot == null }) forgetArchivedCopies()
-                throw cancelled
-            } catch (failure: Exception) {
-                if (started && doomed.any { it.slot == null }) forgetArchivedCopies()
-                // Some saves may be gone already, or RomM deleted one and only its answer was lost.
-                if (started) throw PluginException.SaveDeleteIncomplete("The delete did not finish", failure)
-                throw failure
-            }
-            if (doomed.any { it.slot == null }) forgetArchivedCopies()
+            val (listed, playing) = listForDelete(wiring, ops, romId, game, player)
+            removeSaves(wiring, ops, romId, deletableSaves(listed, saveId, playing))
         }
+    }
+
+    /**
+     * Removes the saves a cleanup rule's preview listed, after one strict sync, checking each against a
+     * fresh listing under the ROM's lock: only Foldcade's own Backups and Kept copies that no save in use
+     * holds can go. Any other ID is skipped, never deleted. Returns the IDs removed.
+     */
+    override suspend fun cleanUpServerSaves(game: Game, saveIds: List<String>, player: Player?): List<String> =
+        serverSaveWork(game) { wiring, ops, romId ->
+            val (listed, playing) = listForDelete(wiring, ops, romId, game, player)
+            val doomed = cleanupDeletable(listed, saveIds, playing)
+            removeSaves(wiring, ops, romId, doomed)
+            doomed.map { it.id.toString() }
+        }
+
+    /**
+     * What every delete stands on: held progress synced to RomM first (a sync that can't finish refuses),
+     * no save conflict waiting, and a fresh listing newest first with the saves this device loads.
+     */
+    private suspend fun listForDelete(wiring: RommWiring, ops: RommOps, romId: Long, game: Game, player: Player?): Pair<List<app.foldcade.romm.RommSave>, Set<Long>> {
+        strictSaveSync(wiring, ops, romId, player?.id)
+        if (runInterruptible(Dispatchers.IO) { SaveConflictLog(wiring.data.conflictsFile()).hasUnresolved(romId) })
+            throw PluginException.SaveDeleteRefused(app.foldcade.api.plugin.SaveDeleteRefusal.ConflictWaiting)
+        val listed = ops.listSaves(romId, wiring.rememberedDevice!!.deviceId).filter { it.romId == romId }
+            .sortedWith(compareByDescending<app.foldcade.romm.RommSave> { it.updatedAt }.thenByDescending { it.id })
+        return listed to playingSaves(wiring, romId, listed, player?.saveDeclarations(game).orEmpty().map { it.slot }.toSet())
+    }
+
+    /** Deletes [doomed] in order, one RomM call per save. A failure after the first call is [PluginException.SaveDeleteIncomplete]. */
+    private suspend fun removeSaves(wiring: RommWiring, ops: RommOps, romId: Long, doomed: List<app.foldcade.romm.RommSave>) {
+        // The ledger's "these bytes are already a kept copy" shortcut must not outlive a copy: once any
+        // unslotted copy may be gone, the next conflict uploads its bytes again instead of trusting it.
+        // That holds even when a later call fails, or RomM deleted a copy and only its answer was lost.
+        suspend fun forgetArchivedCopies() = withContext(NonCancellable + Dispatchers.IO) {
+            val ledger = wiring.data.ledger(romId)
+            guardedSaveChange { for (slot in ledger.slots().keys) ledger.update(slot) { it.copy(archivedHash = null) } }
+        }
+        var started = false
+        var outcome: Throwable? = null
+        try {
+            for (save in doomed) {
+                started = true
+                ops.deleteSave(save.id)
+            }
+        } catch (cancelled: CancellationException) {
+            outcome = cancelled
+        } catch (failure: Exception) {
+            // Some saves may be gone already, or RomM deleted one and only its answer was lost.
+            outcome = if (started) PluginException.SaveDeleteIncomplete("The delete did not finish", failure) else failure
+        }
+        // Once a delete started, nothing may report "nothing was removed": a ledger that can't be cleared
+        // leaves the delete incomplete rather than replacing what happened.
+        if (started && doomed.any { it.slot == null }) {
+            try {
+                forgetArchivedCopies()
+            } catch (ledger: Exception) {
+                if (outcome == null) outcome = PluginException.SaveDeleteIncomplete("The saves were removed but the ledger kept them", ledger)
+                else outcome.addSuppressed(ledger)
+            }
+        }
+        outcome?.let { throw it }
     }
 
     override suspend fun serverSaveBackups(game: Game): Set<String> =

@@ -2198,6 +2198,8 @@ sealed interface Effect {
     data object StorageUsageAccess : Effect
     data class OpenSaves(val gameId: String) : Effect
     data class LoadSavePicker(val target: SavePickerTarget) : Effect
+    /** A screen over the Saves page closed: a cleanup held back under it may run now. */
+    data class SaveCleanupDue(val target: SavePickerTarget) : Effect
     data class FixSavePicker(val target: SavePickerTarget) : Effect
     data class SyncSavePicker(val target: SavePickerTarget) : Effect
     data class ResumeStorageSaveSync(val target: SavePickerTarget) : Effect
@@ -2208,6 +2210,10 @@ sealed interface Effect {
     /** Delete a kept copy on the Saves page once its undo window passes, unless [UndoPickedSaveDelete] comes first. */
     data class DeletePickedSave(val target: SavePickerTarget, val saveId: String) : Effect
     data class UndoPickedSaveDelete(val target: SavePickerTarget, val saveId: String) : Effect
+    /** Turn the game's cleanup rule on at [keep] and remove [saveIds], the saves its preview listed. */
+    data class CleanUpSaves(val target: SavePickerTarget, val keep: Int, val saveIds: List<String>) : Effect
+    /** Set the game's cleanup rule without removing anything now. Null turns it off. */
+    data class SetSaveCleanup(val target: SavePickerTarget, val keep: Int?) : Effect
     /**
      * Launch the game at [index]: on the Play on screen for A, or on the other screen when
      * [elsewhere] (X). [PickerModel.playOn] says which screen that is.

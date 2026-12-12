@@ -408,6 +408,22 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         return true
     }
 
+    /** A game's save cleanup rule: keep this many of its newest Backups and Kept copies. Null, as every game starts, is off. */
+    fun saveCleanupKeep(gameKey: String): Int? = prefs.getInt(SAVE_CLEANUP_PREFIX + gameKey, 0).takeIf { it > 0 }
+
+    fun setSaveCleanupKeep(gameKey: String, keep: Int?) {
+        prefs.edit().apply { if (keep == null) remove(SAVE_CLEANUP_PREFIX + gameKey) else putInt(SAVE_CLEANUP_PREFIX + gameKey, keep) }.commit()
+    }
+
+    /** What the game's cleanup removed, newest first, [SAVE_CLEANUP_LOG_KEPT] entries at most. One line per run. */
+    fun saveCleanupLog(gameKey: String): List<String> =
+        prefs.getString(SAVE_CLEANUP_LOG_PREFIX + gameKey, null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+
+    fun logSaveCleanup(gameKey: String, line: String) {
+        val lines = (listOf(line.replace('\n', ' ')) + saveCleanupLog(gameKey)).take(SAVE_CLEANUP_LOG_KEPT)
+        prefs.edit().putString(SAVE_CLEANUP_LOG_PREFIX + gameKey, lines.joinToString("\n")).commit()
+    }
+
     /** Launched games whose saves have not been read back yet, one per game. Survives the process. */
     fun pendingSaveReturns(): List<String> =
         prefs.all.filterKeys { it.startsWith(PENDING_SAVE_RETURN_PREFIX) }.values.filterIsInstance<String>()
@@ -951,6 +967,9 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         private fun saveMarkKey(key: String) = "player_save_mark:$key"
 
         private const val PENDING_SAVE_RETURN_PREFIX = "pending_save_return:"
+        private const val SAVE_CLEANUP_PREFIX = "save_cleanup_keep:"
+        private const val SAVE_CLEANUP_LOG_PREFIX = "save_cleanup_log:"
+        internal const val SAVE_CLEANUP_LOG_KEPT = 20
     }
 }
 

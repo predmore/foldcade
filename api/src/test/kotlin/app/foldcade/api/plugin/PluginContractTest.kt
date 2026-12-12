@@ -121,7 +121,7 @@ class PluginContractTest {
         assertTrue(aliases.isDefault)
         assertTrue(IdlePlatform().aliases.isEmpty())
         assertEquals(1, PLUGIN_API_VERSION)
-        assertEquals(35, PLUGIN_API_MINOR)
+        assertEquals(36, PLUGIN_API_MINOR)
         for (name in listOf("findSaveFolderParts", "saveArchiveFilter", "canPlaceSave", "firmwareDestination", "getFirmwareKeepsFolders", "missingFirmware", "playsGame", "getFirstPlayNote", "getFirstPlayNoteInGame", "getBottomScreenHint")) {
             assertTrue(Player::class.java.methods.single { it.name == name }.isDefault)
         }
@@ -138,7 +138,7 @@ class PluginContractTest {
         assertTrue(GameFileReader::class.java.methods.single { it.name == "getFileName" }.isDefault)
         assertNull(object : GameFileReader { override fun read(offset: Long, length: Int): ByteArray? = null }.fileName)
         assertTrue(LibraryBackend::class.java.methods.single { it.name == "unsyncedSaves" }.isDefault)
-        for (name in listOf("saveReceipts", "saveServiceState", "keepAsBackups", "serverSaves", "serverSaveOrigins", "serverSaveListing", "deleteServerSave", "syncServerSaves", "playServerSave", "copyServerSave", "romFileHashes")) {
+        for (name in listOf("saveReceipts", "saveServiceState", "keepAsBackups", "serverSaves", "serverSaveOrigins", "serverSaveListing", "deleteServerSave", "cleanUpServerSaves", "syncServerSaves", "playServerSave", "copyServerSave", "romFileHashes")) {
             assertTrue(LibraryBackend::class.java.methods.single { it.name == name }.isDefault)
         }
         val bind = PluginEntry::class.java.methods.single { it.name == "bind" }
@@ -302,6 +302,7 @@ class PluginContractTest {
                 "serverSaveOrigins",
                 "serverSaveListing",
                 "deleteServerSave",
+                "cleanUpServerSaves",
                 "saveReceipts", "saveServiceState", "keepAsBackups",
                 "syncServerSaves",
                 "playServerSave",

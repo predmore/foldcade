@@ -139,6 +139,17 @@ interface LibraryBackend {
     suspend fun deleteServerSave(game: Game, saveId: String, player: Player? = null): Unit =
         throw PluginException.Unavailable("Deleting a server save is not supported")
 
+    /**
+     * Remove [saveIds] for a cleanup rule, after one sync, and return the IDs removed. Only the
+     * library's own [ServerSaveKind.Backup]s and [ServerSaveKind.KeptAfterConflict] copies can go, each
+     * checked as [deleteServerSave] checks a save against a fresh listing; any other ID is skipped,
+     * never deleted. Refuses as [deleteServerSave] does when held progress can't sync or a save
+     * conflict waits. A failure after the first removal is [PluginException.SaveDeleteIncomplete].
+     * Added in API minor 36.
+     */
+    suspend fun cleanUpServerSaves(game: Game, saveIds: List<String>, player: Player? = null): List<String> =
+        throw PluginException.Unavailable("Cleaning up server saves is not supported")
+
     /** Sync held bytes now, even with no installed player. Refuse offline or incomplete syncs. */
     suspend fun syncServerSaves(game: Game, player: Player? = null): SyncResult =
         throw PluginException.Unavailable("Server save sync is not supported")

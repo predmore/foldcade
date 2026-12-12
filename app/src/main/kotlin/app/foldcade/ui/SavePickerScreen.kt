@@ -80,6 +80,7 @@ import app.foldcade.language.savePickerHints
 import app.foldcade.language.saveNames
 import app.foldcade.language.datedName
 import app.foldcade.language.keptFrom
+import app.foldcade.language.cleanupCandidates
 import app.foldcade.language.saveNameSaysTime
 import app.foldcade.language.destinationName
 import app.foldcade.language.destinationDetail
@@ -97,7 +98,7 @@ internal fun SavePickerTop(app: FoldcadeApp, state: SavePickerState, dates: Date
     Box(Modifier.fillMaxSize().background(theme.background)) {
         SceneBackdrop(app, art?.record, art?.query, app.shell.model.motionSpeed, scale)
         Box(Modifier.fillMaxSize().background(design.colors.scrim.copy(alpha = design.saves.backdropDim)))
-        val save = state.focused
+        val save = state.focused.takeIf { state.cleanup == null }
         val title = eased(if (save != null) 1f else 0f, theme.motion.durationFocus, scale)
         Column(Modifier.fillMaxSize().padding(horizontal = TOP_EDGE_H, vertical = TOP_EDGE_V)) {
             // Over a save, the game's name steps up to the corner; the overview says it large.
@@ -126,6 +127,7 @@ internal fun SavePickerTop(app: FoldcadeApp, state: SavePickerState, dates: Date
                             val shown = subject.save
                             if (shown != null) SaveFacts(shown, saveNames(state.saves, state.ownSlots, dates, System.currentTimeMillis(), withTime = true)[shown.id] ?: SavePickerCopy.slot(shown), dates, theme, Modifier.weight(1f),
                                 resume = state.showsResumeOnCard, device = state.deviceName, deleting = state.pendingDelete?.id == shown.id)
+                            else if (state.cleanup != null) CleanupOverview(state, dates, theme, Modifier.weight(1f))
                             else Overview(state, theme, scale, Modifier.weight(1f))
                         }
                     }
@@ -203,6 +205,25 @@ private fun SaveFacts(save: SavePickerSave, name: String, dates: DateStyle, them
             }
             BasicText(SavePickerCopy.resumeStorageSync, style = saveStyle(design.colors.attention, design.type.heroMeta, theme), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+/**
+ * The Clean up panel's top screen: the rule in words, what it removes now and how much room that frees,
+ * what it never touches, and the rule as it stands with its last run.
+ */
+@Composable
+private fun CleanupOverview(state: SavePickerState, dates: DateStyle, theme: Theme, modifier: Modifier) {
+    val design = theme.style
+    val keep = state.cleanup?.keep ?: return
+    val remove = cleanupCandidates(state.saves, keep)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        BasicText(SavePickerCopy.cleanupRule(keep), style = saveStyle(theme.onBackground, design.type.heroTitle, theme, bold = true, display = true),
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Fact("saves", if (remove.isEmpty()) SavePickerCopy.cleanupNothing
+            else SavePickerCopy.cleanupWouldRemove(remove.size, formatSaveSize(remove.sumOf { it.sizeBytes })), theme, lines = 2)
+        Fact("shield", SavePickerCopy.cleanupScope(state.cleanupKeep != null), theme, lines = 4)
+        Fact("clock", SavePickerCopy.cleanupStatus(state.cleanupKeep, state.cleanupLast, System.currentTimeMillis(), dates), theme, lines = 2)
     }
 }
 
@@ -305,8 +326,8 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
             verticalArrangement = Arrangement.spacedBy(BOTTOM_GAP),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HeaderPill(if (state.copying == null) SavePickerCopy.title else SavePickerCopy.copyTo, back, enabled = !state.busy, scale = scale,
-                    count = state.saves.size.takeIf { state.copying == null && !state.loading && !state.error && it > 0 }) { press(Meaning.Back) }
+                HeaderPill(when { state.copying != null -> SavePickerCopy.copyTo; state.cleanup != null -> SavePickerCopy.cleanUp; else -> SavePickerCopy.title }, back, enabled = !state.busy, scale = scale,
+                    count = state.saves.size.takeIf { state.copying == null && state.cleanup == null && !state.loading && !state.error && it > 0 }) { press(Meaning.Back) }
                 Spacer(Modifier.weight(1f))
                 StatusChip(
                     state.health,
@@ -345,6 +366,7 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
                     state.loading -> CardMode.Loading
                     state.error -> CardMode.Error
                     state.copying != null -> CardMode.Destinations
+                    state.cleanup != null -> CardMode.Cleanup
                     state.setupInCard -> CardMode.SetUp
                     state.resumeStorageSyncInCard -> CardMode.ResumeSync
                     state.routeInCard -> CardMode.Route
@@ -363,7 +385,7 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
                 ) { shown ->
                     when (shown) {
                         CardMode.Loading -> CardNote("cloud", SavePickerCopy.loading, pulse = true, scale = scale)
-                        CardMode.Busy -> CardNote("cloud", SavePickerCopy.working, pulse = true, scale = scale)
+                        CardMode.Busy -> CardNote(if (state.busyNote != null) "saves" else "cloud", state.busyNote ?: SavePickerCopy.working, pulse = true, scale = scale)
                         // Can't reach RomM wears the not-syncing cloud; no saves yet wears the saves symbol. Neither is a download.
                         // Its way on is a button in the card, as Set up saves is (review-D S-C).
                         CardMode.Error -> CardNote(null, if (state.offline) SavePickerCopy.offline else SavePickerCopy.error, pulse = false, scale = scale,
@@ -379,6 +401,7 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
                         CardMode.Route -> state.route?.let { route -> RouteInCard(app, route, scale) { dispatch(app.shell.touchSavePickerHeader(state.target)) } }
                         CardMode.Saves -> SaveList(app, state, art, dates, scale, dispatch)
                         CardMode.Destinations -> DestinationList(app, state.copy(copying = state.copying ?: copying), art, dates, scale, dispatch)
+                        CardMode.Cleanup -> CleanupPreview(state, dates, scale)
                     }
                 }
             }
@@ -391,7 +414,7 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
                 val options = actionFaces(model.faceMap).optionsGlyph
                 hints.forEach { hint ->
                     val bottom = actionFaces(model.faceMap).bottomGlyph
-                    Row(Modifier.hostPress { press(when (hint.key) { options -> Meaning.Options; bottom -> Meaning.ActivateBottom; else -> Meaning.Activate }) }) { HintWord(model, hint) }
+                    Row(Modifier.hostPress { press(when (hint.key) { options -> Meaning.Options; bottom -> Meaning.ActivateBottom; PromptKey.Start -> Meaning.Menu; PromptKey.DpadSides -> Meaning.MoveRight; else -> Meaning.Activate }) }) { HintWord(model, hint) }
                 }
             }
         }
@@ -428,7 +451,53 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
 }
 
 /** What the card holds. Choosing a slot is a level in, so it slides in from the right and back out. */
-private enum class CardMode(val depth: Int) { Loading(0), Busy(0), Error(0), Empty(0), SetUp(0), ResumeSync(0), Route(0), Saves(0), Destinations(1) }
+private enum class CardMode(val depth: Int) { Loading(0), Busy(0), Error(0), Empty(0), SetUp(0), ResumeSync(0), Route(0), Saves(0), Destinations(1), Cleanup(1) }
+
+/**
+ * The cleanup rule's preview, the one place it is set: the number to keep, changed with left and right,
+ * over exactly the saves a confirm would remove, each by its name, tag and size.
+ */
+@Composable
+private fun CleanupPreview(state: SavePickerState, dates: DateStyle, scale: Float) {
+    val theme = LocalFoldTheme.current.theme
+    val design = theme.style
+    val keep = state.cleanup?.keep ?: return
+    val remove = cleanupCandidates(state.saves, keep)
+    val names = saveNames(state.saves, state.ownSlots, dates, System.currentTimeMillis(), withTime = true)
+    Column(Modifier.fillMaxSize().padding(CARD_INSET).padding(ringReach()), verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
+        // The choice: "Keep the newest ‹ 5 ›", lit as the focus, as Settings' choice rows are.
+        Row(
+            Modifier.fillMaxWidth().height(design.saves.rowHeightDp.dp).clip(RoundedCornerShape(design.metrics.cardCornerDp.dp))
+                .background(theme.focus.copy(alpha = design.dialog.chipStrongAlpha)).padding(horizontal = ROW_PAD),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            BasicText(SavePickerCopy.keepNewest, modifier = Modifier.weight(1f), style = saveStyle(theme.onBackground, design.type.menuRow, theme, bold = true), maxLines = 1)
+            BasicText("‹  $keep  ›", style = saveStyle(theme.onBackground, design.type.menuRow, theme, bold = true), maxLines = 1)
+        }
+        // Whether a rule stands, here too, not only on the top screen.
+        state.cleanupKeep?.let { on ->
+            BasicText(SavePickerCopy.cleanupOnNow(on), modifier = Modifier.padding(horizontal = ROW_PAD),
+                style = saveStyle(theme.focus, design.type.hint, theme, bold = true), maxLines = 1)
+        }
+        SectionLabel(if (remove.isEmpty()) SavePickerCopy.cleanupNothing else SavePickerCopy.cleanupRemoves)
+        val scroll = rememberScrollState()
+        Column(Modifier.weight(1f).fillMaxWidth().menuFade(scroll).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
+            remove.forEach { save ->
+                Row(
+                    Modifier.fillMaxWidth().height(design.saves.rowHeightDp.dp).padding(horizontal = ROW_PAD),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    BasicText(names[save.id] ?: SavePickerCopy.slot(save), modifier = Modifier.weight(1f),
+                        style = saveStyle(theme.muted, design.type.menuRow, theme, bold = true), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicText(formatSaveSize(save.sizeBytes), style = saveStyle(theme.muted, design.type.hint, theme), maxLines = 1)
+                    SavePickerCopy.tag(save)?.let { Tag(it, theme.muted) }
+                }
+            }
+        }
+    }
+}
 
 /**
  * A game RomM doesn't have: the step to do now, with its button when Foldcade can do it, and what
@@ -826,6 +895,12 @@ private fun Confirmation(app: FoldcadeApp, state: SavePickerState, choice: SaveP
         SavePickerChoice.ResumeStorageSync -> SavePickerCopy.resumeDeviceSave
         is SavePickerChoice.UsePlayer -> SaveRouteCopy.use(choice.choice.label)
         is SavePickerChoice.Delete -> SavePickerCopy.delete
+        is SavePickerChoice.Cleanup -> when {
+            choice.remove.isEmpty() -> if (choice.changes) SavePickerCopy.change else SavePickerCopy.turnOn
+            choice.turnsOn -> SavePickerCopy.removeAndTurnOn
+            choice.changes -> SavePickerCopy.removeAndChange
+            else -> SavePickerCopy.remove
+        }
     }
     DialogFrame(
         app = app,
