@@ -387,33 +387,47 @@ def atari_lynx(c):
     return [shadow(32, 52, 29, 2.6), body(shell, c), *bezel(19, 24.5, 26, 11.5, 2, c),
             control(plus(9.5, 34, 4.2, 2.9)), control(ci(56, 30.5, 2.6), tone(c, -0.45)), control(ci(53, 38.5, 2.6), tone(c, -0.45))]
 
-def _pocket(c, glass):
-    return [shadow(32, 55, 28, 3), body(rr(4, 14, 56, 38, 12), c), *bezel(20, 18, 25, 22, 2.5, c, glass),
+def colour_bars(x, y, w, h, r, base, gap=2.6):
+    """A Colour model's screen: a bezel, like bezel()'s, showing three bands of colour where its original shows one
+    grey-green glass. The bands meet on the object and stand apart as three bars in the symbol, so the two read
+    apart at 32dp."""
+    i = 1.6
+    sx, sy, sw, sh, sr = x + i, y + i, w - 2 * i, h - 2 * i, max(r - i, 0.8)
+    ends = lambda k, inner: (sr if k == 0 else inner, sr if k == 2 else inner, sr if k == 2 else inner, sr if k == 0 else inner)
+    band, bar = sw / 3, (sw - 2 * gap) / 3
+    return ([recess(rr(x, y, w, h, r), base)]
+            + [screen(rr(sx + k * band, sy, band, sh, ends(k, 0)), glass) for k, glass in enumerate(("#FFB8CF", "#BDF5CF", "#A9D6FF"))]
+            + [outline(rr(sx + k * (bar + gap), sy, bar, sh, ends(k, 0.6))) for k in range(3)])
+
+def _pocket(c, colour=False):
+    glass = colour_bars(20, 18, 25, 22, 2.5, c) if colour else bezel(20, 18, 25, 22, 2.5, c, "#CAD8B6")
+    return [shadow(32, 55, 28, 3), body(rr(4, 14, 56, 38, 12), c), *glass,
             recess(ci(11.5, 33, 5.6), c), control(ci(11.5, 33, 3.1)),
             control(ci(52, 37, 2.8), tone(c, -0.5)), control(ci(55.5, 29.5, 2.8), tone(c, -0.5))]
 
 def neo_geo_pocket(c):
     """Neo Geo Pocket-style: a small handheld, a round clicking stick under its screen, a grey-green screen."""
-    return _pocket(c, "#CAD8B6")
+    return _pocket(c)
 
 def neo_geo_pocket_color(c):
-    """Neo Geo Pocket Color-style: the same handheld with a lit colour screen."""
-    return _pocket(c, GLASS)
+    """Neo Geo Pocket Color-style: the same handheld, its screen in bands of colour."""
+    return _pocket(c, colour=True)
 
-def _swan(c, glass):
+def _swan(c, colour=False):
     shell = "M10,18 H54 Q61,18 61,26 V40 Q61,47 54,47 H10 Q3,47 3,40 V26 Q3,18 10,18 Z"
-    return [shadow(32, 50, 29, 3), body(shell, c), *bezel(18, 20.5, 30, 24, 2, c, glass),
+    glass = colour_bars(18, 20.5, 30, 24, 2, c) if colour else bezel(18, 20.5, 30, 24, 2, c, "#CAD8B6")
+    return [shadow(32, 50, 29, 3), body(shell, c), *glass,
             *[control(d, sym=None) for d in diamond(10.5, 26.8, 2.9, 1.3)], *[control(d, sym=None) for d in diamond(10.5, 38.6, 2.9, 1.3)],
             control(ci(10.5, 26.8, 3.4), obj=False), control(ci(10.5, 38.6, 3.4), obj=False),
             control(ci(53, 37.2, 2.6), tone(c, -0.5)), control(ci(56.4, 29.6, 2.6), tone(c, -0.5))]
 
 def wonderswan(c):
     """WonderSwan-style: a slim landscape handheld with two four-button pads on the left, a grey-green screen."""
-    return _swan(c, "#CAD8B6")
+    return _swan(c)
 
 def wonderswan_color(c):
-    """WonderSwan Color-style: the same handheld with a lit colour screen."""
-    return _swan(c, GLASS)
+    """WonderSwan Color-style: the same handheld, its screen in bands of colour."""
+    return _swan(c, colour=True)
 
 def virtual_boy(c):
     """Virtual Boy-style: the visor on its two-legged stand, its eyeshade toward you with two eyes cut in it."""
@@ -467,12 +481,12 @@ def disc(c):
             recess(ci(32, 32, 10.5) + hole, c), control(ci(32, 32, 7.8) + hole, tone(c, 0.3))]
 
 def hidden(c):
-    """Hidden: an eye shut, its lid down and its lashes under it, for the games kept off Home."""
-    lid = "M4,28 Q32,2 60,28 Q32,50 4,28 Z"
-    crease = "M9,30.5 Q32,47 55,30.5 Q32,42 9,30.5 Z"
-    lashes = ((9.6, 32, 4.5, 40.5), (23.6, 38, 21.2, 48.5), (40.4, 38, 42.8, 48.5), (54.4, 32, 59.5, 40.5))
-    return [shadow(32, 58, 23, 2.8), body(lid, c, gloss=0.3), recess(crease, c, sym=None)] + [
-        body(capsule(x0, y0, x1, y1, 5.4), tone(c, -0.12), gloss=0.12, sym=1) for x0, y0, x1, y1 in lashes]
+    """Hidden: an eye shut, the Hide verb's lid and lashes, for the games kept off Home. The lid is a band, not a
+    dome: a filled lid with lashes under it reads as a beetle at 32dp."""
+    lid = arc_band(32, 8.67, 28.33, 7.5, 28.07, 151.93)
+    lashes = ((13.5, 31.5, 8, 39), (24.5, 39, 22, 48), (39.5, 39, 42, 48), (50.5, 31.5, 56, 39))
+    return [shadow(32, 56, 22, 2.6)] + [body(capsule(x0, y0, x1, y1, 6.5), tone(c, -0.12), gloss=0.12, sym=1)
+                                        for x0, y0, x1, y1 in lashes] + [body(lid, c, gloss=0.3)]
 
 # name -> (drawing, accent, what it stands for)
 MARKS = {
@@ -519,9 +533,9 @@ MARKS = {
     "atari_7800": (atari_7800, "#B3A6E0", "Atari 7800-style low wedge console"),
     "atari_lynx": (atari_lynx, "#F08CFF", "Lynx-style long handheld with its screen between two grips"),
     "neo_geo_pocket": (neo_geo_pocket, "#C9C4BC", "Neo Geo Pocket-style handheld with a round stick"),
-    "neo_geo_pocket_color": (neo_geo_pocket_color, "#FF6FA5", "Neo Geo Pocket Color-style handheld with a colour screen"),
-    "wonderswan": (wonderswan, "#C3A6FF", "WonderSwan-style slim handheld with two four-button pads"),
-    "wonderswan_color": (wonderswan_color, "#FFA24C", "WonderSwan Color-style handheld with a colour screen"),
+    "neo_geo_pocket_color": (neo_geo_pocket_color, "#FF6FA5", "Neo Geo Pocket Color-style handheld, its screen in bands of colour"),
+    "wonderswan": (wonderswan, SILVER, "WonderSwan-style slim handheld with two four-button pads"),
+    "wonderswan_color": (wonderswan_color, "#FFA24C", "WonderSwan Color-style handheld, its screen in bands of colour"),
     "virtual_boy": (virtual_boy, "#FF4040", "Virtual Boy-style visor on a two-legged stand"),
     "colecovision": (colecovision, "#7FA8D9", "ColecoVision-style controller with a knob and a keypad"),
     "clamshell": (clamshell, ROSE, "A dual-screen clamshell"),

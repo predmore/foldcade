@@ -1416,7 +1416,7 @@
     "mark.wonderswan": {
       "file": "icons/mark_wonderswan.xml",
       "tint": false,
-      "accent": "#C3A6FF"
+      "accent": "#C3CEDF"
     },
     "mark.wonderswan-color": {
       "file": "icons/mark_wonderswan_color.xml",
