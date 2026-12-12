@@ -128,17 +128,23 @@ class LaunchWorkTest {
     }
 
     @Test
-    fun aLaunchThatKeptGoingOutsideAPressDoesNotSwallowTheNextOne() {
-        // A restart after a folder or core check comes back to the library path on its own, with no press.
+    fun aLaunchThatKeptGoingOutsideAPressDoesNotSwallowTheNextOne() = runBlocking {
+        // A restart after a folder or core check comes back to the library path on its own, with no press,
+        // while a launch is working.
         val work = LaunchWork()
+        work.begin()
+        val inFlight = launch { CompletableDeferred<Unit>().await() }
+        work.job = inFlight
         work.keepGoing()
         var screen = "top"
+        // The next press takes its own path, and nothing on it says the launch kept going.
         val started = work.press(aim = {
             screen = "bottom"
             ({ screen = "top" })
         }) {}
         assertTrue(started)
         assertEquals("bottom", screen)
+        inFlight.cancel()
     }
 
     @Test
