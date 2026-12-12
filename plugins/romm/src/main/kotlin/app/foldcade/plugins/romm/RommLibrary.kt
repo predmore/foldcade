@@ -1481,6 +1481,10 @@ internal class RommLibrary internal constructor(
         val hash = chosen.contentHash?.lowercase()?.takeIf { it.matches(Regex("[0-9a-f]{32}")) }
             ?: throw PluginException.Unavailable("This save has no verifiable content hash")
         val alreadyHead = latest?.contentHash?.lowercase() == hash
+        // The slot already holds these bytes for this player: playing or copying them changes nothing on RomM.
+        // An upload would only add a twin version (RomM 5.4.1 folds a same-hash slot upload into the head only
+        // without `overwrite`, backend/endpoints/saves.py:333-363), and push the head down to Older.
+        val unchanged = alreadyHead && (expectedHead != null || latest?.emulator == emulator)
         if (expectedHead != null && !alreadyHead && latest?.contentHash?.lowercase() != expectedHead) throw RommRepairHeadChanged()
         val selection = SaveSelection(wiring.data.romSaves(romId))
         ops.downloadSave(chosen, device, selection.staged)
@@ -1536,7 +1540,7 @@ internal class RommLibrary internal constructor(
         }
         // Slot uploads get a unique versioned filename on RomM. Never send autocleanup.
         try {
-            if (expectedHead == null || !alreadyHead)
+            if (!unchanged)
                 ops.uploadSave(romId, if (localPlayer == null) latest!!.fileName else chosen.fileName, slot, emulator, device, hash, bytes)
         } catch (refused: RommException) {
             val definitive = refused is app.foldcade.romm.RommSlotMoved || refused is app.foldcade.romm.RommUnauthenticated ||

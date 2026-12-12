@@ -994,6 +994,50 @@ class RommClientTest {
     }
 
     @Test
+    fun anUploadOfTheHeadsOwnBytesSendsNothingAndRecordsTheSlotSynced() {
+        // FP-36: unchanged bytes never become a new RomM version, even with no sync history here.
+        syncRoutes(operation("upload", saveId = 99, serverHash = md5Hex(SERVER_SAVE.toByteArray())))
+        val save = localSave(SERVER_SAVE)
+        val ledger = SaveLedger(dir.resolve("ledger.json"))
+        runClient(token = { "rmm_test" }) { client ->
+            val report = client.syncSaves("device-1", listOf(save), destination = { save.file }, ledger = ledger)
+            assertTrue(report.uploadedSaveIds.isEmpty())
+            assertTrue(report.failed.isEmpty())
+        }
+        assertFalse(server.recorded.any { it.method == "POST" && it.path == "/api/saves" })
+        assertEquals(md5Hex(SERVER_SAVE.toByteArray()), ledger.slot("autosave")?.syncedHash)
+    }
+
+    @Test
+    fun aNoOpOverTheHeadsOwnBytesSendsNothingEvenWhenTheLedgerKnowsNothing() {
+        syncRoutes(operation("no_op", saveId = 99, serverHash = md5Hex(SERVER_SAVE.toByteArray())))
+        val save = localSave(SERVER_SAVE)
+        val ledger = SaveLedger(dir.resolve("ledger.json"))
+        runClient(token = { "rmm_test" }) { client ->
+            client.syncSaves("device-1", listOf(save), destination = { save.file }, ledger = ledger)
+        }
+        assertFalse(server.recorded.any { it.method == "POST" && it.path == "/api/saves" })
+        assertEquals(md5Hex(SERVER_SAVE.toByteArray()), ledger.slot("autosave")?.syncedHash)
+    }
+
+    @Test
+    fun changedBytesStillUploadIntoTheirSlot() {
+        syncRoutes(operation("upload", saveId = 99, serverHash = md5Hex(SERVER_SAVE.toByteArray())))
+        server.route("POST", "/api/saves") { exchange, _ ->
+            json(exchange, 200, """{"id":61,"rom_id":1234,"file_name":"mario.srm"}""")
+        }
+        val save = localSave("new progress")
+        val ledger = SaveLedger(dir.resolve("ledger.json"))
+        ledger.markSynced("autosave", md5Hex("older".toByteArray()), "azahar")
+        runClient(token = { "rmm_test" }) { client ->
+            assertEquals(listOf(61L), client.syncSaves("device-1", listOf(save), destination = { save.file }, ledger = ledger).uploadedSaveIds)
+        }
+        val upload = server.recorded.single { it.method == "POST" && it.path == "/api/saves" }
+        assertTrue(upload.query.orEmpty().contains("slot=autosave"))
+        assertEquals(md5Hex("new progress".toByteArray()), ledger.slot("autosave")?.syncedHash)
+    }
+
+    @Test
     fun anArchiveIsCheckedBySizeOnlyBecauseRommHashesItsMembers() {
         server.route("GET", "/api/roms/1234/content/game.zip") { exchange, _ ->
             bytes(exchange, 200, "zip-bytes".toByteArray())

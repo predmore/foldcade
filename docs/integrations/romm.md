@@ -88,7 +88,7 @@ Foldcade never deletes saves on RomM unless you delete one or turn the cleanup r
 
 ## Choose a save
 
-Open **Y › Saves**, highlight the save, and press **A**, then confirm **Play**. This starts the game with that save. Foldcade syncs your current progress first and keeps the save you were playing as a backup on RomM if it needs to replace it. **Playing** marks the save Foldcade is using for the emulator. If the save came from a different emulator, it might be incompatible.
+Open **Y › Saves**, highlight the save, and press **A**, then confirm **Play**. This starts the game with that save. Foldcade syncs your current progress first and keeps the save you were playing as a backup on RomM if it needs to replace it. Playing the save that's already **Playing**, or any copy of it, just starts the game: RomM gets no new version. **Playing** marks the save Foldcade is using for the emulator. If the save came from a different emulator, it might be incompatible.
 
 To make a save the one another device or app plays, highlight it and press **Y**, choose whose save it replaces, then confirm **Replace** (or **Copy** for an empty slot). The save that was there stays on RomM. Any save in the list can be played or copied, including an Older save, a Backup or a kept copy.
 
