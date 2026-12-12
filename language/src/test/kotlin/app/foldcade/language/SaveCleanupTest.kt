@@ -135,6 +135,23 @@ class SaveCleanupTest {
         assertEquals("Removes 1 old copy now, 8 KB", SavePickerCopy.cleanupWouldRemove(1, "8 KB"))
         assertTrue(SavePickerCopy.cleanupScope(false).contains("Once it’s on"))
         assertFalse(SavePickerCopy.cleanupScope(true).contains("Once it’s on"))
-        assertEquals("Cleanup is off", SavePickerCopy.cleanupStatus(null, null))
+        assertEquals("Cleanup is off", SavePickerCopy.cleanupStatus(null, null, 0))
+        // A rule already standing at this number only says what goes now.
+        assertEquals("They’re removed from RomM for good. Saves in use and Older saves aren’t touched.",
+            SavePickerCopy.confirmationBody(choice.copy(was = 5), "melonds", "melonDS", DateStyle()))
+    }
+
+    @Test fun theLastRunIsLoggedAndSaidInTheSaveRowsWords() {
+        val zone = java.time.ZoneId.systemDefault()
+        val now = java.time.LocalDate.of(2026, 12, 12).atTime(15, 0).atZone(zone).toInstant().toEpochMilli()
+        val run = SaveCleanupRun(now - 3_600_000, 3)
+        val line = run.logLine("Removed Dec 1, 9:14 PM; Nov 27, 5:09 PM (rule)")
+        assertEquals(run, SaveCleanupRun.parse(line))
+        assertNull(SaveCleanupRun.parse("Removed 3 on Dec 12 | old style"))
+        val style = DateStyle()
+        assertTrue(SavePickerCopy.cleanupStatus(3, run, now, style).startsWith("Cleanup keeps the newest 3 · Last removed 3 old copies today, "))
+        val earlier = SaveCleanupRun(now - 5 * 86_400_000L, 1)
+        assertTrue(SavePickerCopy.cleanupStatus(3, earlier, now, style).contains("Last removed 1 old copy on Dec 7, "))
+        assertTrue(SavePickerCopy.cleanupStatus(3, SaveCleanupRun(now, 0, partial = true), now, style).contains("Last run stopped part way today"))
     }
 }

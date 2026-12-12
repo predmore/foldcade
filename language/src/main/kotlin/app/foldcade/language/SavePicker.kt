@@ -104,8 +104,8 @@ data class SavePickerState(
     val deleteCommitted: Boolean = false,
     /** The game's cleanup rule: keep this many of Foldcade's newest Backups and Kept copies. Null is off, as every game starts. */
     val cleanupKeep: Int? = null,
-    /** The last time the rule removed saves for this game, as the page says it. */
-    val cleanupLast: String? = null,
+    /** The last cleanup that removed copies of this game, or stopped part way. */
+    val cleanupLast: SaveCleanupRun? = null,
     /** The Clean up panel, open with the rule it previews. */
     val cleanup: SaveCleanupPanel? = null,
     /** What the card says while [busy], when it's more than the usual sync: a cleanup removing copies. */
@@ -168,6 +168,23 @@ data class SavePickerState(
  * [keep], so what the panel lists is exactly what a confirm removes.
  */
 data class SaveCleanupPanel(val keep: Int)
+
+/** A cleanup that removed [removed] copies at [at], or [partial]ly, stopping part way. */
+data class SaveCleanupRun(val at: Long, val removed: Int, val partial: Boolean = false) {
+    /** The log line: this run, then what it says in words after " | ". */
+    fun logLine(said: String): String = "$at;$removed;${if (partial) 1 else 0} | $said"
+
+    companion object {
+        /** The run a [logLine] records, or null for a line this doesn't recognise. */
+        fun parse(line: String): SaveCleanupRun? {
+            val parts = line.substringBefore(" | ").split(';')
+            if (parts.size != 3) return null
+            val at = parts[0].toLongOrNull() ?: return null
+            val removed = parts[1].toIntOrNull() ?: return null
+            return SaveCleanupRun(at, removed, parts[2] == "1")
+        }
+    }
+}
 
 /** How many of a game's Backups and Kept copies the rule can keep. */
 val SAVE_CLEANUP_CHOICES = listOf(3, 5, 10)
@@ -372,9 +389,9 @@ object SavePickerCopy {
     fun cleanupScope(on: Boolean): String = "Only backups and kept copies are removed. Saves in use and Older saves stay. " +
         (if (on) "Foldcade applies this each time you open Saves for this game." else "Once it’s on, Foldcade applies this each time you open Saves for this game.")
     /** What a cleanup confirm says it does. */
-    fun cleanupBody(keep: Int, count: Int): String =
+    fun cleanupBody(keep: Int, count: Int, standing: Boolean = false): String =
         (if (count == 0) "Nothing is removed now. " else if (count == 1) "It’s removed from RomM for good. " else "They’re removed from RomM for good. ") +
-            "From now on, each time you open Saves for this game, Foldcade keeps the newest $keep backups and kept copies and removes the rest. " +
+            (if (standing) "" else "From now on, each time you open Saves for this game, Foldcade keeps the newest $keep backups and kept copies and removes the rest. ") +
             "Saves in use and Older saves aren’t touched."
     /** What a cleanup that ran says, now or when the page opened. */
     fun cleanedUp(count: Int, keep: Int): String =
@@ -383,10 +400,16 @@ object SavePickerCopy {
     const val cleanupIncomplete = "Couldn’t finish cleaning up. Look over the list and try again."
     const val cleanupBlockedPlaying = "Close the game first. Nothing was removed."
     /** The top screen's line for the rule: on with its number and last run, or off. */
-    fun cleanupStatus(keep: Int?, last: String?): String = when {
+    fun cleanupStatus(keep: Int?, last: SaveCleanupRun?, now: Long, style: DateStyle = DateStyle()): String = when {
         keep == null -> "Cleanup is off"
         last == null -> "Cleanup keeps the newest $keep"
-        else -> "Cleanup keeps the newest $keep · $last"
+        last.partial -> "Cleanup keeps the newest $keep · Last run stopped part way ${saidWhen(last.at, now, style)}"
+        else -> "Cleanup keeps the newest $keep · Last removed ${oldCopies(last.removed)} ${saidWhen(last.at, now, style)}"
+    }
+    /** "today, 2:05 PM", or "on Dec 9, 2:05 PM", in the middle of a sentence. */
+    private fun saidWhen(at: Long, now: Long, style: DateStyle): String {
+        val said = saveWhen(at, now, style, inSentence = true)
+        return if (said.first().isLowerCase()) said else "on $said"
     }
 
     /** What a finished delete says, in the words its confirmation used. */
@@ -649,7 +672,7 @@ object SavePickerCopy {
         SavePickerChoice.Setup -> "Set up save syncing before playing a save from RomM."
         SavePickerChoice.ResumeStorageSync -> "Foldcade backs up your save here. Your progress may become the save other devices load. Your other saves stay in Saves."
         is SavePickerChoice.UsePlayer -> SaveRouteCopy.switchBody(choice.choice.label, choice.from, choice.playedHere)
-        is SavePickerChoice.Cleanup -> cleanupBody(choice.keep, choice.remove.size)
+        is SavePickerChoice.Cleanup -> cleanupBody(choice.keep, choice.remove.size, standing = !choice.turnsOn && !choice.changes)
         is SavePickerChoice.Delete -> deleteBody(choice.save, copied ?: saveWhen(choice.save.updatedAtMillis, now, style), copiedDated || copied == null, device)
     }
 

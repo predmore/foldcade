@@ -223,7 +223,7 @@ private fun CleanupOverview(state: SavePickerState, dates: DateStyle, theme: The
         Fact("saves", if (remove.isEmpty()) SavePickerCopy.cleanupNothing
             else SavePickerCopy.cleanupWouldRemove(remove.size, formatSaveSize(remove.sumOf { it.sizeBytes })), theme, lines = 2)
         Fact("shield", SavePickerCopy.cleanupScope(state.cleanupKeep != null), theme, lines = 4)
-        Fact("clock", SavePickerCopy.cleanupStatus(state.cleanupKeep, state.cleanupLast), theme, lines = 2)
+        Fact("clock", SavePickerCopy.cleanupStatus(state.cleanupKeep, state.cleanupLast, System.currentTimeMillis(), dates), theme, lines = 2)
     }
 }
 

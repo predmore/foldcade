@@ -5610,7 +5610,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             health, ownSlots = player?.saveDeclarations(owner).orEmpty().map { it.slot },
             deviceName = app.foldcade.language.SavePickerCopy.thisDeviceName(Build.MANUFACTURER.orEmpty(), Build.MODEL.orEmpty()),
             cleanupKeep = foldcade.store.saveCleanupKeep(cleanupKey(owner)),
-            cleanupLast = foldcade.store.saveCleanupLog(cleanupKey(owner)).firstOrNull()?.substringBefore(" | "),
+            cleanupLast = foldcade.store.saveCleanupLog(cleanupKey(owner)).firstNotNullOfOrNull(app.foldcade.language.SaveCleanupRun::parse),
             loading = onRomm, message = message, onRomm = onRomm, canPlay = player != null,
         ).let { it.copy(route = foldcade.shell.savePickerRoute(target, foldcade.shell.savePickerHealth(target))).settled() })
         if (onRomm) loadSavePicker(target)
@@ -5799,7 +5799,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.scope.launch {
             val message = withContext(NonCancellable) {
                 if (gameBusy()) return@withContext app.foldcade.language.SavePickerCopy.cleanupBlockedPlaying
-                val day = java.time.format.DateTimeFormatter.ofPattern("MMM d").withLocale(java.util.Locale.getDefault()).format(java.time.LocalDate.now())
                 try {
                     val removed = foldcade.saveFlow.withLock {
                         // Asked again under the lock a launch also takes, so a launch that won it first is seen.
@@ -5807,7 +5806,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         foldcade.plugins.cleanUpServerSaves(request.owner.backendId, request.owner, saveIds, request.player)
                     }
                     if (removed.isNotEmpty()) {
-                        val line = "Removed ${removed.size} on $day | ${removed.joinToString("; ") { named[it] ?: it }}" + if (auto) " (rule)" else ""
+                        val line = app.foldcade.language.SaveCleanupRun(System.currentTimeMillis(), removed.size)
+                            .logLine("Removed ${removed.joinToString("; ") { named[it] ?: it }}" + if (auto) " (rule)" else "")
                         withContext(Dispatchers.Main.immediate) { foldcade.store.logSaveCleanup(cleanupKey(request.owner), line) }
                         android.util.Log.i("Foldcade", "Save cleanup for ${request.owner.label}, keep $keep: $line")
                     }
@@ -5816,7 +5816,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     throw cancelled
                 } catch (_: app.foldcade.api.plugin.PluginException.SaveDeleteIncomplete) {
                     // Some may be gone: the log says which it was trying, so a removal is never unrecorded.
-                    val line = "Stopped part way on $day | tried ${saveIds.joinToString("; ") { named[it] ?: it }}" + if (auto) " (rule)" else ""
+                    val line = app.foldcade.language.SaveCleanupRun(System.currentTimeMillis(), 0, partial = true)
+                        .logLine("Stopped part way, tried ${saveIds.joinToString("; ") { named[it] ?: it }}" + if (auto) " (rule)" else "")
                     withContext(NonCancellable + Dispatchers.Main.immediate) { foldcade.store.logSaveCleanup(cleanupKey(request.owner), line) }
                     android.util.Log.i("Foldcade", "Save cleanup for ${request.owner.label}, keep $keep: $line")
                     app.foldcade.language.SavePickerCopy.cleanupIncomplete
@@ -5828,7 +5829,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 }
             }
             withContext(NonCancellable + Dispatchers.Main.immediate) {
-                val last = foldcade.store.saveCleanupLog(cleanupKey(request.owner)).firstOrNull()?.substringBefore(" | ")
+                val last = foldcade.store.saveCleanupLog(cleanupKey(request.owner)).firstNotNullOfOrNull(app.foldcade.language.SaveCleanupRun::parse)
                 foldcade.shell.updateSavePicker(target) { it.copy(busy = false, busyNote = null, message = message ?: it.message, cleanupLast = last) }
                 if (foldcade.shell.model.savePicker?.target == target) loadSavePicker(target)
             }
