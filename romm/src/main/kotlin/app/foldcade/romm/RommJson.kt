@@ -458,6 +458,11 @@ internal fun archiveFileName(fileName: String, stamp: String): String {
     return "$stem [$stamp]$ext"
 }
 
+/** True for a name [archiveFileName] gave: `Name [yyyy-MM-dd_HH-mm-ss-1a2b3c4d].ext`, the stamp in UTC. */
+fun isArchiveFileName(fileName: String): Boolean = ARCHIVE_NAME.matches(fileName)
+
+private val ARCHIVE_NAME = Regex(""".* \[\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-[0-9a-f]{8}](\.[^.\s]+)?""")
+
 internal fun archiveStamp(at: Instant = Instant.now()): String {
     val clock = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")
         .withZone(ZoneOffset.UTC)

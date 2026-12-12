@@ -15,7 +15,31 @@ data class SavePickerSave(
     /** The emulator's own name, "melonDS" for RomM's "melonds". Only shown; [emulator] is what RomM keeps. */
     val emulatorLabel: String? = null,
     val folderLabel: String? = null,
+    /** What this save is to the game: a slot's current save, an older version, or a kept copy. */
+    val kind: SaveKind = if (backup) SaveKind.Backup else SaveKind.Current,
+) {
+    /** A copy kept for safety rather than one a slot plays: it rests quieter in the list. */
+    val kept: Boolean get() = !playing && (kind == SaveKind.Older || kind == SaveKind.Backup || kind == SaveKind.KeptAfterConflict)
+}
+
+/**
+ * The plain kinds a save manager names. [Current] is a slot's newest save, [Older] a version under it,
+ * [Backup] a copy Foldcade kept before replacing a save, [KeptAfterConflict] the copy it kept when two
+ * saves differed, and [Unslotted] a save some other app put on RomM without a slot.
+ */
+enum class SaveKind { Current, Older, Backup, KeptAfterConflict, Unslotted }
+
+/**
+ * The page's order: the save being played, then each slot's current save and anyone's unslotted
+ * save, newest first, then every copy kept for safety, newest first.
+ */
+fun managerOrder(saves: List<SavePickerSave>): List<SavePickerSave> = saves.sortedWith(
+    compareBy<SavePickerSave> { if (it.playing) 0 else if (it.kept) 2 else 1 }
+        .thenByDescending { it.updatedAtMillis },
 )
+
+/** Where the page's kept copies start, after the saves in use, or null when there are none or nothing comes before them. */
+fun keptFrom(ordered: List<SavePickerSave>): Int? = ordered.indexOfFirst { it.kept }.takeIf { it > 0 }
 
 data class SavePickerOrigin(val client: String?, val deviceName: String?, val thisDevice: Boolean)
 
@@ -210,6 +234,8 @@ object SavePickerCopy {
     const val playAndSync = "Play and sync"
     /** Y's word on a save, and the page's title while a slot is chosen. */
     const val copy = "Copy"
+    /** The copy confirmation's button when the slot holds a save the copy replaces. */
+    const val replace = "Replace"
     const val copyTo = "Copy to"
     const val syncNow = "Sync now"
     const val copied = "Save copied"
@@ -218,6 +244,14 @@ object SavePickerCopy {
     const val unknown = "Unknown"
     const val thisDevice = "This device"
     const val backup = "Backup"
+    /** A row's tag on the copy sync kept when two saves differed. */
+    const val keptCopy = "Kept copy"
+    /** A row's tag on an earlier version of a slot. */
+    const val older = "Older"
+    /** The quiet label over the page's kept copies. */
+    const val keptSection = "Older saves and copies"
+    /** The quiet label over the saves in use, when kept copies follow them. */
+    const val inUseSection = "In use"
     const val downloadFirst = "Download the game first."
     const val restartOpen = "The open game restarts. Anything not saved is lost."
     const val unavailable = "Connect to RomM first. Your save on this device stays as it is."
@@ -277,6 +311,41 @@ object SavePickerCopy {
         else -> name.split(Regex("[\\s_-]+")).joinToString(" ") { it.replaceFirstChar(Char::titlecase) }
     }
     fun fromFolder(folder: String) = "From the folder $folder"
+
+    /** A row's tag: Playing, Backup, Kept copy or Older. A slot's other current saves and anyone's unslotted saves wear none. */
+    fun tag(save: SavePickerSave): String? = when {
+        save.playing -> playing
+        save.kind == SaveKind.Backup -> backup
+        save.kind == SaveKind.KeptAfterConflict -> keptCopy
+        save.kind == SaveKind.Older -> older
+        else -> null
+    }
+
+    /**
+     * What the save is and why it is there, in a line for the top screen, or null when nothing needs saying:
+     * "The save Foldcade loads on this Thor", "Your save from before another one replaced it", "This Thor’s save, set
+     * aside so a sync couldn’t overwrite it", "An earlier version of Argosy’s save", "The save Argosy plays next", "A save Grout put on RomM".
+     * The save's name already says when, and the line under it says where it came from.
+     * [device] is this device's model, as "Thor".
+     */
+    fun kindLine(save: SavePickerSave, device: String? = null): String? = when {
+        save.playing -> "The save Foldcade loads on ${device?.let { "this $it" } ?: "this device"}"
+        save.kind == SaveKind.Backup -> playedBy(save, device)?.let { "${it.replaceFirstChar(Char::titlecase)}’s save from before another one replaced it" }
+            ?: "Your save from before another one replaced it"
+        save.kind == SaveKind.KeptAfterConflict -> playedBy(save, device)?.let { "${it.replaceFirstChar(Char::titlecase)}’s save, set aside so a sync couldn’t overwrite it" }
+            ?: "A save set aside so a sync couldn’t overwrite it"
+        save.kind == SaveKind.Older -> playedBy(save, device)?.let { "An earlier version of ${it}’s save" } ?: "An earlier version of this save"
+        save.kind == SaveKind.Current -> playedBy(save, device)?.let { "The save $it plays next" } ?: "The newest save another device plays"
+        else -> playedBy(save, device)?.let { "A save $it put on RomM" }
+    }
+
+    /** Who made a save, in one name, as the line under it gives the whole source: "Argosy", another Foldcade's "Retroid", "this Thor", or null. */
+    private fun playedBy(save: SavePickerSave, device: String?): String? {
+        val origin = save.origin ?: return null
+        if (origin.thisDevice) return device?.let { "this $it" } ?: "this device"
+        return clientName(origin.client)?.takeIf { !it.equals("Foldcade", ignoreCase = true) } ?: deviceName(origin.deviceName)
+    }
+
     /** This device as a player names it: "Thor" for an AYN Thor, the maker left off. */
     fun thisDeviceName(manufacturer: String, model: String): String? =
         (if (model.startsWith(manufacturer, ignoreCase = true)) model.drop(manufacturer.length) else model).trim().takeIf { it.isNotEmpty() }
@@ -285,7 +354,7 @@ object SavePickerCopy {
     const val today = "Today"
     const val yesterday = "Yesterday"
     const val emptySlot = "Empty slot"
-    /** The save a named slot holds now, in "Its current save is kept on RomM." */
+    /** The save a named slot holds now, in "Its current save stays on RomM." */
     const val currentSave = "current"
     fun row(save: SavePickerSave): String = if (save.folderLabel != null) "$backup · ${sourceDetail(save)}" else "${source(save)} · ${slot(save)}"
     fun destination(destination: SaveDestination): String = "${destination.source} · ${destination.slot}"
@@ -315,9 +384,13 @@ object SavePickerCopy {
         player: String,
         destination: String = (choice as? SavePickerChoice.Copy)?.destination?.slot.orEmpty(),
         generic: Boolean = false,
+        /** The slot holds a save the copy replaces. */
+        replaces: Boolean = true,
     ): String = when (choice) {
         is SavePickerChoice.Play -> "Play this save?"
-        is SavePickerChoice.Copy -> owner(choice.destination)?.takeIf { generic }?.let { "Copy to ${possessive(it)} save?" } ?: "Copy to $destination?"
+        // A slot that holds a save has it replaced, and says so; an empty one is copied to.
+        is SavePickerChoice.Copy -> owner(choice.destination)?.takeIf { generic }
+            ?.let { if (replaces) "Replace ${possessive(it)} save?" else "Copy to ${possessive(it)} save?" } ?: "Copy to $destination?"
         SavePickerChoice.Setup -> "Set up $player first"
         SavePickerChoice.ResumeStorageSync -> "$resumeDeviceSave?"
         is SavePickerChoice.UsePlayer -> SaveRouteCopy.switchTitle(choice.choice.label)
@@ -329,19 +402,29 @@ object SavePickerCopy {
 
     private fun possessive(owner: String): String = if (owner == thisDevice) "this device’s" else "$owner’s"
 
-    /** Who plays the copy next, at the start of a sentence. */
-    private fun subject(owner: String): String = if (owner == thisDevice) "This device" else owner
+    /** A save's dated name inside a sentence: "today, 2:05 PM", as [saveWhen] says it there. Other names stay as they are. */
+    fun inSentence(name: String): String = when {
+        name.startsWith(today) || name.startsWith(yesterday) -> name.replaceFirstChar { it.lowercase(Locale.ROOT) }
+        else -> name
+    }
+
     /**
-     * What a copy does, named by owner: "Argosy plays this one next. Its Oct 8 save is kept on RomM."
+     * What a copy does, named by owner: "Next time, Argosy loads your save from today, 2:05 PM. Its save from Oct 8 stays on RomM."
+     * [copied] is the copied save's name on the page, [copiedDated] whether that name is its day and time.
      * [current] is the save in that slot now, by its day, or [currentSave] for a slot someone named, or null for an empty slot.
      */
-    fun copyBody(destination: SaveDestination, current: String?): String {
+    fun copyBody(destination: SaveDestination, current: String?, copied: String? = null, copiedDated: Boolean = false): String {
         val owner = owner(destination)
-        val next = owner?.let { "${subject(it)} plays this one next." } ?: "This becomes the save in that slot."
+        // The save being copied, by its name on the page, so "this save" is never read as the one behind the dialog.
+        val what = copied?.let { if (copiedDated) "save from ${inSentence(it)}" else "$it save" }
+        val next = owner?.let { "Next time, ${if (it == thisDevice) "this device" else it} loads ${what?.let { w -> "your $w" } ?: "this save"}." }
+            ?: (what?.let { "Your $it becomes the save in that slot." } ?: "This becomes the save in that slot.")
+        // [current] is a day for a generic slot, said mid-sentence as "save from yesterday, 9:30 PM".
+        val held = current?.let { if (it == currentSave) "current save" else "save from ${inSentence(it)}" }
         val kept = when {
-            current == null -> null
-            owner != null -> "Its $current save is kept on RomM."
-            else -> "The $current save is kept on RomM."
+            held == null -> null
+            owner != null -> "Its $held stays on RomM."
+            else -> "The $held stays on RomM."
         }
         return listOfNotNull(next, kept).joinToString(" ")
     }
@@ -351,6 +434,8 @@ object SavePickerCopy {
         save.folderLabel?.let { return fromFolder(it) }
         val emulator = named(save.emulator, save)
         if (save.origin?.thisDevice == true && emulator != null) return "From $emulator on ${device?.let { "this $it" } ?: "this device"}"
+        val from = deviceName(save.origin?.deviceName)?.takeIf { save.origin?.client.equals("foldcade", ignoreCase = true) }
+        if (emulator != null && from != null && !from.equals(emulator, ignoreCase = true)) return "From $emulator on $from"
         return "From ${sourceDetail(save)}"
     }
 
@@ -366,15 +451,20 @@ object SavePickerCopy {
         device: String? = null,
         now: Long = System.currentTimeMillis(),
         restoresSync: Boolean = false,
+        /** The copied save's name on the page, "Today, 2:05 PM", for a copy's body. */
+        copied: String? = null,
+        copiedDated: Boolean = false,
     ): String = when (choice) {
-        is SavePickerChoice.Play -> "${playFrom(choice.save, device)}, ${saveWhen(choice.save.updatedAtMillis, now, style, inSentence = true)}." +
-            " Older saves stay in Saves." + (if (restoresSync) " Progress on this device will be backed up." else "") +
+        // The save Foldcade already loads says so: playing it only starts the game from it.
+        is SavePickerChoice.Play -> (if (choice.save.playing && !restoresSync) "Foldcade already loads this save. Play starts the game from it."
+            else "${playFrom(choice.save, device)}, ${saveWhen(choice.save.updatedAtMillis, now, style, inSentence = true)}." +
+                " Your other saves stay in Saves." + (if (restoresSync) " Progress on this device will be backed up." else "")) +
             (if (emulatorMismatch(choice.save.emulator, playerId)) " Made by ${named(choice.save.emulator, choice.save)}. It may not load in $player." else "") +
             (if (restartsOpenGame) " $restartOpen" else "")
-        is SavePickerChoice.Copy -> copyBody(choice.destination, current) +
+        is SavePickerChoice.Copy -> copyBody(choice.destination, current, copied, copiedDated) +
             (if (restartsOpenGame && choice.destination.slot in ownSlots) " $restartOpen" else "")
         SavePickerChoice.Setup -> "Set up save syncing before playing a save from RomM."
-        SavePickerChoice.ResumeStorageSync -> "Foldcade backs up your save here. Your progress may become the save other devices load. Older saves stay in Saves."
+        SavePickerChoice.ResumeStorageSync -> "Foldcade backs up your save here. Your progress may become the save other devices load. Your other saves stay in Saves."
         is SavePickerChoice.UsePlayer -> SaveRouteCopy.switchBody(choice.choice.label, choice.from, choice.playedHere)
     }
 }
@@ -396,7 +486,11 @@ fun genericSlot(slot: String?, ownSlots: List<String>): Boolean =
  * name, and a Backup says so. A generic slot is named by its day, "Today", "Yesterday",
  * "Oct 25", with the time once two of them share a day: "Oct 25, 8:47 PM".
  */
-fun saveNames(saves: List<SavePickerSave>, ownSlots: List<String>, style: DateStyle, now: Long, zone: ZoneId = ZoneId.systemDefault()): Map<String, String> {
+fun saveNames(
+    saves: List<SavePickerSave>, ownSlots: List<String>, style: DateStyle, now: Long, zone: ZoneId = ZoneId.systemDefault(),
+    /** Every dated name carries its time, as a long history needs so its rows line up. */
+    withTime: Boolean = false,
+): Map<String, String> {
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     fun day(save: SavePickerSave): String {
         val at = Instant.ofEpochMilli(save.updatedAtMillis).atZone(zone)
@@ -409,24 +503,36 @@ fun saveNames(saves: List<SavePickerSave>, ownSlots: List<String>, style: DateSt
         }
     }
     // A Backup is named by its time like any other dated save; its chip says it is a Backup.
-    val dated = saves.filter { it.backup || genericSlot(it.slot, ownSlots) }
+    val dated = saves.filter { datedName(it, ownSlots) }
     val days = dated.groupBy(::day)
     return saves.associate { save ->
         save.id to when {
             save !in dated -> SavePickerCopy.slot(save)
             else -> {
                 val name = day(save)
-                if ((days[name]?.size ?: 0) > 1) "$name, ${style.time(Instant.ofEpochMilli(save.updatedAtMillis).atZone(zone))}" else name
+                if (withTime || (days[name]?.size ?: 0) > 1) "$name, ${style.time(Instant.ofEpochMilli(save.updatedAtMillis).atZone(zone))}" else name
             }
         }
     }
 }
+
+/** True when the page names [save] by its day and time rather than by a slot someone named. */
+fun datedName(save: SavePickerSave, ownSlots: List<String>): Boolean = save.backup || save.kind != SaveKind.Current || genericSlot(save.slot, ownSlots)
 
 /** True when a save's [name] already ends with its time, so the page does not say the date twice. */
 fun saveNameSaysTime(name: String, millis: Long, style: DateStyle, zone: ZoneId = ZoneId.systemDefault()): Boolean =
     name.endsWith(", " + style.time(Instant.ofEpochMilli(millis).atZone(zone)))
 
 /** A slot to copy into, by name: its own, the newest save in it when it is generic, or an empty slot. */
+/**
+ * A slot to copy into, as its row's quiet second half: "Has Dec 9, 9:30 PM" for the save there now, a name
+ * someone gave the slot, or "Empty slot". The row leads with whose slot it is.
+ */
+fun destinationDetail(destination: SaveDestination, saves: List<SavePickerSave>, names: Map<String, String>, ownSlots: List<String>): String {
+    val name = destinationName(destination, saves, names, ownSlots)
+    return if (genericSlot(destination.slot, ownSlots) && name != SavePickerCopy.emptySlot) "Has $name" else name
+}
+
 fun destinationName(destination: SaveDestination, saves: List<SavePickerSave>, names: Map<String, String>, ownSlots: List<String>): String {
     if (!genericSlot(destination.slot, ownSlots)) return destination.slot
     val newest = saves.filter { !it.backup && it.slot == destination.slot }.maxByOrNull { it.updatedAtMillis }

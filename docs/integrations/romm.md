@@ -48,9 +48,25 @@ The grant follows the app’s **Game storage** choice. Finish syncing in Foldcad
 
 If the game is only in a folder on your Thor, **Y › Saves** can show the file name and system to use when you add your own copy to RomM. Use the same file name so Foldcade can match it. If the current emulator cannot sync the save, the page may offer a compatible one. Progress stays with the original emulator when you switch. Moonlight, GameNative, and DroidDeck manage their saves outside Foldcade’s RomM sync.
 
+## Your saves on RomM
+
+**Y › Saves** lists every save RomM has for the game, with the count beside the title. Under **In use** come the one you're playing, then the save each other device or app plays, and any save another app put on RomM. Under **Older saves and copies**, the rest follow, newest first, a little dimmer. Each row has a tag that says what it is:
+
+- **Playing**: the save Foldcade loads when you play here.
+- No tag: the newest save another device or app plays, or a save another app put on RomM.
+- **Older**: an earlier version of a device's save. RomM keeps these when a newer save comes in.
+- **Backup**: a copy Foldcade kept before it replaced a save, for example when you chose a different save.
+- **Kept copy**: a device's save that Foldcade set aside so a sync couldn't overwrite it.
+
+The top screen shows the highlighted save in full: when it was made, what it is and why it's there (such as **This Thor's save from before another one replaced it** or **The save Argosy plays next**), which device and emulator made it, and its size. Times are in your local time. A Backup that holds the same save as an Older one is listed once.
+
+Foldcade doesn't delete saves on RomM. Backups and kept copies stay until you remove them in RomM. RomM may limit how many Older saves it keeps.
+
 ## Choose a save
 
-Open **Y › Saves**, highlight the save, and press **A**, then confirm **Play**. This starts a fresh session with that save. Foldcade syncs your current progress first and keeps the save you were playing as a backup on RomM if it needs to replace it. **Playing** marks the save Foldcade is using for the emulator. If the save came from a different emulator, it might be incompatible.
+Open **Y › Saves**, highlight the save, and press **A**, then confirm **Play**. This starts the game with that save. Foldcade syncs your current progress first and keeps the save you were playing as a backup on RomM if it needs to replace it. **Playing** marks the save Foldcade is using for the emulator. If the save came from a different emulator, it might be incompatible.
+
+To make a save the one another device or app plays, highlight it and press **Y**, choose whose save it replaces, then confirm **Replace** (or **Copy** for an empty slot). The save that was there stays on RomM. Any save in the list can be played or copied, including an Older save, a Backup or a kept copy.
 
 Some games must be downloaded first so Foldcade can find where to put the save. Connect to RomM before choosing. If you cleared a local save using **Storage**, reconnect before playing so Foldcade can bring it back.
 
