@@ -360,7 +360,7 @@ object SavePickerCopy {
     /** Start's word on the Saves page, and the Clean up panel's title. */
     const val cleanUp = "Clean up"
     /** The panel's A when the rule would remove saves now. */
-    const val cleanUpNow = "Clean up"
+    const val cleanUpNow = "Remove"
     /** The panel's A when nothing goes now and it only sets the rule, or changes its number. */
     const val change = "Change"
     const val turnOff = "Turn off"
@@ -384,7 +384,7 @@ object SavePickerCopy {
     const val cleanupRuleOff = "Cleanup is off."
     /** The rule as the panel and the docs say it. */
     fun cleanupRule(keep: Int) = "Keep the newest $keep backups and kept copies"
-    fun cleanupRuleOn(keep: Int) = "Cleanup is on: keeping the newest $keep."
+    fun cleanupRuleOn(keep: Int) = "Cleanup is on, keeping the newest $keep."
     /** Under the panel's choice: what the rule never touches, and when it runs. */
     fun cleanupScope(on: Boolean): String = "Only backups and kept copies are removed. Saves in use and Older saves stay. " +
         (if (on) "Foldcade applies this each time you open Saves for this game." else "Once it’s on, Foldcade applies this each time you open Saves for this game.")
@@ -395,7 +395,7 @@ object SavePickerCopy {
             "Saves in use and Older saves aren’t touched."
     /** What a cleanup that ran says, now or when the page opened. */
     fun cleanedUp(count: Int, keep: Int): String =
-        (if (count == 0) "Nothing needed removing." else "Removed ${oldCopies(count)}.") + " Cleanup is on: keeping the newest $keep."
+        (if (count == 0) "Nothing needed removing." else "Removed ${oldCopies(count)}.") + " Cleanup is on, keeping the newest $keep."
     const val cleanupFailed = "Couldn’t sync with RomM, so nothing was removed."
     const val cleanupIncomplete = "Couldn’t finish cleaning up. Look over the list and try again."
     const val cleanupBlockedPlaying = "Close the game first. Nothing was removed."

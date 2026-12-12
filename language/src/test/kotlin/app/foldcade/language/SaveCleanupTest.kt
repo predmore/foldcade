@@ -109,7 +109,7 @@ class SaveCleanupTest {
         val faces = FaceMap.standard()
         val a = promptKeyOf(faces.confirmKey)!!
         fun aSays(state: SavePickerState) = savePickerHints(state, faces).firstOrNull { it.key == a }?.label
-        assertEquals("Clean up", aSays(page.copy(cleanup = SaveCleanupPanel(5))))
+        assertEquals("Remove", aSays(page.copy(cleanup = SaveCleanupPanel(5))))
         assertEquals("Turn on", aSays(page.copy(cleanup = SaveCleanupPanel(10))))
         assertEquals("Change", aSays(page.copy(cleanupKeep = 5, cleanup = SaveCleanupPanel(10))))
         assertNull(aSays(page.copy(cleanupKeep = 10, cleanup = SaveCleanupPanel(10))))
@@ -131,7 +131,7 @@ class SaveCleanupTest {
         assertEquals("They’re removed from RomM for good. From now on, each time you open Saves for this game, Foldcade keeps the newest 5 backups and kept copies " +
             "and removes the rest. Saves in use and Older saves aren’t touched.", SavePickerCopy.confirmationBody(choice, "melonds", "melonDS", DateStyle()))
         assertTrue(SavePickerCopy.cleanupBody(10, 0).startsWith("Nothing is removed now. From now on,"))
-        assertEquals("Removed 2 old copies. Cleanup is on: keeping the newest 5.", SavePickerCopy.cleanedUp(2, 5))
+        assertEquals("Removed 2 old copies. Cleanup is on, keeping the newest 5.", SavePickerCopy.cleanedUp(2, 5))
         assertEquals("Removes 1 old copy now, 8 KB", SavePickerCopy.cleanupWouldRemove(1, "8 KB"))
         assertTrue(SavePickerCopy.cleanupScope(false).contains("Once it’s on"))
         assertFalse(SavePickerCopy.cleanupScope(true).contains("Once it’s on"))
