@@ -3,6 +3,7 @@ package app.foldcade
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -79,5 +80,114 @@ class LaunchWorkTest {
         launch.join()
         assertFalse(work.pending("wiiu:65"))
     }
-}
 
+    @Test
+    fun aPressALibraryLaunchKeepsGoingThroughNeverRetargetsIt() = runBlocking {
+        // A library launch for one game is working; it opens on the top screen.
+        val work = LaunchWork()
+        work.begin()
+        val inFlight = launch { CompletableDeferred<Unit>().await() }
+        work.job = inFlight
+        var screen = "top"
+        // X on a different game: it asks for the other screen. Its library path finds the launch working and keeps it.
+        var seenByStart: String? = null
+        val started = work.press(aim = {
+            val before = screen
+            screen = "bottom"
+            ({ screen = before })
+        }) {
+            seenByStart = screen
+            if (work.active) work.keepGoing()
+        }
+        assertFalse(started)
+        assertEquals("bottom", seenByStart)
+        // The launch in flight still opens where its own press asked.
+        assertEquals("top", screen)
+        assertTrue(work.active)
+        inFlight.cancel()
+    }
+
+    @Test
+    fun aPressThatTakesOverTheLaunchKeepsItsAim() = runBlocking {
+        val work = LaunchWork()
+        work.begin()
+        work.job = launch { CompletableDeferred<Unit>().await() }
+        var screen = "top"
+        // A local game, a core or folder check, or anything else that begins its own launch takes over.
+        val started = work.press(aim = {
+            val before = screen
+            screen = "bottom"
+            ({ screen = before })
+        }) {
+            work.begin()
+            work.job = launch { CompletableDeferred<Unit>().await() }
+        }
+        assertTrue(started)
+        assertEquals("bottom", screen)
+        work.cancel()
+    }
+
+    @Test
+    fun aLaunchThatKeptGoingOutsideAPressDoesNotSwallowTheNextOne() {
+        // A restart after a folder or core check comes back to the library path on its own, with no press.
+        val work = LaunchWork()
+        work.keepGoing()
+        var screen = "top"
+        val started = work.press(aim = {
+            screen = "bottom"
+            ({ screen = "top" })
+        }) {}
+        assertTrue(started)
+        assertEquals("bottom", screen)
+    }
+
+    @Test
+    fun aPressThatStartsNothingWithNoLaunchInFlightStillStands() {
+        // A game being removed, say, starts nothing; with no launch working there is nothing to keep.
+        val work = LaunchWork()
+        var screen = "top"
+        val started = work.press(aim = {
+            screen = "bottom"
+            ({ screen = "top" })
+        }) { work.keepGoing() }
+        assertTrue(started)
+        assertEquals("bottom", screen)
+    }
+
+    @Test
+    fun aPressThatBeganItsOwnLaunchIsNotKeptByIt() = runBlocking {
+        val work = LaunchWork()
+        work.begin()
+        work.job = launch { CompletableDeferred<Unit>().await() }
+        var screen = "top"
+        val started = work.press(aim = {
+            screen = "bottom"
+            ({ screen = "top" })
+        }) {
+            work.begin()
+            work.job = launch { CompletableDeferred<Unit>().await() }
+            // Whatever this launch meets next is its own business, not the old launch's.
+            work.keepGoing()
+        }
+        assertTrue(started)
+        assertEquals("bottom", screen)
+        work.cancel()
+    }
+
+    @Test
+    fun homeAimsALaunchOnlyThroughAPressTheLaunchInFlightCanKeep() {
+        val source = java.io.File("src/main/kotlin/app/foldcade/HomeActivity.kt").readText()
+        val launch = source.substringAfter("is Effect.Launch ->").substringBefore("is Effect.OpenPlatform ->")
+        val beforePress = launch.substringBefore("launchWork.press(")
+        // Nothing points the launch at the new press before the launch in flight has had its say.
+        for (field in listOf("launchScreen =", "launchSubject =", "bloomPress =")) {
+            assertFalse("$field is set before the press is known to start", beforePress.contains(field))
+        }
+        // The ring moves only for a press that started.
+        assertTrue(launch.substringAfter("if (!started) return").contains("armRestoreReveal"))
+        assertFalse(launch.substringBefore("if (!started) return").contains("armRestoreReveal"))
+        // Both places where a library launch keeps going say so.
+        val shelf = source.substringAfter("private fun launchGame(").substringBefore("\n    private fun ")
+        assertEquals(2, Regex("""launchWork\.active\) \{\s*foldcade\.launchWork\.keepGoing\(\)""").findAll(shelf).count())
+    }
+}

@@ -617,16 +617,27 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 if (focused != null && launchShown() && foldcade.launchProgress.status?.tileId == focused) return
                 if (focused != null && foldcade.launchWork.pending(focused)) return
                 foldcade.clearAppLaunchNote()
-                // Play on's screen, or in a one-screen layout whose other panel is powered off, the lit one.
-                launchScreen = foldcade.shell.model.playScreen().panel().let { if (effect.elsewhere) it.flip() else it }
-                launchSubject = foldcade.shell.focusedRunningApp()
-                bloomPress = BloomPress(foldcade.shell.focusedGame()?.id, SystemClock.uptimeMillis())
                 LaunchTrace.begin(foldcade.shell.focusedGame()?.title.orEmpty())
                 foldcade.shell.focusedGame()?.takeUnless { it.emptyShelfHint }?.let { game ->
                     // A launch still working keeps its own line: a path that really takes over begins its own.
                     if (!foldcade.launchWork.active) foldcade.launchProgress.begin(foldcade.shell.tileOf(game.id), game.title)
                 }
-                if (foldcade.shell.model.libraryGrid) launchLibraryGame(effect.index) else launchFocused()
+                val started = foldcade.launchWork.press(aim = {
+                    val screen = launchScreen
+                    val subject = launchSubject
+                    val bloom = bloomPress
+                    val putBack: () -> Unit = { launchScreen = screen; launchSubject = subject; bloomPress = bloom }
+                    // Play on's screen, or in a one-screen layout whose other panel is powered off, the lit one.
+                    launchScreen = foldcade.shell.model.playScreen().panel().let { if (effect.elsewhere) it.flip() else it }
+                    launchSubject = foldcade.shell.focusedRunningApp()
+                    bloomPress = BloomPress(foldcade.shell.focusedGame()?.id, SystemClock.uptimeMillis())
+                    putBack
+                }) {
+                    if (foldcade.shell.model.libraryGrid) launchLibraryGame(effect.index) else launchFocused()
+                }
+                // A library launch still working kept going: it opens where, and as, its own press asked,
+                // and its return ring stays on its own game, not on the tile only pressed since.
+                if (!started) return
                 // Its save restore, if one is due, may bring the ring to the game. A launch from Find read its game first.
                 foldcade.shell.focusedGame()?.id?.let(foldcade.shell::armRestoreReveal)
                 // A launch from Find has read its game; the grid is what to come back to.
@@ -1553,7 +1564,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 val currentIndex = Shelf.games.indexOfFirst { it.id == game.id }
                 if (currentIndex >= 0) launchGame(currentIndex, saveSyncDeclinedFor, foldersChecked, coresChecked)
             }) return
-        if (coreDownloadInProgress(game.id)) return
+        if (coreDownloadInProgress(game.id)) {
+            foldcade.launchWork.keepGoing()
+            return
+        }
         if (route != null && resumeRunning(game.id, game.title, game.platformId) {
                 launchBackendGame(game.title, game.platformId, route, fresh = true)
             }) return
@@ -1590,7 +1604,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // Only a player that would ask for its folder looks first, so other launches start at once.
         if (!foldersChecked && player is SaveFolderHolder && !player.hasSaveFolder()) {
             // A library game already preparing keeps going, as before.
-            if (game.libraryId != null && game.remoteKey != null && foldcade.launchWork.active) return
+            if (game.libraryId != null && game.remoteKey != null && foldcade.launchWork.active) {
+                foldcade.launchWork.keepGoing()
+                return
+            }
             val generation = beginLaunch()
             foldcade.launchWork.job = foldcade.scope.launch {
                 foldcade.findPlayerSaveFolders()
@@ -1605,7 +1622,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val libraryId = game.libraryId
         val remoteKey = game.remoteKey
         if (libraryId != null && remoteKey != null && route != null) {
-            if (foldcade.launchWork.active) return
+            if (foldcade.launchWork.active) {
+                foldcade.launchWork.keepGoing()
+                return
+            }
             val generation = beginLaunch()
             foldcade.launchProgress.carryOn(foldcade.shell.tileOf(game.id), game.title)
             pendingLaunch = index
@@ -1912,8 +1932,13 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val fetching = game?.availability == Availability.RemoteOnly
         if (game != null) {
             val copyId = homeGameId(game.backendId, game.remoteKey)
-            if (copyId in foldcade.shell.removing || copyId in foldcade.shell.downloading) return true
-            if (fetching && !foldcade.shell.beginDownload(game.backendId, game.remoteKey)) return true
+            // Nothing starts for this press; a launch still working keeps going.
+            if (copyId in foldcade.shell.removing || copyId in foldcade.shell.downloading ||
+                (fetching && !foldcade.shell.beginDownload(game.backendId, game.remoteKey))
+            ) {
+                foldcade.launchWork.keepGoing()
+                return true
+            }
         }
         val generation = beginLaunch(id)
         foldcade.launchProgress.carryOn(foldcade.shell.tileOf(id), title)
@@ -2214,12 +2239,21 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // Play history uses the tile's id from every grid.
         val id = route.tileId
         // Its download is being deleted. A press once that is done downloads it again.
-        if (homeGameId(libraryId, game.remoteKey) in foldcade.shell.removing) return
+        if (homeGameId(libraryId, game.remoteKey) in foldcade.shell.removing) {
+            foldcade.launchWork.keepGoing()
+            return
+        }
         // A server game downloads first. Its tile pulses until then, and a second press waits.
         val fetching = game.availability == Availability.RemoteOnly
-        if (fetching && !foldcade.shell.beginDownload(libraryId, game.remoteKey)) return
+        if (fetching && !foldcade.shell.beginDownload(libraryId, game.remoteKey)) {
+            foldcade.launchWork.keepGoing()
+            return
+        }
         // A game on the device pulses while Eden's firmware downloads for it. A second press waits for that too.
-        if (!fetching && homeGameId(libraryId, game.remoteKey) in foldcade.shell.downloading) return
+        if (!fetching && homeGameId(libraryId, game.remoteKey) in foldcade.shell.downloading) {
+            foldcade.launchWork.keepGoing()
+            return
+        }
         val generation = beginLaunch(route.tileId)
         // The same launch carrying on keeps its line; a retry after Play now, or another game, starts afresh.
         foldcade.launchProgress.carryOn(route.tileId, title)
@@ -2882,7 +2916,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      */
     private fun resumeRunning(tileId: String, title: String, platformId: String?, warned: Boolean = false, startAnew: () -> Unit): Boolean {
         val running = foldcade.runningOn(tileId) ?: return false
-        if (running.packageName in foldcade.closingPlayers) return true
+        if (running.packageName in foldcade.closingPlayers) {
+            foldcade.launchWork.keepGoing()
+            return true
+        }
         // A chosen save must load even when the old game is still paused behind Home.
         if (running.saveFolderKey?.let(foldcade.store::saveAwaitsLoad) == true) return false
         // A player that takes its game's start again as a resume gets that, see LaunchFlag.SameStartResumes.
