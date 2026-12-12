@@ -36,10 +36,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import app.foldcade.FoldcadeApp
@@ -120,9 +123,10 @@ internal fun SavePickerTop(app: FoldcadeApp, state: SavePickerState, dates: Date
                     key = { it.save?.id },
                 ) { subject ->
                     BoxWithConstraints(Modifier.fillMaxSize().padding(top = 12.dp)) {
-                        // The art takes its own shape, up to its share of the width; the words take the rest.
-                        val artMax = maxWidth * design.saves.screenshotShare
-                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(TOP_GAP)) {
+                        // The art takes its own shape, up to its share of the width; the words take the rest,
+                        // and never less than room to read them whole: on a narrow screen the art gives way.
+                        val artMax = topArtMax(maxWidth, design.saves.screenshotShare)
+                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SAVES_TOP_GAP)) {
                             TopArt(app, art, subject.save?.screenshotUri, Modifier.fillMaxHeight().widthIn(max = artMax))
                             val shown = subject.save
                             if (shown != null) SaveFacts(shown, saveNames(state.saves, state.ownSlots, dates, System.currentTimeMillis(), withTime = true)[shown.id] ?: SavePickerCopy.slot(shown), dates, theme, Modifier.weight(1f),
@@ -179,22 +183,17 @@ private fun SaveFacts(save: SavePickerSave, name: String, dates: DateStyle, them
             .padding(CARD_PAD),
         verticalArrangement = Arrangement.spacedBy(design.saves.gapDp.dp),
     ) {
-        BasicText(
-            name,
-            style = saveStyle(theme.onBackground, design.type.heroTitle, theme, bold = true, display = true),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        BasicText(name, style = saveStyle(theme.onBackground, design.type.heroTitle, theme, bold = true, display = true))
         // A save waiting out its delete says so here too, as its row does.
         if (deleting) Tag(SavePickerCopy.deletingTag, design.colors.attention)
         else SavePickerCopy.tag(save)?.let { Tag(it, if (save.playing) theme.focus else theme.muted) }
         // What the save is and why it's here; a save named by its day and time already says when.
         val kind = SavePickerCopy.kindLine(save, device)
-        if (kind != null) Fact(if (save.kind == SaveKind.Older) "hourglass" else if (save.kept) "shield" else "saves", kind, theme, lines = 2)
+        if (kind != null) Fact(if (save.kind == SaveKind.Older) "hourglass" else if (save.kept) "shield" else "saves", kind, theme)
         if (!saveNameSaysTime(name, save.updatedAtMillis, dates)) Fact("clock", saveWhen(save.updatedAtMillis, System.currentTimeMillis(), dates), theme)
         val folder = save.folderLabel
-        if (folder != null) Fact("folder", SavePickerCopy.fromFolder(folder), theme, lines = 2)
-        else Fact("handheld", SavePickerCopy.sourceDetail(save), theme, lines = 2)
+        if (folder != null) Fact("folder", SavePickerCopy.fromFolder(folder), theme)
+        else Fact("handheld", SavePickerCopy.sourceDetail(save), theme)
         Fact("cartridge", formatSaveSize(save.sizeBytes), theme)
         // Sync paused after a Storage restore: the card says the way back, led by the head chip's own not-syncing cloud,
         // whichever save is focused.
@@ -203,7 +202,7 @@ private fun SaveFacts(save: SavePickerSave, name: String, dates: DateStyle, them
                 val sync = themeIcon("badge.unsynced", R.drawable.ic_badge_unsynced)
                 Image(sync.painter, contentDescription = null, colorFilter = sync.tint(design.colors.attention), modifier = Modifier.size(FACT_ICON))
             }
-            BasicText(SavePickerCopy.resumeStorageSync, style = saveStyle(design.colors.attention, design.type.heroMeta, theme), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            BasicText(SavePickerCopy.resumeStorageSync, style = saveStyle(design.colors.attention, design.type.heroMeta, theme))
         }
     }
 }
@@ -218,12 +217,13 @@ private fun CleanupOverview(state: SavePickerState, dates: DateStyle, theme: The
     val keep = state.cleanup?.keep ?: return
     val remove = cleanupCandidates(state.saves, keep)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        BasicText(SavePickerCopy.cleanupRule(keep), style = saveStyle(theme.onBackground, design.type.heroTitle, theme, bold = true, display = true),
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // Every line wraps whole: the words are short enough to fit the narrower screen (SaveCleanupTest).
+        BasicText(SavePickerCopy.cleanupRule(keep), style = saveStyle(theme.onBackground, design.type.heroTitle, theme, bold = true, display = true)
+            .copy(lineBreak = LineBreak.Heading))
         Fact("saves", if (remove.isEmpty()) SavePickerCopy.cleanupNothing
-            else SavePickerCopy.cleanupWouldRemove(remove.size, formatSaveSize(remove.sumOf { it.sizeBytes })), theme, lines = 2)
-        Fact("shield", SavePickerCopy.cleanupScope(state.cleanupKeep != null), theme, lines = 4)
-        Fact("clock", SavePickerCopy.cleanupStatus(state.cleanupKeep, state.cleanupLast, System.currentTimeMillis(), dates), theme, lines = 2)
+            else SavePickerCopy.cleanupWouldRemove(remove.size, formatSaveSize(remove.sumOf { it.sizeBytes })), theme)
+        Fact("shield", SavePickerCopy.cleanupScope, theme)
+        Fact("clock", SavePickerCopy.cleanupStatus(state.cleanupKeep, state.cleanupLast, System.currentTimeMillis(), dates, shown = keep), theme)
     }
 }
 
@@ -235,7 +235,7 @@ private fun Overview(state: SavePickerState, theme: Theme, scale: Float, modifie
         BasicText(
             state.gameLabel,
             style = saveStyle(theme.onBackground, design.type.heroTitle, theme, bold = true, display = true),
-            maxLines = 2,
+            maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
         // The badge sits by the first line; a status too long for one wraps under it rather than being cut.
@@ -247,8 +247,6 @@ private fun Overview(state: SavePickerState, theme: Theme, scale: Float, modifie
                 SavePickerCopy.header(state.health),
                 // Device-only reads amber even before it earns a tile badge (§10.1).
                 style = saveStyle(if (state.health.attentionLine) design.colors.attention else theme.onBackground, design.type.heroMeta, theme, bold = true),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         val route = state.route
@@ -292,11 +290,20 @@ private fun RouteStep(step: SaveRouteStep, theme: Theme) {
     }
 }
 
+/**
+ * A fact led by its symbol. It wraps whole, never cut short: the top screen's words are always given
+ * room (see [topArtMax]), in balanced lines so no word is left alone on the last. The symbol stays by the
+ * first line, however many lines the words take.
+ */
 @Composable
-private fun Fact(symbol: String, value: String, theme: Theme, lines: Int = 1) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(FACT_ICON), contentAlignment = Alignment.Center) { SymbolIcon(symbol, 1f, theme.muted) }
-        BasicText(value, style = saveStyle(theme.onBackground, theme.style.type.heroMeta, theme), maxLines = lines, overflow = TextOverflow.Ellipsis)
+private fun Fact(symbol: String, value: String, theme: Theme) {
+    val style = saveStyle(theme.onBackground, theme.style.type.heroMeta, theme).copy(lineBreak = LineBreak.Heading)
+    val firstLine = with(LocalDensity.current) { style.fontSize.toDp() * FACT_LINE }
+    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.height(maxOf(firstLine, FACT_ICON)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(FACT_ICON), contentAlignment = Alignment.Center) { SymbolIcon(symbol, 1f, theme.muted) }
+        }
+        BasicText(value, style = style)
     }
 }
 
@@ -986,10 +993,24 @@ private val SOURCE_MAX = 120.dp
 private val NOTE_ART = 56.dp
 private const val SYMBOL_FILL = 0.72f
 
-/** The top screen, about 833 × 468dp, keeps Play activity's margins. */
+/**
+ * The hero screen keeps Play activity's margins. It is about 960 × 540dp on the Thor's top screen,
+ * but the hero can sit on the 620 × 540dp lower one too.
+ */
 private val TOP_EDGE_H = 40.dp
 private val TOP_EDGE_V = 24.dp
-private val TOP_GAP = 32.dp
+internal val SAVES_TOP_GAP = 32.dp
+/**
+ * The least width the hero screen's words get beside the art: a save's card, or the cleanup rule,
+ * reads in whole lines there. On the lower screen the art narrows to leave it; on the top one the
+ * art's own share already does.
+ */
+internal val SAVES_TOP_TEXT_MIN = 300.dp
+/** A fact's first line, in ems of its type: Nunito's own line height, so the symbol centres on it. */
+private const val FACT_LINE = 1.364f
+
+/** How wide the hero screen's art may be in a row [width] wide: its [share], less whatever the words need. */
+internal fun topArtMax(width: Dp, share: Float): Dp = minOf(width * share, width - SAVES_TOP_GAP - SAVES_TOP_TEXT_MIN).coerceAtLeast(0.dp)
 private val FACT_ICON = 24.dp
 /** Room for a save's name, its tag, a two-line kind line, where it came from and its size. */
 private val FACTS_MIN_HEIGHT = 300.dp
