@@ -5587,7 +5587,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val request = foldcade.savePickerRequest?.takeIf { it.target == target } ?: return
         // A game RomM doesn't have has no list to ask for.
         if (request.route.servers.isEmpty()) return
-        savePickerLoad.start(foldcade.scope) {
+        savePickerLoad.start(foldcade.scope) { stillLatest ->
             try {
                 // The kinds come with the listing they describe, so no other load can relabel these rows.
                 val listing = foldcade.plugins.serverSaveListing(request.owner.backendId, request.owner, request.player)
@@ -5612,7 +5612,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 }.let { app.foldcade.language.managerOrder(it) }
                 withContext(Dispatchers.Main.immediate) {
                     // A newer load owns the page now.
-                    if (!savePickerLoad.isLatest(currentCoroutineContext()[Job])) return@withContext
+                    if (!stillLatest()) return@withContext
                     foldcade.shell.updateSavePicker(target) { previous ->
                         val id = previous.focused?.id
                         val index = if (previous.index == 0) 0 else (saves.indexOfFirst { it.id == id } + 1).coerceAtLeast(0)
@@ -5626,7 +5626,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 // With no network at all, the page sends the player to Wi-Fi and reloads once it is back.
                 val offline = !foldcade.hasValidatedNetwork()
                 withContext(Dispatchers.Main.immediate) {
-                    if (savePickerLoad.isLatest(currentCoroutineContext()[Job])) foldcade.shell.updateSavePicker(target) { it.copy(loading = false, error = true, offline = offline) }
+                    if (stillLatest()) foldcade.shell.updateSavePicker(target) { it.copy(loading = false, error = true, offline = offline) }
                 }
             }
         }

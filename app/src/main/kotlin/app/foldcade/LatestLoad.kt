@@ -1,6 +1,7 @@
 package app.foldcade
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -11,10 +12,19 @@ import kotlinx.coroutines.launch
 internal class LatestLoad {
     @Volatile private var current: Job? = null
 
+    /**
+     * Starts [block], cancelling the load before it. [block] gets `stillLatest`, which is true while
+     * this load is the newest. Ask it, not the coroutine context: a `withContext` inside [block] runs
+     * under a job of its own, which is never the load's.
+     */
     @Synchronized
-    fun start(scope: CoroutineScope, block: suspend CoroutineScope.() -> Unit): Job {
+    fun start(scope: CoroutineScope, block: suspend CoroutineScope.(stillLatest: () -> Boolean) -> Unit): Job {
         current?.cancel()
-        return scope.launch(block = block).also { current = it }
+        lateinit var job: Job
+        job = scope.launch(start = CoroutineStart.LAZY) { block { job === current } }
+        current = job
+        job.start()
+        return job
     }
 
     /** True while [job] is the newest load. A replaced load may still be running; it must not paint. */
