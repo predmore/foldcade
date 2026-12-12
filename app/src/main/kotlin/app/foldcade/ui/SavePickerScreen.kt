@@ -36,7 +36,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.layout
@@ -216,7 +218,8 @@ private fun CleanupOverview(state: SavePickerState, dates: DateStyle, theme: The
     val remove = cleanupCandidates(state.saves, keep)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // Every line wraps whole: the words are short enough to fit the narrower screen (SaveCleanupTest).
-        BasicText(SavePickerCopy.cleanupRule(keep), style = saveStyle(theme.onBackground, design.type.heroTitle, theme, bold = true, display = true))
+        BasicText(SavePickerCopy.cleanupRule(keep), style = saveStyle(theme.onBackground, design.type.heroTitle, theme, bold = true, display = true)
+            .copy(lineBreak = LineBreak.Heading))
         Fact("saves", if (remove.isEmpty()) SavePickerCopy.cleanupNothing
             else SavePickerCopy.cleanupWouldRemove(remove.size, formatSaveSize(remove.sumOf { it.sizeBytes })), theme)
         Fact("shield", SavePickerCopy.cleanupScope, theme)
@@ -287,12 +290,19 @@ private fun RouteStep(step: SaveRouteStep, theme: Theme) {
     }
 }
 
-/** A fact led by its symbol. It wraps whole, never cut short: the top screen's words are always given room (see [topArtMax]). */
+/**
+ * A fact led by its symbol. It wraps whole, never cut short: the top screen's words are always given
+ * room (see [topArtMax]). The symbol stays by the first line, however many lines the words take.
+ */
 @Composable
 private fun Fact(symbol: String, value: String, theme: Theme) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(FACT_ICON), contentAlignment = Alignment.Center) { SymbolIcon(symbol, 1f, theme.muted) }
-        BasicText(value, style = saveStyle(theme.onBackground, theme.style.type.heroMeta, theme))
+    val style = saveStyle(theme.onBackground, theme.style.type.heroMeta, theme).copy(lineBreak = LineBreak.Paragraph)
+    val firstLine = with(LocalDensity.current) { style.fontSize.toDp() * FACT_LINE }
+    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.height(maxOf(firstLine, FACT_ICON)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(FACT_ICON), contentAlignment = Alignment.Center) { SymbolIcon(symbol, 1f, theme.muted) }
+        }
+        BasicText(value, style = style)
     }
 }
 
@@ -995,6 +1005,8 @@ internal val SAVES_TOP_GAP = 32.dp
  * art's own share already does.
  */
 internal val SAVES_TOP_TEXT_MIN = 300.dp
+/** A fact's first line, in ems of its type: Nunito's own line height, so the symbol centres on it. */
+private const val FACT_LINE = 1.364f
 
 /** How wide the hero screen's art may be in a row [width] wide: its [share], less whatever the words need. */
 internal fun topArtMax(width: Dp, share: Float): Dp = minOf(width * share, width - SAVES_TOP_GAP - SAVES_TOP_TEXT_MIN).coerceAtLeast(0.dp)
