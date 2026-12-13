@@ -40,6 +40,18 @@ class GameSaveHealthTest {
         }
     }
 
+    @Test fun aHeldEdenSaveBeforePeanutsSetupAsksForTheFolderInsteadOfADiscId() {
+        val player = app.foldcade.plugins.recomp.RecompEntry().players
+            .filterIsInstance<app.foldcade.plugins.recomp.PeanutsRecompPlayer>().single()
+        val game = game(player).copy(platformId = "switch", label = "Sonic X Shadow Generations")
+        val status = gameSaveHealth(game, player, true, false, reachable = false, spotIssue = SpotIssue.NoTitleId)
+        assertEquals(SaveStatus.NotSyncing(SaveIssue.NoFolder, SpotIssue.PlayerSetup,
+            detail = player.saveSyncScope.pendingDetail), status)
+        player.bindSaveFolder(treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, "primary:Peanuts Saves"))
+        assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.FolderNotChecked),
+            gameSaveHealth(game, player, true, false, reachable = true))
+    }
+
     @Test fun aFileTypeThatCanNeverSyncIsKnownBeforeTheFirstLaunch() {
         val azahar = AzaharPlayer().apply { bindSaveFolder("content://saves") }
         // A valid .zcci names no title: its save has no place, whatever a launch reads later.

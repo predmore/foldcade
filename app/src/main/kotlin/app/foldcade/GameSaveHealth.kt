@@ -11,6 +11,7 @@ import app.foldcade.language.SaveStatus
 import app.foldcade.language.SaveIssue
 import app.foldcade.language.*
 import app.foldcade.plugins.emulators.EmulatorPlayer
+import app.foldcade.plugins.recomp.PeanutsRecompPlayer
 import app.foldcade.plugins.retroarch.RetroArchPlayer
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -110,6 +111,10 @@ internal fun gameSaveHealth(
     val fileIssue = player?.let { fileSpotIssue(it, file) }
     val spot = when {
         coreIssue != null -> SpotFact.Unresolved(SpotIssue.UnsupportedSaveFormat, coreIssue)
+        // A held Eden save can trigger a receipt check before Peanuts has a folder.
+        // For a known Switch title the missing folder explains the empty result.
+        player is PeanutsRecompPlayer && supportsSync && issue == SaveIssue.NoFolder ->
+            SpotFact.Unresolved(SpotIssue.PlayerSetup, player.saveSyncScope.pendingDetail)
         reachable == false -> SpotFact.Unresolved(spotIssue ?: fileIssue?.reason ?: SpotIssue.NoTitleId, spotDetail ?: fileIssue?.detail)
         // Known before the first launch: the file's type alone means its save has no place.
         reachable == null && fileIssue != null -> fileIssue
