@@ -64,6 +64,7 @@ import app.foldcade.api.plugin.SaveSyncState
 import app.foldcade.api.plugin.StartDisplay
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import app.foldcade.plugins.recomp.PeanutsRecompPlayer
+import app.foldcade.plugins.recomp.PeanutsTitle
 import app.foldcade.plugins.recomp.RecompGuidance
 import app.foldcade.plugins.recomp.RecompHandoff
 import app.foldcade.plugins.recomp.RecompPlayer
@@ -1636,7 +1637,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             return
         }
         // Only a player that would ask for its folder looks first, so other launches start at once.
-        if (!foldersChecked && player is SaveFolderHolder && !player.hasSaveFolder()) {
+        if (!foldersChecked && player is SaveFolderHolder && player !is PeanutsRecompPlayer && !player.hasSaveFolder()) {
             // A library game already preparing keeps going, as before.
             if (game.libraryId != null && game.remoteKey != null && foldcade.launchWork.active) {
                 foldcade.launchWork.keepGoing()
@@ -1740,7 +1741,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     }
                     return@launch
                 }
-                startRecomp(game.id, game.title, apiGame, player, target, generation)
+                val profile = (player as? PeanutsRecompPlayer)?.resolveGame(apiGame)?.takeUnless { it.nativeFile }?.title
+                val builds = if (profile != null) foldcade.refreshPeanuts(player) else null
+                startRecomp(game.id, game.title, apiGame, player, target, generation, profile, builds)
             }
             return
         }
@@ -2433,7 +2436,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             if (fetching) withContext(Dispatchers.Main.immediate) { foldcade.shell.endDownload(libraryId, game.remoteKey) }
             return
         }
-        if (first is SaveFolderHolder && !first.hasSaveFolder()) foldcade.findPlayerSaveFolders()
+        // Auto-link before either the sync check or save preparation can see an unbound player.
+        val peanuts = (first as? PeanutsRecompPlayer)?.resolveGame(game)
+        val profile = peanuts?.takeUnless { it.nativeFile }?.title
+        val builds = if (profile != null) foldcade.refreshPeanuts(first) else null
+        if (first is SaveFolderHolder && first !is PeanutsRecompPlayer && !first.hasSaveFolder()) foldcade.findPlayerSaveFolders()
         // Eden's keys and firmware need its discovered folder, also before a download.
         if (first != null && installedEdenPackage(first, ::packageInstalled) != null) {
             try {
@@ -2469,7 +2476,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
         }
         // Prepared containers without a known title open by path and have no safe account mapping.
-        val canSync = first !is PeanutsRecompPlayer || first.resolveGame(game)?.title != null
+        val canSync = first !is PeanutsRecompPlayer || peanuts?.title != null
         // Defer Dolphin's launch setup check until the disc is known. A revision can override a global raw card.
         val syncState = if (canSync && first is SaveFolderHolder && first !is DolphinPlayer && first.hasSaveFolder()) {
             val folder = foldcade.playerSaveFolder(first)
@@ -2614,7 +2621,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (plan is GameLaunch.Installed && plan.player is RecompPlayer) {
             val syncing = syncState == SaveSyncState.Syncing && owner in route.servers && spots.isNotEmpty() &&
                 saveSyncForLaunch(plan.player, saveSyncDeclinedFor) && !storageRestoreSkipped
-            startRecomp(id, title, game, plan.player, target, generation, syncing, (syncState as? SaveSyncState.NeedsSetup)?.steps) { startedAt ->
+            startRecomp(id, title, game, plan.player, target, generation, profile, builds, syncing, (syncState as? SaveSyncState.NeedsSetup)?.steps) { startedAt ->
                 libraryReturn(plan.player, startedAt)
             }
             return
@@ -2708,6 +2715,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         player: RecompPlayer,
         target: LaunchTarget?,
         generation: Int,
+        profile: PeanutsTitle? = null,
+        builds: Set<String>? = null,
         syncing: Boolean = false,
         saveSetup: String? = null,
         returnForStart: suspend (Long) -> LibraryReturn? = { null },
@@ -2733,7 +2742,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
         } ?: return
         val isPeanuts = player.id == PEANUTS_PLAYER
-        val profile = if (isPeanuts) foldcade.plugins.peanutsGame(game)?.takeUnless { it.nativeFile }?.title else null
         if (isPeanuts && profile == null && planned.intent.componentClass == entry.mainActivity) {
             withContext(Dispatchers.Main.immediate) {
                 if (launchCurrent(generation)) foldcade.shell.present(playerNotice(player.displayName,
@@ -2741,7 +2749,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
             return
         }
-        val builds = (player as? PeanutsRecompPlayer)?.let { foldcade.refreshPeanuts(it) }
         val home = profile != null && profile.titleId !in builds.orEmpty()
         val ready = if (profile != null && !home) {
             planned.copy(intent = player.peanutsLaunch(LaunchRequest(game, requireNotNull(handed), entry.packageId), profile))
@@ -2823,7 +2830,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             runningApp = (launchSubject?.takeIf { it.title == title } ?: RunningApp(title))
                                 .copy(packageName = entry.packageId, recompGuidance = beside),
                         )) {
-                        foldcade.launchProgress.step(LaunchStep.Opening, player.displayName)
+                        foldcade.launchProgress.step(LaunchStep.Opening, player.displayName,
+                            syncOff = profile != null && !home && !syncing)
                         if (player is PeanutsRecompPlayer) foldcade.noteStarted(player, ready.intent)
                         if (profile != null || intent.action == Intent.ACTION_VIEW) noteVersionOpened(game, target)
                         if (beside != null) foldcade.commandCenter.touch(Panel.Bottom)

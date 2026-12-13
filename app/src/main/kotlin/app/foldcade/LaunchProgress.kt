@@ -83,7 +83,7 @@ internal class LaunchProgress(
     }
 
     /** [step] for the launch of [tileId], or the current one. Any thread. */
-    fun step(step: LaunchStep, playerName: String? = null, tileId: String? = null) {
+    fun step(step: LaunchStep, playerName: String? = null, tileId: String? = null, syncOff: Boolean = false) {
         // The launch this step belongs to: one that ended or was replaced before the post runs is left alone.
         val ticket = generation
         post {
@@ -91,7 +91,7 @@ internal class LaunchProgress(
             val current = status ?: return@post
             if (tileId != null && tileId != current.tileId) return@post
             // A save check that fell back to local saves stays said through Opening.
-            status = current.copy(step = step, playerName = playerName ?: current.playerName,
+            status = current.copy(step = step, syncOff = syncOff, playerName = playerName ?: current.playerName,
                 slowSaves = current.slowSaves && step == LaunchStep.CheckingSaves)
             if (step == LaunchStep.Opening) {
                 // The player's window takes the screen within moments; if it never does, the card goes anyway.
@@ -166,7 +166,7 @@ internal class LaunchProgress(
     fun visible(workRunning: Boolean): Boolean {
         graceTick
         val current = status ?: return false
-        if (current.step == LaunchStep.Opening) return now() - startedAt >= SHOW_AFTER_MS || current.skipped
+        if (current.step == LaunchStep.Opening) return now() - startedAt >= SHOW_AFTER_MS || current.skipped || current.syncOff
         return workRunning && now() - startedAt >= SHOW_AFTER_MS
     }
 

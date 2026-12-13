@@ -29,6 +29,14 @@ class LaunchProgressTest {
         }
     }
 
+    @Test fun aQuickDirectLaunchStillSaysWhenSaveSyncIsOff() {
+        progress.begin("romm:7", "Game")
+        progress.step(LaunchStep.Opening, "Peanuts Native", syncOff = true)
+        assertTrue(progress.visible(workRunning = false))
+        assertEquals("Opening Peanuts Native · Save sync is off",
+            app.foldcade.language.launchLine(requireNotNull(progress.status)))
+    }
+
     @Test fun aQuickStartShowsNothing() {
         progress.begin("romm:7", "Super Mario 3D Land")
         assertFalse(progress.visible(workRunning = true))
