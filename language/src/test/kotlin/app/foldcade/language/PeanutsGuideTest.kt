@@ -4,6 +4,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PeanutsGuideTest {
+    @Test fun onlyExplicitPlayCanSkipTheSharedFolder() {
+        val dialog = saveFolderDialog(HostScreen.Top, syncs = true, playerName = "Peanuts Native", peanuts = true)
+        assertEquals(listOf(DialogButton.OpenPeanuts, DialogButton.ChooseSaveFolder, DialogButton.PlayWithoutPeanutsSync), dialog.buttons)
+        assertEquals(BACK_CLOSES, dialog.safeIndex)
+        val back = saveFolderDialog(HostScreen.Top, peanuts = true, returning = true)
+        assertEquals(DialogButton.ChooseSaveFolder, back.buttons[back.index])
+        assertEquals(BACK_CLOSES, back.safeIndex)
+        assertTrue("Peanuts Saves" in back.body && "create an empty folder" in back.body)
+        val wrong = saveFolderDialog(HostScreen.Top, peanuts = true, wrong = PEANUTS_WRONG_FOLDER)
+        assertEquals("Choose Peanuts Saves", wrong.title)
+        assertEquals(DialogButton.ChooseSaveFolder, wrong.buttons[wrong.index])
+        val recover = peanutsRecoveryDialog(HostScreen.Bottom)
+        assertEquals(DialogButton.OpenPeanuts, recover.buttons[recover.index])
+        assertEquals(DialogButton.NotNow, recover.buttons[recover.safeIndex])
+        assertTrue(PEANUTS_SAVE_STEPS in dialog.body)
+        assertTrue("Eden" in dialog.body && "RomM" in dialog.body)
+        assertTrue("first" in peanutsSaveNote(false, linked = true))
+        assertTrue("on this device" in peanutsSaveNote(false, onServer = false))
+    }
+
     @Test fun guideNamesSupportedVersionsAndKeepsDownloadsSeparateFromUpdates() {
         val folder = "Internal storage/Android/media/app.foldcade/roms/247"
         val first = dialogBodyParts(peanutsBuildGuide("Mario Kart 8 Deluxe", "4.0.0, 4.0.1", folder,

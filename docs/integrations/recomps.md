@@ -26,13 +26,25 @@ Foldcade downloads APKs only from each port’s own GitHub releases. It checks t
 4. If you already have the files on your device, go straight to **Open Peanuts**. In Peanuts, choose the **Game folder** shown by Foldcade. For RomM downloads, search for the short folder name shown in the guide and check the game inside it before choosing **Use this folder**. For another folder, open **Settings › Library › Add folder**.
 5. Select the game in Peanuts and choose **Build**. Leave room for the game and a few extra GB. [Peanuts estimates 5–40 minutes on Thor](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/README.md#getting-started). When it finishes, return to Foldcade and choose **Y › Build or play in Peanuts › Play built game**. Next time, just press **A** on the game.
 
-If you already built the game, choose **Play built game** right away. Only this choice switches the game to Peanuts. **Open Peanuts** and **Not now** keep your current player. Peanuts keeps its own saves. To return to your emulator and its progress, choose it under **Y › Open with**.
+If you already built the game, choose **Play built game** right away. Only this choice switches the game to Peanuts. **Open Peanuts** and **Not now** keep your current player. You can switch back under **Y › Open with**. Finish saving and close the game before changing players.
 
 If Peanuts shows **Choose firmware** instead of **Build**, open **Settings › Console › Firmware** in Peanuts for the exact reason. **Keys loaded** means Peanuts recognized the file. It may still lack a key needed to read the firmware’s fonts. In that case, add matching keys and firmware from your own console, then reopen the game. See [Peanuts’ keys and firmware guide](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/peanuts-docs/players/faq/keys-and-firmware.md).
 
 If Peanuts says the game isn’t on Home, choose **Y › Build or play in Peanuts › Open Peanuts** to finish setup. Foldcade remembers opening setup but can’t see whether the build finished. If Foldcade can’t show a game folder, move your dump to shared storage or an SD card and add that folder. For different game versions or a missing game, check the [supported games and updates](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/README.md#supported-games). Foldcade uses the title ID when available, then an unambiguous game name. Use the original filename with the title ID in brackets for regional variants.
 
 **Already using Peanuts?** In Peanuts, choose **Settings › Library › Add folder › Frontend** and add that folder to Foldcade. The small `.nutshell` entries open your builds directly. Adding both the original dumps and the Frontend folder gives you two tiles for each game. You can also put prepared `.nup` files in a `switch` folder.
+
+### Share saves with Eden through RomM
+
+Use the original Switch game’s RomM tile in Foldcade for both players. Use the same game version in Eden and Peanuts. A newer save may need a newer game update.
+
+1. On the first **Play built game**, choose **Open Peanuts**. In Peanuts, go to **Settings › Library › Add folder › Saves**. Create an empty folder called **Peanuts Saves** in internal storage and choose it. If you already have a shared Saves folder, keep using it. Leave the game on Peanuts’ shared save location.
+2. Back in Foldcade, select **Choose folder**, pick that same folder, then tap **Use this folder › Allow**. You can also start from **Settings › Recomps › Peanuts Native › Saves**.
+3. Save in the game, close it and return to Foldcade. Let sync finish before switching players or devices. Foldcade checks the save before play and sends changed progress to RomM on return. If the two copies differ and Foldcade can’t tell which one you want, choose the progress to keep playing. Use **Y › Saves** to review versions.
+
+Foldcade shares the first Peanuts user’s account save with [Eden’s selected profile](emulators.md#eden-nintendo-switch). Device saves, additional Peanuts users and per-game folder overrides stay outside this sync. If Peanuts has the save open or a save was interrupted, finish saving and close the game in Peanuts before trying again. Foldcade can’t read Peanuts’ own folder setting. If progress is missing, check the folder in both apps before playing further. **Play without syncing** skips sync for this launch.
+
+A local shortcut and a RomM game can have separate tiles. Launch the RomM tile for shared progress. Foldcade can identify a Peanuts `.nutshell` shortcut by its bracketed title ID. A standalone `.nup` can be renamed independently of its contents, so it opens without automatic save sync.
 
 ## How the game reaches the port
 
@@ -102,7 +114,7 @@ Ports marked **In-app picker**, **Game folder** or **Your folder** can’t take 
 | Wind Waker HD Recomp (Wii U) | In-app picker | Pick your own Wind Waker HD disc image (or .wua) in the app. | Keep a backup |
 | Breath of the Wild Recomp (Switch) **Experimental** | In-app picker | Pick your own extracted Breath of the Wild folder (exefs and romfs). | Keep a backup |
 | TotK Native (Switch) **Experimental** | In-app picker | Follow TotK Native’s setup and pick your own game files. Use extracted ExeFS and RomFS folders, or an XCI/NSP, the 1.4.3 update and your prod.keys. Allow all-files access. | User-accessible folder |
-| Peanuts Native (Switch, multi-title) **Experimental** | Opens your game | [Build once in Peanuts](#build-a-switch-game-in-peanuts-native) using your NSP, XCI, NSZ or XCZ, matching update, keys and firmware. | Keep a backup |
+| Peanuts Native (Switch, multi-title) **Experimental** | Opens your game | [Build once in Peanuts](#build-a-switch-game-in-peanuts-native) using your NSP, XCI, NSZ or XCZ, matching update, keys and firmware. | [Share with Eden through RomM](#share-saves-with-eden-through-romm) |
 
 With [Fractal](emulators.md#fractal-wii-u) installed too, Wind Waker HD Recomp stays the default for Wind Waker HD. Choose Fractal on **Open with** to play it there instead. Other Wii U games open in Fractal.
 

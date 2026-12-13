@@ -6,6 +6,7 @@ import app.foldcade.api.plugin.Placement
 import app.foldcade.api.plugin.PlacedSave
 import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.PluginException
+import app.foldcade.plugins.recomp.PeanutsRecompPlayer
 import app.foldcade.plugins.romm.RommStorageRestore
 import app.foldcade.plugins.romm.restoreRommStorageSave
 import app.foldcade.host.PluginHost
@@ -33,12 +34,7 @@ internal class LaunchSaves(
     private val baseline: (Player, Game, LaunchTarget, List<SaveSpot>) -> app.foldcade.language.ProbeSnapshot? = { _, _, _, _ -> null },
     private val preserveOutside: suspend (Game, Player, List<SaveSpot>, app.foldcade.api.plugin.ObservedSaves) -> Boolean = { _, _, _, _ -> false },
     private val onHeadPlaced: suspend (Game, Player) -> Unit = { _, _ -> },
-    /**
-     * A folder copy's save meeting a RomM copy with a different one for the first time (§7.1).
-     * A non-null incident stops the launch before either copy is placed or handed over.
-     */
-    private val firstLink: suspend (GameRoute, Game, Player, LaunchTarget, List<SaveSpot>, app.foldcade.api.plugin.ObservedSaves) -> app.foldcade.language.SaveIncident? =
-        { _, _, _, _, _, _ -> null },
+    private val firstLink: FirstLinkCheck = { _, _, _, _, _, _, _ -> null },
     private val storageRestoreDue: (GameRoute) -> StorageRestoreDue? = { null },
     private val clearStorageRestore: (StorageRestoreDue) -> Unit = {},
     private val storageRestoreProgress: suspend (Boolean) -> Unit = {},
@@ -78,6 +74,12 @@ internal class LaunchSaves(
         }
         val storageRestoreSkipped = due?.withoutSync == true
         if (!syncing || storageRestoreSkipped) {
+            if (player is PeanutsRecompPlayer) {
+                val title = player.resolveGame(route.play)?.title?.titleId
+                val spots = if (title != null && title == player.resolveGame(route.saves)?.title?.titleId)
+                    saves.spots(player, route.saves, local) else emptyList()
+                return PreparedLaunch(local, spots, route.saves, unprotectedSession = true, storageRestoreSkipped = storageRestoreSkipped)
+            }
             if (player is EdenPlayer) {
                 val eden = saves.edenSaveAccess(player, route.saves)
                 val spots = saves.spots(player, route.saves, local, eden = eden)
@@ -102,7 +104,13 @@ internal class LaunchSaves(
             protectionGate(route, player, eden)
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (stopped: SaveNotPlaced) { throw stopped
-        } catch (_: Exception) { Unit }
+        } catch (failure: Exception) {
+            if (player is PeanutsRecompPlayer) throw SaveNotPlaced().apply { initCause(failure) }
+        }
+        if (player is PeanutsRecompPlayer && player.hasSaveFolder()) {
+            val launchId = player.resolveGame(route.play)?.title?.titleId
+            if (launchId == null || launchId != player.resolveGame(route.saves)?.title?.titleId) throw UnresolvedSaveNotPlaced()
+        }
         val candidates = candidates(route)
         val setup = mutableListOf<String>()
         val edenSession = (eden as? EdenSaveAccess.Ready)?.session()
@@ -112,6 +120,7 @@ internal class LaunchSaves(
         val unresolvedSlots = player.saveDeclarations(route.saves).map { it.slot }.toSet() - resolvedSpots.map { it.slot }.toSet()
         if (unresolvedSlots.isNotEmpty()) {
             onSpots(route.saves, player, resolvedSpots)
+            if (player is PeanutsRecompPlayer) throw UnresolvedSaveNotPlaced()
             if (player.supportsSaveSync(route.saves)) {
                 try {
                     val slots = unresolvedSlots
@@ -150,12 +159,12 @@ internal class LaunchSaves(
         var chosen: Negotiated? = null
         for (owner in candidates) {
             val negotiated = try {
-                negotiate(route, owner, player, local, setup, resolvedSpots)
+                negotiate(route, owner, player, local, setup, resolvedSpots, edenSession)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                // Only the first copy's failure stops the launch. A later one was a second look.
-                if (chosen == null) throw failure else continue
+                // A second look is optional, but a choice about this game's progress gates every copy.
+                if (chosen == null || failure is SaveProtectionStop) throw failure else continue
             }
             if (chosen == null) chosen = negotiated
             // A device with no save of its own takes the first server copy that has one.
@@ -164,7 +173,7 @@ internal class LaunchSaves(
                 break
             }
         }
-        val (owner, spots, placement) = chosen ?: negotiate(route, route.saves, player, local, setup, resolvedSpots)
+        val (owner, spots, placement) = chosen ?: negotiate(route, route.saves, player, local, setup, resolvedSpots, edenSession)
         try {
             // EX names batteries from the ROM filename. A rename can leave an
             // older bundle with no compatible destination; preserve it and ask.
@@ -260,6 +269,7 @@ internal class LaunchSaves(
         local: LaunchTarget,
         setup: MutableList<String>,
         resolvedSpots: List<SaveSpot>?,
+        edenSession: EdenSaveSession?,
     ): Negotiated {
         val libraryId = owner.backendId
         // Saves are named after the file that opens, which a folded copy shares by definition.
@@ -272,13 +282,20 @@ internal class LaunchSaves(
         val available = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { firmwareAvailable(player, owner, local) }
         val syncingPlayer = playerForSaveSpots(player, owner, spots, allowFirmware = available)
         try {
-            val outside = saves.changedSince(libraryId, owner, player, spots)
+            if (player is PeanutsRecompPlayer && spots.isNotEmpty() &&
+                player.resolveGame(owner)?.title?.titleId != spots.single().folders.single().name) throw SaveNotPlaced()
+            val outside = saves.changedSince(libraryId, owner, player, spots, strict = player is PeanutsRecompPlayer || player.sharesSwitchSave(owner, spots))
             // Before anything is preserved, handed over or negotiated: both copies must still be as they were.
-            firstLink(route, owner, player, local, spots, outside)?.let { throw SaveProtectionStop(it) }
-            val preserved = preserveOutside(owner, player, spots, outside)
-            if (outside.slots.isNotEmpty() && !preserved) {
-                plugins.reconcile(libraryId, owner, syncingPlayer, outside)
-                saves.noteHandedOver(libraryId, owner, player, spots, outside)
+            when (val link = firstLink(route, owner, player, local, spots, outside, edenSession)) {
+                is FirstLinkResult.Stop -> throw SaveProtectionStop(link.incident)
+                FirstLinkResult.Known -> saves.noteHandedOver(libraryId, owner, player, spots, outside)
+                null -> {
+                    val preserved = preserveOutside(owner, player, spots, outside)
+                    if (outside.slots.isNotEmpty() && !preserved) {
+                        plugins.reconcile(libraryId, owner, syncingPlayer, outside)
+                        saves.noteHandedOver(libraryId, owner, player, spots, outside)
+                    }
+                }
             }
             val placement = if (owner == route.play) {
                 LaunchTrace.span("library sync $libraryId") { plugins.prepareLaunch(libraryId, owner, syncingPlayer) }

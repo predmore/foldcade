@@ -2070,8 +2070,8 @@
         "details": "Set up prod.keys, firmware and a Game folder in Peanuts Native. Build from NSP, XCI, NSZ or XCZ with the supported update."
       },
       "saves": {
-        "rating": "BACKUP-ONLY",
-        "details": "In-app backup and restore, or Settings › Library › Add folder › Saves for a shared folder."
+        "rating": "SYNC",
+        "details": "The first user’s account save in the shared Saves folder uses Eden’s savedata slot and title ID folder in RomM."
       },
       "launch": "",
       "launchNotes": "The exported .Launch alias accepts a prepared game path or a title_id already in the Peanuts library. Build ordinary Switch dumps from the game folder in Peanuts Native.",
@@ -2085,8 +2085,9 @@
       "tier": "experimental",
       "guidance": {
         "rom": "Allow All files access in Peanuts Native. Add your prod.keys and firmware, then choose the folder with your game and its update. Open the game and tap Build.",
-        "saves": "Hold the game’s cover in Peanuts Native and open Saves to back up or restore your progress.",
-        "saveWarning": "Saves won’t sync with RomM. Back them up before clearing app data or uninstalling.",
+        "saves": "In Peanuts Native, go to Settings › Library › Add folder › Saves. Choose a folder called Peanuts Saves, then choose that same folder in Foldcade. Games with their own save folder need to use the shared folder to sync.",
+        "saveWarning": "Only the first Peanuts user’s account saves for recognized games sync with RomM. Device saves and other users’ saves stay in Peanuts.",
+        "saveRecovery": "Hold the game’s cover in Peanuts Native and open Saves to back up or restore your progress.",
         "openAppForSaves": true
       },
       "rank": 180,

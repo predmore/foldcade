@@ -14,6 +14,9 @@ import app.foldcade.romm.rommSaveHash
 import app.foldcade.api.plugin.HostedSaveFolder
 import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.plugins.eden.EdenPlayer
+import app.foldcade.plugins.recomp.PeanutsRecompPlayer
+import app.foldcade.plugins.recomp.PeanutsCatalog
+import app.foldcade.plugins.romm.rommSyncedSave
 import app.foldcade.language.Evidence
 import app.foldcade.language.EvidenceKind
 import app.foldcade.language.IncidentKind
@@ -47,54 +50,85 @@ internal class SaveIncidentCopies(
     /** One background upload per game and emulator at a time; a later one uploads whatever is still queued. */
     private val uploads = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
     /**
-     * First link (design §7.1): a folder copy's save that RomM has never seen, meeting a RomM copy
-     * whose slot holds something else. The folder's bytes are staged for a verified Backup, and the
-     * launch stops on the two-saves choice, so neither copy is placed or handed over until the player
-     * picks one. Until a choice succeeds (This Thor, RomM, or a save played from Y › Saves) every
-     * launch stops again, whatever a Play anyway return has kept meanwhile.
-     *
-     * "Never seen" is decided by content, not by this device's history, so a reinstall that wiped
-     * marks and caches still recognises an old synced save ([firstLinkDiffers]). Null lets the
-     * ordinary sync run: the slot was linked here before, RomM knows these bytes or has no
-     * verifiable head, RomM can't be read now (the ordinary negotiation then fails before writing
-     * anything too), or the emulator can't finish a choice yet (Eden, hosted cards).
+     * A first link stops before reconcile can replace either copy (§7.1). Eden and Peanuts share
+     * RomM's slot but have independent working folders. A cache hit, even on a direct RomM launch,
+     * says nothing about whether the newly selected player's progress has been kept.
      */
-    suspend fun holdFirstLink(route: GameRoute, owner: Game, player: Player, local: LaunchTarget, spots: List<SaveSpot>,
-        outside: ObservedSaves, packageName: String? = null, installFirstMillis: Long? = null): SaveIncident? {
-        val origin = rommOrigin() ?: return null
-        // Any open stop for any copy of this game, on this server, gates every launch of it, whichever copy
-        // or route starts it, before any filter for raising one. Another server's stop is not this one's.
-        openFirstLinkFor(route, origin)?.let { return it }
-        if (route.play.backendId != LocalFolderBackend.ID || owner.backendId == LocalFolderBackend.ID) return null
-        // One RomM owner only: a game folded from several RomM ids keeps the ordinary sync (§7.1 scope).
-        if (route.servers.distinctBy { it.backendId to it.remoteKey }.size != 1) return null
-        // Repair can't place a chosen copy for these yet; they keep the ordinary sync (follow-up in §7.1).
-        if (player !is SaveFolderHolder || player is HostedSaveFolder || player is EdenPlayer) return null
+    suspend fun holdFirstLink(route: GameRoute, owner: Game, player: Player, local: LaunchTarget?, spots: List<SaveSpot>,
+        outside: ObservedSaves, edenSession: EdenSaveSession? = null, packageName: String? = null,
+        installFirstMillis: Long? = null): FirstLinkResult? {
+        val shared = player.sharesSwitchSave(owner, spots)
+        val origin = rommOrigin() ?: if (shared && outside.slots.isNotEmpty()) throw SaveNotPlaced() else return null
+        // An existing stop gates every copy and player on this server until a choice succeeds.
+        openFirstLinkFor(route, origin)?.let { return FirstLinkResult.Stop(it) }
+        if (!shared) {
+            if (route.play.backendId != LocalFolderBackend.ID || owner.backendId == LocalFolderBackend.ID) return null
+            if (route.servers.distinctBy { it.backendId to it.remoteKey }.size != 1) return null
+            if (player !is SaveFolderHolder || player is HostedSaveFolder || player is EdenPlayer) return null
+        }
         val spot = spots.singleOrNull() ?: return null
+        val observed = outside.slots.singleOrNull { it.slot == spot.slot } ?: return null
         if (player.saveDeclarations(owner).singleOrNull()?.slot != spot.slot) return null
-        val id = firstLinkIncidentId(owner, player, origin)
-        // Cheap first: a slot this device has placed, read or held is an ordinary RomM game here.
-        val linked = try {
-            saves.everHandled(owner.backendId, owner, player, spot) || plugins.saves(owner.backendId, owner).slots.any { it.slot == spot.slot }
-        } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { true }
-        if (linked || outside.slots.none { it.slot == spot.slot }) return null
-        val target = (local as? LaunchTarget.ContentUri)?.uri ?: return null
-        val bytes = withContext(Dispatchers.IO) { saves.readSpot(spot, strict = true)?.first } ?: return null
-        val hash = rommSaveHash(bytes) ?: return null
+        if (!shared) {
+            val linked = try {
+                saves.everHandled(owner.backendId, owner, player, spot) || plugins.saves(owner.backendId, owner).slots.any { it.slot == spot.slot }
+            } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { true }
+            if (linked) return null
+        }
+        val target = when (local) {
+            is LaunchTarget.ContentUri -> local.uri
+            is LaunchTarget.SharedFile -> if (shared) local.uri else return null
+            else -> if (shared) throw SaveNotPlaced() else return null
+        }
+        val bytes = withContext(Dispatchers.IO) { saves.readSpot(spot, strict = true, limit = SAVE_ZIP_LIMIT)?.first }
+            ?: if (shared) throw SaveNotPlaced() else return null
+        if (shared && md5Hex(bytes) != observed.contentHash) throw SaveNotPlaced()
+        val hash = rommSaveHash(bytes) ?: if (shared) throw SaveNotPlaced() else return null
+        val held = if (shared) plugins.saves(owner.backendId, owner).slots.singleOrNull { it.slot == spot.slot } else null
+        if (held?.contentHash == observed.contentHash) return FirstLinkResult.Known
+        // If the held bytes are exactly this folder's last handoff, outside play can advance
+        // them through the normal offline queue. Never displace the other player's pending save.
+        val mark = if (held != null && !store.needsBackup(player.saveFolderId(), owner))
+            saves.handledHash(owner, player, spot) else null
+        val synced = if (mark != null) rommSyncedSave(plugins.library(owner.backendId), owner, spot.slot, SAVE_ZIP_LIMIT)
+            ?.takeIf { md5Hex(it) == held?.contentHash } else null
+        // Other clients can package the same files differently. Compare with the ZIP Foldcade
+        // would have recorded on placement, but only from a verified, unchanged cache.
+        val ownBaseline = mark != null && (mark == held?.contentHash || synced != null &&
+            saveEntries(synced, spot.folders.map { it.name }.toSet())?.let { md5Hex(saveZip(it)) } == mark)
         val listed = try { (versions ?: ::rommVersions)(owner, origin) }
-            catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { return null }
-        if (!firstLinkDiffers(hash, spot.slot, listed)) return null
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                // Offline negotiation can still place the other player's cache. Do not offer these
+                // bytes as new progress or allow a placement until their history can be checked.
+                if (shared && !ownBaseline) throw SaveNotPlaced().apply { initCause(failure) }
+                return null
+            }
+        if (shared) {
+            val head = listed.firstOrNull { it.slot == spot.slot }
+            if (head == null) {
+                // A held save with no server version can be a queued return from the other player.
+                if (held != null && !ownBaseline) throw SaveNotPlaced()
+                return null
+            }
+            if (head.hash.isBlank()) throw SaveNotPlaced()
+            if (!firstLinkDiffers(hash, spot.slot, listed)) return FirstLinkResult.Known
+            // Ordinary outside play from the current head still syncs, provided neither the
+            // library nor the server has moved on and the account/folder hasn't been rebound.
+            if (ownBaseline && synced != null && rommSaveHash(synced) == head.hash) return null
+        } else if (!firstLinkDiffers(hash, spot.slot, listed)) return null
+        val edenContext = if (player is EdenPlayer) edenSession?.repairKey() ?: throw SaveNotPlaced() else null
+        val id = firstLinkIncidentId(owner, player, origin)
         val uri = withContext(Dispatchers.IO) { saves.stageCopy(owner, player, spot, bytes, origin) }
         val folder = FolderRef(storageIdentity(spot.folderUri), runCatching { folderPathLabel(spot.folderUri) }.getOrDefault(spot.folderUri))
         store.put(SaveIncident(id, IncidentKind.MaybeNewSave, player.saveFolderId(), player.displayName, listOf(owner.remoteKey), folder, null,
             Evidence(EvidenceKind.SessionWrite, SaveProtectionCopy.firstLinkDetail), System.currentTimeMillis(),
             staged = listOf(uri), repair = RepairState.Keeping,
-            // The build that launched, so repair finds it when two builds of the emulator are installed.
-            subject = incidentGame(owner, player, target, origin, null).copy(packageName = packageName, installFirstMillis = installFirstMillis),
+            subject = incidentGame(owner, player, target, origin, null).copy(packageName = packageName,
+                installFirstMillis = installFirstMillis, edenContext = edenContext),
             quarantinedHash = hash, quarantineSourceUri = uri, firstLink = true))
-        // Offline, the copy stays queued, and the choice waits for it to verify.
         keepSoon(owner, player)
-        return store.incident(id)
+        return FirstLinkResult.Stop(store.incident(id) ?: throw SaveNotPlaced())
     }
 
     /**
@@ -121,7 +155,13 @@ internal class SaveIncidentCopies(
     /** The open first-link stop a session of [game] on the current server would answer to: its id and origin, for the return record. */
     fun firstLinkSession(game: Game, player: Player): FirstLinkSession? {
         val origin = rommOrigin() ?: return null
-        return openFirstLink(game, player, origin)?.let { FirstLinkSession(it.id, origin) }
+        val incident = openFirstLink(game, player, origin) ?: if (game.backendId == ROMM_LIBRARY_ID &&
+            (player is PeanutsRecompPlayer || player is EdenPlayer)) {
+            // Another player can bypass this game's stop too. Its return is a Backup on the same
+            // server, but only the original player and account may update the pending choice.
+            store.incidents().firstOrNull { it.isOpenFirstLink(origin) && it.appliesTo(game) }
+        } else null
+        return incident?.let { FirstLinkSession(it.id, origin) }
     }
 
     /** [game]'s open first-link stop on this player, raised for [origin]. */
@@ -245,7 +285,7 @@ internal class SaveIncidentCopies(
         firstLink: FirstLinkSession? = null): Boolean {
         val key = player.saveFolderId()
         val incident = backupIncident(game, player)
-        if (!preserveAsBackup && !store.pendingBackup(key, game)) {
+        if (!preserveAsBackup && firstLink == null && !store.pendingBackup(key, game)) {
             if (player !is DuckStationPlayer || incident == null) return false
             if (spots.isEmpty()) return true
             store.requireBackup(key, game)
@@ -262,7 +302,9 @@ internal class SaveIncidentCopies(
         // stop follows it. Nothing else decides which stop a session belongs to.
         val observed = stage(game, player, spots, incident, mark = true, origin = firstLink?.origin)
         firstLink?.let { session ->
-            store.incident(session.incidentId)?.takeIf { it.isOpenFirstLink(session.origin) }?.let { followFirstLink(it, observed) }
+            val open = store.incident(session.incidentId)
+            if (open != null && open.isOpenFirstLink(session.origin) && open.matchesFirstLinkDestination(player, spots))
+                followFirstLink(open, observed)
         }
         store.handled(key, game)
         keepSoon(game, player)
@@ -283,7 +325,13 @@ internal class SaveIncidentCopies(
         } ?: store.incidents().firstOrNull { it.playerKey == key && it.blocksLaunch && it.appliesTo(game) }
         if (plan.change != null || pending.edenSession != null && !pending.unprotectedSession && plan.spots.isNotEmpty()) store.rebound(key)
         // The active account's outside bytes will still be fenced at the next launch or save selection.
-        stage(game, player, plan.spots, incident, mark = false)
+        val firstLink = pending.firstLink
+        val observed = stage(game, player, plan.spots, incident, mark = false, origin = firstLink?.origin)
+        if (firstLink != null) {
+            val open = store.incident(firstLink.incidentId)
+            if (open != null && open.isOpenFirstLink(firstLink.origin) &&
+                open.matchesFirstLinkDestination(player, plan.spots, pending.edenSession)) followFirstLink(open, observed)
+        }
         keepSoon(game, player)
     }
 
@@ -455,6 +503,27 @@ internal fun firstLinkDiffers(hash: String, slot: String, versions: List<app.fol
     if (head.hash.isBlank()) return false
     return versions.none { it.hash.isNotBlank() && it.hash.equals(hash, ignoreCase = true) }
 }
+
+internal fun Player.sharesSwitchSave(game: Game, spots: List<SaveSpot>) =
+    game.backendId == ROMM_LIBRARY_ID && (this is PeanutsRecompPlayer || this is EdenPlayer &&
+        spots.singleOrNull()?.folders?.singleOrNull()?.name?.let(PeanutsCatalog::hasTitleId) == true)
+
+/** A bypassed session can belong to the other player or to a different account or save root. */
+internal fun SaveIncident.matchesFirstLinkDestination(player: Player, spots: List<SaveSpot>, session: EdenSaveSession? = null): Boolean {
+    if (subject?.playerId != player.id || playerKey != player.saveFolderId()) return false
+    if (player !is EdenPlayer && player !is PeanutsRecompPlayer) return true
+    val spot = spots.singleOrNull() ?: return false
+    if (bound?.identity != storageIdentity(spot.folderUri)) return false
+    return player !is EdenPlayer || session?.repairKey()?.let { it == subject?.edenContext } == true
+}
+
+/** Null leaves ordinary reconciliation in charge. Known progress can be replaced without uploading it again. */
+internal sealed interface FirstLinkResult {
+    data class Stop(val incident: SaveIncident) : FirstLinkResult
+    data object Known : FirstLinkResult
+}
+
+internal typealias FirstLinkCheck = suspend (GameRoute, Game, Player, LaunchTarget?, List<SaveSpot>, ObservedSaves, EdenSaveSession?) -> FirstLinkResult?
 
 /** The first-link stop a Play anyway session answers to, persisted in its return record. */
 internal data class FirstLinkSession(val incidentId: String, val origin: String)

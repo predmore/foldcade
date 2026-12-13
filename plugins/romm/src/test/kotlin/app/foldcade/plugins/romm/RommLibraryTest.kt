@@ -2796,7 +2796,7 @@ internal class ScriptedOps : RommOps {
 }
 
 /** Answers one request at a time, or each on its own thread when [concurrent], so a held answer stops no other. */
-private class TinyServer(concurrent: Boolean = false) : AutoCloseable {
+internal class TinyServer(concurrent: Boolean = false) : AutoCloseable {
     private val server: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val pool = if (concurrent) java.util.concurrent.Executors.newCachedThreadPool() else null
     private val routes = mutableListOf<Route>()
@@ -2843,7 +2843,7 @@ private class TinyServer(concurrent: Boolean = false) : AutoCloseable {
     )
 }
 
-private class Hit(
+internal class Hit(
     val path: String,
     val query: String?,
     val body: ByteArray,
@@ -2861,14 +2861,14 @@ private class Hit(
         headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
 }
 
-private fun json(exchange: HttpExchange, status: Int, text: String) {
+internal fun json(exchange: HttpExchange, status: Int, text: String) {
     val body = text.toByteArray(Charsets.UTF_8)
     exchange.responseHeaders.add("Content-Type", "application/json")
     exchange.sendResponseHeaders(status, body.size.toLong())
     exchange.responseBody.use { it.write(body) }
 }
 
-private fun bytes(exchange: HttpExchange, status: Int, body: ByteArray) {
+internal fun bytes(exchange: HttpExchange, status: Int, body: ByteArray) {
     exchange.responseHeaders.add("Content-Type", "application/octet-stream")
     exchange.sendResponseHeaders(status, body.size.toLong())
     exchange.responseBody.use { it.write(body) }

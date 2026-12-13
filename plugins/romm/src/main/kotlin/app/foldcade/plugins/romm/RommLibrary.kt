@@ -1083,7 +1083,7 @@ internal class RommLibrary internal constructor(
                     if (storageSavePending(wiring, romId) || storageSaveSlots(wiring, romId).any { !it.onRomm }) throw RommRepairNeedsSync()
                 }
                 val device = wiring.rememberedDevice!!.deviceId
-                val head = ops.listSaves(romId, device).filter { it.romId == romId && it.slot == slot && it.emulator == player.id }
+                val head = ops.listSaves(romId, device).filter { it.romId == romId && it.slot == slot && it.emulator == rommEmulator(player.id, slot) }
                     .maxWithOrNull(compareBy<app.foldcade.romm.RommSave> { it.updatedAt }.thenBy { it.id })
                     ?: return@call RommStorageRestore.NoHead
                 val hash = head.contentHash?.lowercase()?.takeIf { it.matches(Regex("[0-9a-f]{32}")) }
@@ -1238,7 +1238,7 @@ internal class RommLibrary internal constructor(
                         it.romId == romId && it.slot == null && it.contentHash?.lowercase() == hash
                     }
                     val id = existing?.id ?: ops.uploadArchive(app.foldcade.romm.RommSave(
-                        0, romId, if (zip) "save.zip" else "save.sav", null, player.id, hash,
+                        0, romId, if (zip) "save.zip" else "save.sav", null, rommEmulator(player.id, slot.slot), hash,
                         java.time.Instant.now(), bytes.size.toLong(), null, emptyList(), null,
                     ), device, hash, bytes)
                     val verified = ops.listSaves(romId, device).singleOrNull { it.id == id && it.romId == romId }
@@ -1470,6 +1470,7 @@ internal class RommLibrary internal constructor(
     private suspend fun chooseSave(wiring: RommWiring, ops: RommOps, romId: Long, id: String, slot: String, emulator: String?, player: Player?, beforeCommit: () -> Unit,
         expectedHead: String? = null, beforeRepairWrite: suspend () -> Unit = {}): List<PlacedSave> {
         val localPlayer = player?.id
+        val destinationEmulator = if (localPlayer == null) emulator else rommEmulator(emulator, slot)
         strictSaveSync(wiring, ops, romId, localPlayer, forRepair = expectedHead != null)
         val device = wiring.rememberedDevice!!.deviceId
         val listed = ops.listSaves(romId, device).filter { it.romId == romId }
@@ -1484,7 +1485,7 @@ internal class RommLibrary internal constructor(
         // The slot already holds these bytes for this player: playing or copying them changes nothing on RomM.
         // An upload would only add a twin version (RomM 5.4.1 folds a same-hash slot upload into the head only
         // without `overwrite`, backend/endpoints/saves.py:333-363), and push the head down to Older.
-        val unchanged = alreadyHead && (expectedHead != null || latest?.emulator == emulator)
+        val unchanged = alreadyHead && (expectedHead != null || latest?.emulator == destinationEmulator)
         if (expectedHead != null && !alreadyHead && latest?.contentHash?.lowercase() != expectedHead) throw RommRepairHeadChanged()
         val selection = SaveSelection(wiring.data.romSaves(romId))
         ops.downloadSave(chosen, device, selection.staged)
@@ -1541,7 +1542,7 @@ internal class RommLibrary internal constructor(
         // Slot uploads get a unique versioned filename on RomM. Never send autocleanup.
         try {
             if (!unchanged)
-                ops.uploadSave(romId, if (localPlayer == null) latest!!.fileName else chosen.fileName, slot, emulator, device, hash, bytes)
+                ops.uploadSave(romId, if (localPlayer == null) latest!!.fileName else chosen.fileName, slot, destinationEmulator, device, hash, bytes)
         } catch (refused: RommException) {
             val definitive = refused is app.foldcade.romm.RommSlotMoved || refused is app.foldcade.romm.RommUnauthenticated ||
                 (refused is RommHttpException && refused.status in 400..499)
@@ -1616,8 +1617,11 @@ internal class RommLibrary internal constructor(
         val deviceId = wiring.rememberedDevice?.deviceId
             ?: throw PluginException.NotAuthenticated("RomM device is not registered")
         recoverSelection(wiring, ops, romId)
-        val saves = runInterruptible(Dispatchers.IO) { localSaves(wiring.data, romId, emulator) }
-        val players = (listOfNotNull(emulator) + saves.mapNotNull { it.emulator }).distinct()
+        val saves = runInterruptible(Dispatchers.IO) { localSaves(wiring.data, romId, emulator) }.map { save ->
+            val tag = rommEmulator(save.emulator, save.slot)
+            if (tag == save.emulator) save else save.copy(emulator = tag, localPlayerId = save.emulator)
+        }
+        val players = (listOfNotNull(rommEmulator(emulator)) + saves.mapNotNull { it.emulator }).distinct()
         return ops.syncSaves(
             deviceId = deviceId,
             saves = saves,
@@ -2197,6 +2201,14 @@ internal fun SaveSyncReport.toResult(): SyncResult {
     }
     return SyncResult(outcome, note)
 }
+
+/**
+ * Peanuts uses Eden's existing title-directory ZIP and slot. RomM also filters by emulator,
+ * including on a first launch with no local slot. Keep the real writer in Foldcade's ledger
+ * so a retry without a running player can make the same translation.
+ */
+private fun rommEmulator(playerId: String?, slot: String? = null): String? =
+    if (playerId == "recomp.peanuts-native" && (slot == null || slot == "savedata")) "eden" else playerId
 
 /**
  * The saves held for [romId], one per slot. A slot's player is the one that

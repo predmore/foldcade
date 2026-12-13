@@ -104,7 +104,7 @@ class PeanutsCatalogTest {
             assertEquals(listOf("peanuts-native"), players(extension))
             val resolved = PeanutsCatalog.resolve(zelda, identities = listOf(RomFileIdentity("$name.$extension")))
             assertTrue(requireNotNull(resolved).nativeFile)
-            assertEquals("01006BB00C6F0000", resolved.title?.titleId)
+            assertEquals(if (extension == "nutshell") "01006BB00C6F0000" else null, resolved.title?.titleId)
         }
     }
 

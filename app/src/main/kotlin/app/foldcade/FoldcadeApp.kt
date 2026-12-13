@@ -56,6 +56,7 @@ import app.foldcade.api.plugin.SyncOutcome
 import app.foldcade.language.EdenSetting
 import app.foldcade.language.LaunchableApp
 import app.foldcade.language.RetroArchSetting
+import app.foldcade.plugins.recomp.PeanutsRecompPlayer
 import app.foldcade.plugins.droiddeck.DroidDeckGame
 import app.foldcade.plugins.droiddeck.DroidDeckLibrary
 import app.foldcade.plugins.droiddeck.DroidDeckPlayer
@@ -1679,6 +1680,7 @@ class FoldcadeApp : Application() {
                     try {
                         perfMark("entries-start")
                         plugins.load(classLoader)
+                        (plugins.player(PEANUTS_PLAYER) as? PeanutsRecompPlayer)?.resolveGame = plugins::peanutsGame
                         // Hokkaido reads a game folder's path from this app's found-folders provider, and no other app's.
                         (plugins.player(HokkaidoPlayer.ID) as? HokkaidoPlayer)?.libraryAuthority = libraryAuthority
                         perfMark("entries-end")
@@ -2349,6 +2351,8 @@ class FoldcadeApp : Application() {
             val newlyFound = mutableListOf<Pair<String, String>>()
             var firstFound: String? = null
             for (player in players) {
+                // Peanuts' shared root must be selected explicitly in both apps.
+                if (player is PeanutsRecompPlayer) continue
                 // Eden's explicit, per-package data-folder choice also supplies keys and firmware.
                 // Keep it ahead of discovery; its external-files place is useful with an older SAF grant.
                 val edenPackage = if (player is EdenPlayer) installedEdenPackage(player, ::packageInstalled) else null
@@ -2486,6 +2490,7 @@ class FoldcadeApp : Application() {
             is app.foldcade.plugins.aps3e.Aps3ePlayer -> player.packageNames.firstOrNull(::packageInstalled)?.let { "content://$it.provider/root/root" }
             is app.foldcade.plugins.dolphin.DolphinPlayer, is app.foldcade.plugins.xendroid.XendroidPlayer,
             is app.foldcade.plugins.fractal.FractalPlayer -> it.suggestedSaveFolder
+            is PeanutsRecompPlayer -> playerSaveFolder(player) ?: primaryFolderDocument(PeanutsRecompPlayer.DEFAULT_FOLDER)
             is app.foldcade.plugins.recomp.UnleashedRecompPlayer -> app.foldcade.plugins.recomp.UnleashedRecompPlayer.PICKER_ROOT
             else -> null
         })

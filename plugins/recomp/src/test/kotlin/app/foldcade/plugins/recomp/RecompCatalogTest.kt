@@ -15,7 +15,7 @@ class RecompCatalogTest {
     fun unleashedRecompIsTheOnlyOwnAppWithSaveSync() {
         val supported = ownRecompApps.map { it.catalogEntry() }.filter { it.saves?.rating == "SYNC" }
         assertEquals(listOf(UnleashedRecompPlayer.PACKAGE), supported.map { it.android.packageId })
-        assertEquals(listOf(UnleashedRecompPlayer.PACKAGE), RecompEntry().players
+        assertEquals(listOf("dev.nxnative.android.peanuts", UnleashedRecompPlayer.PACKAGE), RecompEntry().players
             .filterIsInstance<app.foldcade.api.plugin.SaveFolderHolder>()
             .map { (it as RecompPlayer).entry.packageId })
     }

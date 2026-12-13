@@ -37,6 +37,8 @@ import app.foldcade.plugins.eden.EdenProfile
 import app.foldcade.plugins.eden.edenAccountSave
 import app.foldcade.plugins.explus.ExPlusPlayer
 import app.foldcade.plugins.melonds.MelonDsPlayer
+import app.foldcade.plugins.recomp.PeanutsCatalog
+import app.foldcade.plugins.recomp.PeanutsRecompPlayer
 import app.foldcade.plugins.recomp.UnleashedRecompPlayer
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -134,6 +136,9 @@ internal interface SaveDocuments {
     fun create(folderUri: String, name: String): String?
 
     fun read(uri: String): ByteArray?
+
+    /** Hold Peanuts' SaveStore lock across placement. In-memory documents have no external writer. */
+    fun lockPeanuts(folderUri: String, id: String): java.io.Closeable? = java.io.Closeable {}
 
     /** Path of a regular file opened by a provider, when the descriptor exposes it. */
     fun absolutePath(uri: String): String? = null
@@ -405,10 +410,12 @@ internal class PlayerSaves(
     fun probeSpots(player: Player, game: Game, target: LaunchTarget, root: String): List<SaveSpot> =
         spots(playerAtSaveRoot(player, root), game, target, forLaunch = false)
 
+    private class AtSaveRoot(val original: Player, private val root: String) : Player by original {
+        override fun saveDeclarations(game: Game) = original.saveDeclarations(game).map { it.copy(locationUri = root) }
+    }
+
     private fun playerAtSaveRoot(player: Player, root: String): Player =
-        object : Player by player {
-            override fun saveDeclarations(game: Game) = player.saveDeclarations(game).map { it.copy(locationUri = root) }
-        }
+        AtSaveRoot(player, root)
 
     /** Stable, durable bytes for incident recovery. Never handed to ordinary slot reconciliation. */
     fun stageLiveCopy(game: Game, player: Player, spot: SaveSpot): String? {
@@ -490,6 +497,13 @@ internal class PlayerSaves(
         }
         return player.saveDeclarations(game).mapNotNull { declaration ->
             val folder = declaration.locationUri ?: return@mapNotNull null
+            val peanuts = ((player as? AtSaveRoot)?.original ?: player) as? PeanutsRecompPlayer
+            if (peanuts != null) {
+                if (!PeanutsRecompPlayer.isSaveRoot(folder)) return@mapNotNull null
+                val title = peanuts.resolveGame(game)?.title ?: return@mapNotNull null
+                val part = peanuts.accountSave(title, folderAccess(peanuts, folder, allowWrite = false)) ?: return@mapNotNull null
+                return@mapNotNull SaveSpot(declaration.slot, folder, "${title.titleId}.zip", listOf(part))
+            }
             if (ownProviderOnly(player) && providerSaveRootPackage(player, folder) == null) return@mapNotNull null
             val access = folderAccess(player, folder, forLaunch)
             val filter = player.saveArchiveFilter(declaration.slot, namedReader)
@@ -577,6 +591,9 @@ internal class PlayerSaves(
         }
     }
 
+    fun handledHash(game: Game, player: Player, spot: SaveSpot): String? =
+        marks.mark(key(game.backendId, game, player, spot))
+
     /** True once Foldcade has placed or read [spot] for [game] here, finished or not. */
     fun everHandled(libraryId: String, game: Game, player: Player, spot: SaveSpot): Boolean {
         val key = key(libraryId, game, player, spot)
@@ -623,7 +640,16 @@ internal class PlayerSaves(
             val bytes = docs.read(save.contentUri) ?: return false
             if (md5Hex(bytes) != save.contentHash) return false
             val outcome = synchronized(SaveFileLock) {
-                if (spot.folders.isEmpty() && spot.search == null) placeFile(key, player, spot, bytes) else placeFolders(key, player, spot, bytes)
+                when {
+                    player.id == PEANUTS_PLAYER -> {
+                        val id = spot.folders.singleOrNull()?.name ?: return false
+                        if (!PeanutsCatalog.hasTitleId(id)) return false
+                        val lock = docs.lockPeanuts(spot.folderUri, id) ?: return false
+                        lock.use { placeFolders(key, player, spot, bytes) }
+                    }
+                    spot.folders.isEmpty() && spot.search == null -> placeFile(key, player, spot, bytes)
+                    else -> placeFolders(key, player, spot, bytes)
+                }
             }
             when (outcome) {
                 Placing.Failed -> return false
@@ -1120,7 +1146,7 @@ internal class PlayerSaves(
         val current = key(game.backendId, game, player, spot)
         val library = RommCredentials.PLUGIN_ID
         val original = homeGameKey(due.ownerId)?.takeIf { homeGameId(library, it) == due.ownerId }
-            ?.let { key(library, it, due.playerId, due.slot, spot.fileName) }
+            ?.let { key(library, it, due.playerId, due.slot, markedFileName(due.playerId, spot)) }
         // Keep an identified fragment fenced if this working file later gets a new RomM owner.
         if (marks.mark(tornKey(current)) == hash || original?.let { marks.mark(tornKey(it)) } == hash)
             marks.setMark(storageTornKey(spot), hash)
@@ -1159,6 +1185,24 @@ internal class PlayerSaves(
 
     /** Everything in [spot]'s folders, named as in its zip. A search lists its parent and takes the matches. */
     private fun readFolders(spot: SaveSpot, strict: Boolean = false, limit: Long = Long.MAX_VALUE): Held {
+        // A swap can start after spot resolution, including during the wait for writes to settle.
+        // Only Peanuts stores a savedata account directly at <title ID> under the grant.
+        val account = spot.folders.singleOrNull()?.takeIf { spot.slot == PeanutsRecompPlayer.SLOT && it.name == it.path &&
+            PeanutsCatalog.hasTitleId(it.name) }
+        if (account == null) return readFolderContents(spot, strict, limit)
+        val access = DocumentSaveFolder(docs, spot.folderUri, allowWrite = false,
+            sharedStorageAuthority = sharedStorageAuthority, backup = { _, _ -> })
+        fun checkAccount() {
+            if (!PeanutsRecompPlayer.accountReady(account.name, access)) throw SaveNotPlaced()
+        }
+        checkAccount()
+        val held = readFolderContents(spot, strict = true, limit)
+        checkAccount()
+        if (held == Held.Unreadable) throw SaveNotPlaced()
+        return held
+    }
+
+    private fun readFolderContents(spot: SaveSpot, strict: Boolean, limit: Long): Held {
         if (spot.missingFilter) return Held.Unreadable
         val parts = try {
             folderParts(spot, strict)
@@ -1304,7 +1348,11 @@ internal class PlayerSaves(
 
         /** One mark per library, game, player, slot, and file. Hashed so any key fits a preference name. */
         fun key(libraryId: String, game: Game, player: Player, spot: SaveSpot): String =
-            key(libraryId, game.remoteKey, player.id, spot.slot, spot.fileName)
+            key(libraryId, game.remoteKey, player.id, spot.slot, markedFileName(player.id, spot))
+
+        // A different Peanuts root may hold independent progress for the same game.
+        private fun markedFileName(playerId: String, spot: SaveSpot) =
+            if (playerId == PEANUTS_PLAYER) "${spot.folderUri}\u0000${spot.fileName}" else spot.fileName
 
         private fun key(libraryId: String, remoteKey: String, playerId: String, slot: String, fileName: String): String =
             sha256("$libraryId\u0000$remoteKey\u0000$playerId\u0000$slot\u0000$fileName")
@@ -1569,6 +1617,23 @@ internal fun readSaveStream(input: InputStream, limit: Int): ByteArray? {
 /** [SaveDocuments] over a [ContentResolver] and the tree grants the user gave. */
 internal class AndroidSaveDocuments(private val resolver: ContentResolver) : SaveDocuments {
     override val firmwareNewOnly = true
+
+    override fun lockPeanuts(folderUri: String, id: String): java.io.Closeable? {
+        // Peanuts holds an exclusive FileChannel lock while a game, backup or restore is active.
+        // The file persists when idle. Closing this stream also releases the shared lock.
+        val name = "$id.lock"
+        val uri = find(folderUri, name) ?: create(folderUri, name) ?: return null
+        val fd = try { resolver.openFileDescriptor(uri.toUri(), "r") } catch (_: Exception) { null } ?: return null
+        val stream = android.os.ParcelFileDescriptor.AutoCloseInputStream(fd)
+        try {
+            if (stream.channel.tryLock(0L, Long.MAX_VALUE, true) != null) return stream
+        } catch (_: Exception) {
+            // An unsupported provider or a competing lock must never allow an unguarded write.
+        }
+        stream.close()
+        return null
+    }
+
     override fun absolutePath(uri: String): String? = try {
         resolver.openFileDescriptor(uri.toUri(), "r")?.use {
             android.system.Os.readlink("/proc/self/fd/${it.fd}").takeIf { path -> path.startsWith('/') }

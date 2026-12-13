@@ -81,8 +81,9 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun SaveSetupTop(app: FoldcadeApp, page: SaveSetupPage, screen: HostScreen, scale: Float, dispatch: (Effect?) -> Unit) {
     val theme = LocalFoldTheme.current.theme
-    Box(Modifier.fillMaxSize().background(theme.background).padding(horizontal = TOP_EDGE_H, vertical = TOP_EDGE_V)) {
-        Showcase(app, page, screen, compact = false, scale = scale, dispatch = dispatch, modifier = Modifier.fillMaxSize())
+    BoxWithConstraints(Modifier.fillMaxSize().background(theme.background).padding(horizontal = TOP_EDGE_H, vertical = TOP_EDGE_V)) {
+        // On a square panel the large icon otherwise takes most of the width and clips the instructions.
+        Showcase(app, page, screen, compact = maxWidth < maxHeight * 1.35f, scale = scale, dispatch = dispatch, modifier = Modifier.fillMaxSize())
     }
 }
 

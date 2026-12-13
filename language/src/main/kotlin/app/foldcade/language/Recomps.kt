@@ -38,6 +38,18 @@ data class RecompSetting(
     val playerId: String get() = "recomp.$id"
 }
 
+/** Show only what the folder grant proves. Peanuts keeps its own folder choice private. */
+fun PickerModel.recompSaveStatus(packageName: String): String {
+    val port = recomp(packageName)
+    if (port?.id != "peanuts-native") return RecompCopy.savesNotSynced
+    val setting = playerSaves.firstOrNull { it.playerId == port.playerId }
+    return when {
+        setting?.incident != null -> SaveSetupCopy.needsYou
+        setting?.chosen == true -> SaveProtectionCopy.folderSet
+        else -> "Set up saves"
+    }
+}
+
 /** The port behind [packageName], or null for anything else. */
 fun PickerModel.recomp(packageName: String): RecompSetting? = recomps.firstOrNull { it.packageName == packageName }
 
@@ -458,7 +470,7 @@ fun peanutsBuildGuide(
 ): String {
     val steps = buildList {
         if (opened && retryKeys) add("Still seeing “Choose firmware”? Update your files in RomM, then choose “Keys from RomM” again.")
-        else if (romm && opened) add("Ready? Choose “Play built game”. To finish setup, open Peanuts or get keys and firmware from RomM.")
+        else if (romm && opened) add("To finish setup, open Peanuts or get keys and firmware from RomM.")
         else if (romm) add("Select “Keys from RomM” for keys and firmware, or “Open Peanuts” to use your own files.")
         else if (firstSetup) add("Allow All files access and add your prod.keys and firmware.")
         if (opened && !romm) add("To finish setup or rebuild, choose Open Peanuts.")
@@ -488,9 +500,30 @@ private fun peanutsFolderLabel(folder: String): String =
     if (folder.length <= 120) folder else folder.take(42).substringBeforeLast('/') + "/…/" +
         folder.takeLast(72).substringAfter('/', missingDelimiterValue = "…" + folder.takeLast(70))
 
-fun peanutsSaveNote(changePlayer: Boolean): String =
-    if (changePlayer) "Playing switches this game to Peanuts. Saves stay separate and won’t sync with RomM."
-    else "Peanuts saves stay separate and won’t sync with RomM."
+const val PEANUTS_SAVE_STEPS = "1. In Peanuts, go to Settings › Library › Add folder › Saves. Create an empty folder named Peanuts Saves.\n" +
+    "2. Return to Foldcade and choose that same folder."
+const val PEANUTS_SAVE_RECOVERY = "Foldcade couldn’t confirm your last Peanuts save. Open Peanuts, finish saving and close the game. " +
+    "Make sure both apps use the same Peanuts Saves folder, then start this game again in Foldcade."
+
+fun peanutsRecoveryDialog(screen: HostScreen) = DialogState(
+    kind = DialogKind.PeanutsRecovery,
+    title = "Finish syncing your save",
+    body = PEANUTS_SAVE_RECOVERY,
+    buttons = listOf(DialogButton.OpenPeanuts, DialogButton.NotNow),
+    index = 0,
+    safeIndex = 1,
+    screen = screen,
+)
+
+const val PEANUTS_WRONG_FOLDER = "That folder can’t be used. Choose the Peanuts Saves folder you added in Peanuts under Settings › Library › Add folder › Saves. " +
+    "Stop one level above the individual game folders."
+
+fun peanutsSaveNote(changePlayer: Boolean, linked: Boolean = false, onServer: Boolean = true): String =
+    (if (changePlayer) "Playing switches this game to Peanuts. " else "") + when {
+        !onServer -> "Saves stay on this device until you link this game to RomM."
+        linked -> "The first Peanuts user shares a RomM save with Eden. Use the same game version."
+        else -> "Choose “Play built game” to set up save sync with Eden through RomM."
+    }
 
 fun peanutsImportGuide(firmware: String): String =
     "Follow setup in Peanuts, or open Settings › Console › Keys. Files are available for up to 20 minutes.\n" +

@@ -23,6 +23,8 @@ object PeanutsCatalog {
         }
     }
 
+    fun hasTitleId(id: String): Boolean = id in byId
+
     // A regional release may share its ordinary, unqualified name with another profile.
     private val byName by lazy {
         val region = Regex(""" \(\w+ release\)$""")
@@ -33,12 +35,15 @@ object PeanutsCatalog {
     }
 
     private val titleId = Regex("""(?i)(?<![a-f0-9])01[a-f0-9]{14}(?![a-f0-9])""")
+    private val shortcutTitle = Regex("""\[([0-9a-fA-F]{16})]""")
     private val extra = Regex("""(?i)(?<![a-z0-9])(update|upd|dlc|patch|demo)(?![a-z])""")
     // v0 denotes a base dump. Other version tags are ambiguous even beside a base ID.
     private val updateTag = Regex("""(?i)[\[(]\s*v\s*(?:0*[1-9]\d*|\d+(?:\.\d+)+)\s*[\])]""")
     private val accents = Regex("""\p{M}+""")
     private val punctuation = Regex("""[^\p{L}\p{N}]+""")
     private val extensions = setOf("nsp", "xci", "nsz", "xcz", "nup", "nutshell")
+
+    internal fun hasGameExtension(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in extensions
 
     private fun key(name: String): String {
         val normalized = Normalizer.normalize(name.lowercase(), Normalizer.Form.NFD)
@@ -59,11 +64,19 @@ object PeanutsCatalog {
         if (identities.size > 1 || files.size > 1) return null
         val identity = identities.singleOrNull()
         val file = files.singleOrNull()
-        val nativeFile = isNativeFile(identity?.fileName ?: file?.fileName ?: game.label)
+        val fileName = (identity?.fileName ?: file?.fileName ?: game.label).substringAfterLast('/')
+        val nativeFile = isNativeFile(fileName)
         val names = listOfNotNull(identity?.fileName, file?.fileName).map { it.substringAfterLast('/') }
-        if (names.any { it.substringAfterLast('.', "").lowercase() !in extensions }) return null
+        if (!names.all(::hasGameExtension)) return null
         val title = profile(names + game.label, identity?.titleId)
-        return if (nativeFile || title != null) PeanutsGame(title, nativeFile) else null
+        // A .nup launches by its contents even if renamed. A frontend shortcut uses its last
+        // bracketed ID, or the file contents when absent. Never pick a save from a guessed name.
+        if (nativeFile) {
+            val shortcutId = if (fileName.endsWith(".nutshell", true))
+                shortcutTitle.findAll(fileName).lastOrNull()?.groupValues?.get(1)?.uppercase() else null
+            return PeanutsGame(title?.takeIf { it.titleId == shortcutId }, true)
+        }
+        return title?.let { PeanutsGame(it, false) }
     }
 
     fun match(
@@ -85,7 +98,7 @@ object PeanutsCatalog {
         }
         if (ids.isNotEmpty()) return byId[ids.singleOrNull() ?: return null]
         return sources.mapNotNull { name ->
-            val stem = if (name.substringAfterLast('.', "").lowercase() in extensions) name.substringBeforeLast('.') else name
+            val stem = if (hasGameExtension(name)) name.substringBeforeLast('.') else name
             byName[key(stem)]
         }.distinct().singleOrNull()
     }

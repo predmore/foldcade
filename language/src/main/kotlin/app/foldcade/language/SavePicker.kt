@@ -845,7 +845,10 @@ fun keptSave(destination: SaveDestination, saves: List<SavePickerSave>, name: St
 }
 
 fun emulatorMismatch(emulator: String?, player: String?): Boolean = !emulator.isNullOrBlank() && !player.isNullOrBlank() &&
-    emulator.substringBefore('.').lowercase() != player.substringBefore('.').lowercase()
+    saveFamily(emulator) != saveFamily(player)
+
+private fun saveFamily(id: String) = if (id.equals("recomp.peanuts-native", ignoreCase = true)) "eden"
+    else id.substringBefore('.').lowercase()
 
 /**
  * When a save was made, the one way save surfaces say it: "Today, 13:37", "Yesterday, 13:37",

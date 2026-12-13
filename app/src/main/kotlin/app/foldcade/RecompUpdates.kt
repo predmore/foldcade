@@ -17,7 +17,8 @@ internal fun RecompCatalogEntry.updateSource() = PluginSource(
 
 internal fun RecompCatalogEntry.installedSignerWarning(): String {
     val signer = guidance().signerWarning ?: "The installed app uses a different signing key."
-    return "$signer Foldcade blocked the update. Recover or back up your saves before uninstalling. Foldcade doesn’t sync these saves."
+    val backup = "$signer Foldcade blocked the update. Recover or back up your saves before uninstalling."
+    return if (id == "peanuts-native") backup else "$backup Foldcade doesn’t sync these saves."
 }
 
 internal fun RecompCatalogEntry.setting(): RecompSetting {

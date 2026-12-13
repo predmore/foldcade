@@ -24,8 +24,11 @@ class RecompEntry : PluginEntry {
     override val apiVersion = PLUGIN_API_VERSION
     override val apiMinor = PLUGIN_API_MINOR
     override val players: List<Player> = RecompCatalog.allEntries.map { entry ->
-        if (entry.ownApp && entry.packageId == UnleashedRecompPlayer.PACKAGE) UnleashedRecompPlayer(entry)
-        else RecompPlayer(entry)
+        when {
+            entry.id == "peanuts-native" -> PeanutsRecompPlayer(entry)
+            entry.ownApp && entry.packageId == UnleashedRecompPlayer.PACKAGE -> UnleashedRecompPlayer(entry)
+            else -> RecompPlayer(entry)
+        }
     }
 }
 

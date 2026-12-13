@@ -5093,7 +5093,7 @@ class ShellController(
                 saveSyncScopeCaption = player.saveSyncScope?.caption,
                 saveSyncScopePending = player.saveSyncScope?.pendingDetail,
                 saveSyncScopePendingCaption = player.saveSyncScope?.pendingCaption,
-                saveSyncUsesCard = player !is app.foldcade.plugins.recomp.UnleashedRecompPlayer,
+                saveSyncUsesCard = player !is app.foldcade.plugins.recomp.RecompPlayer,
                 setupSteps = setupSteps[player.id],
                 installed = player.packageNames.any(installedPlayers::contains),
                 packages = player.packageNames.filter(installedPlayers::contains),

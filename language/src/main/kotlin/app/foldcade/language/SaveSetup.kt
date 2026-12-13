@@ -579,7 +579,11 @@ object SaveSetupCopy {
         }
         // The picker opening in the right place needs no saying: only what to tap there.
         is SetupStep.Fix -> "Check where the emulator saves, then choose the same folder here."
-        is SetupStep.Folder -> if (tile.key.startsWith("gbc-emu.") && !step.done) SaveProtectionCopy.gbcPickInApp
+        is SetupStep.Folder -> if (step.playerId == "recomp.peanuts-native" && !step.done)
+            "1. In Peanuts, open Settings › Library › Add folder › Saves.\n" +
+                "2. Create an empty folder named Peanuts Saves.\n" +
+                "3. Here, select Allow and choose the same folder."
+            else if (tile.key.startsWith("gbc-emu.") && !step.done) SaveProtectionCopy.gbcPickInApp
             else if (step.pick == FolderPick.Browse) browse(tile.label) else useThisFolder
         is SetupStep.EdenFolder, is SetupStep.Cores -> useThisFolder
         is SetupStep.InApp -> step.steps

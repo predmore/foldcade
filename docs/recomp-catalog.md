@@ -34,7 +34,7 @@ Confidence is high when the shipped manifest and relevant source trace agree, me
 | sm64coopdx | Av1.5.1 | `com.maniscat2.sm64coopdx` | 1.5.1 / 42 | 24 / 33 | AUTO | SYNC | Same | medium |
 | Perfect Dark | 2.0.0 | `com.perfectdark.port` | 2.0.0 / 2 | 21 / 36 | PICKER | UNREACHABLE | Changed | medium |
 | Skate 3 Mobile | v2.1.0 | `chat.buku.skate3` | 2.1.0 / 20100 | 33 / 35 | PICKER | UNREACHABLE | Same | low-medium |
-| Peanuts Native | v0.2.1-1 | `dev.nxnative.android.peanuts` | 0.2.1 / 200100 | 31 / 35 | FOLDER | BACKUP-ONLY | Same | medium |
+| Peanuts Native | v0.2.1-1 | `dev.nxnative.android.peanuts` | 0.2.1 / 200100 | 31 / 35 | FOLDER | SYNC | Same | medium |
 
 ## Catalog schema
 
@@ -66,7 +66,7 @@ Public path ratings assume Foldcade has a tree grant for the named folder and th
 
 **Launch.** The [exported alias](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/peanuts-docs/players/LAUNCHERS.md) takes `title_id` for a game already on Peanuts Home, or `game` for a shared path to a prepared `.nup` or a `.nutshell` frontend entry. The [frontend](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/android/app/src/main/java/dev/nxnative/android/FrontendLaunch.java) looks up the ID first and ignores the path if both are present. Ordinary Switch dumps go through the app’s game folder and Build flow. The [container reader](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/android/app/src/main/java/dev/nxnative/android/Nup.java) accepts only a special plaintext NSP format alongside NUP.
 
-**Saves.** The [game’s Saves tab](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/README.md#settings-worth-knowing) has backup and restore. A shared Saves folder is optional. Foldcade does not sync Peanuts saves.
+**Saves.** The [game’s Saves tab](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/README.md#settings-worth-knowing) has backup and restore. [Allow the shared Saves folder in both apps](integrations/recomps.md#share-saves-with-eden-through-romm) to sync the first user’s committed account save with Eden through RomM. A ZIP contains only that game’s title ID directory. Folder overrides, additional accounts, device saves and temporary files stay separate.
 
 ### Zelda64 Recompiled
 
