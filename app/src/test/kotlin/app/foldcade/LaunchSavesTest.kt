@@ -2337,6 +2337,8 @@ class LaunchSavesTest {
             docs.files["$shared/$titleId/progress"] = "original".toByteArray()
             val incident = stop(peanuts)
             assertEquals("primary:Peanuts Saves", incident.bound?.identity)
+            assertEquals(incident.bound?.identity, storageIdentity(shared, "app.foldcade"))
+            assertEquals(incident.bound?.identity, storageIdentity(root, "app.foldcade"))
             val old = saves.spots(peanuts, game, local).single()
             val pending = LibraryReturn(game.backendId, game, peanuts, listOf(old), local.uri)
             val key = PlayerSaves.key(game.backendId, game, peanuts, old)

@@ -3644,9 +3644,15 @@ class ShellController(
         )
     }
 
+    // Both Homes share this counter. A new setup or picker supersedes a slow
+    // folder check even when neither Settings visit has a pending launch.
+    internal var peanutsSaveGeneration = 0L
+        private set
+
     /** Shows [dialog] unless another is open. True when it is shown. */
     fun present(dialog: DialogState): Boolean {
         if (model.dialog != null) return false
+        if (dialog.kind == DialogKind.PeanutsSaves) peanutsSaveGeneration++
         model = model.copy(dialog = dialog)
         return true
     }
@@ -3961,6 +3967,7 @@ class ShellController(
     }
 
     internal fun showFolderGuide(guide: app.foldcade.language.FolderGuide?) {
+        if (guide != null) peanutsSaveGeneration++
         publish(model.copy(folderGuide = guide))
     }
 

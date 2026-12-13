@@ -43,6 +43,29 @@ class ShellSaveSetupTest {
         }
     }
 
+    @Test fun reopeningPeanutsOrStartingAPickerSupersedesThePreviousFolderCheck() {
+        val shell = Rig().shell
+        val screen = HostScreen.Bottom
+        val dialog = peanutsSavesDialog(screen, beforeLaunch = false, returning = true, preparedPath = "/storage/emulated/0/Peanuts Saves")
+        assertTrue(shell.present(dialog))
+        val opening = shell.peanutsSaveGeneration
+        assertEquals(Effect.DialogChoice(DialogButton.OpenPeanuts, DialogKind.PeanutsSaves),
+            shell.touchDialog(dialog.buttons.indexOf(DialogButton.OpenPeanuts), screen))
+        assertNull(shell.model.dialog)
+        assertNull(shell.touchDialog(dialog.index, screen))
+        assertEquals(opening, shell.peanutsSaveGeneration)
+        assertTrue(shell.present(dialog.copy(index = dialog.buttons.indexOf(DialogButton.UsePeanutsSaves))))
+        val linking = shell.peanutsSaveGeneration
+        assertNotEquals(opening, linking)
+        assertEquals(Effect.DialogChoice(DialogButton.UsePeanutsSaves, DialogKind.PeanutsSaves),
+            shell.onMeaning(Meaning.Activate, screen))
+        assertNull(shell.model.dialog)
+        assertEquals(linking, shell.peanutsSaveGeneration)
+        shell.showFolderGuide(FolderGuide(screen, PEANUTS_PLAYER, true))
+        shell.showFolderGuide(null)
+        assertNotEquals(linking, shell.peanutsSaveGeneration)
+    }
+
     @Test fun anEmulatorReinstalledWhileFoldcadeRunsIsOneHomesGamesPlayOnAgain() {
         val rig = Rig()
         assertTrue("melonds" in rig.shell.model.boardEmulators)

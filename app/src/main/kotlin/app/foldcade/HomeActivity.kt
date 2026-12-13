@@ -5098,11 +5098,13 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private fun answerPeanutsSaves(button: DialogButton) {
         val player = foldcade.plugins.player(PEANUTS_PLAYER) as? PeanutsRecompPlayer ?: return
         val pending = pendingBackend?.takeIf { it.playerId == player.id }
+        val generation = foldcade.shell.peanutsSaveGeneration
+        fun current() = pendingBackend === pending && foldcade.shell.peanutsSaveGeneration == generation
         when (button) {
             DialogButton.OpenPeanuts -> lifecycleScope.launch {
                 val linked = foldcade.playerSaveFolder(player)?.let(::peanutsSavePath)
                 val prepared = if (linked == null) defaultPeanutsFolder(player, create = true) else null
-                if (pendingBackend !== pending) return@launch
+                if (!current()) return@launch
                 // Leave the next step waiting behind Peanuts, including across activity recreation.
                 if (foldcade.shell.present(peanutsSavesDialog(hostScreen(), beforeLaunch = pending != null,
                         linked = linked, returning = true, preparedPath = prepared?.let { peanutsSavePath(it.toString()) }))) {
@@ -5116,7 +5118,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             DialogButton.UsePeanutsSaves -> lifecycleScope.launch {
                 val saved = foldcade.saveFlow.withLock {
                     val folder = defaultPeanutsFolder(player, create = false)
-                    if (pendingBackend !== pending) return@launch
+                    if (!current()) return@launch
                     if (player.hasSaveFolder()) return@withLock true
                     if (folder == null) {
                         foldcade.shell.present(peanutsSavesDialog(hostScreen(), beforeLaunch = pending != null, wrong = true))
