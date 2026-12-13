@@ -41,6 +41,7 @@ object BackupSettings {
             "save_awaits_load:", "retroarch_cores_folder:", "retroarch_cores_offered",
             // A player's note before its first game is about its setup on this device, which a restore doesn't bring.
             "first_play_note_seen:", "game_folder_note_seen:",
+            "peanuts_install", "peanuts_builds", "peanuts_locks_since",
             "eden_folder:", "eden_restart_package", "eden_restart_boot", "refused_eden_firmware",
             "moonlight_pins", "moonlight_hosts", "moonlight_listed_apps", "moonlight_paired_hosts", "moonlight_addresses", "gamestream_client_id",
             "droiddeck_pins", "home_return_game", "home_board_before_collections", "restore_holds", "restore_folders", "restore_romm_sign_in", "restore_committed",

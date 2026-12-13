@@ -27,7 +27,7 @@ class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : Reco
         caption = "Syncs the first user’s saves",
         detail = "Only the first user’s account saves for recognized games in the shared Saves folder sync.",
         pendingCaption = "Waiting for Peanuts to use its Saves folder",
-        pendingDetail = WAITING,
+        pendingDetail = "Allow All files access in Foldcade or choose the same shared Saves folder as Peanuts.",
     )
 
     override fun bindSaveFolder(contentUri: String) {
@@ -53,9 +53,12 @@ class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : Reco
         return SaveFolderPart(id, id)
     }
 
-    override fun saveSyncState(folder: SaveFolderAccess): SaveSyncState? {
+    override fun saveSyncState(folder: SaveFolderAccess) = saveSyncState(folder, null)
+
+    /** A pending folder must still pass the launched account’s interrupted-commit and layout checks. */
+    fun saveSyncState(folder: SaveFolderAccess, target: String?): SaveSyncState? {
         if (!hasSaveFolder()) return null
-        val entries = saveEntries(folder) ?: return null
+        val entries = saveEntries(folder, target) ?: return null
         return if (entries.any(::isEvidence)) SaveSyncState.Syncing
             else SaveSyncState.NeedsSetup(waitingFor(folder.storageDocumentId))
     }

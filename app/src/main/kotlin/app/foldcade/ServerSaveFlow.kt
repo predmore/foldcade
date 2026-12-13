@@ -66,13 +66,15 @@ internal class ServerSaveFlow(
         val declarations = player?.saveDeclarations(owner).orEmpty()
         val ownsDestination = destination == null || declarations.any { it.slot == destination.slot }
         val wantsPlacement = saveId != null && ownsDestination
-        val (spots, local) = resolveSpots(request, wantsPlacement, eden)
+        // Even a remote-only game can have a local Peanuts account. A manual Sync needs
+        // the same evidence and first-link check as a pick before it can report success.
+        val peanutsSync = player is PeanutsRecompPlayer && saveId == null
+        val (spots, local) = resolveSpots(request, wantsPlacement || peanutsSync, eden)
         if (wantsPlacement && (player == null || !player.supportsSaveSync(owner) || declarations.isEmpty() || spots.size != declarations.size)) {
             if (due != null) throw StorageSavePickNotPlaced()
             throw SaveNotPlaced()
         }
-        // A manual Sync must not report success for a working copy we cannot yet read.
-        if (!remote && player is PeanutsRecompPlayer && spots.isEmpty() && saveId == null) throw SaveNotPlaced()
+        if (peanutsSync && spots.isEmpty()) throw SaveNotPlaced()
         val restoreSpot = due?.let { mark ->
             spots.singleOrNull()?.takeIf { mark.withoutSync || it.slot == mark.slot } ?: throw StorageSavePickNotPlaced()
         }
@@ -157,7 +159,7 @@ internal class ServerSaveFlow(
         if (owner != request.route.saves && owner !in request.route.servers) throw SaveNotPlaced()
         if (!player.supportsSaveSync(owner)) throw SaveNotPlaced()
         val slots = player.saveDeclarations(owner).map { it.slot }.toSet()
-        val spots = resolveSpots(request, wantsPlacement = true, eden).spots
+        val spots = resolveSpots(request, needsWorkingCopy = true, eden).spots
         if (spots.isEmpty() || spots.size != slots.size || spots.any { it.missingFilter } ||
             spots.map { it.slot }.toSet() != slots) throw SaveNotPlaced()
         synchronized(SaveFileLock) {
@@ -172,12 +174,12 @@ internal class ServerSaveFlow(
 
     private data class Resolved(val spots: List<SaveSpot> = emptyList(), val local: LaunchTarget? = null)
 
-    private suspend fun resolveSpots(request: SavePickerRequest, wantsPlacement: Boolean, eden: EdenSaveAccess?): Resolved {
+    private suspend fun resolveSpots(request: SavePickerRequest, needsWorkingCopy: Boolean, eden: EdenSaveAccess?): Resolved {
         val player = request.player ?: return Resolved()
         val owner = request.owner
         val play = request.route.play
         return if (play.availability == Availability.RemoteOnly) {
-            if (!wantsPlacement) return Resolved()
+            if (!needsWorkingCopy) return Resolved()
             protectionGate(player, owner, null)
             val name = plugins.fileName(play.backendId, play) ?: throw SaveNeedsDownload()
             Resolved(saves.spotsForFileName(player, owner, name, eden).also {

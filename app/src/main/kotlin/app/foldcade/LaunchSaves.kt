@@ -2,6 +2,7 @@ package app.foldcade
 
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.LaunchTarget
+import app.foldcade.api.plugin.ObservedSaves
 import app.foldcade.api.plugin.Placement
 import app.foldcade.api.plugin.PlacedSave
 import app.foldcade.api.plugin.Player
@@ -111,12 +112,15 @@ internal class LaunchSaves(
         if (player is PeanutsRecompPlayer) {
             // No negotiation or return read-back until Peanuts itself uses this folder.
             // The first protected launch must compare both copies before acknowledging either.
-            val folder = player.saveDeclarations(route.play).singleOrNull()?.locationUri
-            if (!player.hasSaveFolder() || folder != null && saves.saveSync(player, folder) is SaveSyncState.NeedsSetup) {
-                return PreparedLaunch(local, emptyList(), route.saves, unprotectedSession = true)
-            }
             val launchId = player.resolveGame(route.play)?.title?.titleId
             if (launchId == null || launchId != player.resolveGame(route.saves)?.title?.titleId) throw UnresolvedSaveNotPlaced()
+            val folder = player.saveDeclarations(route.play).singleOrNull()?.locationUri
+            if (folder == null || player.saveSyncState(saves.peanutsFolder(folder), launchId) is SaveSyncState.NeedsSetup) {
+                // An open choice on another copy (including Eden) still owns this game.
+                val link = firstLink(route, route.saves, player, local, emptyList(), ObservedSaves(emptyList()), null)
+                if (link is FirstLinkResult.Stop) throw SaveProtectionStop(link.incident)
+                return PreparedLaunch(local, emptyList(), route.saves, unprotectedSession = true)
+            }
         }
         val candidates = candidates(route)
         val setup = mutableListOf<String>()

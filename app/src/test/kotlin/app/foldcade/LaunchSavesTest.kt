@@ -2164,7 +2164,6 @@ class LaunchSavesTest {
         val peanuts = app.foldcade.plugins.recomp.RecompEntry().players
             .filterIsInstance<app.foldcade.plugins.recomp.PeanutsRecompPlayer>().single()
         assertNull(saveLaunchOffer(peanuts, true))
-        assertEquals(SaveLaunchContinuation.Cancel, saveLaunchContinuation(peanuts.id, SaveFolderAnswer.PickerCancelled, false))
         peanuts.bindSaveFolder(root)
         assertNull(saveLaunchOffer(peanuts, true))
         val eden = app.foldcade.plugins.eden.EdenPlayer()
@@ -2179,6 +2178,13 @@ class LaunchSavesTest {
         saves.noteHandedOver(game.backendId, game, eden, listOf(edenSpot), seed)
         server.archiveToPlace = saves.readSpot(edenSpot)!!.first
         server.placementSlot = "savedata"
+        docs.folders += "$root/0100152000022000"
+        docs.folders += "$root/$id.old"
+        assertTrue(runCatching { prepareFiles(route, peanuts) }.exceptionOrNull() is UnresolvedSaveNotPlaced)
+        docs.folders -= "$root/$id.old"
+        val other = route.copy(saves = game.copy(label = "Other [0100152000022000].nsp"))
+        assertTrue(runCatching { prepareFiles(other, peanuts) }.exceptionOrNull() is UnresolvedSaveNotPlaced)
+        docs.folders -= "$root/0100152000022000"
         docs.folders += "$root/$id"
         val pendingLaunch = prepareFiles(route, peanuts)
         assertTrue(pendingLaunch.unprotectedSession)
@@ -2203,6 +2209,12 @@ class LaunchSavesTest {
         }
         val pending = LibraryReturn(game.backendId, game, peanuts, first.spots, local.uri)
         val spots = returnSpots(saves, pending)
+        docs.folders -= "$root/$id.work"
+        docs.folders -= "$root/${id}_device"
+        assertTrue(runCatching { returnSpots(saves, pending) }.exceptionOrNull() is SaveNotPlaced)
+        assertTrue(runCatching { saves.changedSince(game.backendId, game, peanuts, spots) }.exceptionOrNull() is SaveNotPlaced)
+        docs.folders += "$root/$id.work"
+        docs.folders += "$root/${id}_device"
         assertEquals(spots, saves.probeSpots(peanuts, game, local, root))
         assertTrue(saves.changedSince(game.backendId, game, peanuts, spots).slots.isEmpty())
         docs.files[sharedFile] = "Peanuts progress".toByteArray()
@@ -2325,6 +2337,9 @@ class LaunchSavesTest {
             docs.files[edenFile] = "Eden progress".toByteArray()
             val copies = copies()
             val original = stop(eden, copies)
+            docs.folders -= "$root/$titleId.work"
+            assertEquals(original, stop(peanuts, copies))
+            docs.folders += "$root/$titleId.work"
             assertEquals(original, stop(peanuts, copies))
             val prepared = firstLinkLaunch(copies).prepare(route, peanuts, local, syncing = false)
             val session = copies.firstLinkSession(game, peanuts)
@@ -2470,6 +2485,11 @@ class LaunchSavesTest {
             assertNull(docs.files[peanutFile])
             assertTrue(marks.isEmpty())
             docs.peanutsBusy = false
+            docs.folders -= "$root/$titleId.work"
+            assertTrue(runCatching { saves.place(game.backendId, game, peanuts, listOf(spot), incoming) }.exceptionOrNull() is SaveNotPlaced)
+            assertNull(docs.files[peanutFile])
+            assertTrue(marks.isEmpty())
+            docs.folders += "$root/$titleId.work"
             docs.requireLockFor = peanutFile
             assertTrue(saves.place(game.backendId, game, peanuts, listOf(spot), incoming))
             assertFalse(docs.peanutsLocked)
@@ -2531,6 +2551,9 @@ class LaunchSavesTest {
                 GameRoute("switch", remote, remote), remote, peanuts)
             val copies = copies()
             val flow = ServerSaveFlow(saves, plugins, { false }, firstLink = copies::holdFirstLink) { _, _ -> }
+            docs.folders -= "$root/$titleId.work"
+            assertTrue(runCatching { flow.perform(request, null) }.exceptionOrNull() is SaveNeedsDownload)
+            docs.folders += "$root/$titleId.work"
             assertTrue(runCatching { flow.perform(request, "1") }.exceptionOrNull() is SaveNeedsDownload)
             assertTrue(romm.calls.isEmpty())
             assertTrue(marks.isEmpty())

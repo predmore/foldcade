@@ -141,11 +141,12 @@ class PeanutsRecompPlayerTest {
             assertEquals(part, player.accountSave(title, Folder(listOf(account, SaveFolderEntry(other + suffix, false, 1)))))
         }
         val unrelated = account.copy(name = other)
+        val work = account.copy(name = "$other.work")
         for (folder in listOf(
-            Folder(listOf(account), readable = false), Folder(listOf(account, account)),
-            Folder(listOf(account, account.copy(name = id.lowercase()))),
-            Folder(listOf(unrelated, account.copy(name = id.lowercase()))),
-            Folder(listOf(unrelated, account.copy(isFolder = false))),
+            Folder(listOf(work, account), readable = false), Folder(listOf(work, account, account)),
+            Folder(listOf(work, account, account.copy(name = id.lowercase()))),
+            Folder(listOf(work, unrelated, account.copy(name = id.lowercase()))),
+            Folder(listOf(work, unrelated, account.copy(isFolder = false))),
         )) assertNull(player.accountSave(title, folder))
     }
 
@@ -156,7 +157,7 @@ class PeanutsRecompPlayerTest {
             SaveFolderEntry("game.nup", false, 123), SaveFolderEntry("game.NSP", false, 123),
             SaveFolderEntry("backup.manifest.tsv", false, 123),
         )) {
-            val folder = Folder(listOf(account), "primary:Switch/Builds", files = listOf(entry))
+            val folder = Folder(listOf(account, account.copy(name = "$id.work")), "primary:Switch/Builds", files = listOf(entry))
             assertFalse(PeanutsRecompPlayer.isSaveFolder(folder))
             assertNull(player.saveSyncState(folder))
             assertNull(player.accountSave(title, folder))
