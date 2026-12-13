@@ -21,13 +21,14 @@ class PeanutsSetupTest {
     private val keys = FirmwareSummary(1, 1, "PROD.keys", 32)
     private val zip = FirmwareSummary(2, 1, "Firmware.23.0.1.zip", 128)
     private var listing = RommSwitchFirmware("one", listOf(keys, zip), false)
+    private var listings = 0
     private var server: String? = "one"
     private var elapsed = 0L
     private var built = false
     private val requested = mutableListOf<Long>()
     private var hook: (Long) -> Unit = {}
     private val setup by lazy {
-        PeanutsSetup(scope, cache.root, { server }, { listing },
+        PeanutsSetup(scope, cache.root, { server }, { listings++; listing },
             { origin, file, target, _ ->
                 assertEquals("one", origin)
                 requested += file.id
@@ -101,11 +102,18 @@ class PeanutsSetupTest {
         server = null
         assertNull(setup.prepare {})
         server = "one"
-        for (source in listOf(listing.copy(failed = true), listing.copy(files = listOf(zip, keys.copy(missingFromFs = true))),
-            listing.copy(files = listOf(keys, zip.copy(fileSizeBytes = 0))))) {
-            listing = source
-            assertNull(setup.prepare {})
-        }
+        var failures = 0
+        listing = listing.copy(failed = true)
+        assertNull(setup.prepare({ failures++ }) {})
+        assertEquals(1, failures)
+        listing = listing.copy(failed = false, files = listOf(zip, keys.copy(missingFromFs = true)))
+        repeat(2) { assertNull(setup.prepare({ failures++ }) {}) }
+        assertEquals(2, listings)
+        server = "two"
+        listing = listing.copy(origin = "two", files = listOf(keys, zip.copy(fileSizeBytes = 0)))
+        assertNull(setup.prepare({ failures++ }) {})
+        assertEquals(3, listings)
+        assertEquals(1, failures)
         assertTrue(requested.isEmpty())
     }
 
@@ -148,10 +156,14 @@ class PeanutsSetupTest {
 
     @Test fun partialDownloadsAreNeverPublishedAndCancellationPropagates() = runBlocking {
         hook = { if (it == zip.id) throw IOException() }
-        assertNull(setup.prepare {})
+        var failed = false
+        assertNull(setup.prepare({ failed = true }) {})
+        assertTrue(failed)
         assertTrue(cache.root.list()!!.isEmpty())
         hook = {}
         val pair = requireNotNull(setup.prepare {})
+        hook = { throw IOException() }
+        assertSame(pair, setup.prepare {} ?: setup.current())
         hook = { throw CancellationException() }
         try {
             setup.prepare {}

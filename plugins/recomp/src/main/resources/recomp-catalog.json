@@ -2085,7 +2085,7 @@
       "tier": "experimental",
       "guidance": {
         "rom": "Allow All files access in Peanuts Native. Add your prod.keys and firmware, then choose the folder with your game and its update. Open the game and tap Build.",
-        "saves": "In Peanuts Native, use the existing Saves folder or go to Settings › Library › Add folder › Saves and select Peanuts Saves. Foldcade waits for Peanuts to use the folder before syncing. Back up any separate per-game saves before switching to Default.",
+        "saves": "In Peanuts Native, set Settings › Library › Saves folder to Peanuts Saves (Add folder › Saves if there isn’t one), then start a game. Back up any separate per-game saves before switching to Default.",
         "saveWarning": "Only the first Peanuts user’s account saves for recognized games sync with RomM. Device saves and other users’ saves stay in Peanuts.",
         "saveRecovery": "Hold the game’s cover in Peanuts Native and open Saves to back up or restore your progress.",
         "openAppForSaves": true

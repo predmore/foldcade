@@ -66,6 +66,7 @@ internal class PeanutsSetup(
     private val changed: () -> Unit,
 ) {
     private val gate = Mutex()
+    private var missingPairOrigin: String? = null
     @Volatile private var staged: PeanutsFiles? = null
 
     fun current(): PeanutsFiles? = staged?.takeIf {
@@ -98,23 +99,40 @@ internal class PeanutsSetup(
     }
 
     /** Stage privately so an interrupted refresh never exposes a partial pair. */
-    suspend fun prepare(progress: (RomProgress) -> Unit): PeanutsFiles? = withContext(Dispatchers.IO) {
+    suspend fun prepare(onFailure: () -> Unit = {}, progress: (RomProgress) -> Unit): PeanutsFiles? = withContext(Dispatchers.IO) {
         gate.withLock {
             try {
                 val expected = origin()?.takeUnless { hasBuilds() } ?: return@withLock null
-                val server = list()?.takeIf { !it.failed && it.origin == expected && expected == origin() }
+                if (missingPairOrigin == expected) return@withLock null
+                val server = list()?.takeIf { it.origin == expected && expected == origin() }
                     ?: return@withLock null
+                if (server.failed) {
+                    onFailure()
+                    return@withLock null
+                }
                 val files = server.files.filter { !it.missingFromFs && it.fileSizeBytes > 0 }
-                val keys = chooseKeyFile(files, "prod.keys") ?: return@withLock null
-                val zip = chooseFirmwareZip(files) ?: return@withLock null
+                val keys = chooseKeyFile(files, "prod.keys")
+                val zip = chooseFirmwareZip(files)
+                if (keys == null || zip == null) {
+                    missingPairOrigin = expected
+                    return@withLock null
+                }
                 root.mkdirs()
                 val dir = Files.createTempDirectory(root.toPath(), "setup-")
-                val keyFile = download(expected, keys, dir.resolve("prod.keys"), null)
+                suspend fun fetch(file: FirmwareSummary, target: Path, report: ((RomProgress) -> Unit)?): Path? = try {
+                    download(expected, file, target, report)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    if (origin() == expected) onFailure()
+                    null
+                }
+                val keyFile = fetch(keys, dir.resolve("prod.keys"), null) ?: return@withLock null
                 if (expected != origin() || hasBuilds()) return@withLock null
                 val version = dottedVersion(zip.fileName)
                 val checkKeys = checkPeanutsKeys(keyFile.toFile(), version)
                 val target = dir.resolve("firmware.zip")
-                if (!reuseZip(zip, target)) download(expected, zip, target, progress)
+                if (!reuseZip(zip, target) && fetch(zip, target, progress) == null) return@withLock null
                 currentCoroutineContext().ensureActive()
                 if (expected != origin() || hasBuilds()) return@withLock null
                 val label = version?.joinToString(".")?.let { " $it" }.orEmpty()
@@ -128,6 +146,7 @@ internal class PeanutsSetup(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
+                // A local staging error says nothing about the server.
                 null
             } finally {
                 sweep()

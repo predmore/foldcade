@@ -79,11 +79,14 @@ class PeanutsRecompPlayerTest {
         player.bindSaveFolder(tree)
         val empty = Folder(emptyList())
         assertTrue(PeanutsRecompPlayer.isSaveFolder(empty))
-        assertTrue(player.saveSyncState(empty) is SaveSyncState.NeedsSetup)
+        assertEquals(SaveSyncState.NeedsSetup(PeanutsRecompPlayer.WAITING), player.saveSyncState(empty))
+        assertTrue("Saves folder to Peanuts Saves" in PeanutsRecompPlayer.WAITING)
+        assertTrue("then start a game" in PeanutsRecompPlayer.WAITING)
         assertNull(player.accountSave(title, empty))
         val existing = Folder(listOf(account.copy(name = other)), "ABCD-1234:Switch/Saves")
         assertTrue(PeanutsRecompPlayer.isSaveFolder(existing))
-        assertTrue(player.saveSyncState(existing) is SaveSyncState.NeedsSetup)
+        val waiting = player.saveSyncState(existing) as SaveSyncState.NeedsSetup
+        assertTrue("ABCD-1234:Switch/Saves" in waiting.steps)
         assertNull(player.accountSave(title, existing))
         assertNull(player.accountSave(title, Folder(listOf(account))))
         val recoverable = Folder(listOf(account.copy(name = other), account.copy(name = "$other.work"), account.copy(name = "$id.old")))
@@ -172,7 +175,8 @@ class PeanutsRecompPlayerTest {
 
     @Test fun catalogExplainsSetupAndKeepsManualRecoveryAvailable() {
         val guide = player.entry.guidance()
-        assertTrue(guide.saves.contains("Settings › Library › Add folder › Saves"))
+        assertTrue(guide.saves.contains("Settings › Library › Saves folder"))
+        assertTrue(guide.saves.contains("Add folder › Saves if there isn’t one"))
         assertTrue(guide.saves.contains(PeanutsRecompPlayer.DEFAULT_FOLDER))
         assertTrue(guide.saveWarning.orEmpty().contains("first Peanuts user"))
         assertTrue(player.entry.saveRecovery.orEmpty().contains("back up or restore"))

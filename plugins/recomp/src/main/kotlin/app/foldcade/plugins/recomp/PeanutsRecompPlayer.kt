@@ -66,11 +66,12 @@ class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : Reco
     companion object {
         const val SLOT = "savedata"
         const val DEFAULT_FOLDER = "Peanuts Saves"
-        const val WAITING = "Waiting for Peanuts to use Peanuts Saves. In Peanuts, choose Settings › Library › Add folder › Saves › Peanuts Saves."
+        val WAITING = waitingFor("primary:$DEFAULT_FOLDER")
 
         private fun waitingFor(id: String?): String {
-            if (id == "primary:$DEFAULT_FOLDER") return WAITING
-            return "Waiting for Peanuts to use the linked folder. In Peanuts, choose Settings › Library › Add folder › Saves and select ${id?.substringAfter(':')}."
+            val folder = id?.removePrefix("primary:") ?: "the linked folder"
+            return "Waiting for Peanuts to use $folder. In Peanuts, set Settings › Library › Saves folder to $folder " +
+                "(Add folder › Saves if there isn’t one), then start a game."
         }
 
         private const val EXTERNAL_STORAGE = "com.android.externalstorage.documents"

@@ -2764,13 +2764,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val stage = builds?.isEmpty() == true && withContext(Dispatchers.Main.immediate) {
                 foldcade.shell.model.signedIn.any { it.pluginId == RommCredentials.PLUGIN_ID }
             }
-            val files = if (stage) stagePeanutsFiles(game) else null
+            var failed = false
+            val files = if (stage) stagePeanutsFiles(game) { failed = true } ?: foldcade.peanutsSetup.current() else null
             foldcade.notifyPeanutsRoots()
             val path = (handed as? LaunchTarget.SharedFile)?.path
             val downloads = foldcade.peanutsDownloads()?.takeIf { builds != null && path?.startsWith("$it/") == true }
             val folder = path?.substringBeforeLast('/')?.recompStorageLabel()
             entry.guidance().copy(
-                rom = peanutsHomeGuide(profile.name, profile.updates, downloads != null, folder, files?.firmware, stage && files == null),
+                rom = peanutsHomeGuide(profile.name, profile.updates, downloads != null, folder, files?.firmware, failed && files == null),
                 saveWarning = PEANUTS_KEYS_WARNING.takeIf { files?.checkKeys == true },
                 saves = when {
                     syncing -> "RomM sync uses the first Peanuts user’s shared saves."
@@ -2852,11 +2853,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
-    private suspend fun stagePeanutsFiles(game: Game): PeanutsFiles? {
+    private suspend fun stagePeanutsFiles(game: Game, onFailure: () -> Unit): PeanutsFiles? {
         foldcade.launchProgress.step(LaunchStep.PeanutsSetup)
         val progress = TileDownload(foldcade.shell, game.backendId, game.remoteKey)
         return try {
-            foldcade.peanutsSetup.prepare(progress::onStep)
+            foldcade.peanutsSetup.prepare(onFailure, progress::onStep)
         } finally {
             withContext(NonCancellable) { progress.finish() }
         }
@@ -2890,7 +2891,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private fun String.recompStorageLabel(): String =
         when {
             startsWith("/storage/emulated/0/") -> "Internal storage/" + removePrefix("/storage/emulated/0/")
-            startsWith("/storage/") -> "SD card/" + removePrefix("/storage/").substringAfter('/')
+            startsWith("/storage/") -> "SD card/" + removePrefix("/storage/")
             else -> this
         }
 

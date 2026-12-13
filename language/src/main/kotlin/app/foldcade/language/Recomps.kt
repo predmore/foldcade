@@ -448,7 +448,6 @@ const val PEANUTS_KEYS_WARNING = "Your prod.keys may be too old for firmware 23.
 fun peanutsHomeGuide(
     game: String, updates: String, romm: Boolean, folder: String?, firmware: String?, failed: Boolean,
 ): String = buildList {
-    add("Build $game in Peanuts (version ${updates.replace(", ", " or ")}), then press Play there. Next time, A starts it directly.")
     if (failed) add("Foldcade couldn’t get keys and firmware from RomM. Choose your own files if asked.")
     if (firmware != null) add("For keys and firmware, open the picker’s sidebar and choose $PEANUTS_FILES for prod.keys and $firmware.")
     add(when {
@@ -456,6 +455,8 @@ fun peanutsHomeGuide(
         folder != null -> "For Games, choose $folder."
         else -> "For Games, choose the folder with the game and update on this device or SD card."
     })
+    add("To add a games folder later, use Settings › Library › Add folder › Games.")
+    add("Build $game in Peanuts (game version ${updates.replace(", ", " or ")}), then press Play there. Next time, A starts it directly.")
 }.joinToString("\n")
 
 const val PEANUTS_SAVE_RECOVERY = "Foldcade couldn’t confirm your last Peanuts save. Open Peanuts, finish saving and close the game. " +

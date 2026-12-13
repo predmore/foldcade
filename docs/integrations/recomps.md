@@ -23,7 +23,7 @@ Foldcade downloads APKs only from each port’s own GitHub releases. It checks t
 1. Install **Peanuts Native** from **Settings › Recomps**. On a [supported Switch game](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/README.md#supported-games), choose **Y › Open with › Peanuts Native**. Press **B**, then **A**. Foldcade downloads the game if needed and opens Peanuts Home. The lower screen shows the supported versions.
 2. Allow **All files access** in Peanuts. If it asks for keys or firmware, open the file picker’s sidebar and choose **RomM keys & firmware** for `prod.keys` and the ZIP, or pick your own files. [How Foldcade gets the files](romm.md#switch-keys-and-firmware)
 3. For the games folder, choose **Switch games (RomM)** in the sidebar or select your local Switch folder. You can add folders later under **Settings › Library › Add folder › Games** in Peanuts. Keep the RomM download and add any matching update from a separate folder.
-4. Choose **Build** on the game in Peanuts, then **Play** there. Once Foldcade sees the game’s Peanuts shortcut or shared save files, **A** starts it directly. If you removed a build, open Peanuts from Android Games to build it again.
+4. Choose **Build** on the game in Peanuts, then **Play** there. Once Foldcade sees the game’s Peanuts shortcut or working save folder, **A** starts it directly.
 
 Already using Peanuts? Its **Frontend** folder contains `.nutshell` shortcuts that open builds directly. A prepared `.nup` file also opens directly, without automatic save sync.
 
@@ -32,7 +32,7 @@ Already using Peanuts? Its **Frontend** folder contains `.nutshell` shortcuts th
 Use the original RomM tile and the same game version in both players. Close the game and back up existing progress before changing folders or players.
 
 1. With **All files access**, Foldcade links **Internal storage › Peanuts Saves** automatically. It keeps any folder you already linked. To choose another shared folder, use **Settings › Emulators › Peanuts Native › Shared saves**.
-2. In Peanuts, choose **Settings › Library › Add folder › Saves** and select **Peanuts Saves** in the sidebar. If you already use another folder, check that both apps use that same folder.
+2. In Peanuts, open **Settings › Library › Saves folder**. If there isn’t one, choose **Add folder › Saves**. Select **Peanuts Saves** in the sidebar or the same folder you linked in Foldcade, then start a game.
 3. Check **Y › Saves** in Foldcade. While it says it’s waiting for Peanuts, play stays local. Foldcade won’t restore or upload anything from that folder. Start the game in Peanuts, then close it and return to Foldcade. **Launch the RomM tile again before switching players or devices.** Foldcade compares the saves on this launch and asks which to keep if needed. Let sync finish when you return.
 
 Only the first Peanuts user’s account save syncs with [Eden’s selected profile](emulators.md#eden-nintendo-switch). Additional users, device saves and per-game folder overrides stay separate. Foldcade can’t read Peanuts’ current folder setting. If progress is missing, check both apps’ folders and the game’s override before playing further.
