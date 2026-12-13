@@ -117,19 +117,22 @@ class PeanutsSetupTest {
         assertTrue(requested.isEmpty())
     }
 
-    @Test fun retriesRefreshKeysAndReuseOnlyTheVerifiedZipBySizeAndMd5() = runBlocking {
-        val hashed = zip.copy(md5Hash = "a".repeat(32))
-        listing = listing.copy(files = listOf(keys, hashed))
-        val first = requireNotNull(setup.prepare {})
-        listing = listing.copy(files = listOf(keys, hashed.copy(id = 3)))
-        assertEquals(first.id, setup.prepare {}?.id)
-        assertFalse(first.directory.exists())
-        assertEquals(listOf(1L, 2L, 1L), requested)
-        listing = listing.copy(files = listOf(keys, hashed.copy(fileSizeBytes = 129)))
+    @Test fun aMissingPairIsRetriedAfterTenMinutesAndACompletePairIsReused() = runBlocking {
+        listing = listing.copy(files = listOf(zip))
+        assertNull(setup.prepare {})
+        listing = listing.copy(files = listOf(keys, zip))
+        elapsed += 10 * 60 * 1000L - 1
+        assertNull(setup.prepare {})
+        assertEquals(1, listings)
+        elapsed++
+        val pair = requireNotNull(setup.prepare {})
+        assertSame(pair, setup.prepare {})
+        assertEquals(2, listings)
+        assertEquals(listOf(1L, 2L), requested)
+        assertTrue(pair.file(pair.keysId)!!.delete())
         assertNotNull(setup.prepare {})
-        listing = listing.copy(files = listOf(keys, hashed.copy(fileSizeBytes = 129, md5Hash = "b".repeat(32))))
-        assertNotNull(setup.prepare {})
-        assertEquals(listOf(1L, 2L, 1L, 1L, 2L, 1L, 2L), requested)
+        assertFalse(pair.directory.exists())
+        assertEquals(3, listings)
     }
 
     @Test fun onlyWarnForTheObservedFirmwareAndRespectBothKeyNames() {
@@ -160,17 +163,13 @@ class PeanutsSetupTest {
         assertNull(setup.prepare({ failed = true }) {})
         assertTrue(failed)
         assertTrue(cache.root.list()!!.isEmpty())
-        hook = {}
-        val pair = requireNotNull(setup.prepare {})
-        hook = { throw IOException() }
-        assertSame(pair, setup.prepare {} ?: setup.current())
         hook = { throw CancellationException() }
         try {
             setup.prepare {}
             fail()
         } catch (_: CancellationException) { }
-        assertSame(pair, setup.current())
-        assertEquals(setOf(pair.directory), cache.root.listFiles()!!.toSet())
+        assertNull(setup.current())
+        assertTrue(cache.root.list()!!.isEmpty())
         hook = { if (it == zip.id) server = "two" }
         assertNull(setup.prepare {})
         assertNull(setup.current())

@@ -4,7 +4,6 @@ import app.foldcade.plugins.romm.RommSwitchFirmware
 import app.foldcade.romm.FirmwareSummary
 import app.foldcade.romm.RomProgress
 import java.io.File
-import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.coroutines.cancellation.CancellationException
@@ -25,7 +24,6 @@ internal data class PeanutsFiles(
     val firmware: String,
     val expires: Long,
     val checkKeys: Boolean,
-    val zip: FirmwareSummary,
 ) {
     // A persisted grant cannot follow the user to a different server.
     val id = "romm-" + md5Hex(origin.toByteArray())
@@ -67,6 +65,7 @@ internal class PeanutsSetup(
 ) {
     private val gate = Mutex()
     private var missingPairOrigin: String? = null
+    private var retryAt = 0L
     @Volatile private var staged: PeanutsFiles? = null
 
     fun current(): PeanutsFiles? = staged?.takeIf {
@@ -84,26 +83,12 @@ internal class PeanutsSetup(
         root.listFiles()?.filter { it != staged?.directory }?.forEach { it.deleteRecursively() }
     }
 
-    private fun reuseZip(zip: FirmwareSummary, target: Path): Boolean {
-        val source = current()?.takeIf { !zip.md5Hash.isNullOrBlank() && it.zip.md5Hash == zip.md5Hash }
-            ?.directory?.resolve("firmware.zip") ?: return false
-        if (source.length() != zip.fileSizeBytes) return false
-        return try {
-            Files.createLink(target, source.toPath())
-            true
-        } catch (_: IOException) {
-            false
-        } catch (_: UnsupportedOperationException) {
-            false
-        }
-    }
-
-    /** Stage privately so an interrupted refresh never exposes a partial pair. */
     suspend fun prepare(onFailure: () -> Unit = {}, progress: (RomProgress) -> Unit): PeanutsFiles? = withContext(Dispatchers.IO) {
         gate.withLock {
             try {
+                current()?.let { return@withLock it }
                 val expected = origin()?.takeUnless { hasBuilds() } ?: return@withLock null
-                if (missingPairOrigin == expected) return@withLock null
+                if (missingPairOrigin == expected && now() < retryAt) return@withLock null
                 val server = list()?.takeIf { it.origin == expected && expected == origin() }
                     ?: return@withLock null
                 if (server.failed) {
@@ -115,6 +100,7 @@ internal class PeanutsSetup(
                 val zip = chooseFirmwareZip(files)
                 if (keys == null || zip == null) {
                     missingPairOrigin = expected
+                    retryAt = now() + 10 * 60 * 1000L
                     return@withLock null
                 }
                 root.mkdirs()
@@ -132,11 +118,11 @@ internal class PeanutsSetup(
                 val version = dottedVersion(zip.fileName)
                 val checkKeys = checkPeanutsKeys(keyFile.toFile(), version)
                 val target = dir.resolve("firmware.zip")
-                if (!reuseZip(zip, target) && fetch(zip, target, progress) == null) return@withLock null
+                if (fetch(zip, target, progress) == null) return@withLock null
                 currentCoroutineContext().ensureActive()
                 if (expected != origin() || hasBuilds()) return@withLock null
                 val label = version?.joinToString(".")?.let { " $it" }.orEmpty()
-                staged = PeanutsFiles(expected, dir.toFile(), "Firmware$label.zip", now() + LIFETIME, checkKeys, zip)
+                staged = PeanutsFiles(expected, dir.toFile(), "Firmware$label.zip", now() + LIFETIME, checkKeys)
                 changed()
                 scope.launch {
                     delay(LIFETIME)
