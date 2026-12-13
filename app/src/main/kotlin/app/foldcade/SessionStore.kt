@@ -520,6 +520,8 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
     /** True once Foldcade asked to see RetroArch's cores at a launch. Settings still offers it. */
     fun retroArchCoresOffered(): Boolean = prefs.getBoolean(KEY_RETROARCH_CORES_OFFERED, false)
 
+    internal fun hasPeanutsBuilds() = !prefs.getStringSet("peanuts_builds", emptySet()).isNullOrEmpty()
+
     /** Recent shortcuts rotate out. Only uninstalling Peanuts invalidates earlier observations. */
     @Synchronized internal fun rememberPeanutsBuilds(installed: Long, seen: Set<String>): Set<String> {
         val sameInstall = prefs.getLong("peanuts_install", -1L) == installed

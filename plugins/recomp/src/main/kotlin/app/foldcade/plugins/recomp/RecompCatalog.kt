@@ -177,7 +177,6 @@ class RecompCatalogEntry internal constructor(
         when (id) {
             "wwhd-recomp-android" -> "Use a Wii U disc image (.wux or .wud) with its disc key, or a Cemu archive (.wua)."
             "totk-native" -> "Use your extracted ExeFS and RomFS folders, or your XCI/NSP, 1.4.3 update and prod.keys."
-            "peanuts-native" -> "Add your prod.keys and firmware, then choose the folder with your games and updates."
             else -> null
         },
         "All-files access is required by this port to read its game folders."

@@ -8,7 +8,7 @@ enum class LaunchStep {
     /** Downloads, cores, firmware and the player's own checks: anything not about saves. */
     GettingReady,
 
-    /** Setup opens the Peanuts library without starting the selected game. */
+    /** Getting files for Peanuts’ own import picker. */
     PeanutsSetup,
 
     /** The last game's save is still being read back; this launch's saves wait for it. */

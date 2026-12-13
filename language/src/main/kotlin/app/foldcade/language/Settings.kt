@@ -383,15 +383,13 @@ fun emulatorShelf(model: PickerModel): List<EmulatorShelfEntry> {
                 // The save row the player must act on comes first: a hosted player's own folder only holds its BIOS.
                 if (setting.hostedTitle != null) add(Row.HostedSaves(setting.playerId))
                 add(Row.PlayerSave(setting.playerId))
-                if (setting.playerId == PEANUTS_ID) model.recomps.firstOrNull { it.playerId == setting.playerId }
-                    ?.let { add(Row.RecompSetup(it.packageName)) }
                 // Nothing to check until a folder is bound.
                 if (setting.incident != null || boundFolderLabel(setting.location) != null || setting.chosen || setting.hostedInUse || setting.saveSyncing)
                     add(Row.SaveCheck(setting.playerId))
                 if (setting.saveConfigReadable != null) add(Row.SaveConfig(setting.playerId))
                 // The player's own setup before the saves it starts: the action comes before its result.
                 if (setting.setupSteps != null) add(Row.PlayerSetup(setting.playerId))
-                if (setting.saveSyncing || setting.saveSyncSteps != null) add(Row.SaveSync(setting.playerId))
+                if (setting.playerId != PEANUTS_ID && (setting.saveSyncing || setting.saveSyncSteps != null)) add(Row.SaveSync(setting.playerId))
                 if (setting.thorSetup != null) add(Row.ThorSetup(setting.playerId))
                 if (setting === retroArchOwner) add(Row.RetroArchCores)
                 if (setting === edenOwner) {
@@ -485,6 +483,9 @@ fun settingsRowCaption(row: Row, model: PickerModel, dateStyle: DateStyle = Date
     is Row.RecompAutoUpdate -> RecompCopy.autoUpdateCaption(model.recompRelease(row.packageName).autoUpdate)
     is Row.EmulatorRelease -> model.emulatorApp(row.packageName)?.let { emulatorActionCaption(it, model.emulatorRelease(row.packageName), dateStyle) }
     is Row.EmulatorAutoUpdate -> RecompCopy.autoUpdateCaption(model.emulatorRelease(row.packageName).autoUpdate)
+    is Row.PlayerSave -> model.playerSaves.firstOrNull { it.playerId == row.playerId && it.playerId == PEANUTS_ID }?.let {
+        if (it.saveSyncing) it.saveSyncScope else it.saveSyncSteps ?: it.saveSyncScopePending
+    }
     is Row.SaveSync -> model.playerSaves.firstOrNull { it.playerId == row.playerId }?.let { setting ->
         when {
             setting.incident?.kind == IncidentKind.LostAccess -> SaveProtectionCopy.lostFolderChooseAgain(setting.label)
@@ -811,12 +812,11 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
     is Row.EmulatorAlternative -> RowControl.Opens
     // Never syncing is no fault to fix here, so it reads plainly; A says where the saves are.
     is Row.RecompSetup -> RowControl.Value("", opens = true)
-    is Row.RecompSaves -> RowControl.Value(model.recompSaveStatus(row.packageName), opens = true)
+    is Row.RecompSaves -> RowControl.Value(RecompCopy.savesNotSynced, opens = true)
     is Row.StreamHost -> if (model.streamHosts.any { it.key == row.key && it.paired }) RowControl.Toggle(true) else RowControl.Opens
     // RomM out of reach reads in the attention colour until a sync gets through.
     Row.SyncLibrary -> librarySyncValue(model)?.let { RowControl.Value(it, attention = it == Copy.rommUnreachable) } ?: RowControl.None
     // An emulator choice that is not installed reads in the attention colour, as Not syncing does.
-    Row.Peanuts -> RowControl.Opens
     Row.OpenWith -> RowControl.Value(value.orEmpty(), attention = model.tileActions?.openWith?.missing == true, opens = true)
     Row.ChooseVersion -> RowControl.Value(value.orEmpty(), opens = true)
     Row.Dlc -> RowControl.Value(value.orEmpty(), opens = true)
@@ -880,7 +880,7 @@ private fun emulatorRowPlayer(row: Row): String? = when (row) {
 private fun emulatorRowHealthy(row: Row, model: PickerModel): Boolean {
     val setting = { id: String -> model.playerSaves.firstOrNull { it.playerId == id } }
     return when (row) {
-        is Row.PlayerSave -> setting(row.playerId)?.let { it.chosen && it.incident == null && it.location is LocationFact.Verified } == true
+        is Row.PlayerSave -> setting(row.playerId)?.let { it.chosen && (it.playerId != PEANUTS_ID || it.saveSyncing) && it.incident == null && it.location is LocationFact.Verified } == true
         is Row.HostedSaves -> setting(row.playerId)?.let { it.hostedInUse && it.incident == null && it.location is LocationFact.Verified } == true
         is Row.SaveSync -> setting(row.playerId)?.let { it.saveSyncing && it.incident == null && it.location is LocationFact.Verified } == true
         is Row.ThorSetup -> setting(row.playerId)?.thorSetup?.status == ThorSetupStatus.Applied

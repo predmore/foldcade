@@ -7,7 +7,6 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +20,6 @@ import kotlinx.coroutines.withContext
 
 /** Only these two files have document IDs. RomM filenames never become paths or IDs. */
 internal data class PeanutsFiles(
-    val id: String,
     val origin: String,
     val directory: File,
     val firmware: String,
@@ -29,6 +27,8 @@ internal data class PeanutsFiles(
     val checkKeys: Boolean,
     val zip: FirmwareSummary,
 ) {
+    // A persisted grant cannot follow the user to a different server.
+    val id = "romm-" + md5Hex(origin.toByteArray())
     val keysId = "$id/keys"
     val firmwareId = "$id/firmware"
 
@@ -54,13 +54,7 @@ internal fun checkPeanutsKeys(keys: File, version: List<Int>?): Boolean {
     }
 }
 
-internal enum class PeanutsProblem { Unavailable, MissingKeys, MissingFirmware, Download, Cancelled }
-
-/**
- * A short-lived, read-only source in Android's file picker. A new session gets new IDs so
- * even a persisted picker grant cannot open files from a later setup or another server.
- * The session only lives in memory. Sweep leftovers after process death on next startup.
- */
+/** A complete pair stays available for the picker. Startup sweeps abandoned private copies. */
 internal class PeanutsSetup(
     private val scope: CoroutineScope,
     private val root: File,
@@ -68,55 +62,29 @@ internal class PeanutsSetup(
     private val list: suspend () -> RommSwitchFirmware?,
     private val download: suspend (String, FirmwareSummary, Path, ((RomProgress) -> Unit)?) -> Path,
     private val now: () -> Long,
+    private val hasBuilds: () -> Boolean,
     private val changed: () -> Unit,
 ) {
     private val gate = Mutex()
-    @Volatile private var active: PeanutsFiles? = null
-    @Volatile private var pending: PeanutsFiles? = null
+    @Volatile private var staged: PeanutsFiles? = null
 
-    private fun PeanutsFiles.valid() = origin == this@PeanutsSetup.origin() && now() < expires
-
-    fun current(): PeanutsFiles? = active?.takeIf { it.valid() }
-
-    fun prepared(id: String): PeanutsFiles? = pending?.takeIf { it.id == id && it.valid() }
-
-    fun recentlyPrepared(): Boolean = current()?.let { it.expires - now() > LIFETIME - 5 * 60_000 } == true
-
-    /** Keep the old picker and its grants intact until the new handoff actually starts. */
-    suspend fun finish(id: String, opened: Boolean) = gate.withLock {
-        val next = pending?.takeIf { it.id == id } ?: return@withLock
-        pending = null
-        if (opened && next.valid()) {
-            val previous = active
-            active = next
-            previous?.directory?.deleteRecursively()
-            changed()
-        } else {
-            next.directory.deleteRecursively()
-            dropInvalid()
-        }
+    fun current(): PeanutsFiles? = staged?.takeIf {
+        it.origin == origin() && !hasBuilds() && now() < it.expires &&
+            it.file(it.keysId)?.isFile == true && it.file(it.firmwareId)?.isFile == true
     }
 
-    private fun dropInvalid() {
-        active?.takeUnless { it.valid() }?.let {
-            active = null
-            it.directory.deleteRecursively()
+    suspend fun clean() = gate.withLock { sweep() }
+
+    private fun sweep() {
+        if (staged != null && current() == null) {
+            staged = null
             changed()
         }
-        pending?.takeUnless { it.valid() }?.let {
-            pending = null
-            it.directory.deleteRecursively()
-        }
+        root.listFiles()?.filter { it != staged?.directory }?.forEach { it.deleteRecursively() }
     }
 
-    suspend fun clean() = gate.withLock {
-        dropInvalid()
-        root.listFiles()?.filter { it != active?.directory && it != pending?.directory }?.forEach { it.deleteRecursively() }
-    }
-
-    /** A second link keeps both sessions readable through cancellation with no second ZIP copy. */
     private fun reuseZip(zip: FirmwareSummary, target: Path): Boolean {
-        val source = current()?.takeIf { !zip.md5Hash.isNullOrBlank() && it.zip == zip }
+        val source = current()?.takeIf { !zip.md5Hash.isNullOrBlank() && it.zip.md5Hash == zip.md5Hash }
             ?.directory?.resolve("firmware.zip") ?: return false
         if (source.length() != zip.fileSizeBytes) return false
         return try {
@@ -129,55 +97,45 @@ internal class PeanutsSetup(
         }
     }
 
-    suspend fun prepare(
-        id: String = UUID.randomUUID().toString(),
-        confirmMismatch: suspend () -> Boolean,
-        progress: (RomProgress) -> Unit,
-    ): PeanutsProblem? = withContext(Dispatchers.IO) {
+    /** Stage privately so an interrupted refresh never exposes a partial pair. */
+    suspend fun prepare(progress: (RomProgress) -> Unit): PeanutsFiles? = withContext(Dispatchers.IO) {
         gate.withLock {
-            dropInvalid()
-            pending?.directory?.deleteRecursively()
-            pending = null
-            var staging: File? = null
             try {
-                val server = list()?.takeIf { !it.failed && it.origin == origin() }
-                    ?: return@withLock PeanutsProblem.Unavailable
+                val expected = origin()?.takeUnless { hasBuilds() } ?: return@withLock null
+                val server = list()?.takeIf { !it.failed && it.origin == expected && expected == origin() }
+                    ?: return@withLock null
                 val files = server.files.filter { !it.missingFromFs && it.fileSizeBytes > 0 }
-                val keys = chooseKeyFile(files, "prod.keys") ?: return@withLock PeanutsProblem.MissingKeys
-                val zip = chooseFirmwareZip(files) ?: return@withLock PeanutsProblem.MissingFirmware
+                val keys = chooseKeyFile(files, "prod.keys") ?: return@withLock null
+                val zip = chooseFirmwareZip(files) ?: return@withLock null
                 root.mkdirs()
-                val dir = Files.createTempDirectory(root.toPath(), "setup-").also { staging = it.toFile() }
-                download(server.origin, keys, dir.resolve("prod.keys"), null)
-                if (server.origin != origin()) return@withLock PeanutsProblem.Unavailable
+                val dir = Files.createTempDirectory(root.toPath(), "setup-")
+                val keyFile = download(expected, keys, dir.resolve("prod.keys"), null)
+                if (expected != origin() || hasBuilds()) return@withLock null
                 val version = dottedVersion(zip.fileName)
-                val checkKeys = checkPeanutsKeys(dir.resolve("prod.keys").toFile(), version)
-                if (checkKeys && !confirmMismatch()) return@withLock PeanutsProblem.Cancelled
-                if (server.origin != origin()) return@withLock PeanutsProblem.Unavailable
+                val checkKeys = checkPeanutsKeys(keyFile.toFile(), version)
                 val target = dir.resolve("firmware.zip")
-                if (!reuseZip(zip, target)) download(server.origin, zip, target, progress)
+                if (!reuseZip(zip, target)) download(expected, zip, target, progress)
                 currentCoroutineContext().ensureActive()
-                if (server.origin != origin()) return@withLock PeanutsProblem.Unavailable
+                if (expected != origin() || hasBuilds()) return@withLock null
                 val label = version?.joinToString(".")?.let { " $it" }.orEmpty()
-                pending = PeanutsFiles(id, server.origin, dir.toFile(), "Firmware$label.zip",
-                    now() + LIFETIME, checkKeys, zip)
-                staging = null
+                staged = PeanutsFiles(expected, dir.toFile(), "Firmware$label.zip", now() + LIFETIME, checkKeys, zip)
+                changed()
                 scope.launch {
                     delay(LIFETIME)
                     clean()
                 }
-                null
+                current()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                PeanutsProblem.Download
+                null
             } finally {
-                staging?.deleteRecursively()
-                dropInvalid()
+                sweep()
             }
         }
     }
 
     private companion object {
-        const val LIFETIME = 20 * 60 * 1000L
+        const val LIFETIME = 24 * 60 * 60 * 1000L
     }
 }

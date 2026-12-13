@@ -2346,12 +2346,13 @@ class FoldcadeApp : Application() {
         val key = player.saveFolderId()
         if (store.playerSaveFolder(key) == null) {
             val uri = peanutsSaveRoot(Environment.getExternalStorageDirectory(), packageName,
-                AllFilesAccess(this@FoldcadeApp).granted(), create = true)
+                AllFilesAccess(this@FoldcadeApp).granted())
             if (uri != null && PeanutsRecompPlayer.isSaveFolder(playerSaves.peanutsFolder(uri))) {
                 withContext(Dispatchers.Main.immediate) {
                     if (store.playerSaveFolder(key) == null) {
                         store.setPlayerSaveFolder(key, uri)
                         player.bindSaveFolder(uri)
+                        notifyPeanutsRoots()
                         shell.refreshPlayerSaves()
                     }
                 }
@@ -2360,7 +2361,9 @@ class FoldcadeApp : Application() {
         val folder = playerSaveFolder(player)
         val entries = folder?.let { playerSaves.peanutsFolder(it).list("") }
         val seen = entries.orEmpty().mapNotNullTo(peanutsShortcuts().toMutableSet(), PeanutsRecompPlayer::builtTitle)
-        store.rememberPeanutsBuilds(installed, seen)
+        val built = store.rememberPeanutsBuilds(installed, seen)
+        if (built.isNotEmpty()) peanutsSetup.clean()
+        built
     }
 
     private val saveFolderFindLock = Mutex()
@@ -2809,9 +2812,12 @@ class FoldcadeApp : Application() {
 
     internal val peanutsSetup by lazy {
         PeanutsSetup(scope, File(cacheDir, "peanuts-setup"), { store.rommOrigin() },
-            rommFirmware::listSwitch, rommFirmware::download, SystemClock::elapsedRealtime) {
-            contentResolver.notifyChange(android.provider.DocumentsContract.buildRootsUri("$packageName.peanuts.setup"), null)
-        }
+            rommFirmware::listSwitch, rommFirmware::download, SystemClock::elapsedRealtime,
+            store::hasPeanutsBuilds, ::notifyPeanutsRoots)
+    }
+
+    internal fun notifyPeanutsRoots() {
+        contentResolver.notifyChange(DocumentsContract.buildRootsUri("$packageName.peanuts.setup"), null)
     }
 
     /**
@@ -3120,7 +3126,7 @@ class FoldcadeApp : Application() {
     }
 
     fun publishRomm() {
-        scope.launch { peanutsSetup.clean() }
+        scope.launch { peanutsSetup.clean(); notifyPeanutsRoots() }
         rommPublish.publish()
         configureSavedRomm()
         pluginLoad.launch { rommCoverArt.disconnect() }
