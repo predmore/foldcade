@@ -2266,8 +2266,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (!launchChosenApp(route.tileId, title, platformId, route.play, useDefault = launchDefault)) launchDefault()
     }
 
-    private enum class PeanutsLaunch { Guide, Play }
-
     private val PendingBackendLaunch.peanutsPlay: PeanutsLaunch?
         get() = PeanutsLaunch.Play.takeIf { playerId == PEANUTS_PLAYER }
 
@@ -2276,17 +2274,17 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.scope.launch(Dispatchers.Main.immediate) { library.noteRommVersionOpened(game, target) }
     }
 
-    private fun holdForGameFiles(game: Game, fresh: Boolean = false): Boolean {
+    private fun holdForGameFiles(game: Game, fresh: Boolean = false, peanuts: PeanutsLaunch? = null): Boolean {
         foldcade.shell.pendingGameFileEdit(game)?.let { edit ->
             val screen = launchScreen
             val generation = beginLaunch()
             foldcade.scope.launch(Dispatchers.Main.immediate) {
                 val updated = edit.await() ?: return@launch
-                launchAfterGameFiles(generation, GameFileLaunch(updated, screen, fresh))
+                launchAfterGameFiles(generation, GameFileLaunch(updated, screen, fresh, peanuts))
             }
             return true
         }
-        if (!foldcade.shell.holdForGameFiles(game, launchScreen, fresh)) return false
+        if (!foldcade.shell.holdForGameFiles(game, launchScreen, fresh, peanuts)) return false
         if (foldcade.shell.model.panel?.forPlay == true) cancelLaunches() else foldcade.launchWork.keepGoing()
         return true
     }
@@ -2317,10 +2315,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val tile = shell.tileOf(homeGameId(game.backendId, game.remoteKey))
             val route = shell.launchRoute(tile, pressed = game) ?: return@whenAppLaunchReady
             launchScreen = pending.screen
-            if (holdForGameFiles(game, pending.fresh)) return@whenAppLaunchReady
+            if (holdForGameFiles(game, pending.fresh, pending.peanuts)) return@whenAppLaunchReady
             launchSubject = shell.runningApp(shell.findGame(tile))
-            if (pending.fresh) launchBackendGame(game.label, game.platformId, route, fresh = true)
-            else playBackendGame(game.label, game.platformId, route)
+            if (pending.peanuts == PeanutsLaunch.Guide && foldcade.plugins.peanutsGame(route.play)?.nativeFile != false) {
+                showNoCompatiblePlayer()
+                return@whenAppLaunchReady
+            }
+            if (pending.fresh || pending.peanuts != null) {
+                launchBackendGame(game.label, game.platformId, route, fresh = pending.fresh, peanuts = pending.peanuts)
+            } else playBackendGame(game.label, game.platformId, route)
             shell.armRestoreReveal(tile)
             shell.closeFindAfterLaunch()
         }
@@ -2346,7 +2349,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             launchBackendGame(title, platformId, route, fresh = true, retryStorageRestore = retryStorageRestore)
         }) return
         val game = route.play
-        if (holdForGameFiles(game, fresh)) return
+        if (holdForGameFiles(game, fresh, peanuts)) return
         val libraryId = game.backendId
         // Play history uses the tile's id from every grid.
         val id = route.tileId
@@ -2516,7 +2519,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             throw fatal
         } catch (failure: Exception) {
             withContext(Dispatchers.Main.immediate) {
-                if (launchCurrent(generation) && !holdForGameFiles(game, fresh)) showDownloadFailed(title, game, failure, fresh)
+                if (launchCurrent(generation) && !holdForGameFiles(game, fresh, peanuts)) {
+                    showDownloadFailed(title, game, failure, fresh, peanuts)
+                }
             }
             return
         } finally {
@@ -3543,9 +3548,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         )
     }
 
-    private fun showDownloadFailed(title: String, game: Game?, failure: Exception, fresh: Boolean = false) {
+    private fun showDownloadFailed(
+        title: String, game: Game?, failure: Exception, fresh: Boolean = false, peanuts: PeanutsLaunch? = null,
+    ) {
         val noSpace = noSpace(failure)
-        if (!noSpace && game != null && foldcade.shell.offerDlcRecovery(title, GameFileLaunch(game, launchScreen, fresh), failure)) return
+        if (!noSpace && game != null && foldcade.shell.offerDlcRecovery(title, GameFileLaunch(game, launchScreen, fresh, peanuts), failure)) return
         foldcade.shell.showDialog(
             DialogState(
                 kind = DialogKind.Ok,

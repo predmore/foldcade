@@ -6,6 +6,8 @@ import app.foldcade.plugins.recomp.PeanutsCatalog
 import app.foldcade.plugins.recomp.PeanutsGame
 import app.foldcade.plugins.recomp.PeanutsTitle
 
+internal enum class PeanutsLaunch { Guide, Play }
+
 internal const val PEANUTS_PLAYER = "recomp.peanuts-native"
 
 /** Read the original filename from the library. Grid labels often have their tags stripped. */

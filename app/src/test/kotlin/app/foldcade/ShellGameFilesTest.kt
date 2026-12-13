@@ -51,7 +51,7 @@ class ShellGameFilesTest {
 
     @Test fun missingDlcCanRetryCancelOrPlayWithoutOnlyTheMissingFiles() = fixture(downloaded = true) { game, _ ->
         openHomeAll()
-        val launch = GameFileLaunch(game, Panel.Top, fresh = true)
+        val launch = GameFileLaunch(game, Panel.Top, fresh = true, peanuts = PeanutsLaunch.Guide)
         fun prompt() {
             assertTrue(offerDlcRecovery("Adventure", launch))
             assertEquals(model.layout.gridScreen, model.dialog!!.screen)
@@ -72,6 +72,7 @@ class ShellGameFilesTest {
         onMeaning(Meaning.MoveRight, screen)
         val result = answer(Meaning.Activate)!!
         assertTrue(result.fresh)
+        assertEquals(PeanutsLaunch.Guide, result.peanuts)
         assertEquals(Panel.Top, result.screen)
         assertEquals(10L, result.game.sizeBytes)
         assertFalse(model.tileActions!!.dlc.single().selected)
@@ -96,13 +97,14 @@ class ShellGameFilesTest {
         assertNull(model.panel)
         assertTrue(model.tileActions!!.versions.none { it.selected })
 
-        assertTrue(holdForGameFiles(game, Panel.Bottom))
+        assertTrue(holdForGameFiles(game, Panel.Bottom, peanuts = PeanutsLaunch.Guide))
         onMeaning(Meaning.MoveDown, screen)
         val effect = onMeaning(Meaning.Activate, screen) as Effect.ChooseVersion
         assertEquals(Effect.ChooseVersion(id, 12L, play = true), effect)
         assertNull(model.panel)
         val launch = changeGameFiles(effect.game, setOf(effect.fileId), null, launchPending = false)!!
         assertEquals(Panel.Bottom, launch.screen)
+        assertEquals(PeanutsLaunch.Guide, launch.peanuts)
         assertEquals(launch.game, launchRoute(id)!!.play)
         assertEquals(23L, launch.game.sizeBytes)
         assertFalse(holdForGameFiles(launch.game, Panel.Top))

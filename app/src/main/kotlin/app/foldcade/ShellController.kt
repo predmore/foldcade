@@ -2949,7 +2949,9 @@ class ShellController(
     internal fun writingGameFiles(tile: String): Boolean = tileIds(tile).any { it in editingFiles }
 
     /** A fresh launch waits for an explicit choice. Resuming the running game never comes here. */
-    internal fun holdForGameFiles(game: Game, screen: Panel, fresh: Boolean = false): Boolean {
+    internal fun holdForGameFiles(
+        game: Game, screen: Panel, fresh: Boolean = false, peanuts: PeanutsLaunch? = null,
+    ): Boolean {
         val id = homeGameId(game.backendId, game.remoteKey)
         if (id in editingFiles) return true
         val subject = if (model.libraryGrid) id else tileOf(id)
@@ -2963,7 +2965,7 @@ class ShellController(
             }
             else -> home.keepMenu(tileOf(id))
         }
-        menu.launch = GameFileLaunch(game, screen, fresh)
+        menu.launch = GameFileLaunch(game, screen, fresh, peanuts)
         gameFileMenu = menu
         publish(model.openVersionsForPlay(model.focus, model.layout.gridScreen))
         return true
