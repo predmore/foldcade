@@ -392,7 +392,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             })
                             return@launch
                         }
-                        if (!persistTreeGrant(write = true) { flags -> contentResolver.takePersistableUriPermission(Uri.parse(folderGrantUri(folder.toString())), flags) }) {
+                        if (!usesOwnStorage(folder) &&
+                            !persistTreeGrant(write = true) { flags -> contentResolver.takePersistableUriPermission(Uri.parse(folderGrantUri(folder.toString())), flags) }) {
                             foldcade.shell.noteSaveFix(Copy.folderGrantFailed)
                             return@launch
                         }
@@ -5545,10 +5546,18 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private suspend fun pickedSaveFolder(uri: Uri, player: Player?, ask: Boolean): Uri? {
         if (player is EdenPlayer) return uri
         val held = pendingBackend
+        val setupRoot = player is PeanutsRecompPlayer && uri.authority == "$packageName.peanuts.setup"
+        val needsStorage = setupRoot && !AllFilesAccess(this).granted()
         val narrowed = withContext(Dispatchers.IO) {
             val holder = player as? SaveFolderHolder ?: return@withContext uri
             if (player is PeanutsRecompPlayer) {
-                return@withContext uri.takeIf {
+                val folder = if (setupRoot) {
+                    if (needsStorage) return@withContext null
+                    val id = folderDocumentId(uri.toString())
+                    if (!id.startsWith("primary:")) return@withContext null
+                    Uri.parse(folderDocumentUri(SharedStorageProvider.tree(packageName), id))
+                } else uri
+                return@withContext folder.takeIf {
                     PeanutsRecompPlayer.isSaveRoot(it.toString()) &&
                         PeanutsRecompPlayer.isSaveFolder(foldcade.playerSaves.peanutsFolder(it.toString()))
                 }
@@ -5569,18 +5578,23 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         if (player is PeanutsRecompPlayer && held !== pendingBackend) return null
         if (narrowed != null) return narrowed
-        val wrong = rejectedSaveFolderCopy(player)
+        val storageHint = if (needsStorage) "Choose Peanuts Saves under Internal storage in the folder picker." else null
+        val wrong = storageHint ?: rejectedSaveFolderCopy(player)
         if (ask) {
             foldcade.shell.present(saveFolderDialog(
                 hostScreen(), syncs = true, wrong = wrong,
                 playerName = player?.displayName, needed = needsItsFolder(player),
             ))
-        } else if (player == null || !foldcade.shell.noteSaveSetup(player.id, rejectedSaveFolderCopy(player, inSetup = true))) {
+        } else if (player == null || !foldcade.shell.noteSaveSetup(player.id, storageHint ?: rejectedSaveFolderCopy(player, inSetup = true))) {
             // Set up saves says it in its own line, under the step, which stays.
             foldcade.shell.present(playerNotice(Copy.saveFolderTitle, wrong, hostScreen()))
         }
         return null
     }
+
+    // Our storage provider uses All files access directly. There is no SAF grant to persist.
+    private fun usesOwnStorage(uri: Uri) =
+        uri.authority == packageName + SharedStorageProvider.AUTHORITY_SUFFIX && AllFilesAccess(this).granted()
 
     private fun rememberSaveFolder(uri: Uri, player: Player?): Boolean {
         if (player is EdenPlayer) {
@@ -5600,6 +5614,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val tree = Uri.parse(folderGrantUri(uri.toString()))
         val take = { flags: Int -> contentResolver.takePersistableUriPermission(tree, flags) }
         val persisted = when {
+            usesOwnStorage(uri) -> true
             player is UnleashedRecompPlayer || player is PeanutsRecompPlayer -> upgradeTreeGrant { take(read or write) }
             else -> persistTreeGrant(write = true, take = take)
         }
