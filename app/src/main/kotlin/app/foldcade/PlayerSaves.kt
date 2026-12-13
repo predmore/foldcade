@@ -137,7 +137,7 @@ internal interface SaveDocuments {
 
     fun read(uri: String): ByteArray?
 
-    /** Hold Peanuts' SaveStore lock across placement. In-memory documents have no external writer. */
+    /** Hold Peanuts' SaveStore lock across a snapshot or placement. In-memory documents have no external writer. */
     fun lockPeanuts(folderUri: String, id: String): java.io.Closeable? = java.io.Closeable {}
 
     /** Path of a regular file opened by a provider, when the descriptor exposes it. */
@@ -642,8 +642,7 @@ internal class PlayerSaves(
             val outcome = synchronized(SaveFileLock) {
                 when {
                     player.id == PEANUTS_PLAYER -> {
-                        val id = spot.folders.singleOrNull()?.name ?: return false
-                        if (!PeanutsCatalog.hasTitleId(id)) return false
+                        val id = spot.peanutsAccountId() ?: return false
                         val lock = docs.lockPeanuts(spot.folderUri, id) ?: return false
                         lock.use { placeFolders(key, player, spot, bytes) }
                     }
@@ -887,7 +886,7 @@ internal class PlayerSaves(
     /** Makes each folder in [zip] match it; other folders stay. Hashes the whole spot. */
     private fun placeFolders(key: String, player: Player, spot: SaveSpot, zip: ByteArray): Placing {
         val incoming = incomingFolderEntries(spot, zip) ?: return Placing.Failed
-        val current = when (val held = readFolders(spot)) {
+        val current = when (val held = readFoldersUnderLock(spot)) {
             Held.Unreadable -> return Placing.Failed
             Held.Missing -> FolderSave.EMPTY
             is Held.Found -> held.save
@@ -948,7 +947,7 @@ internal class PlayerSaves(
     /** After a failed write: puts [previous] back, or records what is left as torn. */
     private fun undoFolders(key: String, spot: SaveSpot, previous: FolderSave) {
         val undone = try {
-            val now = when (val held = readFolders(spot)) {
+            val now = when (val held = readFoldersUnderLock(spot)) {
                 Held.Unreadable -> error("save could not be read")
                 Held.Missing -> FolderSave.EMPTY
                 is Held.Found -> held.save
@@ -975,7 +974,7 @@ internal class PlayerSaves(
     }
 
     /** The hash of [spot]'s zip, or null when it holds nothing. Throws when it cannot be read. */
-    private fun folderHash(spot: SaveSpot): String? = when (val held = readFolders(spot)) {
+    private fun folderHash(spot: SaveSpot): String? = when (val held = readFoldersUnderLock(spot)) {
         Held.Unreadable -> error("save could not be read")
         Held.Missing -> null
         is Held.Found -> md5Hex(saveZip(held.save.entries))
@@ -1183,17 +1182,28 @@ internal class PlayerSaves(
         return children
     }
 
-    /** Everything in [spot]'s folders, named as in its zip. A search lists its parent and takes the matches. */
-    private fun readFolders(spot: SaveSpot, strict: Boolean = false, limit: Long = Long.MAX_VALUE): Held {
-        // A swap can start after spot resolution, including during the wait for writes to settle.
-        // Only Peanuts stores a savedata account directly at <title ID> under the grant.
-        val account = spot.folders.singleOrNull()?.takeIf { spot.slot == PeanutsRecompPlayer.SLOT && it.name == it.path &&
-            PeanutsCatalog.hasTitleId(it.name) }
-        if (account == null) return readFolderContents(spot, strict, limit)
+    // Only Peanuts stores a savedata account directly at <title ID> under the grant.
+    private fun SaveSpot.peanutsAccountId(): String? = folders.singleOrNull()?.takeIf {
+        slot == PeanutsRecompPlayer.SLOT && it.name == it.path && PeanutsCatalog.hasTitleId(it.name)
+    }?.name
+
+    private fun readFolders(spot: SaveSpot, strict: Boolean, limit: Long): Held {
+        val id = spot.peanutsAccountId() ?: return readFolderContents(spot, strict, limit)
+        // Serialize local readers and writers too. Closing a second descriptor for the same
+        // file can release a process's POSIX lock while the first reader is still using it.
+        return synchronized(SaveFileLock) {
+            val lock = docs.lockPeanuts(spot.folderUri, id) ?: throw SaveNotPlaced()
+            lock.use { readFoldersUnderLock(spot, limit) }
+        }
+    }
+
+    // Placement already holds the lock through verification and rollback. Never reopen it there.
+    private fun readFoldersUnderLock(spot: SaveSpot, limit: Long = Long.MAX_VALUE): Held {
+        val account = spot.peanutsAccountId() ?: return readFolderContents(spot, strict = false, limit)
         val access = DocumentSaveFolder(docs, spot.folderUri, allowWrite = false,
             sharedStorageAuthority = sharedStorageAuthority, backup = { _, _ -> })
         fun checkAccount() {
-            if (!PeanutsRecompPlayer.accountReady(account.name, access)) throw SaveNotPlaced()
+            if (!PeanutsRecompPlayer.accountReady(account, access)) throw SaveNotPlaced()
         }
         checkAccount()
         val held = readFolderContents(spot, strict = true, limit)

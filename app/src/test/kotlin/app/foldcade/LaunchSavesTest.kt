@@ -2373,6 +2373,29 @@ class LaunchSavesTest {
         }
     }
 
+    @Test fun busyPeanutsAccountCannotBeStagedOrSentToRommUntilTheWholeSaveIsAvailable() = runBlocking {
+        with(SwitchGame()) {
+            val spots = saves.spots(peanuts, game, local)
+            docs.files[peanutFile] = "half written".toByteArray()
+            docs.peanutsBusy = true
+            assertNull(saves.settleFingerprint(spots))
+            val read = runCatching { saves.changedSince(game.backendId, game, peanuts, spots) }
+            assertTrue(read.exceptionOrNull() is SaveNotPlaced)
+            val launch = runCatching { firstLinkLaunch(copies()).prepare(route, peanuts, local) }
+            assertTrue(launch.exceptionOrNull() is SaveNotPlaced)
+            assertTrue(romm.calls.isEmpty() && romm.observed.isEmpty())
+            assertTrue(marks.isEmpty() && store.incidents().isEmpty())
+            Files.list(handover).use { assertFalse(it.findAny().isPresent) }
+
+            docs.files[peanutFile] = "complete".toByteArray()
+            docs.peanutsBusy = false
+            docs.requireLockFor = peanutFile
+            val observed = saves.changedSince(game.backendId, game, peanuts, spots, strict = true)
+            assertEquals(md5Hex(archive("complete")), observed.slots.single().contentHash)
+            assertFalse(docs.peanutsLocked)
+        }
+    }
+
     @Test fun placementRefusesAnActivePeanutsGameAndKeepsTheSameMarkAcrossFileNames() {
         with(SwitchGame()) {
             val spot = saves.spots(peanuts, game, local).single()
@@ -2386,7 +2409,9 @@ class LaunchSavesTest {
             assertNull(docs.files[peanutFile])
             assertTrue(marks.isEmpty())
             docs.peanutsBusy = false
+            docs.requireLockFor = peanutFile
             assertTrue(saves.place(game.backendId, game, peanuts, listOf(spot), incoming))
+            assertFalse(docs.peanutsLocked)
             assertEquals("current", docs.files.getValue(peanutFile).decodeToString())
         }
     }
@@ -2828,8 +2853,14 @@ class LaunchSavesTest {
         val folders = HashSet<String>()
         val denied = HashSet<String>()
         var peanutsBusy = false
-        override fun lockPeanuts(folderUri: String, id: String) =
-            if (peanutsBusy) null else super<SaveDocuments>.lockPeanuts(folderUri, id)
+        var peanutsLocked = false
+        var requireLockFor: String? = null
+        override fun lockPeanuts(folderUri: String, id: String): java.io.Closeable? {
+            if (peanutsBusy) return null
+            assertFalse("Nested Peanuts lock", peanutsLocked)
+            peanutsLocked = true
+            return java.io.Closeable { peanutsLocked = false }
+        }
         var firmwarePublications = 0
         var failWrites = false
         var unreadable = false
@@ -2843,8 +2874,10 @@ class LaunchSavesTest {
         override fun displayName(uri: String): String? = names[uri] ?: uri.substringAfterLast('/').takeIf { uri in files }
         override fun find(folderUri: String, name: String): String? = "$folderUri/$name".takeIf { it in files }
         override fun create(folderUri: String, name: String): String = "$folderUri/$name".also { files[it] = ByteArray(0) }
-        override fun read(uri: String): ByteArray? =
-            if (unreadable || uri in denied) null else if (uri.startsWith("lib://")) libraries[uri.removePrefix("lib://")]?.let { it.archiveToPlace ?: it.toPlace?.toByteArray() } else files[uri]
+        override fun read(uri: String): ByteArray? {
+            if (uri == requireLockFor) assertTrue("Unlocked account read", peanutsLocked)
+            return if (unreadable || uri in denied) null else if (uri.startsWith("lib://")) libraries[uri.removePrefix("lib://")]?.let { it.archiveToPlace ?: it.toPlace?.toByteArray() } else files[uri]
+        }
         override fun head(uri: String, size: Int): ByteArray? = read(uri)?.take(size)?.toByteArray()
         override fun children(folderUri: String, path: String): List<SaveChild>? {
             if (unreadable) return null
