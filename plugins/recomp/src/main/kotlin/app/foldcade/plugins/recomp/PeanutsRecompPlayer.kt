@@ -24,7 +24,7 @@ class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : Reco
 
     override val saveSyncLabel = "Save sync"
     override val saveSyncScope = SaveSyncScope(
-        caption = "Syncs the first Peanuts user’s saves for supported games.",
+        caption = "Syncs the first Peanuts user’s saves",
         detail = "Only the first user’s account saves for recognized games in the shared Saves folder sync.",
         pendingCaption = "Waiting for Peanuts to use its Saves folder",
         pendingDetail = "To sync, allow All files access for Foldcade, or choose Peanuts’ Saves folder in Settings › Emulators › Peanuts Native.",

@@ -54,7 +54,7 @@ class PeanutsGuideTest {
         assertTrue(guide.indexOf(PEANUTS_FILES) < guide.indexOf(PEANUTS_GAMES))
         assertTrue(guide.startsWith("Keys and firmware:"))
         assertTrue("Games: choose $PEANUTS_GAMES in the sidebar." in guide)
-        val saves = "Saves: in Settings › Library, set Saves folder to Peanuts Saves."
+        val saves = "Saves: in Peanuts, open Settings › Library and set Saves folder to Peanuts Saves (Add folder › Saves if there isn’t one)."
         assertTrue(guide.indexOf(PEANUTS_GAMES) < guide.indexOf(saves))
         assertTrue(guide.indexOf(saves) < guide.indexOf("Then find Game under Build needed"))
         assertTrue("Building can take a while." in guide)
@@ -70,7 +70,7 @@ class PeanutsGuideTest {
         val manual = peanutsHomeGuide("Game", "1.0", false, null, null, false)
         assertTrue("SD card" in manual)
         val pending = peanutsHomeGuide("Game", "1.0", false, null, null, false, setUp = true, savesFolder = "SD card/My saves")
-        assertTrue(pending.startsWith("Saves: in Settings › Library, set Saves folder to SD card/My saves."))
+        assertTrue(pending.startsWith("Saves: in Peanuts, open Settings › Library and set Saves folder to SD card/My saves"))
         assertFalse("RomM" in manual)
     }
 
