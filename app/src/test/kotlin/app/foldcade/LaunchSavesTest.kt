@@ -2163,7 +2163,7 @@ class LaunchSavesTest {
         val route = GameRoute("switch", game, game)
         val peanuts = app.foldcade.plugins.recomp.RecompEntry().players
             .filterIsInstance<app.foldcade.plugins.recomp.PeanutsRecompPlayer>().single()
-        assertEquals(SaveLaunchOffer.Folder, saveLaunchOffer(peanuts, true))
+        assertNull(saveLaunchOffer(peanuts, true))
         assertEquals(SaveLaunchContinuation.Cancel, saveLaunchContinuation(peanuts.id, SaveFolderAnswer.PickerCancelled, false))
         peanuts.bindSaveFolder(root)
         assertNull(saveLaunchOffer(peanuts, true))
@@ -2180,6 +2180,18 @@ class LaunchSavesTest {
         server.archiveToPlace = saves.readSpot(edenSpot)!!.first
         server.placementSlot = "savedata"
         docs.folders += "$root/$id"
+        val pendingLaunch = prepareFiles(route, peanuts)
+        assertTrue(pendingLaunch.unprotectedSession)
+        assertTrue(pendingLaunch.spots.isEmpty())
+        assertTrue(server.calls.isEmpty())
+        assertFalse(sharedFile in docs.files)
+        assertTrue(awaiting.isEmpty())
+        docs.files[sharedFile] = "unconfirmed device save".toByteArray()
+        assertTrue(prepareFiles(route, peanuts).spots.isEmpty())
+        assertEquals("unconfirmed device save", docs.files.remove(sharedFile)!!.decodeToString())
+        assertTrue(server.calls.isEmpty())
+        assertTrue(server.observed.isEmpty())
+        docs.folders += "$root/$id.work"
         val first = prepareFiles(route, peanuts)
         assertEquals("Eden progress", docs.files.getValue(sharedFile).decodeToString())
         assertEquals(listOf(peanuts.id), awaiting)
@@ -2241,6 +2253,7 @@ class LaunchSavesTest {
             })
             docs.names[local.uri] = "${game.label}.nsp"
             peanuts.bindSaveFolder(root)
+            docs.folders += "$root/$titleId.work"
             eden.bindSaveFolder(edenRoot)
             docs.files["$edenRoot/config/config.ini"] = "[System]".toByteArray()
             docs.files[profile] = ByteArray(0x650).apply { this[0x10] = 1 }
@@ -2333,6 +2346,7 @@ class LaunchSavesTest {
         with(SwitchGame()) {
             val shared = folderDocumentUri(SharedStorageProvider.tree("app.foldcade"), "primary:Peanuts Saves")
             peanuts.bindSaveFolder(shared)
+            docs.folders += "$shared/$titleId.work"
             docs.folders += "$shared/$titleId"
             docs.files["$shared/$titleId/progress"] = "original".toByteArray()
             val incident = stop(peanuts)
@@ -2356,6 +2370,7 @@ class LaunchSavesTest {
             assertTrue(marks.containsKey("torn:$key"))
             val other = treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, "primary:Other/Peanuts Saves")
             peanuts.bindSaveFolder(other)
+            docs.folders += "$other/$titleId.work"
             val changed = saves.spots(peanuts, game, local)
             assertFalse(incident.matchesFirstLinkDestination(peanuts, changed))
             assertFalse(key == PlayerSaves.key(game.backendId, game, peanuts, changed.single()))
@@ -2375,6 +2390,9 @@ class LaunchSavesTest {
             peanuts.bindSaveFolder(other)
             val request = SavePickerRequest(SavePickerTarget("switch", game.backendId, game.remoteKey, peanuts.id), route, game, peanuts)
             val flow = ServerSaveFlow(saves, plugins, { false }, firstLink = copies::holdFirstLink) { _, _ -> }
+            assertTrue(runCatching { flow.perform(request, "1") }.exceptionOrNull() is SaveNotPlaced)
+            assertTrue(runCatching { flow.perform(request, null) }.exceptionOrNull() is SaveNotPlaced)
+            docs.folders += "$other/$titleId.work"
             assertTrue(runCatching { flow.perform(request, "1") }.exceptionOrNull() is SaveProtectionStop)
             docs.folders += "$other/$titleId"
             docs.files["$other/$titleId/progress"] = "different".toByteArray()

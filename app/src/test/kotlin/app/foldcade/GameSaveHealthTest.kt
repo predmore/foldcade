@@ -48,8 +48,12 @@ class GameSaveHealthTest {
         assertEquals(SaveStatus.NotSyncing(SaveIssue.NoFolder, SpotIssue.PlayerSetup,
             detail = player.saveSyncScope.pendingDetail), status)
         player.bindSaveFolder(treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, "primary:Peanuts Saves"))
+        for (sync in listOf(null, SaveSyncState.NeedsSetup(player.saveSyncScope.pendingDetail))) {
+            assertEquals(SaveStatus.NotSyncing(SaveIssue.NeedsSetup, SpotIssue.PlayerSetup, detail = player.saveSyncScope.pendingDetail),
+                gameSaveHealth(game, player, true, false, sync = sync, reachable = true))
+        }
         assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.FolderNotChecked),
-            gameSaveHealth(game, player, true, false, reachable = true))
+            gameSaveHealth(game, player, true, false, sync = SaveSyncState.Syncing, reachable = true))
     }
 
     @Test fun aFileTypeThatCanNeverSyncIsKnownBeforeTheFirstLaunch() {

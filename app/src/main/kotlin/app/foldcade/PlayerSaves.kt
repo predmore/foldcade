@@ -16,6 +16,7 @@ import app.foldcade.api.plugin.ObservedSlot
 import app.foldcade.api.plugin.PlacedSave
 import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.SaveFolderAccess
+import app.foldcade.api.plugin.SaveFolderEntry
 import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.api.plugin.SaveFolderPart
 import app.foldcade.api.plugin.SaveFolderSearch
@@ -270,6 +271,8 @@ internal class PlayerSaves(
     private val edenReadsAllowed: () -> Boolean = { true },
     private val sharedStorageAuthority: String? = null,
     private val storageRestorePending: (Game) -> Boolean = { false },
+    private val peanutsInstall: () -> Long? = { 0L },
+    private val peanutsLocksSince: () -> Long = { 0L },
     private val gameFile: (String) -> GameFileReader = { _ -> UnreadableGameFile },
 ) {
     /**
@@ -501,7 +504,7 @@ internal class PlayerSaves(
             if (peanuts != null) {
                 if (!PeanutsRecompPlayer.isSaveRoot(folder)) return@mapNotNull null
                 val title = peanuts.resolveGame(game)?.title ?: return@mapNotNull null
-                val part = peanuts.accountSave(title, folderAccess(peanuts, folder, allowWrite = false)) ?: return@mapNotNull null
+                val part = peanuts.accountSave(title, peanutsFolder(folder)) ?: return@mapNotNull null
                 return@mapNotNull SaveSpot(declaration.slot, folder, "${title.titleId}.zip", listOf(part))
             }
             if (ownProviderOnly(player) && providerSaveRootPackage(player, folder) == null) return@mapNotNull null
@@ -986,7 +989,8 @@ internal class PlayerSaves(
 
     /** What Settings shows for [player], read from [folderUri]. Never writes. */
     fun saveSync(player: Player, folderUri: String): app.foldcade.api.plugin.SaveSyncState? = try {
-        DocumentSaveFolder(docs, folderUri, allowWrite = false, reuseReads = true, sharedStorageAuthority = sharedStorageAuthority, backup = { _, _ -> })
+        if (player is PeanutsRecompPlayer) player.saveSyncState(peanutsFolder(folderUri))
+        else DocumentSaveFolder(docs, folderUri, allowWrite = false, reuseReads = true, sharedStorageAuthority = sharedStorageAuthority, backup = { _, _ -> })
             .use { player.saveSyncState(saveLayoutAccess(player, folderUri, it)) }?.let { state ->
                 if (state is app.foldcade.api.plugin.SaveSyncState.NeedsSetup && state.steps == DolphinPlayer.SETUP)
                     app.foldcade.api.plugin.SaveSyncState.NeedsSetup(app.foldcade.language.Copy.dolphinFolderCard) else state
@@ -1047,6 +1051,23 @@ internal class PlayerSaves(
 
     internal fun folderAccess(player: Player, folderUri: String, allowWrite: Boolean) =
         DocumentSaveFolder(docs, folderUri, allowWrite, sharedStorageAuthority = sharedStorageAuthority) { name, bytes -> backup(player, name, bytes) }
+
+    /** Filter evidence at every use, including reads of persisted spots and checks under lock. */
+    internal fun peanutsFolder(uri: String): SaveFolderAccess {
+        val access = DocumentSaveFolder(docs, uri, allowWrite = false, sharedStorageAuthority = sharedStorageAuthority, backup = { _, _ -> })
+        return object : SaveFolderAccess by access {
+            override fun list(path: String): List<SaveFolderEntry>? {
+                if (path.isNotEmpty()) return access.list(path)
+                val installed = peanutsInstall() ?: return null
+                val since = peanutsLocksSince()
+                return try {
+                    docs.children(uri, "")?.mapNotNull {
+                        it.peanutsEntry(installed, since, it.name.endsWith(".lock") && marks.mark(peanutsLockKey(uri, it.name)) != null)
+                    }
+                } catch (_: Exception) { null }
+            }
+        }
+    }
 
     private fun saveLayoutAccess(player: Player, uri: String, access: SaveFolderAccess): SaveFolderAccess {
         if (player !is UnleashedRecompPlayer || !UnleashedRecompPlayer.isGameRoot(uri)) return access
@@ -1200,8 +1221,7 @@ internal class PlayerSaves(
     // Placement already holds the lock through verification and rollback. Never reopen it there.
     private fun readFoldersUnderLock(spot: SaveSpot, limit: Long = Long.MAX_VALUE): Held {
         val account = spot.peanutsAccountId() ?: return readFolderContents(spot, strict = false, limit)
-        val access = DocumentSaveFolder(docs, spot.folderUri, allowWrite = false,
-            sharedStorageAuthority = sharedStorageAuthority, backup = { _, _ -> })
+        val access = peanutsFolder(spot.folderUri)
         fun checkAccount() {
             if (!PeanutsRecompPlayer.accountReady(account, access)) throw SaveNotPlaced()
         }
@@ -1625,14 +1645,19 @@ internal fun readSaveStream(input: InputStream, limit: Int): ByteArray? {
 }
 
 /** [SaveDocuments] over a [ContentResolver] and the tree grants the user gave. */
-internal class AndroidSaveDocuments(private val resolver: ContentResolver) : SaveDocuments {
+internal class AndroidSaveDocuments(private val resolver: ContentResolver, private val marks: SaveMarks? = null) : SaveDocuments {
     override val firmwareNewOnly = true
 
     override fun lockPeanuts(folderUri: String, id: String): java.io.Closeable? {
         // Peanuts holds an exclusive FileChannel lock while a game, backup or restore is active.
         // The file persists when idle. Closing this stream also releases the shared lock.
         val name = "$id.lock"
-        val uri = find(folderUri, name) ?: create(folderUri, name) ?: return null
+        val uri = find(folderUri, name) ?: run {
+            // A placement or a probe can create a lock before Peanuts ever starts this title.
+            // Record it first, so even a process death cannot turn it into build evidence.
+            (marks ?: return null).setMark(peanutsLockKey(folderUri, name), "created")
+            create(folderUri, name) ?: return null
+        }
         val fd = try { resolver.openFileDescriptor(uri.toUri(), "r") } catch (_: Exception) { null } ?: return null
         val stream = android.os.ParcelFileDescriptor.AutoCloseInputStream(fd)
         try {

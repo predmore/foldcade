@@ -5,6 +5,7 @@ import app.foldcade.api.plugin.LaunchTarget
 import app.foldcade.api.plugin.Placement
 import app.foldcade.api.plugin.PlacedSave
 import app.foldcade.api.plugin.Player
+import app.foldcade.api.plugin.SaveSyncState
 import app.foldcade.api.plugin.PluginException
 import app.foldcade.plugins.recomp.PeanutsRecompPlayer
 import app.foldcade.plugins.romm.RommStorageRestore
@@ -107,7 +108,13 @@ internal class LaunchSaves(
         } catch (failure: Exception) {
             if (player is PeanutsRecompPlayer) throw SaveNotPlaced().apply { initCause(failure) }
         }
-        if (player is PeanutsRecompPlayer && player.hasSaveFolder()) {
+        if (player is PeanutsRecompPlayer) {
+            // No negotiation or return read-back until Peanuts itself uses this folder.
+            // The first protected launch must compare both copies before acknowledging either.
+            val folder = player.saveDeclarations(route.play).singleOrNull()?.locationUri
+            if (!player.hasSaveFolder() || folder != null && saves.saveSync(player, folder) is SaveSyncState.NeedsSetup) {
+                return PreparedLaunch(local, emptyList(), route.saves, unprotectedSession = true)
+            }
             val launchId = player.resolveGame(route.play)?.title?.titleId
             if (launchId == null || launchId != player.resolveGame(route.saves)?.title?.titleId) throw UnresolvedSaveNotPlaced()
         }

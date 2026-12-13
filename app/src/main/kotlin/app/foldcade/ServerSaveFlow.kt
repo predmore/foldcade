@@ -11,6 +11,7 @@ import app.foldcade.host.PluginHost
 import app.foldcade.language.SaveDestination
 import app.foldcade.language.SavePickerTarget
 import app.foldcade.language.RepairState
+import app.foldcade.plugins.recomp.PeanutsRecompPlayer
 import app.foldcade.plugins.romm.placeRommRepairSave
 import app.foldcade.plugins.romm.pickRommStorageSave
 
@@ -70,6 +71,8 @@ internal class ServerSaveFlow(
             if (due != null) throw StorageSavePickNotPlaced()
             throw SaveNotPlaced()
         }
+        // A manual Sync must not report success for a working copy we cannot yet read.
+        if (!remote && player is PeanutsRecompPlayer && spots.isEmpty() && saveId == null) throw SaveNotPlaced()
         val restoreSpot = due?.let { mark ->
             spots.singleOrNull()?.takeIf { mark.withoutSync || it.slot == mark.slot } ?: throw StorageSavePickNotPlaced()
         }

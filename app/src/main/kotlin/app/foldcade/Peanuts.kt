@@ -1,6 +1,11 @@
 package app.foldcade
 
+import android.content.Context
+import android.content.pm.LauncherApps
+import android.content.pm.LauncherApps.ShortcutQuery
+import android.os.Process
 import app.foldcade.api.plugin.Game
+import app.foldcade.api.plugin.SaveFolderEntry
 import app.foldcade.host.PluginHost
 import app.foldcade.plugins.recomp.PeanutsCatalog
 import app.foldcade.plugins.recomp.PeanutsGame
@@ -50,4 +55,31 @@ internal fun peanutsSaveRoot(root: File, packageName: String, granted: Boolean, 
 internal fun peanutsFolderKey(uri: String): String {
     if (!PeanutsRecompPlayer.isSaveRoot(uri)) return uri
     return treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, folderDocumentId(uri))
+}
+
+internal fun peanutsShortcutTitle(id: String): String? =
+    id.removePrefix("game-").takeIf { it != id && PeanutsCatalog.hasTitleId(it) }
+
+internal fun Context.peanutsShortcuts(): Set<String> = try {
+    val launcher = getSystemService(LauncherApps::class.java)
+    if (launcher?.hasShortcutHostPermission() != true) emptySet() else {
+        val query = ShortcutQuery().setPackage(peanutsEntry.packageId).setQueryFlags(
+            ShortcutQuery.FLAG_MATCH_DYNAMIC or ShortcutQuery.FLAG_MATCH_PINNED or ShortcutQuery.FLAG_MATCH_MANIFEST,
+        )
+        launcher.getShortcuts(query, Process.myUserHandle()).orEmpty()
+            .filter { it.isEnabled && it.`package` == peanutsEntry.packageId }
+            .mapNotNullTo(mutableSetOf()) { peanutsShortcutTitle(it.id) }
+    }
+} catch (_: RuntimeException) {
+    // Launcher role changed or the user is locked. Keep earlier observations for this install.
+    emptySet()
+}
+
+internal fun peanutsLockKey(uri: String, name: String) = "peanuts-lock:${peanutsFolderKey(uri)}/$name"
+
+/** A reinstall leaves shared storage intact. Never infer a build from the previous install. */
+internal fun SaveChild.peanutsEntry(installed: Long, locksSince: Long, ownLock: Boolean): SaveFolderEntry? {
+    if (name.endsWith(".lock") && (ownLock || modifiedMillis < locksSince)) return null
+    if (modifiedMillis < installed && (name.endsWith(".work") || name.endsWith(".lock") || name.endsWith("_device"))) return null
+    return SaveFolderEntry(name, isFolder, size)
 }

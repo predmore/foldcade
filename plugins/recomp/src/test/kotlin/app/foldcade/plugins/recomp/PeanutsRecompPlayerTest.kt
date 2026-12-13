@@ -75,16 +75,18 @@ class PeanutsRecompPlayerTest {
         }
     }
 
-    @Test fun firstPlacementRequiresAnEmptyDedicatedFolderOrARecognizableAccount() {
+    @Test fun aDedicatedFolderOrAccountCanBeLinkedButNeitherProvesUse() {
         player.bindSaveFolder(tree)
         val empty = Folder(emptyList())
         assertTrue(PeanutsRecompPlayer.isSaveFolder(empty))
-        assertNull(player.saveSyncState(empty))
-        assertEquals(part, player.accountSave(title, empty))
+        assertTrue(player.saveSyncState(empty) is SaveSyncState.NeedsSetup)
+        assertNull(player.accountSave(title, empty))
         val existing = Folder(listOf(account.copy(name = other)), "ABCD-1234:Switch/Saves")
         assertTrue(PeanutsRecompPlayer.isSaveFolder(existing))
-        assertEquals(part, player.accountSave(title, existing))
-        val recoverable = Folder(listOf(account.copy(name = other), account.copy(name = "$id.old")))
+        assertTrue(player.saveSyncState(existing) is SaveSyncState.NeedsSetup)
+        assertNull(player.accountSave(title, existing))
+        assertNull(player.accountSave(title, Folder(listOf(account))))
+        val recoverable = Folder(listOf(account.copy(name = other), account.copy(name = "$other.work"), account.copy(name = "$id.old")))
         assertNull(player.accountSave(title, recoverable))
         for (folder in listOf(
             Folder(null), Folder(emptyList(), "primary:Download"), Folder(listOf(account), null),
@@ -99,14 +101,20 @@ class PeanutsRecompPlayerTest {
         }
     }
 
-    @Test fun lockAndWorkingFilesBeforeTheFirstCommitAreNotProgress() {
+    @Test fun onlyPeanutsSiblingsProveUseBeforeTheFirstCommit() {
         player.bindSaveFolder(tree)
         val lock = account.copy(name = "$id.lock", isFolder = false)
         val work = listOf(lock, account.copy(name = "$id.work"), account.copy(name = "${id}_device"))
-        for (entries in listOf(listOf(lock), work)) {
+        assertEquals(id, PeanutsRecompPlayer.builtTitle(lock))
+        assertEquals(id, PeanutsRecompPlayer.builtTitle(account.copy(name = "$id.work")))
+        for (bad in listOf(account, account.copy(name = "$id.lock"), lock.copy(name = "$id.work"),
+            lock.copy(name = "0100FFFFFFFF0000.lock"), lock.copy(name = "$id.lock.bak"))) {
+            assertNull(PeanutsRecompPlayer.builtTitle(bad))
+        }
+        for (entries in listOf(listOf(lock), work, listOf(work[1]), listOf(work[2]))) {
             val root = Folder(entries)
             assertEquals(part, player.accountSave(title, root))
-            assertNull(player.saveSyncState(root))
+            assertEquals(SaveSyncState.Syncing, player.saveSyncState(root))
             assertNull(player.accountSave(title, Folder(entries + lock.copy(name = "$id.pend1"))))
         }
     }

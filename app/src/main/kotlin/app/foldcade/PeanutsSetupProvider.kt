@@ -13,13 +13,13 @@ import app.foldcade.language.PEANUTS_FILES
 import app.foldcade.plugins.recomp.RecompCatalog
 import java.io.FileNotFoundException
 
-private val peanutsEntry by lazy { RecompCatalog.entries.single { it.id == "peanuts-native" } }
+internal val peanutsEntry by lazy { RecompCatalog.entries.single { it.id == "peanuts-native" } }
 
-internal fun Context.verifiedPeanuts(): Boolean = try {
+internal fun Context.verifiedPeanuts() = try {
     packageManager.getPackageInfo(peanutsEntry.packageId, PackageManager.GET_SIGNING_CERTIFICATES)
-        .signerDigests() == setOf(peanutsEntry.signerSha256)
+        .takeIf { it.signerDigests() == setOf(peanutsEntry.signerSha256) }
 } catch (_: PackageManager.NameNotFoundException) {
-    false
+    null
 }
 
 /** DocumentsUI can list the two setup documents. Only the signed Peanuts app can read them. */
@@ -68,7 +68,7 @@ class PeanutsSetupProvider : DocumentsProvider() {
     }
 
     override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
-        if (mode != "r" || callingPackage != peanutsEntry.packageId || context?.verifiedPeanuts() != true) {
+        if (mode != "r" || callingPackage != peanutsEntry.packageId || context?.verifiedPeanuts() == null) {
             throw FileNotFoundException()
         }
         val file = current()?.file(documentId) ?: throw FileNotFoundException()

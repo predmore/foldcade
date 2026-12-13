@@ -2785,7 +2785,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 val change = peanuts == PeanutsLaunch.Guide && (foldcade.shell.installedGameApp(id) != null ||
                     foldcade.shell.effectivePlayerResolution(id, game.platformId, game = game).player?.id != player.id)
                 val opened = foldcade.store.peanutsSetupOpened(profile)
-                val romm = foldcade.shell.model.signedIn.any { it.pluginId == RommCredentials.PLUGIN_ID } && verifiedPeanuts()
+                val romm = foldcade.shell.model.signedIn.any { it.pluginId == RommCredentials.PLUGIN_ID } && verifiedPeanuts() != null
                 val retryKeys = romm && foldcade.peanutsSetup.current()?.checkKeys == true
                 val buttons = listOfNotNull(DialogButton.PeanutsFromRomm.takeIf { romm },
                     DialogButton.OpenPeanuts, DialogButton.AlreadyBuilt)

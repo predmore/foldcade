@@ -5,6 +5,7 @@ import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.api.plugin.SaveSyncState
 import app.foldcade.language.DialogButton
+import app.foldcade.plugins.recomp.PeanutsRecompPlayer
 
 /** The opt-out applies to every adapter; LaunchSaves still prepares firmware separately. */
 internal fun saveSyncForLaunch(player: Player, declinedFor: String?): Boolean = declinedFor != player.id
@@ -54,7 +55,7 @@ internal fun saveLaunchOffer(
     declinedFor: String? = null,
     sync: SaveSyncState? = null,
 ): SaveLaunchOffer? = when {
-    !onServer || declinedFor == player.id -> null
+    !onServer || declinedFor == player.id || player is PeanutsRecompPlayer -> null
     player is HostedSaveFolder && !player.hostedFolderInUse() -> SaveLaunchOffer.Setup(player.hostedFolderSteps)
     player is SaveFolderHolder && player !is HostedSaveFolder && !player.hasSaveFolder() -> SaveLaunchOffer.Folder
     sync is SaveSyncState.NeedsSetup -> SaveLaunchOffer.Setup(sync.steps)

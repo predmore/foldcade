@@ -5850,6 +5850,7 @@ internal fun emulatorSavesSync(setting: app.foldcade.language.PlayerSaveSetting)
     setting.setupSteps == null && when {
         setting.hostedTitle != null -> setting.hostedInUse
         !setting.chosen -> false
+        setting.playerId == PEANUTS_PLAYER -> setting.saveSyncing
         setting.saveSyncSteps != null -> false
         else -> true
     }

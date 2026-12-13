@@ -13,7 +13,7 @@ import app.foldcade.api.plugin.SaveSyncState
 import java.net.URI
 import java.net.URLDecoder
 
-/** Peanuts Native's shared Saves folder, selected in Settings › Library and then in Foldcade. */
+/** Peanuts Native's shared Saves folder, selected in Settings › Library. */
 class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : RecompPlayer(entry), SaveFolderHolder {
     // The host can resolve a shortened library label against the original base file and its title ID.
     @Volatile
@@ -26,8 +26,8 @@ class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : Reco
     override val saveSyncScope = SaveSyncScope(
         caption = "Syncs the first user’s saves",
         detail = "Only the first user’s account saves for recognized games in the shared Saves folder sync.",
-        pendingCaption = "Sync the first user’s saves",
-        pendingDetail = "Choose the same Saves folder in Peanuts Native and Foldcade.",
+        pendingCaption = "Waiting for Peanuts to use its Saves folder",
+        pendingDetail = WAITING,
     )
 
     override fun bindSaveFolder(contentUri: String) {
@@ -56,12 +56,20 @@ class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : Reco
     override fun saveSyncState(folder: SaveFolderAccess): SaveSyncState? {
         if (!hasSaveFolder()) return null
         val entries = saveEntries(folder) ?: return null
-        return SaveSyncState.Syncing.takeIf { entries.any { it.isFolder && PeanutsCatalog.hasTitleId(it.name) } }
+        return if (entries.any(::isEvidence)) SaveSyncState.Syncing
+            else SaveSyncState.NeedsSetup(waitingFor(folder.storageDocumentId))
     }
 
     companion object {
         const val SLOT = "savedata"
         const val DEFAULT_FOLDER = "Peanuts Saves"
+        const val WAITING = "Waiting for Peanuts to use Peanuts Saves. In Peanuts, choose Settings › Library › Add folder › Saves › Peanuts Saves."
+
+        private fun waitingFor(id: String?): String {
+            if (id == "primary:$DEFAULT_FOLDER") return WAITING
+            return "Waiting for Peanuts to use the linked folder. In Peanuts, choose Settings › Library › Add folder › Saves and select ${id?.substringAfter(':')}."
+        }
+
         private const val EXTERNAL_STORAGE = "com.android.externalstorage.documents"
         private val foldcadeStorage = setOf("app.foldcade.storage", "app.foldcade.debug.storage", "app.foldcade.benchmark.storage")
         private val treePath = Regex("/tree/([^/]+)(?:/document/([^/]+))?")
@@ -92,11 +100,11 @@ class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : Reco
             return parts.none { it.equals("save-backups", true) || gameOrProfile.matches(it) }
         }
 
-        // An empty folder has no static marker. Allow first placement only in a dedicated folder.
+        // A dedicated empty folder can be linked, but cannot receive or publish saves yet.
         fun isSaveFolder(folder: SaveFolderAccess): Boolean = saveEntries(folder) != null
 
         fun accountReady(id: String, folder: SaveFolderAccess): Boolean =
-            PeanutsCatalog.hasTitleId(id) && saveEntries(folder, id) != null
+            PeanutsCatalog.hasTitleId(id) && saveEntries(folder, id)?.any(::isEvidence) == true
 
         private fun saveEntries(folder: SaveFolderAccess, target: String? = null): List<SaveFolderEntry>? {
             val id = folder.storageDocumentId?.takeIf(::isSharedFolder) ?: return null
@@ -119,6 +127,19 @@ class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : Reco
                         !pending(entry.name, entries) && isAccount(entry.name, entries, folder)
                 }
             }
+        }
+
+        /** A bare account may be Foldcade’s own restore. Its locks are filtered by the host. */
+        fun builtTitle(entry: SaveFolderEntry): String? {
+            val suffix = if (entry.isFolder) ".work" else ".lock"
+            return entry.name.removeSuffix(suffix).takeIf { it != entry.name && PeanutsCatalog.hasTitleId(it) }
+        }
+
+        private fun isEvidence(entry: SaveFolderEntry): Boolean {
+            if (builtTitle(entry) != null) return true
+            if (!PeanutsCatalog.hasTitleId(entry.name.take(16))) return false
+            val suffix = entry.name.drop(16)
+            return if (entry.isFolder) suffix == "_device" else suffix in journals
         }
 
         private val otherUser = Regex("_user_[0-9a-fA-F]{32}")
