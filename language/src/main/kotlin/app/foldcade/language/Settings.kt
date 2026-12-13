@@ -816,6 +816,10 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
     // An emulator choice that is not installed reads in the attention colour, as Not syncing does.
     Row.Peanuts -> RowControl.Opens
     Row.OpenWith -> RowControl.Value(value.orEmpty(), attention = model.tileActions?.openWith?.missing == true, opens = true)
+    Row.ChooseVersion -> RowControl.Value(value.orEmpty(), opens = true)
+    Row.Dlc -> RowControl.Value(value.orEmpty(), opens = true)
+    is Row.VersionFile -> RowControl.Value("", healthy = model.tileActions?.versionFile(row.id)?.selected == true)
+    is Row.DlcFile -> RowControl.Toggle(model.tileActions?.dlcFile(row.id)?.selected == true)
     is Row.LaunchChoice -> RowControl.Value(
         value.orEmpty(),
         healthy = model.tileActions?.openWith?.selected.let { selected ->

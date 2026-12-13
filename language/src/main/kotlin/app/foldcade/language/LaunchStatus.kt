@@ -82,6 +82,11 @@ fun launchLine(status: LaunchStatus, transfer: TileActivity? = null, led: Boolea
             LaunchCopy.opening(status.playerName),
             if (status.romSaveApplied) LaunchCopy.romSaveApplied else Copy.savesSyncLater.takeIf { status.skipped },
         ).joinToString(" · ")
+        led && transfer is TileActivity.Downloading && transfer.totalBytes != null && transfer.fraction != null -> {
+            val bytes = (transfer.fraction.coerceIn(0f, 1f).toDouble() * transfer.totalBytes).toLong()
+            return "${activityLine(transfer)} · ${GameFileCopy.size(bytes)} of ${GameFileCopy.size(transfer.totalBytes)}"
+        }
+        transfer == TileActivity.Checking -> return "Checking download"
         transfer != null && transfer.isTransfer -> activityLine(transfer)
         status.romSaveApplied -> LaunchCopy.romSaveApplied
         status.skipped -> Copy.savesSyncLater
@@ -100,14 +105,15 @@ private val TileActivity.isTransfer: Boolean get() = when (this) {
 
 /**
  * The picker's keys while a launch waits: A starts now when a slow save check offers it, and
- * B cancels. Nothing has been handed to the player yet, so cancelling leaves the game as it was.
+ * B returns to a download being browsed away from, or cancels on the download itself.
  */
-fun launchHints(status: LaunchStatus, faceMap: FaceMap): List<HintKey> {
+fun launchHints(status: LaunchStatus, faceMap: FaceMap, browse: Boolean = false, returnToDownload: Boolean = false): List<HintKey> {
     val confirm = promptKeyOf(faceMap.confirmKey) ?: PromptKey.FaceA
     val back = promptKeyOf(faceMap.backKey) ?: PromptKey.FaceB
     if (status.handedOver) return emptyList()
     return listOfNotNull(
+        HintKey(PromptKey.DpadUpDown, "Browse").takeIf { browse && !status.offersPlayNow },
         HintKey(confirm, LaunchCopy.playNow).takeIf { status.offersPlayNow },
-        HintKey(back, Copy.cancelLaunch),
+        HintKey(back, if (returnToDownload) "Back to download" else Copy.cancelLaunch),
     )
 }

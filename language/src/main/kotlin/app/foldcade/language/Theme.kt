@@ -643,7 +643,8 @@ fun panelNote(model: PickerModel): String? {
     val panel = model.panel ?: return null
     if (model.dialog != null) return null
     val row = panelRows(panel, model).getOrNull(panel.index)
-    return if (row == Row.OpenWith && model.tileActions?.restart == true) Copy.nextLaunch else null
+    val forNextStart = row == Row.OpenWith || row == Row.ChooseVersion || row == Row.Dlc || row is Row.VersionFile || row is Row.DlcFile
+    return if (forNextStart && model.tileActions?.restart == true) Copy.nextLaunch else null
 }
 
 fun triggerHints(letters: Boolean): List<HintKey> = listOf(

@@ -134,6 +134,7 @@ import app.foldcade.plugins.explus.ExPlusPlayer
 import app.foldcade.plugins.ppsspp.PpssppPlayer
 import app.foldcade.plugins.retroarch.RetroArchPlayer
 import app.foldcade.plugins.romm.ROMM_ORIGIN_KEY
+import app.foldcade.plugins.romm.noteRommVersionOpened
 import app.foldcade.romm.RomProgress
 import app.foldcade.romm.RommClient
 import app.foldcade.romm.RommSignInResult
@@ -553,8 +554,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (app.foldcade.language.topMenuKeyBlocked(meaning, foldcade.shell.homeKeys(), foldcade.store.session.islandsOpen())) return
         // Once the player is opening, the start is handed over: Back no longer cancels it, and does nothing else meanwhile.
         if (meaning == app.foldcade.language.Meaning.Back && launchShown() && foldcade.launchProgress.status?.handedOver == true) return
-        if (meaning == app.foldcade.language.Meaning.Back && repeatCount == 0 && launchShown()) {
-            // The picker names B as Cancel while a launch says what it is doing: it does only that.
+        if (meaning == app.foldcade.language.Meaning.Back && launchShown()) {
+            // Holding Back after returning to the download must never cancel it.
+            if (repeatCount > 0) return
+            val tile = foldcade.launchProgress.status?.tileId
+            if (tile != null && foldcade.shell.returnToDownload(tile)) return
             LaunchTrace.mark("cancelled")
             val stopped = foldcade.launchWork.pendingSubject?.takeIf { foldcade.shell.isDownloading(it) }
             cancelLaunches()
@@ -642,11 +646,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 // A library launch still working kept going: it opens where, and as, its own press asked,
                 // and its return ring stays on its own game, not on the tile only pressed since.
                 if (!started) return
+                if (foldcade.shell.model.panel?.forPlay == true || focused?.let(foldcade.shell::writingGameFiles) == true) return
                 // Its save restore, if one is due, may bring the ring to the game. A launch from Find read its game first.
                 foldcade.shell.focusedGame()?.id?.let(foldcade.shell::armRestoreReveal)
                 // A launch from Find has read its game; the grid is what to come back to.
                 foldcade.shell.closeFindAfterLaunch()
             }
+            is Effect.ChooseVersion -> changeGameFiles(effect.game, setOf(effect.fileId), play = effect.play)
+            is Effect.SetDlc -> changeGameFiles(effect.game, effect.fileIds, enabled = effect.enabled, restoreSkipped = effect.restoreSkipped)
             is Effect.OpenPlatform -> foldcade.openPlatform(effect.index)
             Effect.LeavePlatform -> foldcade.leavePlatform()
             Effect.TryAgain -> foldcade.retryLibrary()
@@ -1605,6 +1612,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (route != null && resumeRunning(game.id, game.title, game.platformId) {
                 launchBackendGame(game.title, game.platformId, route, fresh = true)
             }) return
+        if (route != null && holdForGameFiles(route.play)) return
         if (!coresChecked && game.platformId?.let { foldcade.mayOpenRetroArch(game.id, it, apiGame) } == true) {
             val generation = beginLaunch()
             foldcade.launchWork.job = foldcade.scope.launch {
@@ -1969,6 +1977,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         val fetching = game?.availability == Availability.RemoteOnly
         if (game != null) {
+            if (holdForGameFiles(game)) return true
             val copyId = homeGameId(game.backendId, game.remoteKey)
             // Nothing starts for this press; a launch still working keeps going.
             if (copyId in foldcade.shell.removing || copyId in foldcade.shell.downloading ||
@@ -1998,7 +2007,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 throw cancelled
             } catch (failure: Exception) {
                 whenAppLaunchReady(generation) {
-                    if (fetching) showDownloadFailed(title, noSpace(failure))
+                    if (game != null && holdForGameFiles(game)) return@whenAppLaunchReady
+                    if (fetching) showDownloadFailed(title, game, failure)
                     else foldcade.shell.present(noFileDialog(hostScreen()))
                 }
                 return@launch
@@ -2020,6 +2030,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         })
                         // Opening, and the keys it holds, only once the start is in.
                         if (started) foldcade.launchProgress.step(LaunchStep.Opening, choice.label)
+                        if (started && handedOff && game != null) noteVersionOpened(game, local)
                         if (started && !handedOff) {
                             showAppLaunchNote("You may need to open the game inside ${choice.label}.", opensOn)
                         }
@@ -2255,10 +2266,68 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (!launchChosenApp(route.tileId, title, platformId, route.play, useDefault = launchDefault)) launchDefault()
     }
 
-    private enum class PeanutsLaunch { Guide, Play }
-
     private val PendingBackendLaunch.peanutsPlay: PeanutsLaunch?
         get() = PeanutsLaunch.Play.takeIf { playerId == PEANUTS_PLAYER }
+
+    private fun noteVersionOpened(game: Game, target: LaunchTarget?) {
+        val library = foldcade.plugins.library(game.backendId) ?: return
+        foldcade.scope.launch(Dispatchers.Main.immediate) { library.noteRommVersionOpened(game, target) }
+    }
+
+    private fun holdForGameFiles(game: Game, fresh: Boolean = false, peanuts: PeanutsLaunch? = null): Boolean {
+        foldcade.shell.pendingGameFileEdit(game)?.let { edit ->
+            val screen = launchScreen
+            val generation = beginLaunch()
+            foldcade.scope.launch(Dispatchers.Main.immediate) {
+                val updated = edit.await() ?: return@launch
+                launchAfterGameFiles(generation, GameFileLaunch(updated, screen, fresh, peanuts))
+            }
+            return true
+        }
+        if (!foldcade.shell.holdForGameFiles(game, launchScreen, fresh, peanuts)) return false
+        if (foldcade.shell.model.panel?.forPlay == true) cancelLaunches() else foldcade.launchWork.keepGoing()
+        return true
+    }
+
+    private fun changeGameFiles(
+        subject: String, fileIds: Set<Long>, enabled: Boolean? = null, play: Boolean = false, restoreSkipped: Set<Long> = emptySet(),
+    ) {
+        val shell = foldcade.shell
+        val busy = foldcade.launchWork.pending(shell.tileOf(subject))
+        val generation = if (play && !busy) beginLaunch() else null
+        foldcade.scope.launch(Dispatchers.Main.immediate) {
+            val pending = try {
+                shell.changeGameFiles(subject, fileIds, enabled, launchPending = busy, restoreSkipped = restoreSkipped)
+            } catch (error: PluginException) {
+                shell.present(DialogState(DialogKind.Ok, "Couldn’t change game files",
+                    error.message ?: "Open the game’s menu and try again.", listOf(DialogButton.Ok), 0, 0, hostScreen()))
+                return@launch
+            }
+            if (generation == null || pending == null) return@launch
+            launchAfterGameFiles(generation, pending)
+        }
+    }
+
+    private suspend fun launchAfterGameFiles(generation: Int, pending: GameFileLaunch) {
+        whenAppLaunchReady(generation) {
+            val shell = foldcade.shell
+            val game = pending.game
+            val tile = shell.tileOf(homeGameId(game.backendId, game.remoteKey))
+            val route = shell.launchRoute(tile, pressed = game) ?: return@whenAppLaunchReady
+            launchScreen = pending.screen
+            if (holdForGameFiles(game, pending.fresh, pending.peanuts)) return@whenAppLaunchReady
+            launchSubject = shell.runningApp(shell.findGame(tile))
+            if (pending.peanuts == PeanutsLaunch.Guide && foldcade.plugins.peanutsGame(route.play)?.nativeFile != false) {
+                showNoCompatiblePlayer()
+                return@whenAppLaunchReady
+            }
+            if (pending.fresh || pending.peanuts != null) {
+                launchBackendGame(game.label, game.platformId, route, fresh = pending.fresh, peanuts = pending.peanuts)
+            } else playBackendGame(game.label, game.platformId, route)
+            shell.armRestoreReveal(tile)
+            shell.closeFindAfterLaunch()
+        }
+    }
 
     private fun launchBackendGame(
         title: String,
@@ -2280,6 +2349,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             launchBackendGame(title, platformId, route, fresh = true, retryStorageRestore = retryStorageRestore)
         }) return
         val game = route.play
+        if (holdForGameFiles(game, fresh, peanuts)) return
         val libraryId = game.backendId
         // Play history uses the tile's id from every grid.
         val id = route.tileId
@@ -2449,7 +2519,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             throw fatal
         } catch (failure: Exception) {
             withContext(Dispatchers.Main.immediate) {
-                if (launchCurrent(generation)) showDownloadFailed(title, noSpace(failure))
+                if (launchCurrent(generation) && !holdForGameFiles(game, fresh, peanuts)) {
+                    showDownloadFailed(title, game, failure, fresh, peanuts)
+                }
             }
             return
         } finally {
@@ -2635,6 +2707,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         )
                         if (started) {
                             foldcade.launchProgress.step(LaunchStep.Opening, plan.player.displayName)
+                            noteVersionOpened(game, local)
                             foldcade.notePlayerChoiceLaunch(id, game.platformId, resolution, game)
                             val saves = libraryReturn(plan.player, startedAt)
                             if (saves != null) rememberReturn(saves)
@@ -2827,6 +2900,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         foldcade.launchProgress.step(LaunchStep.Opening, player.displayName)
                         rememberPeanuts()
                         if (player is PeanutsRecompPlayer) foldcade.noteStarted(player, ready.intent)
+                        if (intent.action == Intent.ACTION_VIEW) noteVersionOpened(game, target)
                         if (!entry.usesSecondaryDisplay) foldcade.commandCenter.touch(Panel.Bottom)
                         foldcade.notePlayerChoiceLaunch(id, game.platformId,
                             foldcade.playerResolution(id, game.platformId, game = game).copy(player = player), game)
@@ -3474,7 +3548,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         )
     }
 
-    private fun showDownloadFailed(title: String, noSpace: Boolean = false) {
+    private fun showDownloadFailed(
+        title: String, game: Game?, failure: Exception, fresh: Boolean = false, peanuts: PeanutsLaunch? = null,
+    ) {
+        val noSpace = noSpace(failure)
+        if (!noSpace && game != null && foldcade.shell.offerDlcRecovery(title, GameFileLaunch(game, launchScreen, fresh, peanuts), failure)) return
         foldcade.shell.showDialog(
             DialogState(
                 kind = DialogKind.Ok,
@@ -4170,6 +4248,19 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
 
         when (effect.kind) {
+            DialogKind.MissingDlc -> {
+                val generation = if (effect.button == DialogButton.NotNow) null else beginLaunch()
+                foldcade.scope.launch(Dispatchers.Main.immediate) {
+                    val launch = try {
+                        foldcade.shell.recoverDlc(effect.subject, effect.button)
+                    } catch (error: PluginException) {
+                        foldcade.shell.present(DialogState(DialogKind.Ok, "Couldn’t change game files",
+                            error.message ?: "Try playing again.", listOf(DialogButton.Ok), 0, 0, hostScreen()))
+                        return@launch
+                    }
+                    if (generation != null && launch != null) launchAfterGameFiles(generation, launch)
+                }
+            }
             DialogKind.RecompSetup -> foldcade.recompAsk?.takeIf { it.first == effect.subject }?.second?.complete(effect.button)
             // The reducer answers a port's own dialogs itself ([app.foldcade.language.recompDialogEffect]).
             DialogKind.RecompKey, DialogKind.RecompSaves, DialogKind.EmulatorReplace -> Unit
@@ -4333,7 +4424,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 else foldcade.scope.launch { foldcade.setupBackups.discard(backup) }
             }
             // The shell answers it itself: Sign out forgets RomM, Not now only closes.
-            DialogKind.RommSignOut, DialogKind.OpenWithWithoutSync -> Unit
+            DialogKind.RommSignOut, DialogKind.OpenWithWithoutSync, DialogKind.OlderVersion -> Unit
             DialogKind.BackupDone -> when (effect.subject) {
                 "restored" -> foldcade.scope.launch { foldcade.setupBackups.result.delete() }
                 "restore-failed" -> foldcade.scope.launch { foldcade.setupBackups.acknowledgeFailure() }

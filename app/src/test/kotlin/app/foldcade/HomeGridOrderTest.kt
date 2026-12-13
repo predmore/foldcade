@@ -10,6 +10,7 @@ import app.foldcade.host.PluginHost
 import app.foldcade.language.Copy
 import app.foldcade.language.LibraryCopy
 import app.foldcade.language.activityLine
+import app.foldcade.language.downloadEstimate
 import app.foldcade.language.Effect
 import app.foldcade.language.HomeGrid
 import app.foldcade.language.HostScreen
@@ -191,6 +192,46 @@ class HomeGridOrderTest {
         assertEquals(TileActivity.Synced(SyncMark.Synced, until), shell.activityAt(drift))
         shell.expireActivity("romm", "drift", until)
         assertNull(shell.activityAt(drift))
+    }
+
+    @Test
+    fun backFromAnotherTileReturnsToTheDownloadBeforeItCanCancel() {
+        val shell = shell()
+        val id = homeGameId("romm", "drift")
+        shell.ingestLibrary("romm", listOf(
+            entry("drift", "Drift", "nintendo-3ds", "romm", Availability.RemoteOnly),
+            entry("rally", "Rally", "nintendo-3ds", "romm", Availability.RemoteOnly),
+        ), emptyList())
+        shell.openHomeAll()
+        focus(shell, titles(shell).indexOf("Rally"))
+        assertTrue(shell.beginDownload("romm", "drift"))
+        shell.noteActivity("romm", "drift", GameActivity.Downloading(100, 2_400_000_000), 0)
+        assertTrue(shell.browsingDownload(id))
+        assertTrue(shell.returnToDownload(id))
+        assertEquals(id, shell.focusedGame()?.id)
+        assertFalse(shell.returnToDownload(id))
+        assertTrue(shell.isDownloading(id))
+        shell.endDownload("romm", "drift")
+        assertFalse(shell.browsingDownload(id))
+    }
+
+    @Test
+    fun downloadTimeCountsOnlyNewBytesAndResetsAfterAnInterruption() {
+        val shell = shell()
+        val id = homeGameId("romm", "drift")
+        fun estimate(bytes: Long, time: Long): String? {
+            shell.noteActivity("romm", "drift", GameActivity.Downloading(bytes, 2_400_000_000), time)
+            return (shell.activity.getValue(id) as TileActivity.Downloading).downloadEstimate()
+        }
+        assertNull(estimate(1_000_000_000, 0))
+        assertNull(estimate(1_032_000_000, 1_000))
+        assertEquals("32 MB/s · About 40 sec left", estimate(1_160_000_000, 5_000))
+        assertNull(estimate(0, 6_000))
+        assertNull(estimate(40_000_000, 8_000))
+        assertEquals("20 MB/s · About 2 min left", estimate(100_000_000, 11_000))
+        shell.noteActivity("romm", "drift", GameActivity.Retrying, 12_000)
+        assertNull(estimate(100_000_000, 20_000))
+        assertNull(estimate(2_400_000_000, 23_000))
     }
 
     @Test

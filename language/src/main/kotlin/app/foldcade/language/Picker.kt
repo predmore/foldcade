@@ -44,6 +44,12 @@ enum class PanelLevel(val depth: Int) {
     Collections(2),
     OpenWith(2),
 
+    /** Y › Version: the game's complete files, one of which plays. A chooses it and comes back. */
+    GameVersions(2),
+
+    /** Y › DLC: each of the game's DLC files, on or off. A turns one and the list stays. */
+    GameDlc(2),
+
     /** L1's Edit home: the settings for the whole board. The focused tile's actions are Y's. */
     EditHome(1),
 }
@@ -72,6 +78,15 @@ data class SidePanel(
     val tileColumn: Int? = null,
     /** L1's [tileColumn] while Edit home is open, so Back returns to the place tile it was left from. */
     val parentTileColumn: Int? = null,
+    /**
+     * [PanelLevel.GameVersions] opened by a play, before any version was chosen
+     * ([openVersionsForPlay]): choosing one plays it, and Back closes without playing.
+     */
+    val forPlay: Boolean = false,
+    /** First-play DLC returns to the version the player was considering, even after a reorder. */
+    val returnVersion: Long? = null,
+    /** Y restores a mixed selection after a bulk change in the open DLC list. */
+    val dlcBeforeBulk: Map<Long, GameVersion>? = null,
 )
 
 /** RomM's saved sign-in could not be read. Sign in opens its form, with the phone code; Not now only closes. */
@@ -86,6 +101,7 @@ fun signInAgainPrompt(screen: HostScreen = HostScreen.Top): DialogState = Dialog
 )
 
 enum class DialogKind {
+    OlderVersion, MissingDlc,
     OpenWithWithoutSync,
     Home,
     Folder,
@@ -197,6 +213,7 @@ enum class DialogKind {
 }
 
 enum class DialogButton {
+    UseVersion, PlayVersion, PlayWithoutPack, PlayWithoutPacks,
     ChangeApp,
     ApplyThorSetup, RestoreThorSetup, ThorAppInfo, ThorFileAccess,
     ChooseSaveFolder,
@@ -304,6 +321,10 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.PutSaveBack -> "Put it back"
     DialogButton.SetUpSaves -> Copy.setUp
     DialogButton.UseAsHome -> Copy.useAsHome
+    DialogButton.UseVersion -> "Use $subject"
+    DialogButton.PlayVersion -> "Play $subject"
+    DialogButton.PlayWithoutPack -> "Play without it"
+    DialogButton.PlayWithoutPacks -> "Play without them"
     DialogButton.ChangeApp -> "Change app"
     DialogButton.NotNow -> Copy.notNow
     DialogButton.ContinueGrant -> Copy.continueGrant
@@ -378,11 +399,15 @@ fun dialogBackButton(dialog: DialogState): Int? =
     dialog.safeIndex.takeIf { dialog.buttons.getOrNull(it) != null }
 
 /**
- * The keys a dialog names under its card. A on a lit button needs no word, so only Back is
- * named, and only when no button wears its key ([dialogBackButton]).
+ * Name Back only when no button wears its key. Show how to accept the focused choice
+ * when confirming a downgrade, where the safe button already wears the Back key.
  */
 fun dialogHints(dialog: DialogState, faceMap: FaceMap): List<HintKey> =
-    if (dialogBackButton(dialog) != null) emptyList()
+    if (dialog.kind == DialogKind.OlderVersion || dialog.kind == DialogKind.MissingDlc) listOf(
+        HintKey(PromptKey.DpadSides, "Move"),
+        HintKey(promptKeyOf(faceMap.confirmKey) ?: PromptKey.FaceA, "Select"),
+    )
+    else if (dialogBackButton(dialog) != null) emptyList()
     else listOf(HintKey(promptKeyOf(faceMap.backKey) ?: PromptKey.FaceB, dialogBackLabel(dialog)))
 
 data class DialogState(
@@ -411,6 +436,7 @@ data class DialogState(
      */
     val code: String? = null,
     val openWithChange: Effect.SetGamePlayerChoice? = null,
+    val versionChange: Effect.ChooseVersion? = null,
 )
 
 /**
@@ -1219,6 +1245,18 @@ sealed interface Row {
 
     data object OpenWith : Row
     data object Peanuts : Row
+
+    /** Opens [PanelLevel.GameVersions]. Only for a game with two versions or more ([choosesVersion]). */
+    data object ChooseVersion : Row
+
+    /** Opens [PanelLevel.GameDlc]. */
+    data object Dlc : Row
+
+    /** One of the game's versions, by its library file id. */
+    data class VersionFile(val id: Long) : Row
+
+    /** One of the game's DLC files, by its library file id: a switch. */
+    data class DlcFile(val id: Long) : Row
     data class LaunchSection(val label: String, val caption: String? = null) : Row
     data class LaunchChoice(
         val choice: PlayerChoice?,
@@ -1710,7 +1748,17 @@ data class TileActions(
     val boardSort: FolderSortChoice? = null,
     /** In Folders, the focused folder's switch: on while its tile is on Home. Null leaves the row out. */
     val folderOnHome: FolderSwitch? = null,
-)
+    /** The game's complete files, in the library's order. Two or more add Version ([choosesVersion]). */
+    val versions: List<GameVersion> = emptyList(),
+    /** The game's DLC files, each on or off. Any add DLC. */
+    val dlc: List<GameVersion> = emptyList(),
+) {
+    // Compare and shorten file names once for the list, even when every row is on screen.
+    internal val versionLabels by lazy { gameFileLabels(versions).readable(dlc = false) }
+    internal val versionNumbers by lazy { versionLabels.mapValues { versionParts(it.value) } }
+    internal val newestVersion by lazy { newestParts(versionNumbers.values) }
+    internal val dlcLabels by lazy { gameFileLabels(dlc, versions).readable(dlc = true) }
+}
 
 /** One of Foldcade's folders, and whether its tile is on Home. */
 data class FolderSwitch(val folderId: String, val on: Boolean)
@@ -1749,7 +1797,7 @@ fun actionRows(tile: TileActions?): List<Row> = buildList {
     if (tile.rename) add(Row.RenameFolder)
     if (tile.icon) add(Row.FolderIcon)
     if (tile.newCollection && tile.collections == null) add(Row.NewCollection)
-    if (tile.openWith != null && tile.showOnHome == null) add(Row.OpenWith)
+    if (tile.showOnHome == null) addPlayChoices(tile)
     if (tile.peanuts != null) add(Row.Peanuts)
     if (tile.gameFan != null) add(Row.GameFan)
     // A game never played says nothing with "0m", so the row waits for real time or time found to move.
@@ -1757,7 +1805,7 @@ fun actionRows(tile: TileActions?): List<Row> = buildList {
     if (tile.show) add(Row.ShowHidden)
     if (tile.showOnHome != null) {
         add(Row.ShowOnHome)
-        if (tile.openWith != null) add(Row.OpenWith)
+        addPlayChoices(tile)
     }
     // After Show on Home, so Find's Select keeps showing where a game lives.
     if (tile.about) add(Row.About)
@@ -1772,6 +1820,13 @@ fun actionRows(tile: TileActions?): List<Row> = buildList {
     if (tile.sort != null) add(Row.SortFolder)
 }
 
+/** What the game plays as: Open with, then which version and which DLC, together. */
+private fun MutableList<Row>.addPlayChoices(tile: TileActions) {
+    if (tile.openWith != null) add(Row.OpenWith)
+    if (tile.choosesVersion()) add(Row.ChooseVersion)
+    if (tile.dlc.isNotEmpty()) add(Row.Dlc)
+}
+
 /**
  * The hint row for the focused menu row when its keys are not just A and B:
  * the slider names the D-pad, and a notice names X. Null leaves the usual row.
@@ -1779,10 +1834,20 @@ fun actionRows(tile: TileActions?): List<Row> = buildList {
 fun panelHints(model: PickerModel): List<HintKey>? {
     val panel = model.panel ?: return null
     if (model.dialog != null) return null
-    val back = HintKey(promptKeyOf(model.faceMap.backKey) ?: PromptKey.FaceB, Copy.back)
+    val back = HintKey(promptKeyOf(model.faceMap.backKey) ?: PromptKey.FaceB,
+        if (panel.returnVersion != null) "Versions" else Copy.back)
     val row = panelRows(panel, model).getOrNull(panel.index) ?: return null
     val verb = listOf(HintKey(promptKeyOf(model.faceMap.confirmKey) ?: PromptKey.FaceA, menuVerb(row, model)), back)
     return when (row) {
+        is Row.VersionFile -> if (panel.forPlay && !model.tileActions?.dlc.isNullOrEmpty())
+            listOf(verb.first(), HintKey(actionFaces(model.faceMap).optionsGlyph, "Choose DLC"), back) else verb
+        is Row.DlcFile -> {
+            val packs = model.tileActions?.dlc.orEmpty()
+            val shortcut = panel.dlcShortcut(packs) ?: return verb
+            val faces = actionFaces(model.faceMap)
+            listOfNotNull(verb.first(), HintKey(faces.bottomGlyph, shortcut.label),
+                panel.dlcShortcut(packs, undo = true)?.let { HintKey(faces.optionsGlyph, it.label) }, back)
+        }
         Row.RemoveDownload, Row.DeleteShortcut -> listOf(HintKey(model.deleteHold?.key ?: promptKeyOf(model.faceMap.confirmKey) ?: PromptKey.FaceA, ""), back)
         Row.Brightness, Row.BottomBrightness -> {
             val confirm = promptKeyOf(model.faceMap.confirmKey) ?: PromptKey.FaceA
@@ -1823,7 +1888,13 @@ fun panelHints(model: PickerModel): List<HintKey>? {
  * What A does to a menu row, for the hint row: a switch turns on or off, a check adds or takes
  * out, a row that leads somewhere or a place opens, and any other row is chosen.
  */
-fun menuVerb(row: Row, model: PickerModel): String = when (val control = rowControl(row, model)) {
+fun menuVerb(row: Row, model: PickerModel): String = when {
+    row is Row.VersionFile && model.panel?.forPlay == true -> Copy.hintPlay
+    row is Row.VersionFile && model.tileActions?.versionFile(row.id)?.selected == true -> SelectionCopy.done
+    else -> controlVerb(row, model)
+}
+
+private fun controlVerb(row: Row, model: PickerModel): String = when (val control = rowControl(row, model)) {
     is RowControl.Toggle -> if (control.on) Copy.hintTurnOff else Copy.hintTurnOn
     is RowControl.Check -> if (control.on) Copy.hintTakeOut else Copy.hintAdd
     RowControl.Opens -> Copy.hintOpen
@@ -1859,7 +1930,8 @@ fun retainMenuRows(previous: PickerModel, before: PickerModel): PickerModel {
         .map { it.copy(rows = validMenuRows(it.rows, next)) }
     val page = panel.page()
     // R1's rows are its notices, so they follow Android's list: a dismissed notice leaves, a new one arrives.
-    val live = panel.side == Side.Right && panel.level == PanelLevel.Root
+    val live = panel.side == Side.Right && panel.level == PanelLevel.Root ||
+        panel.level == PanelLevel.GameVersions || panel.level == PanelLevel.GameDlc
     val pages = if (!live && retained.any { it.page == page }) retained else
         retained.filterNot { it.page == page } + MenuRows(page, livePanelRows(panel, next))
     val stable = next.copy(menuRows = pages)
@@ -1885,6 +1957,11 @@ private fun validMenuRows(rows: List<Row>, model: PickerModel): List<Row> = rows
         // The device plugin went, or can no longer set a game's tier: its row leaves the open menu.
         (it == Row.GameFan && model.tileActions?.gameFan == null) ||
         (it == Row.Peanuts && model.tileActions?.peanuts == null) ||
+        // The library's files changed under the open menu: what is gone leaves it.
+        (it == Row.ChooseVersion && model.tileActions?.choosesVersion() != true) ||
+        (it == Row.Dlc && model.tileActions?.dlc.isNullOrEmpty()) ||
+        (it is Row.VersionFile && model.tileActions?.versionFile(it.id) == null) ||
+        (it is Row.DlcFile && model.tileActions?.dlcFile(it.id) == null) ||
         (model.tileActions?.kept == true && (it == Row.SelectTile || it == Row.MoveTile || it == Row.RemoveTile))
 }
 
@@ -1917,6 +1994,8 @@ private fun livePanelRows(panel: SidePanel, model: PickerModel): List<Row> = whe
             }
         }
     }.orEmpty()
+    PanelLevel.GameVersions -> model.tileActions?.versions.orEmpty().map { Row.VersionFile(it.id) }
+    PanelLevel.GameDlc -> model.tileActions?.dlc.orEmpty().map { Row.DlcFile(it.id) }
     PanelLevel.RommConnection -> panel.connection?.let {
         listOf(Row.EditRomm(it.pluginId), Row.SignOut(it.pluginId, it.label))
     }.orEmpty()
@@ -2000,6 +2079,20 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
     is Row.LaunchChoice -> RowText(row.label, row.detail)
     Row.Peanuts -> RowText(model.tileActions?.peanuts?.label.orEmpty(), null)
     Row.OpenWith -> RowText(PlayerChoiceCopy.openWith, model.tileActions?.openWith?.value())
+    Row.ChooseVersion -> RowText(GameFileCopy.version, model.tileActions?.let(::versionValue))
+    Row.Dlc -> RowText(GameFileCopy.dlc, model.tileActions?.let(::dlcValue))
+    is Row.VersionFile -> {
+        val file = model.tileActions?.versionFile(row.id)
+        val label = versionLabel(model.tileActions, row.id)
+        val name = listOfNotNull(
+            label,
+            model.tileActions?.versionAge(row.id),
+            GameFileCopy.lastOpened.takeIf { file?.lastOpened == true },
+        ).joinToString(" · ")
+        RowText(name, file?.let(GameFileCopy::versionCaption))
+    }
+    is Row.DlcFile -> RowText(dlcLabel(model.tileActions, row.id),
+        model.tileActions?.dlcFile(row.id)?.let(GameFileCopy::dlcCaption))
     Row.Systems -> RowText(PlayerChoiceCopy.systems)
     is Row.SystemPlayer -> model.systemPlayers.firstOrNull { it.platformId == row.platformId }.let {
         RowText(it?.label.orEmpty(), it?.choice?.value())
@@ -2167,7 +2260,7 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
     Row.Undo -> RowText(Copy.undo)
     Row.ShowHidden -> RowText(Copy.showApp)
     Row.DeleteShortcut -> RowText(Copy.deleteShortcut)
-    Row.RemoveDownload -> RowText(Copy.deleteDownload)
+    Row.RemoveDownload -> RowText(if (model.tileActions?.choosesVersion() == true) "Delete downloads" else Copy.deleteDownload)
     Row.Saves -> RowText(SavePickerCopy.title)
     Row.RestartGame -> RowText(Copy.restart)
     Row.CloseGame -> RowText(Copy.closeGame)
@@ -2363,6 +2456,17 @@ sealed interface Effect {
 
     data class BuildInPeanuts(val gameId: String) : Effect
     data class SetGamePlayerChoice(val gameId: String, val choice: PlayerChoice?) : Effect
+
+    /**
+     * Play [fileId] as [game] from its next start. Nothing downloads now. [play] is a play that
+     * waited on the choice ([openVersionsForPlay]): it goes on with this version.
+     */
+    data class ChooseVersion(val game: String, val fileId: Long, val play: Boolean = false) : Effect
+
+    /** Turn the DLC packs in [fileIds] on or off together. The list stays open. */
+    data class SetDlc(
+        val game: String, val fileIds: Set<Long>, val enabled: Boolean, val restoreSkipped: Set<Long> = emptySet(),
+    ) : Effect
     data class SetSystemPlayerChoice(val platformId: String, val choice: PlayerChoice?) : Effect
 
     /** Step folder [folderId]'s sort forward, or back for a negative [direction]. The menu stays open. */
@@ -2710,10 +2814,21 @@ fun reduce(
         if (dialog.kind in setOf(DialogKind.Backup, DialogKind.RestoreBackup, DialogKind.BackupDone, DialogKind.PlayHistory, DialogKind.RommSignOut,
                 DialogKind.SaveFolderFine, DialogKind.SaveProtection, DialogKind.StorageSaveRestore, DialogKind.AddGames, DialogKind.FindGames, DialogKind.RetroArchCores, DialogKind.ThorSetup, DialogKind.RestoreThorSetup, DialogKind.RecompSetup, DialogKind.EmulatorReplace) && repeatCount > 0 &&
             meaning in setOf(Meaning.Activate, Meaning.ActivateBottom, Meaning.Back, Meaning.Dismiss)) return coerced to null
-        if (dialog.kind in setOf(DialogKind.CloseGame, DialogKind.OpenWithWithoutSync) && repeatCount > 0 &&
+        if (dialog.kind in setOf(DialogKind.CloseGame, DialogKind.OpenWithWithoutSync, DialogKind.OlderVersion, DialogKind.MissingDlc) && repeatCount > 0 &&
             (meaning == Meaning.Activate || meaning == Meaning.ActivateBottom)) return coerced to null
         if (meaning == Meaning.LeftPanel || meaning == Meaning.RightPanel) return coerced to null
         val (next, choice) = applyDialog(dialog, meaning)
+        if (dialog.kind == DialogKind.OlderVersion) {
+            if (choice == null) return coerced.copy(dialog = next) to null
+            val cleared = coerced.copy(dialog = null)
+            val change = dialog.versionChange ?: return cleared to null
+            val panel = cleared.panel ?: return cleared to null
+            val tile = cleared.tileActions ?: return cleared to null
+            if (choice != DialogButton.UseVersion && choice != DialogButton.PlayVersion || panel.level != PanelLevel.GameVersions ||
+                tile.game != change.game || tile.versionFile(change.fileId) == null ||
+                versionLabel(tile, change.fileId) != dialog.subject) return cleared to null
+            return backPanel(cleared.copy(tileActions = tile.withVersion(change.fileId)), panel).first to change
+        }
         if (dialog.kind == DialogKind.OpenWithWithoutSync) {
             if (choice == null) return coerced.copy(dialog = next) to null
             val cleared = coerced.copy(dialog = null)
@@ -2815,11 +2930,15 @@ fun reduce(
         if (meaning == Meaning.LeftPanel || meaning == Meaning.RightPanel) {
             return presentPanel(coerced, meaning, screen) to null
         }
+        if (repeatCount > 0 && meaning == Meaning.Options &&
+            (panel.level == PanelLevel.GameVersions || panel.level == PanelLevel.GameDlc)) return coerced to null
         // A held X or Delete removes one notice, not each one that moves up under the focus.
         if (repeatCount > 0 && (meaning == Meaning.ActivateBottom || meaning == Meaning.Dismiss)) return coerced to null
         // A held A flips a switch once. The menu stays open under it, so each repeat would flip it back.
         if (repeatCount > 0 && meaning == Meaning.Activate &&
-            (panel.level == PanelLevel.OpenWith || panelRows(panel, coerced).getOrNull(panel.index) == Row.OpenWith)) return coerced to null
+            (panel.level == PanelLevel.OpenWith || panel.level == PanelLevel.GameVersions ||
+                panelRows(panel, coerced).getOrNull(panel.index).let { it == Row.OpenWith || it == Row.ChooseVersion || it == Row.Dlc })
+        ) return coerced to null
         // Split and Link flip the sliders once, as a switch does.
         if (repeatCount > 0 && meaning == Meaning.Activate &&
             panelRows(panel, coerced).getOrNull(panel.index).let { it == Row.Brightness || it == Row.BottomBrightness }) return coerced to null
@@ -3263,6 +3382,23 @@ private fun applyPanel(
             return model.copy(panel = current.copy(index = next)) to null
         }
     }
+    if (meaning == Meaning.Options && current.forPlay && current.level == PanelLevel.GameVersions &&
+        !model.tileActions?.dlc.isNullOrEmpty()) {
+        val version = rows[index] as Row.VersionFile
+        return model.copy(panel = current.copy(level = PanelLevel.GameDlc, index = 0,
+            returnVersion = version.id, dlcBeforeBulk = null)) to null
+    }
+    if (current.level == PanelLevel.GameDlc && (meaning == Meaning.ActivateBottom || meaning == Meaning.Options)) {
+        val tile = model.tileActions ?: return model to null
+        val game = tile.game ?: return model to null
+        val shortcut = current.dlcShortcut(tile.dlc, undo = meaning == Meaning.Options)
+        if (shortcut != null) {
+            return model.copy(panel = current.copy(dlcBeforeBulk = shortcut.restore),
+                tileActions = tile.withDlc(shortcut.ids, shortcut.enabled, shortcut.skipped)) to
+                Effect.SetDlc(game, shortcut.ids, shortcut.enabled, shortcut.skipped)
+        }
+        if (meaning == Meaning.Options && current.returnVersion != null) return backPanel(model, current)
+    }
     if (chordKey(meaning) != null) {
         // A chord pressed while the other island is still folding away belongs to the one
         // opening. The island leaving never takes it, even when the opening one has no such row.
@@ -3572,6 +3708,21 @@ private fun backPanel(model: PickerModel, panel: SidePanel): Pair<PickerModel, E
             val row = panelRows(parent, model).indexOf(Row.OpenWith).coerceAtLeast(0)
             model.copy(panel = parent.copy(index = row)) to null
         }
+        // Opened by a play, there is no menu under it: Back closes, and nothing plays.
+        PanelLevel.GameVersions -> if (panel.forPlay) model.copy(panel = null, focus = panel.grid) to null else {
+            val parent = panel.copy(level = PanelLevel.Actions)
+            val row = panelRows(parent, model).indexOf(Row.ChooseVersion).coerceAtLeast(0)
+            model.copy(panel = parent.copy(index = row)) to null
+        }
+        PanelLevel.GameDlc -> if (panel.returnVersion != null) {
+            val index = model.tileActions?.versions.orEmpty().indexOfFirst { it.id == panel.returnVersion }
+            model.copy(panel = panel.copy(level = PanelLevel.GameVersions, index = index.coerceAtLeast(0),
+                returnVersion = null, dlcBeforeBulk = null)) to null
+        } else {
+            val parent = panel.copy(level = PanelLevel.Actions)
+            val row = panelRows(parent, model).indexOf(Row.Dlc).coerceAtLeast(0)
+            model.copy(panel = parent.copy(index = row)) to null
+        }
         PanelLevel.Root, PanelLevel.Actions -> model.copy(panel = null, focus = panel.grid) to null
     }
 }
@@ -3609,6 +3760,44 @@ private fun activateRow(
                 it is Row.LaunchChoice && it.choice?.let { choice -> selected?.samePlayer(choice) } == true
             }.coerceAtLeast(0)
             model.copy(panel = picker.copy(index = index)) to null
+        }
+        // Each opens on what is chosen now, so A then A again keeps it.
+        Row.ChooseVersion -> {
+            val versions = model.tileActions?.versions.orEmpty()
+            model.copy(panel = panel.copy(level = PanelLevel.GameVersions, index = versions.indexOfFirst { it.selected }.coerceAtLeast(0))) to null
+        }
+        Row.Dlc -> model.copy(panel = panel.copy(level = PanelLevel.GameDlc, index = 0, dlcBeforeBulk = null)) to null
+        // The choice is the library's from here, whatever is pressed next. Nothing downloads until a play.
+        is Row.VersionFile -> {
+            val tile = model.tileActions ?: return model to null
+            val game = tile.game ?: return model to null
+            val file = tile.versionFile(row.id) ?: return model to null
+            val effect = Effect.ChooseVersion(game, row.id, play = panel.forPlay)
+            val older = tile.versionAdvice(tile.versions.indexOf(file))?.olderThan
+            if (older != null && !file.selected) {
+                val name = versionLabel(tile, row.id)
+                // Named for what A does next: from a play it starts the game, from Y it only chooses.
+                val confirm = if (panel.forPlay) DialogButton.PlayVersion else DialogButton.UseVersion
+                return model.copy(dialog = DialogState(
+                    kind = DialogKind.OlderVersion,
+                    title = "${if (panel.forPlay) "Play" else "Use"} older version $name?",
+                    body = "$name may not open saves from $older, the version you last opened. " +
+                        "Your saves stay as they are, and you can switch back anytime.",
+                    buttons = listOf(confirm, DialogButton.NotNow),
+                    index = 1, safeIndex = 1, screen = panel.screen, subject = name, versionChange = effect,
+                )) to null
+            }
+            val chosen = model.copy(tileActions = tile.withVersion(row.id))
+            if (panel.forPlay) chosen.copy(panel = null, focus = panel.grid) to effect
+            else backPanel(chosen, panel).first to effect.takeUnless { tile.versionFile(row.id)?.selected == true }
+        }
+        // The switch flips here so it moves at once, and the list stays for the next.
+        is Row.DlcFile -> {
+            val tile = model.tileActions ?: return model to null
+            val game = tile.game ?: return model to null
+            val file = tile.dlcFile(row.id) ?: return model to null
+            val ids = setOf(row.id)
+            model.copy(panel = panel.copy(dlcBeforeBulk = null), tileActions = tile.withDlc(ids, !file.selected)) to Effect.SetDlc(game, ids, !file.selected)
         }
         is Row.LaunchSection -> model to null
         is Row.LaunchChoice -> {

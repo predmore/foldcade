@@ -31,6 +31,11 @@ import app.foldcade.language.PanelLevel
 import app.foldcade.language.PickerModel
 import app.foldcade.language.PromptKey
 import app.foldcade.language.PlayerChoiceCopy
+import app.foldcade.language.GameFileCopy
+import app.foldcade.language.actionFaces
+import app.foldcade.language.versionIncludes
+import app.foldcade.language.versionAdvice
+import app.foldcade.language.dlcNote
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.CornerRadius
@@ -209,7 +214,10 @@ internal fun TileMenuLayer(
         Box(Modifier.fillMaxSize().onGloballyPositioned { val at = it.positionInRoot(); origin[0] = at.x; origin[1] = at.y })
         // A tap off the card closes it, as B would. The card keeps its own taps.
         if (open) Box(Modifier.fillMaxSize().closesIsland(app))
-        val width = minOf(TileMenuSize.widthDp.dp, maxWidth - TileMenuSize.marginDp.dp * 2)
+        // Keep the same width through Y and its submenus. File names need more room beside switches.
+        val hasFiles = model.tileActions?.let { it.versions.isNotEmpty() || it.dlc.isNotEmpty() } == true
+        val preferred = if (hasFiles) 404.dp else TileMenuSize.widthDp.dp
+        val width = minOf(preferred, maxWidth - TileMenuSize.marginDp.dp * 2)
         val inset = maxWidth * design.metrics.insetFraction
         val fontScale = density.fontScale
         // The card stops above the grid's hint row, which names the menu's keys.
@@ -219,9 +227,19 @@ internal fun TileMenuLayer(
         val room = (bottom - top).coerceAtLeast(0.dp)
         val reach = ringReach()
         val frame = (reach + TileMenuSize.padDp.dp) * 2
-        val heading = if (shownPanel.level == PanelLevel.OpenWith) {
-            PlayerChoiceCopy.openWith
-        } else model.tileActions?.bulk?.let { SelectionCopy.count(it.size) } ?: app.shell.restoredGapTitle()
+        val heading = when (shownPanel.level) {
+            PanelLevel.OpenWith -> PlayerChoiceCopy.openWith
+            PanelLevel.GameVersions -> if (shownPanel.forPlay) GameFileCopy.chooseVersion else GameFileCopy.version
+            PanelLevel.GameDlc -> {
+                val packs = model.tileActions?.dlc.orEmpty()
+                if (packs.size <= 1) GameFileCopy.dlc
+                else "DLC · ${GameFileCopy.someOn(packs.count { it.selected }, packs.size)}"
+            }
+            else -> model.tileActions?.bulk?.let { SelectionCopy.count(it.size) } ?: app.shell.restoredGapTitle()
+        }
+        // A line under the heading for what the list can't say row by row.
+        val advice = if (shownPanel.level == PanelLevel.GameVersions)
+            model.tileActions?.versionAdvice(shownPanel.index) else null
         val showSectionHint = shownPanel.level == PanelLevel.OpenWith && model.tileActions?.let {
             it.openWith?.options.orEmpty().isNotEmpty() || it.installedAppChoices.isNotEmpty()
         } == true
@@ -338,13 +356,41 @@ internal fun TileMenuLayer(
                             .padding(start = reach, end = reach, top = reach)
                             .graphicsLayer { alpha = rowsIn() },
                         ) {
-                            TileMenuHeading(heading, Modifier, model, showSectionHint = showSectionHint)
+                            Column {
+                                TileMenuHeading(heading, Modifier, model, showSectionHint = showSectionHint)
+                                if (shownPanel.level == PanelLevel.GameVersions) {
+                                    if (advice != null) TileMenuNote(advice.text, model, forPlay = false, warning = advice.warning)
+                                    model.tileActions?.versionIncludes(shownPanel.forPlay)?.let { TileMenuNote(it, model, forPlay = false) }
+                                    if (shownPanel.forPlay) TileMenuNote(GameFileCopy.playNote, model, forPlay = true)
+                                } else if (shownPanel.level == PanelLevel.GameDlc) {
+                                    model.tileActions?.dlcNote()?.let { TileMenuNote(it, model, forPlay = false) }
+                                }
+                            }
                         }
                     }
                     Column(
                         Modifier.weight(1f).fillMaxWidth()
                             .onSizeChanged { viewport = it.height }
-                            .menuFade(scroll, fade = if (shownPanel.level == PanelLevel.OpenWith) 22.dp else 12.dp)
+                            .drawWithContent {
+                                drawContent()
+                                // Show position even when the last row is perfectly aligned with the edge.
+                                if (shownPanel.level != PanelLevel.GameDlc && shownPanel.level != PanelLevel.GameVersions) return@drawWithContent
+                                val range = scroll.maxValue
+                                if (range <= 0 || range == Int.MAX_VALUE || size.height <= 0f) return@drawWithContent
+                                val inset = 12.dp.toPx()
+                                val track = size.height - inset * 2
+                                if (track <= 0f) return@drawWithContent
+                                val length = (track * size.height / (size.height + range)).coerceIn(minOf(20.dp.toPx(), track), track)
+                                val y = inset + (track - length) * scroll.value / range
+                                val x = size.width - 2.dp.toPx()
+                                drawLine(theme.muted.copy(alpha = 0.55f),
+                                    androidx.compose.ui.geometry.Offset(x, y), androidx.compose.ui.geometry.Offset(x, y + length),
+                                    strokeWidth = 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                            }
+                            .menuFade(scroll, fade = when (shownPanel.level) {
+                                PanelLevel.OpenWith, PanelLevel.GameDlc, PanelLevel.GameVersions -> 22.dp
+                                else -> 12.dp
+                            }, clearTop = if (shownPanel.level == PanelLevel.GameDlc) 10.dp else 0.dp)
                             .verticalScroll(scroll)
                             .padding(reach),
                     ) {
@@ -397,6 +443,20 @@ private fun TileMenuHeading(text: String, modifier: Modifier, model: PickerModel
             }
         }
     }
+}
+
+/** A muted line or two under the heading, in line with its words. */
+@Composable
+private fun TileMenuNote(text: String, model: PickerModel, forPlay: Boolean, warning: Boolean = false) {
+    val theme = LocalFoldTheme.current.theme
+    val modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 6.dp)
+    val style = TextStyle(color = if (warning) theme.style.colors.attention else theme.muted, fontSize = theme.style.type.hint, fontFamily = theme.font, fontWeight = theme.style.type.bodyWeight)
+    if (forPlay) {
+        Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            BasicText(text, style = style)
+            HintWord(model, HintKey(actionFaces(model.faceMap).optionsGlyph, "on the game"), style)
+        }
+    } else BasicText(text, modifier = modifier, maxLines = 3, overflow = TextOverflow.Ellipsis, style = style)
 }
 
 /** The heading's line, a little shorter than a row. */

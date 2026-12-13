@@ -111,6 +111,8 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.unit.TextUnit
 import app.foldcade.language.launchLine
+import app.foldcade.language.downloadEstimate
+import app.foldcade.language.DownloadTiming
 import app.foldcade.language.LaunchCopy
 import app.foldcade.language.LaunchStep
 import app.foldcade.language.launchHints
@@ -298,6 +300,16 @@ import app.foldcade.language.rowLabel
 import app.foldcade.language.retargetHero
 import app.foldcade.language.Row as LanguageRow
 import app.foldcade.language.rowText
+import app.foldcade.language.dlcFile
+import app.foldcade.language.gameFileDetail
+import app.foldcade.language.gridVersion
+import app.foldcade.language.dlcAlert
+import app.foldcade.language.VersionAdvice
+import app.foldcade.language.selectedDowngrade
+import app.foldcade.language.gameFileDescription
+import app.foldcade.language.versionAge
+import app.foldcade.language.versionLabel
+import app.foldcade.language.versionFile
 import app.foldcade.language.UnconfirmedWhy
 import app.foldcade.language.SaveStatus
 import app.foldcade.language.attentionLine
@@ -1581,6 +1593,10 @@ private fun Hero(app: FoldcadeApp, screen: HostScreen, scale: Float, onEffect: (
                         if (named != null) Box(Modifier.graphicsLayer { alpha = (1f - max(typing.progress.value, finding.progress.value)) * (1f - max(islandDim.value, dialogDim.value)) }) {
                             // The game starting says what its launch is doing where its facts were.
                             val starting = launching?.takeIf { it.tileId == named.key || it.tileId == app.shell.tileOf(named.key) }
+                            val file = model.gameFileDetail()?.takeIf { named.key == subject?.key }
+                            val version = model.tileActions?.takeIf {
+                                model.panel == null && it.game == named.key && named.key == subject?.key
+                            }?.gridVersion()
                             val factLine = starting?.let { AnnotatedString(launchLine(it, app.shell.activityFor(it.tileId))) }
                                 ?: heroFactLine(app, named, cardMax, details, games[named.key])
                             HeroLabel(
@@ -1591,18 +1607,35 @@ private fun Hero(app: FoldcadeApp, screen: HostScreen, scale: Float, onEffect: (
                                 unfolds = resting && named.key == subject?.key && app.shell.summaryOpenFor == named.key,
                                 scale = scale,
                                 overArt = sceneArt,
-                                named = !(staged.subject?.key == named.key && staged.images.logo != null),
-                                hasFacts = starting != null || factLine.isNotEmpty() || (named as? HeroSubject.Item)?.item?.let { it.playerLabel != null || it.recompLabel != null } == true,
+                                named = file?.dlcTitle != null || !(staged.subject?.key == named.key && staged.images.logo != null),
+                                titleOverride = file?.dlcTitle,
+                                hasFacts = file != null || version != null || starting != null || factLine.isNotEmpty() || (named as? HeroSubject.Item)?.item?.let { it.playerLabel != null || it.recompLabel != null } == true,
                             ) {
                                 HeroFactFade(artFade, named) { shown ->
                                     if (starting != null) {
-                                        // Under the line, what Play now means once it is offered, else the player it opens with.
+                                        val transfer = app.shell.activityFor(starting.tileId)
                                         val note = if (starting.step == LaunchStep.PeanutsSetup) "Setting up Peanuts Native"
                                             else if (starting.romSaveApplied) LaunchCopy.deviceCopyKept
                                             else if (starting.offersPlayNow) LaunchCopy.playNowNote
-                                            else (shown as? HeroSubject.Item)?.item?.playerLabel?.let(PlayerChoiceCopy::opensWith)
+                                            else (transfer as? TileActivity.Downloading)?.let { transferNote(it) }
+                                                ?: (shown as? HeroSubject.Item)?.item?.playerLabel?.let(PlayerChoiceCopy::opensWith)
                                         LaunchFacts(factLine, still = launchStill, note = note, steady = true)
-                                    } else HeroFacts(shown, cellFocused, factLine)
+                                    } else if (file != null) {
+                                        // The exact name only where the title is Foldcade's, then what the file is
+                                        // to the game, lit or in attention, then its download facts, quiet.
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            val style = text(theme.muted, design.type.heroMeta, theme).copy(textAlign = TextAlign.Center)
+                                            file.fileName?.let { BasicText(it, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                                            BasicText(file.state, style = when {
+                                                file.warning -> style.copy(color = design.colors.attention)
+                                                file.active -> style.copy(color = theme.focus)
+                                                else -> style
+                                            },
+                                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            BasicText(file.facts, style = if (file.factsWarning) style.copy(color = design.colors.attention) else style,
+                                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    } else HeroFacts(shown, cellFocused, factLine, version?.takeIf { shown.key == named.key })
                                 }
                             }
                         }
@@ -2041,6 +2074,7 @@ private fun HeroLabel(
     scale: Float,
     overArt: Boolean = false,
     named: Boolean = true,
+    titleOverride: String? = null,
     hasFacts: Boolean,
     facts: @Composable () -> Unit,
 ) {
@@ -2091,10 +2125,10 @@ private fun HeroLabel(
         ) {
             Box(Modifier.collapsingHeroTitle { titleShown.value }) {
                 BasicText(
-                    text = copy.title,
+                    text = titleOverride ?: copy.title,
                     modifier = Modifier.padding(bottom = px(4f)),
                     style = centred.copy(fontWeight = design.type.strongWeight),
-                    maxLines = 1,
+                    maxLines = if (titleOverride == null) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -2180,13 +2214,17 @@ private fun heroFactLine(
 }
 
 @Composable
-private fun HeroFacts(shown: HeroSubject, cellFocused: Boolean, line: AnnotatedString) {
+private fun HeroFacts(shown: HeroSubject, cellFocused: Boolean, line: AnnotatedString, version: VersionAdvice?) {
     val theme = foldTheme()
     if ((shown as? HeroSubject.Item)?.item?.emptyShelfHint == true) {
         ShelfMeta(line = heroCopy(shown).detail, hintFocused = cellFocused, centred = true)
     } else {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             val style = text(theme.muted, theme.style.type.heroMeta, theme).copy(textAlign = TextAlign.Center)
+            if (version != null) {
+                BasicText(version.text, style = if (version.warning) style.copy(color = theme.style.colors.attention) else style,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             if (line.isNotEmpty()) {
                 BasicText(text = line, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -2201,6 +2239,18 @@ private fun HeroFacts(shown: HeroSubject, cellFocused: Boolean, line: AnnotatedS
             }
         }
     }
+}
+
+/** Retire the estimate even when the network stops delivering progress callbacks. */
+@Composable
+private fun transferNote(transfer: TileActivity.Downloading): String? {
+    val at = transfer.timing?.at ?: return null
+    var now by remember(at) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(at) {
+        delay((at + DownloadTiming.STALE_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+        now = SystemClock.elapsedRealtime()
+    }
+    return transfer.downloadEstimate(now)
 }
 
 /**
@@ -3307,7 +3357,8 @@ internal fun PanelRows(
     val fixedHeights = remember(panel.level, rows) { mutableStateMapOf<Int, Int>() }
     val block = remember(rows) { tileBlock(rows) }
     val fixedRows = rows.indices.filter { it in block || rows[it] is Row.PlayActivity ||
-        rows[it] == Row.OpenWith || rows[it] is Row.LaunchSection || rows[it] is Row.Notice || rows[it] is Row.Brightness || rows[it] is Row.BottomBrightness || rows[it] is Row.MusicVolume }
+        rows[it] == Row.OpenWith || rows[it] == Row.ChooseVersion || rows[it] == Row.Dlc ||
+        rows[it] is Row.VersionFile || rows[it] is Row.DlcFile || rows[it] is Row.LaunchSection || rows[it] is Row.Notice || rows[it] is Row.Brightness || rows[it] is Row.BottomBrightness || rows[it] is Row.MusicVolume }
     val regularRows = rows.size - fixedRows.size
     val tiled = block.count()
     val blocks = rows.size - tiled + if (tiled > 0) 1 else 0
@@ -3412,15 +3463,44 @@ internal fun PanelRows(
                 .selectionSlot(slots, index)
                 .onSizeChanged { if (index in fixedRows) fixedHeights[index] = it.height }
                 .then(if (island == null) Modifier.keepInView(focused) else Modifier)
-                .then(if (row is Row.LaunchChoice || row is Row.LaunchSection) Modifier else Modifier.cascade(index + 1, progress))
+                .then(if (row is Row.LaunchChoice || row is Row.LaunchSection || row is Row.VersionFile || row is Row.DlcFile) Modifier
+                    else Modifier.cascade(index + 1, progress))
             val parts = rowText(row, model)
-            val caption = parts.value.takeIf { row == Row.OpenWith } ?: (row as? Row.LaunchChoice)?.caption
+            // What the game plays as reads under its name, and A goes in to change it.
+            val playChoice = row == Row.OpenWith || row == Row.ChooseVersion || row == Row.Dlc
+            val caption = parts.value.takeIf { playChoice } ?: (row as? Row.LaunchChoice)?.caption
             val notice = (row as? Row.Notice)?.let { item -> model.notices.firstOrNull { it.id == item.id } }
             when {
                 row is Row.LaunchSection -> Column(place.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 2.dp)) {
                     val style = rowStyle.copy(color = theme.muted, fontSize = theme.style.type.hint)
                     BasicText(parts.label, style = style.copy(fontWeight = theme.style.type.strongWeight))
                     parts.value?.let { BasicText(it, style = style) }
+                }
+                row is Row.VersionFile || row is Row.DlcFile -> {
+                    val version = row is Row.VersionFile
+                    val id = (row as? Row.VersionFile)?.id ?: (row as Row.DlcFile).id
+                    val file = model.tileActions?.let { if (version) it.versionFile(id) else it.dlcFile(id) }
+                    GameFileRow(
+                        label = parts.label,
+                        caption = parts.value,
+                        warning = file != null && (file.downloadFailed || file.skipped),
+                        description = file?.let {
+                            val name = if (version) versionLabel(model.tileActions, id) else parts.label
+                            val detail = gameFileDescription(it, name, version)
+                            val age = if (version) model.tileActions?.versionAge(id) else null
+                            if (age != null) "$detail, $age version" else detail
+                        } ?: parts.label,
+                        kind = when {
+                            !version -> GameFileKind.Dlc
+                            panel.forPlay -> GameFileKind.Play
+                            else -> GameFileKind.Version
+                        },
+                        on = file?.selected == true,
+                        focused = focused,
+                        scale = scale,
+                        labelStyle = rowStyle,
+                        modifier = place.then(press),
+                    )
                 }
                 row is Row.PlayActivity -> PlayStrip(
                     app = app,
@@ -3476,8 +3556,10 @@ internal fun PanelRows(
                         ?.let { app.shell.homeFolder(it.folderId) }?.let { placeSymbol(it) },
                     iconSlot = iconSlot,
                     focused = focused,
-                    control = if (row == Row.OpenWith) RowControl.Opens else rowControl(row, model, parts.value),
+                    control = if (playChoice) RowControl.Opens else rowControl(row, model, parts.value),
                     caption = caption,
+                    captionWarning = row == Row.ChooseVersion && model.tileActions?.selectedDowngrade() != null ||
+                        row == Row.Dlc && model.tileActions?.dlcAlert() != null,
                     compactValue = row is Row.LaunchChoice,
                     chord = keys[index],
                     held = model.held,
@@ -3893,7 +3975,12 @@ internal fun GridHints(app: FoldcadeApp, modifier: Modifier = Modifier, page: Li
         page == null && gridKeys && model.settings == null && model.playActivity == null && model.gameAbout == null &&
             app.launchProgress.visible(app.launchWork.active || app.launchWork.waitingToLight)
     }
-    val shown = if (launching != null) launchHints(launching, model.faceMap) else if (!selecting && model.undoVerb != null && model.panel == null && model.dialog == null) listOf(HintKey(optionsKey, Copy.undo)) else if (!selecting && gridKeys && (shell.downloading.isNotEmpty() || shell.activity.values.any { it.cancellableTransfer })) {
+    val shown = if (launching != null) {
+        val transfer = shell.activityFor(launching.tileId)
+        val browse = find == null && !selecting && model.count > 1 && app.store.session.heroPanel() != null &&
+            (transfer == TileActivity.Checking || transfer is TileActivity.Downloading && transfer.totalBytes != null)
+        launchHints(launching, model.faceMap, browse, shell.browsingDownload(launching.tileId))
+    } else if (!selecting && model.undoVerb != null && model.panel == null && model.dialog == null) listOf(HintKey(optionsKey, Copy.undo)) else if (!selecting && gridKeys && (shell.downloading.isNotEmpty() || shell.activity.values.any { it.cancellableTransfer })) {
         normalKeys.filterNot { it.key == back } + HintKey(back, Copy.cancelLaunch)
     } else addGames + signIn + normalKeys
     // The root grid names Select's Find while the row has room, so the button can be found.
@@ -5530,7 +5617,8 @@ internal fun DialogFrame(
                 if (!detail.isNullOrBlank()) {
                     BasicText(text = detail, style = text(theme.muted, design.type.dialogBody, theme))
                 }
-                DialogButtonRow(gap = px(8f), hintGap = px(16f), hasHints = hints.isNotEmpty()) {
+                val footer = backButton != null && hints.isNotEmpty()
+                DialogButtonRow(gap = px(8f), hintGap = px(16f), hasHints = !footer && hints.isNotEmpty()) {
                     buttons.forEachIndexed { index, label ->
                         DialogAction(
                             label = label,
@@ -5539,10 +5627,16 @@ internal fun DialogFrame(
                             onClick = { onButton(index) },
                         )
                     }
-                    if (hints.isNotEmpty()) {
+                    if (!footer && hints.isNotEmpty()) {
                         Row(horizontalArrangement = Arrangement.spacedBy(px(16f)), verticalAlignment = Alignment.CenterVertically) {
                             hints.forEach { HintWord(app.shell.model, it) }
                         }
+                    }
+                }
+                if (footer) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(px(16f), Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        hints.forEach { HintWord(app.shell.model, it) }
                     }
                 }
             }
