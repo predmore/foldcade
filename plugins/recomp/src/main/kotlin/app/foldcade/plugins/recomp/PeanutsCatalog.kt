@@ -76,14 +76,13 @@ object PeanutsCatalog {
      * has lost its bracketed tags. Never let a familiar name overrule an unknown or conflicting ID.
      */
     private fun profile(sources: List<String>, metadataId: String?): PeanutsTitle? {
-        if (sources.any(extra::containsMatchIn)) return null
+        // An update can be tagged with the base title ID. Check the original name before resolving any ID.
+        if (sources.any { extra.containsMatchIn(it) || updateTag.containsMatchIn(it) }) return null
         val ids = buildSet {
             metadataId?.takeIf { it.isNotBlank() }?.let { add(it.uppercase()) }
             for (name in sources) titleId.findAll(name).forEach { add(it.value.uppercase()) }
         }
         if (ids.isNotEmpty()) return byId[ids.singleOrNull() ?: return null]
-        // Local labels omit bracketed metadata. A nonzero update ID alone is unsafe to infer from.
-        if (sources.any(updateTag::containsMatchIn)) return null
         return sources.mapNotNull { name ->
             val stem = if (name.substringAfterLast('.', "").lowercase() in extensions) name.substringBeforeLast('.') else name
             byName[key(stem)]

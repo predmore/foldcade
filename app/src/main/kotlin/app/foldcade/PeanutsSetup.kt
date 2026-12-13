@@ -4,6 +4,7 @@ import app.foldcade.plugins.romm.RommSwitchFirmware
 import app.foldcade.romm.FirmwareSummary
 import app.foldcade.romm.RomProgress
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
@@ -71,28 +72,61 @@ internal class PeanutsSetup(
 ) {
     private val gate = Mutex()
     @Volatile private var active: PeanutsFiles? = null
+    @Volatile private var pending: PeanutsFiles? = null
 
-    fun current(): PeanutsFiles? = active?.takeIf { it.origin == origin() && now() < it.expires }
+    private fun PeanutsFiles.valid() = origin == this@PeanutsSetup.origin() && now() < expires
+
+    fun current(): PeanutsFiles? = active?.takeIf { it.valid() }
+
+    fun prepared(id: String): PeanutsFiles? = pending?.takeIf { it.id == id && it.valid() }
 
     fun recentlyPrepared(): Boolean = current()?.let { it.expires - now() > LIFETIME - 5 * 60_000 } == true
 
-    suspend fun discard(id: String) = withContext(Dispatchers.IO) {
-        gate.withLock {
-            if (active?.id == id) clear()
+    /** Keep the old picker and its grants intact until the new handoff actually starts. */
+    suspend fun finish(id: String, opened: Boolean) = gate.withLock {
+        val next = pending?.takeIf { it.id == id } ?: return@withLock
+        pending = null
+        if (opened && next.valid()) {
+            val previous = active
+            active = next
+            previous?.directory?.deleteRecursively()
+            changed()
+        } else {
+            next.directory.deleteRecursively()
+            dropInvalid()
         }
     }
 
-    private fun clear() {
-        val previous = active ?: return
-        active = null
-        previous.directory.deleteRecursively()
-        changed()
+    private fun dropInvalid() {
+        active?.takeUnless { it.valid() }?.let {
+            active = null
+            it.directory.deleteRecursively()
+            changed()
+        }
+        pending?.takeUnless { it.valid() }?.let {
+            pending = null
+            it.directory.deleteRecursively()
+        }
     }
 
     suspend fun clean() = gate.withLock {
-        val kept = current()
-        if (kept == null) clear()
-        root.listFiles()?.filter { it != kept?.directory }?.forEach { it.deleteRecursively() }
+        dropInvalid()
+        root.listFiles()?.filter { it != active?.directory && it != pending?.directory }?.forEach { it.deleteRecursively() }
+    }
+
+    /** A second link keeps both sessions readable through cancellation with no second ZIP copy. */
+    private fun reuseZip(zip: FirmwareSummary, target: Path): Boolean {
+        val source = current()?.takeIf { !zip.md5Hash.isNullOrBlank() && it.zip == zip }
+            ?.directory?.resolve("firmware.zip") ?: return false
+        if (source.length() != zip.fileSizeBytes) return false
+        return try {
+            Files.createLink(target, source.toPath())
+            true
+        } catch (_: IOException) {
+            false
+        } catch (_: UnsupportedOperationException) {
+            false
+        }
     }
 
     suspend fun prepare(
@@ -101,10 +135,9 @@ internal class PeanutsSetup(
         progress: (RomProgress) -> Unit,
     ): PeanutsProblem? = withContext(Dispatchers.IO) {
         gate.withLock {
-            val previous = current()
-            if (previous == null) clear()
-            active = null
-            if (previous != null) changed()
+            dropInvalid()
+            pending?.directory?.deleteRecursively()
+            pending = null
             var staging: File? = null
             try {
                 val server = list()?.takeIf { !it.failed && it.origin == origin() }
@@ -120,34 +153,26 @@ internal class PeanutsSetup(
                 val checkKeys = checkPeanutsKeys(dir.resolve("prod.keys").toFile(), version)
                 if (checkKeys && !confirmMismatch()) return@withLock PeanutsProblem.Cancelled
                 if (server.origin != origin()) return@withLock PeanutsProblem.Unavailable
-                // Refresh the small keys file every time. Only reuse the large, already verified ZIP
-                // when RomM still reports the same checksum and size on the same server.
-                val cached = previous?.takeIf {
-                    it.origin == server.origin && !zip.md5Hash.isNullOrBlank() && it.zip == zip
-                }?.directory?.resolve("firmware.zip")
-                if (cached == null || cached.length() != zip.fileSizeBytes || !cached.renameTo(dir.resolve("firmware.zip").toFile())) {
-                    previous?.directory?.deleteRecursively()
-                    download(server.origin, zip, dir.resolve("firmware.zip"), progress)
-                }
+                val target = dir.resolve("firmware.zip")
+                if (!reuseZip(zip, target)) download(server.origin, zip, target, progress)
                 currentCoroutineContext().ensureActive()
                 if (server.origin != origin()) return@withLock PeanutsProblem.Unavailable
                 val label = version?.joinToString(".")?.let { " $it" }.orEmpty()
-                active = PeanutsFiles(id, server.origin, dir.toFile(), "Firmware$label.zip",
+                pending = PeanutsFiles(id, server.origin, dir.toFile(), "Firmware$label.zip",
                     now() + LIFETIME, checkKeys, zip)
                 staging = null
                 scope.launch {
                     delay(LIFETIME)
                     clean()
                 }
-                changed()
                 null
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 PeanutsProblem.Download
             } finally {
-                previous?.directory?.deleteRecursively()
                 staging?.deleteRecursively()
+                dropInvalid()
             }
         }
     }

@@ -2672,7 +2672,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
             return
         }
-        var cleanup: kotlinx.coroutines.DisposableHandle? = null
+        var peanutsOpened = false
         val setup = if (profile != null && showGuide) {
             val folder = (handed as? LaunchTarget.SharedFile)?.path?.substringBeforeLast('/')?.recompStorageLabel()
             val answer = withContext(Dispatchers.Main.immediate) {
@@ -2702,8 +2702,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     val sessionId = java.util.UUID.randomUUID().toString()
                     // Also covers cancellation while waking panels, failed starts and replacement launches.
                     val app = foldcade
-                    cleanup = currentCoroutineContext()[Job]!!.invokeOnCompletion {
-                        app.scope.launch { app.peanutsSetup.discard(sessionId) }
+                    currentCoroutineContext()[Job]!!.invokeOnCompletion {
+                        app.scope.launch { app.peanutsSetup.finish(sessionId, peanutsOpened) }
                     }
                     if (!preparePeanuts(game, generation, folder, sessionId)) return
                     true
@@ -2773,7 +2773,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         // Opening the library to build is setup, not a running game or a play session for the title.
                         val appId = "android:${entry.packageId}"
                         if (startExternal(appId, player.displayName, null, false, intent, primary = true, keepsBottomLit = true)) {
-                            cleanup?.dispose()
+                            peanutsOpened = true
                             foldcade.shell.returnToAfter(appId, id)
                             rememberPeanuts()
                         }
@@ -2822,7 +2822,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         return withContext(Dispatchers.Main.immediate) {
             if (!launchCurrent(generation)) return@withContext false
-            val files = foldcade.peanutsSetup.current()?.takeIf { it.id == sessionId }
+            val files = foldcade.peanutsSetup.prepared(sessionId)
             val failure = when (problem) {
                 PeanutsProblem.Cancelled -> return@withContext false
                 PeanutsProblem.MissingKeys -> "RomM is missing prod.keys."

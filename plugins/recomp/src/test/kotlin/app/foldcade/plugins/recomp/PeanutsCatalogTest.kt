@@ -80,6 +80,16 @@ class PeanutsCatalogTest {
         assertFalse(entry.matches(game, emptyList(), listOf(RomFileIdentity("a.nsp"), RomFileIdentity("b.nsp"))))
     }
 
+    @Test fun anUpdateTagWinsEvenWhenTheBaseIdIsPresent() {
+        val id = "0100152000022000"
+        val update = "Game [$id] [v65536].nsp"
+        assertNull(match(update))
+        assertFalse(entry.matches(game, emptyList(), listOf(RomFileIdentity(update))))
+        assertFalse(entry.matches(game, emptyList(), listOf(RomFileIdentity("Game [V131072].nsz", titleId = id))))
+        assertFalse(entry.matches(game, listOf(RomFileHashes(update, null, null, null))))
+        assertEquals(id, match("Game [$id] [v0].nsp")?.titleId)
+    }
+
     @Test fun preparedGamesAndEntriesNeverGoToTheGamesOwnPort() {
         val zelda = game.copy(label = "The Legend of Zelda: Link’s Awakening")
         val name = "Link’s Awakening [01006BB00C6F0000]"

@@ -1352,6 +1352,8 @@ class FoldcadeApp : Application() {
             PlaySessions.open(File(filesDir, "play-sessions/events.log")).also { perfMark("history-prepare-end") }
         }
         store = SessionStore(getSharedPreferences(SessionStore.PREFS_NAME, MODE_PRIVATE))
+        // Sweep interrupted imports even if plugin loading or RomM startup never finishes.
+        scope.launch { peanutsSetup.clean() }
         val (heldPlayers, closedPlayers) = store.restoreGameHolds(bootAtMillis(), System.currentTimeMillis())
         runningGames.restore(heldPlayers, closedPlayers)
         heldPlayers.filterTo(storageStoppedOnStart, ::packageStoppedFlag)
