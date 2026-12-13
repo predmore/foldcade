@@ -229,7 +229,7 @@ class FoldcadeApp : Application() {
 
     /** Moves library saves in and out; replaced files are kept in `save-backups`. */
     internal val playerSaves: PlayerSaves by lazy {
-        val documents = AndroidSaveDocuments(contentResolver, store)
+        val documents = AndroidSaveDocuments(contentResolver)
         val folders = AndroidSaveFolderFinder(this)
         PlayerSaves(
             documents,
@@ -241,7 +241,6 @@ class FoldcadeApp : Application() {
             sharedStorageAuthority = packageName + SharedStorageProvider.AUTHORITY_SUFFIX,
             storageRestorePending = store::storageSaveRestorePending,
             peanutsInstall = { verifiedPeanuts()?.firstInstallTime },
-            peanutsLocksSince = { store.peanutsLocksSince },
         ) { uri -> ContentGameFile(contentResolver, uri) }
     }
 

@@ -59,7 +59,7 @@ class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : Reco
     fun saveSyncState(folder: SaveFolderAccess, target: String?): SaveSyncState? {
         if (!hasSaveFolder()) return null
         val entries = saveEntries(folder, target) ?: return null
-        return if (entries.any(::isEvidence)) SaveSyncState.Syncing
+        return if (entries.any { builtTitle(it) != null }) SaveSyncState.Syncing
             else SaveSyncState.NeedsSetup(waitingFor(folder.storageDocumentId))
     }
 
@@ -107,7 +107,7 @@ class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : Reco
         fun isSaveFolder(folder: SaveFolderAccess): Boolean = saveEntries(folder) != null
 
         fun accountReady(id: String, folder: SaveFolderAccess): Boolean =
-            PeanutsCatalog.hasTitleId(id) && saveEntries(folder, id)?.any(::isEvidence) == true
+            PeanutsCatalog.hasTitleId(id) && saveEntries(folder, id)?.any { builtTitle(it) != null } == true
 
         private fun saveEntries(folder: SaveFolderAccess, target: String? = null): List<SaveFolderEntry>? {
             val id = folder.storageDocumentId?.takeIf(::isSharedFolder) ?: return null
@@ -132,18 +132,9 @@ class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : Reco
             }
         }
 
-        /** A bare account may be Foldcade’s own restore. Its locks are filtered by the host. */
-        fun builtTitle(entry: SaveFolderEntry): String? {
-            val suffix = if (entry.isFolder) ".work" else ".lock"
-            return entry.name.removeSuffix(suffix).takeIf { it != entry.name && PeanutsCatalog.hasTitleId(it) }
-        }
-
-        private fun isEvidence(entry: SaveFolderEntry): Boolean {
-            if (builtTitle(entry) != null) return true
-            if (!PeanutsCatalog.hasTitleId(entry.name.take(16))) return false
-            val suffix = entry.name.drop(16)
-            return if (entry.isFolder) suffix == "_device" else suffix in journals
-        }
+        // Backups and folder migrations can leave locks, journals and device saves without a mount.
+        fun builtTitle(entry: SaveFolderEntry): String? =
+            entry.name.removeSuffix(".work").takeIf { entry.isFolder && it != entry.name && PeanutsCatalog.hasTitleId(it) }
 
         private val otherUser = Regex("_user_[0-9a-fA-F]{32}")
 

@@ -532,16 +532,6 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         return builds
     }
 
-    /** Before lock provenance was recorded, an existing link could already contain our own locks. */
-    internal val peanutsLocksSince: Long by lazy {
-        val key = "peanuts_locks_since"
-        if (prefs.contains(key)) prefs.getLong(key, 0L) else {
-            val since = if (playerSaveFolder(PEANUTS_PLAYER) == null) 0L else System.currentTimeMillis()
-            prefs.edit().putLong(key, since).apply()
-            since
-        }
-    }
-
     /** The player's note before its first game was answered with Play or Open, see [app.foldcade.api.plugin.Player.firstPlayNote]. */
     fun firstPlayNoteSeen(playerId: String): Boolean = prefs.getBoolean(FIRST_PLAY_NOTE_PREFIX + playerId, false)
 

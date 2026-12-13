@@ -101,17 +101,22 @@ class PeanutsRecompPlayerTest {
         }
     }
 
-    @Test fun onlyPeanutsSiblingsProveUseBeforeTheFirstCommit() {
+    @Test fun onlyWorkingDirectoriesProveUseAcrossTheFolder() {
         player.bindSaveFolder(tree)
         val lock = account.copy(name = "$id.lock", isFolder = false)
         val work = listOf(lock, account.copy(name = "$id.work"), account.copy(name = "${id}_device"))
-        assertEquals(id, PeanutsRecompPlayer.builtTitle(lock))
+        assertNull(PeanutsRecompPlayer.builtTitle(lock))
         assertEquals(id, PeanutsRecompPlayer.builtTitle(account.copy(name = "$id.work")))
         for (bad in listOf(account, account.copy(name = "$id.lock"), lock.copy(name = "$id.work"),
             lock.copy(name = "0100FFFFFFFF0000.lock"), lock.copy(name = "$id.lock.bak"))) {
             assertNull(PeanutsRecompPlayer.builtTitle(bad))
         }
-        for (entries in listOf(listOf(lock), work, listOf(work[1]), listOf(work[2]))) {
+        for (entries in listOf(listOf(lock), listOf(work[2]), listOf(account, lock, work[2], lock.copy(name = "$other.pend1")))) {
+            val root = Folder(entries)
+            assertTrue(player.saveSyncState(root, id) is SaveSyncState.NeedsSetup)
+            assertNull(player.accountSave(title, root))
+        }
+        for (entries in listOf(work, listOf(work[1]), listOf(account.copy(name = "$other.work")))) {
             val root = Folder(entries)
             assertEquals(part, player.accountSave(title, root))
             assertEquals(SaveSyncState.Syncing, player.saveSyncState(root))
@@ -135,10 +140,10 @@ class PeanutsRecompPlayerTest {
     @Test fun aPartialCommitOrAnAmbiguousDirectoryNeverBecomesASave() {
         player.bindSaveFolder(tree)
         for (suffix in listOf(".pend1", ".pend2", "_device.pend1", "_device.pend2", ".restore-set")) {
-            val folder = Folder(listOf(account, SaveFolderEntry(id + suffix, false, 1)))
+            val folder = Folder(listOf(account, account.copy(name = "$other.work"), SaveFolderEntry(id + suffix, false, 1)))
             assertNull(player.accountSave(title, folder))
             assertNull(player.saveSyncState(folder))
-            assertEquals(part, player.accountSave(title, Folder(listOf(account, SaveFolderEntry(other + suffix, false, 1)))))
+            assertEquals(part, player.accountSave(title, Folder(listOf(account, account.copy(name = "$id.work"), SaveFolderEntry(other + suffix, false, 1)))))
         }
         val unrelated = account.copy(name = other)
         val work = account.copy(name = "$other.work")

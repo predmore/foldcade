@@ -61,11 +61,8 @@ internal fun Context.peanutsShortcuts(): Set<String> = try {
     emptySet()
 }
 
-internal fun peanutsLockKey(uri: String, name: String) = "peanuts-lock:${peanutsFolderKey(uri)}/$name"
-
-/** A reinstall leaves shared storage intact. Never infer a build from the previous install. */
-internal fun SaveChild.peanutsEntry(installed: Long, locksSince: Long, ownLock: Boolean): SaveFolderEntry? {
-    if (name.endsWith(".lock") && (ownLock || modifiedMillis < locksSince)) return null
-    if (modifiedMillis < installed && (name.endsWith(".work") || name.endsWith(".lock") || name.endsWith("_device"))) return null
+/** Only a working directory created or updated since installation can prove use. */
+internal fun SaveChild.peanutsEntry(installed: Long): SaveFolderEntry? {
+    if (isFolder && name.endsWith(".work") && modifiedMillis <= installed) return null
     return SaveFolderEntry(name, isFolder, size)
 }

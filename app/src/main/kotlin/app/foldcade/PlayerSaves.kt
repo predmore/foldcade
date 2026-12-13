@@ -272,7 +272,6 @@ internal class PlayerSaves(
     private val sharedStorageAuthority: String? = null,
     private val storageRestorePending: (Game) -> Boolean = { false },
     private val peanutsInstall: () -> Long? = { 0L },
-    private val peanutsLocksSince: () -> Long = { 0L },
     private val gameFile: (String) -> GameFileReader = { _ -> UnreadableGameFile },
 ) {
     /**
@@ -1059,11 +1058,8 @@ internal class PlayerSaves(
             override fun list(path: String): List<SaveFolderEntry>? {
                 if (path.isNotEmpty()) return access.list(path)
                 val installed = peanutsInstall() ?: return null
-                val since = peanutsLocksSince()
                 return try {
-                    docs.children(uri, "")?.mapNotNull {
-                        it.peanutsEntry(installed, since, it.name.endsWith(".lock") && marks.mark(peanutsLockKey(uri, it.name)) != null)
-                    }
+                    docs.children(uri, "")?.mapNotNull { it.peanutsEntry(installed) }
                 } catch (_: Exception) { null }
             }
         }
@@ -1645,19 +1641,14 @@ internal fun readSaveStream(input: InputStream, limit: Int): ByteArray? {
 }
 
 /** [SaveDocuments] over a [ContentResolver] and the tree grants the user gave. */
-internal class AndroidSaveDocuments(private val resolver: ContentResolver, private val marks: SaveMarks? = null) : SaveDocuments {
+internal class AndroidSaveDocuments(private val resolver: ContentResolver) : SaveDocuments {
     override val firmwareNewOnly = true
 
     override fun lockPeanuts(folderUri: String, id: String): java.io.Closeable? {
         // Peanuts holds an exclusive FileChannel lock while a game, backup or restore is active.
         // The file persists when idle. Closing this stream also releases the shared lock.
         val name = "$id.lock"
-        val uri = find(folderUri, name) ?: run {
-            // A placement or a probe can create a lock before Peanuts ever starts this title.
-            // Record it first, so even a process death cannot turn it into build evidence.
-            (marks ?: return null).setMark(peanutsLockKey(folderUri, name), "created")
-            create(folderUri, name) ?: return null
-        }
+        val uri = find(folderUri, name) ?: create(folderUri, name) ?: return null
         val fd = try { resolver.openFileDescriptor(uri.toUri(), "r") } catch (_: Exception) { null } ?: return null
         val stream = android.os.ParcelFileDescriptor.AutoCloseInputStream(fd)
         try {
