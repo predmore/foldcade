@@ -2009,7 +2009,7 @@
     },
     {
       "id": "peanuts-native",
-      "title": "Peanuts Native (Switch, multi-title)",
+      "title": "Peanuts Native",
       "system": "Switch / Wii U",
       "platform": "switch",
       "platforms": [
@@ -2018,22 +2018,22 @@
       "kind": "native runtime built from the user’s own dumps; contains no Nintendo code, firmware or keys",
       "repository": "igawa6/peanuts-native",
       "games": [
-        "~150 Switch titles listed in peanuts/games.tsv; ~half currently ship (peanuts/release-titles.txt)"
+        "197 Switch games in peanuts/games.json, including 198 program IDs in peanuts/release-titles.txt."
       ],
       "release": {
-        "tag": "v0.1.10-1",
-        "publishedAt": "2026-12-02T02:44:02Z",
+        "tag": "v0.2.1-1",
+        "publishedAt": "2026-12-12T18:25:47Z",
         "prerelease": false,
-        "asset": "PeanutsNative-0.1.10.apk",
-        "sha256": "91c5e42deceaaaecea85f34df16af7975155fe6f1989bf592f6f091e1c13e5d7",
+        "asset": "PeanutsNative-0.2.1.apk",
+        "sha256": "715a6eef2aa655034e94e414733f5bcf12aff6f5eadedb26cdc1fb8b95bd23ba",
         "signerSha256": "91e91c79fa67c0e0a372106e599b49910b2237f194f5285d11b796e49d3bf4d1",
         "assetGlob": "PeanutsNative-*.apk",
         "publisherChecksum": false,
         "apiDigestMatches": true,
         "previous": {
-          "tag": "v0.1.9-1",
-          "asset": "PeanutsNative-0.1.9.apk",
-          "sha256": "8808457c40f87c213ac5ccdd3afd7c4080231df649910063d615e58ea42d8ff5",
+          "tag": "v0.2.0-1",
+          "asset": "PeanutsNative-0.2.0.apk",
+          "sha256": "0d88ad5e852a26c72d2798a5d37b14fc879c9a7003f163b79badbfd724dc8497",
           "signerSha256": "91e91c79fa67c0e0a372106e599b49910b2237f194f5285d11b796e49d3bf4d1"
         },
         "sameSignerAsPrevious": true,
@@ -2041,8 +2041,8 @@
       },
       "android": {
         "packageId": "dev.nxnative.android.peanuts",
-        "versionName": "0.1.10",
-        "versionCode": 11,
+        "versionName": "0.2.1",
+        "versionCode": 200100,
         "minSdk": 31,
         "targetSdk": 35,
         "abis": [
@@ -2052,44 +2052,48 @@
         "signingSchemes": [
           "v2"
         ],
-        "sizeBytes": 35989927,
+        "sizeBytes": 37458714,
         "launch": {
           "handoff": "FILE_PATH",
           "activity": "dev.nxnative.android.peanuts.Launch",
           "extra": "game"
-        }
+        },
+        "usesSecondaryDisplay": true
       },
       "match": {
         "mode": "TITLE_ID",
-        "note": "Title IDs are listed in the repo’s release-titles.txt; refresh from there rather than hard-coding."
+        "note": "Match the release profile by Switch title ID, or by unambiguous game name when there is no ID. Peanuts frontend entries and NUP games use their own formats."
       },
       "rom": {
         "rating": "FOLDER",
         "hashes": {},
-        "details": "First-run setup: your prod.keys, your own firmware dump (folder or zip) and a game folder with NSP/XCI. Games are discovered from the chosen folder."
+        "details": "Set up prod.keys, firmware and a Game folder in Peanuts Native. Build from NSP, XCI, NSZ or XCZ with the supported update."
       },
       "saves": {
-        "rating": "BACKUP-ONLY",
-        "details": "Private app storage; backup/export inside the app."
+        "rating": "SYNC",
+        "details": "The first user’s account save in the shared Saves folder uses Eden’s savedata slot and title ID folder in RomM."
       },
       "launch": "",
-      "launchNotes": "Release tags like v0.1.10-1; asset PeanutsNative-0.1.10.apk. One-person project, 2k stars, release same day as probe.",
-      "license": "MIT",
+      "launchNotes": "The exported .Launch alias accepts a prepared game path or a title_id already in the Peanuts library. Build ordinary Switch dumps from the game folder in Peanuts Native.",
+      "license": "GPL-3.0-or-later",
       "licenseNote": null,
       "shipsRecompiledCode": false,
       "shipsOriginalAssetsOrCode": false,
-      "confidence": "medium-low",
-      "confidenceNote": "Early-stage: 0.1.x. Large per-title compatibility variance.",
+      "confidence": "medium",
+      "confidenceNote": "Verified release, exported aliases and frontend contract. Compatibility depends on game version, keys, firmware and GPU.",
       "thorTested": false,
       "tier": "experimental",
       "guidance": {
-        "rom": "Add your keys and firmware in Peanuts Native’s first-run setup. Keep your games in a folder on your device storage, not in Foldcade’s downloads, and allow Peanuts Native all-files access.",
-        "saves": "Use the in-app backup for saves.",
-        "saveWarning": "Saves for this game won’t sync with RomM. Clearing the app’s data or uninstalling it can erase your saves.",
-        "saveRecoveryUnavailable": true
+        "rom": "Allow All files access in Peanuts Native. Add your prod.keys and firmware, then choose the folder with your game and its update. Open the game and tap Build.",
+        "saves": "In Peanuts Native, go to Settings › Library › Add folder › Saves. Choose a folder called Peanuts Saves, then choose that same folder in Foldcade. Games with their own save folder need to use the shared folder to sync.",
+        "saveWarning": "Only the first Peanuts user’s account saves for recognized games sync with RomM. Device saves and other users’ saves stay in Peanuts.",
+        "saveRecovery": "Hold the game’s cover in Peanuts Native and open Saves to back up or restore your progress.",
+        "openAppForSaves": true
       },
       "rank": 180,
-      "flags": []
+      "flags": [
+        "needs-all-files-access"
+      ]
     },
     {
       "id": "wwhd-recomp-android",

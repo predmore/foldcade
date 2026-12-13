@@ -177,7 +177,7 @@ class RecompCatalogEntry internal constructor(
         when (id) {
             "wwhd-recomp-android" -> "Use a Wii U disc image (.wux or .wud) with its disc key, or a Cemu archive (.wua)."
             "totk-native" -> "Use your extracted ExeFS and RomFS folders, or your XCI/NSP, 1.4.3 update and prod.keys."
-            "peanuts-native" -> "You need your prod.keys, a firmware dump (folder or ZIP), and a folder with NSP or XCI games."
+            "peanuts-native" -> "Add your prod.keys and firmware, then choose the folder with your games and updates."
             else -> null
         },
         "All-files access is required by this port to read its game folders."
@@ -208,7 +208,9 @@ class RecompCatalogEntry internal constructor(
     fun matches(game: Game, files: List<RomFileHashes>, identities: List<RomFileIdentity> = emptyList()): Boolean {
         val platform = platformAliases[game.platformId.lowercase()] ?: game.platformId.lowercase()
         if (platform !in platforms) return false
+        if (id == "peanuts-native") return PeanutsCatalog.resolve(game, files, identities) != null
         val names = files.map { it.fileName } + identities.map { it.fileName } + game.label
+        if (platform == "switch" && names.any(PeanutsCatalog::isNativeFile)) return false
         fun titleMatch(): Boolean {
             val title = " " + game.label.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim() + " "
             return titleTerms.any { terms -> terms.all { " $it " in title } }
@@ -238,9 +240,7 @@ class RecompCatalogEntry internal constructor(
                 }
             }
             "GAME_ID" -> idsMatch(discId, hashIndex["gameId"].orEmpty(), identities.mapNotNull { it.gameId }) ?: titleMatch()
-            "TITLE_ID" -> idsMatch(switchId, hashIndex["titleId"].orEmpty().ifEmpty {
-                if (id == "peanuts-native") peanutsTitleIds else emptySet()
-            }, identities.mapNotNull { it.titleId }) ?: titleMatch()
+            "TITLE_ID" -> idsMatch(switchId, hashIndex["titleId"].orEmpty(), identities.mapNotNull { it.titleId }) ?: titleMatch()
             "PLATFORM_TITLE" -> hashIndex.isEmpty() && titleMatch()
             else -> files.any(::matches)
         }
@@ -367,10 +367,6 @@ private val platformAliases = mapOf(
     "nintendo-ds" to "nds", "nintendo-64" to "n64", "genesis" to "genesis-slash-megadrive",
     "gamecube" to "ngc", "nintendo-switch" to "switch", "playstation-2" to "ps2",
 )
-private val peanutsTitleIds by lazy {
-    checkNotNull(RecompCatalog::class.java.getResourceAsStream("/peanuts-release-titles.txt"))
-        .bufferedReader().useLines { lines -> lines.map { it.trim().lowercase() }.filter { switchId.matches(it) }.toSet() }
-}
 private val discId = Regex("(?i)(?<![A-Za-z0-9])[GRS][A-Z0-9]{3}[0-9]{2}(?![A-Za-z0-9])")
 private val switchId = Regex("(?i)(?<![a-f0-9])0100[a-f0-9]{12}(?![a-f0-9])")
 private val gen2UnstableHashes = setOf(

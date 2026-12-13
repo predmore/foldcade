@@ -41,6 +41,22 @@ import org.json.JSONObject
 import org.junit.Test
 
 class LibraryReturnTest {
+    @Test fun switchingPlayersWaitsForTheOriginalSaveEvenIfItsFolderIsOffline() = runBlocking {
+        val peanuts = app.foldcade.plugins.recomp.RecompEntry().players
+            .filterIsInstance<app.foldcade.plugins.recomp.PeanutsRecompPlayer>().single()
+        val eden = app.foldcade.plugins.eden.EdenPlayer()
+        val owner = Game("romm", "35", "switch", Availability.Cached, "Fantasy Life i")
+        for ((from, to) in listOf<Pair<Player, Player>>(peanuts to eden, eden to peanuts)) {
+            val previous = LibraryReturn("romm", owner, from)
+            val error = runCatching { finishPendingSwitchSave(to, previous) { false } }.exceptionOrNull()
+            assertTrue(error is SwitchReturnPending)
+            assertTrue("folder" in serverSaveFailure(error!!))
+            var read = false
+            finishPendingSwitchSave(to, previous) { read = it == previous; true }
+            assertTrue(read)
+        }
+    }
+
     private val game = Game("romm", "37", "playstation-2", Availability.Cached, "NFSU2")
     private val player = object : Player {
         override val id = "armsx2"

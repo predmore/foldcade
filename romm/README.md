@@ -51,6 +51,8 @@ Device-code scopes: `roms.read`, `platforms.read`, `assets.read`, `assets.write`
 
 Negotiate sends `restore_unlisted: false`. Pass `emulators` for the player that will load the save (`azahar`, `melonds`) so a different emulator's file in the same slot is not paired. `rom_ids` limits downloads to that game.
 
+For compatible Switch account saves, Foldcade uses the existing `eden` emulator tag and `savedata` slot for both Eden and Peanuts Native. Both read a ZIP rooted at the game's title ID. On upload, `LocalSave.localPlayerId` lets the ledger remember which player wrote the bytes even when the server tag is shared.
+
 `SaveLedger` records, per slot, the hash this device last agreed with RomM. RomM decides from timestamps and a device clock can be wrong, so a local save whose hash differs from its ledger entry is never overwritten without being kept: a download over it becomes a conflict, and a no-op that would leave it behind a different server copy uploads it. A slot with no ledger entry counts as unsynced.
 
 A conflict uploads the local bytes under a unique file name with a null slot, then writes the server copy. The unique name keeps a second archive from replacing the first, and the ledger keeps a retry from archiving the same bytes twice. It does not send `overwrite=true`. A downloaded save must match `server_content_hash` before it replaces anything, and the file it replaces is copied into a `.trash` directory beside it first. A delete matches rom id, slot, file name, and emulator, then moves that file into `.trash`. Each `.trash` keeps its newest ten files.

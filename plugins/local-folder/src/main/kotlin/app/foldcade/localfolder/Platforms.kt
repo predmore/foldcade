@@ -108,7 +108,9 @@ internal object PlatformCatalog {
             id = "nintendo-switch",
             name = "Nintendo Switch",
             folders = setOf("switch", "nintendo switch", "nsw"),
-            extensions = setOf("nsp", "xci"),
+            extensions = setOf("nsp", "xci", "nutshell"),
+            // Both Switch generations use these. Only a named system folder disambiguates them.
+            folderOnlyExtensions = setOf("nsz", "xcz", "nup"),
             // RomM's slug is switch.
             aliases = setOf("switch"),
         ),

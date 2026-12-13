@@ -34,6 +34,7 @@ Confidence is high when the shipped manifest and relevant source trace agree, me
 | sm64coopdx | Av1.5.1 | `com.maniscat2.sm64coopdx` | 1.5.1 / 42 | 24 / 33 | AUTO | SYNC | Same | medium |
 | Perfect Dark | 2.0.0 | `com.perfectdark.port` | 2.0.0 / 2 | 21 / 36 | PICKER | UNREACHABLE | Changed | medium |
 | Skate 3 Mobile | v2.1.0 | `chat.buku.skate3` | 2.1.0 / 20100 | 33 / 35 | PICKER | UNREACHABLE | Same | low-medium |
+| Peanuts Native | v0.2.1-1 | `dev.nxnative.android.peanuts` | 0.2.1 / 200100 | 31 / 35 | FOLDER | SYNC | Same | medium |
 
 ## Catalog schema
 
@@ -44,7 +45,7 @@ Confidence is high when the shipped manifest and relevant source trace agree, me
 | `id`, `title`, `platform`, `repository` | Stable unique player ID, display title, original platform slug and upstream GitHub owner/repo. |
 | `release` | Current tag, exact asset filename, asset-selection glob, lowercase APK and signer SHA-256, and whether the maintainer publishes an additional checksum. `previous` has the tag, exact asset name, APK SHA-256 and signer SHA-256 of the comparison release. `sameSignerAsPrevious` compares the two signer digests. |
 | `android` | APK package ID, version name and code, min and target SDK, fully qualified MAIN activity component, requested orientation and boolean `romIntent` for a usable content-URI entry point. `usesSecondaryDisplay` marks ports that draw on the lower display. Optional `launch` is the port's own way to take a game: `handoff` is `FILE_URI` (the ROM as a read-granted content URI of `mimeType`), `GAME_URI` (the `uri` template with `{game}` set to the id in `games` whose SHA-1 list holds the ROM's) or `FILE_PATH` (the file's shared-storage path in the `extra` string). `activity` names the receiving activity when it isn't the MAIN one. |
-| `rom`, `saves` | Rating and source-derived details. `rom.hashes` contains lowercase `sha1` and/or `md5` arrays where verified. `rom.placementFolder` gives the destination for public-folder setup. `rom.placementFileName` records a fixed name when the port expects one. An empty hash object prevents the player from claiming games. Digests identify ROM bytes, not archives or renamed byte orders. |
+| `rom`, `saves` | Rating and source-derived details. `rom.hashes` contains lowercase `sha1` and/or `md5` arrays where verified. `rom.placementFolder` gives the destination for public-folder setup. `rom.placementFileName` records a fixed name when the port expects one. Entries with a separate matching rule can also use title IDs, disc IDs or game names. Digests identify ROM bytes, not archives or renamed byte orders. |
 | `launchNotes`, `upstreamAsk`, `maintainerActivity` | Controller, display and extra notes, the smallest proposed one-tap change and dated public activity. |
 | `confidence`, `thorTested` | Static evidence confidence and device validation status. |
 | `shipsRecompiledCode`, `shipsOriginalAssetsOrCode` | Whether the APK carries game code produced by static recompilation of the original binary (decompilation ports set this false; both are allowed), and whether it bundles original game assets or verbatim original code or executables (never allowed in the catalog). See [What the catalog lists](#what-the-catalog-lists). |
@@ -56,6 +57,16 @@ Confidence is high when the shipped manifest and relevant source trace agree, me
 Public path ratings assume Foldcade has a tree grant for the named folder and the port can read that same folder. The catalog records release filenames without download links. The release pages below identify provenance.
 
 ## Per-title evidence
+
+### Peanuts Native
+
+**Release.** The [0.2.1 APK](https://github.com/igawa6/peanuts-native/releases/tag/v0.2.1-1) and [0.2.0 APK](https://github.com/igawa6/peanuts-native/releases/tag/v0.2.0-1) matched their GitHub SHA-256 digests and the same pinned v2 signing certificate. Both ship the same list of title IDs. Android 12 can open the app, but playing requires Android 13.
+
+**Matching.** The [release list](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/peanuts/release-titles.txt) includes 198 program IDs for [197 games](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/peanuts/games.json). Sonic Generations is a [second program](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/dm/games/01005EA01C0FC001/game.tsv). After verifying and updating the pinned release, run `python3 tools/peanuts_catalog.py` to regenerate the bundled title, name and supported version table. Foldcade checks IDs in file metadata, file names and the library label. Only when those sources have no ID does it try an unambiguous full name. The supported versions come from the release profiles. Peanuts checks the actual dump and its update.
+
+**Launch.** The [exported alias](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/peanuts-docs/players/LAUNCHERS.md) takes `title_id` for a game already on Peanuts Home, or `game` for a shared path to a prepared `.nup` or a `.nutshell` frontend entry. The [frontend](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/android/app/src/main/java/dev/nxnative/android/FrontendLaunch.java) looks up the ID first and ignores the path if both are present. Ordinary Switch dumps go through the app’s game folder and Build flow. The [container reader](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/android/app/src/main/java/dev/nxnative/android/Nup.java) accepts only a special plaintext NSP format alongside NUP.
+
+**Saves.** The [game’s Saves tab](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/README.md#settings-worth-knowing) has backup and restore. [Allow the shared Saves folder in both apps](integrations/recomps.md#share-saves-with-eden-through-romm) to sync the first user’s committed account save with Eden through RomM. A ZIP contains only that game’s title ID directory. Folder overrides, additional accounts, device saves and temporary files stay separate.
 
 ### Zelda64 Recompiled
 

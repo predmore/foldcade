@@ -707,6 +707,7 @@ internal fun rowIcon(row: Row, moveTo: String? = null): Int? = when (row) {
     Row.RecentOnHome -> R.drawable.symbol_clock
     Row.PlayTime -> R.drawable.ic_status_playtime
     Row.About -> R.drawable.ic_status_info
+    Row.Peanuts -> R.drawable.symbol_console
     Row.OpenWith -> R.drawable.symbol_emulators
     Row.GameFan, Row.FanNow -> R.drawable.ic_status_fan
     // Under the Emulators shelf, so not the shelf's own mark: a system is a console.
@@ -777,6 +778,7 @@ internal fun MenuRow(
     height: Dp = MENU_ROW_HEIGHT,
     /** A place's own symbol, as a collection's glyph in its colour, in place of [icon]. */
     place: PlaceSymbol? = null,
+    appIcon: LauncherArt? = null,
     /**
      * A line or two under the words, inside the row and its highlight: what a switch allows,
      * or why an action stopped, or why a choice row offers fewer choices. The row grows to hold it.
@@ -799,7 +801,10 @@ internal fun MenuRow(
     ) {
         if (icon != null || iconSlot || place != null) {
             Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-                if (place != null) {
+                if (appIcon != null) {
+                    LauncherImage(appIcon, contentDescription = null,
+                        modifier = Modifier.fillMaxSize().lifted(lit, lift, grow = theme.style.menu.artGrow, rest = theme.style.menu.artRestAlpha))
+                } else if (place != null) {
                     PlaceSymbolIcon(place, theme.onBackground, Modifier.lifted(lit, lift, grow = theme.style.menu.artGrow, rest = theme.style.menu.artRestAlpha))
                 } else if (icon != null) {
                     // A symbol is one ink, so it follows the theme's text colour.

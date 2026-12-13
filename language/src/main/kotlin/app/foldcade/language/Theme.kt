@@ -278,7 +278,7 @@ object Copy {
 
     /** Each emulator Foldcade just found a folder for, with where: `Azahar · saves/Azahar`. */
     fun savesFoundBody(found: List<Pair<String, String>>) = found.joinToString(", ") { (name, path) -> "$name · $path" }
-    fun savesNotSyncingEmulatorsBody(count: Int) = "$count emulators need setup."
+    fun savesNotSyncingEmulatorsBody(count: Int) = "$count apps need setup."
     const val savesNotSyncingBody = "Set up to keep them on RomM."
     fun syncSavesTitle(player: String) = "Sync $player saves?"
     /** One sentence for why, then the picker's own words for what to tap ([saveFolderOpensThere]). */

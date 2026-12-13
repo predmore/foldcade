@@ -44,7 +44,7 @@ internal sealed interface SaveLaunchContinuation {
 /** A picked folder still lets the hosted/card setup ask run; both decline paths bypass only this player. */
 internal fun saveLaunchContinuation(playerId: String, answer: SaveFolderAnswer, needsFolderToStart: Boolean): SaveLaunchContinuation = when {
     answer == SaveFolderAnswer.Chosen -> SaveLaunchContinuation.Launch(null)
-    needsFolderToStart -> SaveLaunchContinuation.Cancel
+    needsFolderToStart || (playerId == PEANUTS_PLAYER && answer == SaveFolderAnswer.PickerCancelled) -> SaveLaunchContinuation.Cancel
     else -> SaveLaunchContinuation.Launch(playerId)
 }
 

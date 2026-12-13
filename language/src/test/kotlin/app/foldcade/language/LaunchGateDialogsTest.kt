@@ -34,6 +34,9 @@ class LaunchGateDialogsTest {
         coreDownloadFailedDialog("mGBA", screen),
         retroArchStorageDialog(screen),
         recompSetupDialog("2 Ship 2 Harkinian", "Choose its folder.", listOf(DialogButton.ChooseRomFolder, DialogButton.OpenRecomp), screen, "folder"),
+        recompSetupDialog(PEANUTS_BUILD, "Choose Build.", listOf(DialogButton.OpenPeanuts, DialogButton.AlreadyBuilt), screen, "peanuts"),
+        recompSetupDialog(PEANUTS_BUILD, "Choose files.", listOf(DialogButton.PeanutsFromRomm, DialogButton.OpenPeanuts, DialogButton.AlreadyBuilt), screen, "files"),
+        recompSetupDialog("Check your Switch keys", PEANUTS_KEYS_WARNING, listOf(DialogButton.TryPeanutsFiles), screen, "warning").copy(index = 1),
         recompSetupDialog("Banjo: Recompiled", "Choose a ROM in the app.", listOf(DialogButton.PlayRecomp), screen, "launch"),
     )
 
@@ -52,6 +55,10 @@ class LaunchGateDialogsTest {
         DialogButton.ChooseRomFolder,
         DialogButton.OpenRecomp,
         DialogButton.PlayRecomp,
+        DialogButton.PeanutsFromRomm,
+        DialogButton.TryPeanutsFiles,
+        DialogButton.OpenPeanuts,
+        DialogButton.AlreadyBuilt,
     )
 
     @Test fun localOnlyStorageDialogsExplainTheSavedCopyAndStartOnNotNow() {

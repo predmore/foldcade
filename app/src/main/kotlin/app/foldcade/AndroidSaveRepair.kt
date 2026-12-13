@@ -47,9 +47,13 @@ internal fun FoldcadeApp.repairWork(incident: SaveIncident): SaveRepairWork? {
     val target = subject.targetUri?.let { LaunchTarget.ContentUri(it) } ?: return null
     val slot = player.saveDeclarations(game).singleOrNull()?.slot ?: return null
     val eden = if (player is EdenPlayer) {
-        playerSaves.edenRepairTarget(player, game, target, subject.edenContext)?.takeIf { it.spot.slot == slot } ?: return null
+        playerSaves.edenRepairTarget(player, game, target, subject.edenContext)?.takeIf { it.spot.slot == slot }
+            ?: if (incident.firstLink) throw RepairFoldersUnavailable() else return null
     } else null
     val current = eden?.spot?.folderUri ?: playerSaveFolder(player) ?: return null
+    // A first-link choice is for the original working folder. Retry when it is available again.
+    if (incident.firstLink && (player is EdenPlayer || player is app.foldcade.plugins.recomp.PeanutsRecompPlayer) &&
+        incident.bound?.identity != storageIdentity(current)) throw RepairFoldersUnavailable()
     val currentId = storageIdentity(current, packageName)
     val live = when {
         isQuarantine -> FolderRef(currentId, folderPathLabel(current))
@@ -92,7 +96,10 @@ internal fun FoldcadeApp.repairWork(incident: SaveIncident): SaveRepairWork? {
         private fun spot(folder: String): SaveSpot {
             if (player is EdenPlayer) {
                 val current = playerSaves.edenRepairTarget(player, game, target, subject.edenContext)
-                if (current == null || current != eden) throw RommRepairNeedsSync()
+                if (current == null || current != eden) {
+                    if (incident.firstLink) throw RepairFoldersUnavailable()
+                    throw RommRepairNeedsSync()
+                }
                 return current.spot
             }
             val frozenName = subject.romFileName.takeIf { besideGame }

@@ -116,7 +116,7 @@ class SaveNoticeTest {
         notices.update(players)
         val merged = notices.notices(200).single()
         assertEquals("Saves not syncing", merged.title)
-        assertEquals("6 emulators need setup.", merged.body)
+        assertEquals("6 apps need setup.", merged.body)
         assertNull(merged.savePlayerId)
         assertEquals(SettingsCategory.Players, merged.settingsCategory)
         assertTrue(merged.dismissable)

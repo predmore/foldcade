@@ -334,6 +334,9 @@ class SavePickerTest {
     @Test fun emulatorFamiliesWarnOnlyWhenDifferentAndDatesAreLocal() {
         assertFalse(emulatorMismatch("retroarch.nes", "retroarch.snes"))
         assertFalse(emulatorMismatch("azahar", "azahar"))
+        assertFalse(emulatorMismatch("eden", "recomp.peanuts-native"))
+        assertFalse(emulatorMismatch("recomp.peanuts-native", "eden"))
+        assertTrue(emulatorMismatch("recomp.peanuts-native", "recomp.other"))
         assertTrue(emulatorMismatch("azahar", "melonds"))
         val now = Instant.parse("2026-10-25T10:00:00Z").toEpochMilli()
         assertEquals("2h ago", relativeSaveWhen(now - 7_200_000, now, DateStyle(), ZoneId.of("UTC")))

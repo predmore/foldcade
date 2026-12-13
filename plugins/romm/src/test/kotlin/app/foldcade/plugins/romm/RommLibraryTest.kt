@@ -8,6 +8,7 @@ import app.foldcade.api.plugin.Setup
 import app.foldcade.api.plugin.GameActivity
 import app.foldcade.api.plugin.GameQuery
 import app.foldcade.api.plugin.RomFileHashes
+import app.foldcade.api.plugin.RomFileIdentity
 import app.foldcade.api.plugin.ArtworkRole
 import app.foldcade.api.plugin.Artwork
 import app.foldcade.api.plugin.LaunchRequest
@@ -1625,7 +1626,7 @@ class RommLibraryTest {
                 json(exchange, 200, """[{"id":3,"slug":"switch","fs_slug":"switch","rom_count":1,"name":"Nintendo Switch"}]""")
             }
             server.route("GET", "/api/roms") { exchange, _ -> json(exchange, 200, switchFolderPage(game, update)) }
-            server.route("GET", "/api/roms/35/content/Fantasy Life i.nsp") { exchange, _ -> bytes(exchange, 200, game) }
+            server.route("GET", "/api/roms/35/content/Fantasy Life i- The Girl Who Steals Time.nsp") { exchange, _ -> bytes(exchange, 200, game) }
             server.route("GET", "/api/roms/35/content/Fantasy Life i [Update v2.2.0].nsp") { exchange, _ ->
                 bytes(exchange, 200, update)
             }
@@ -1642,17 +1643,22 @@ class RommLibraryTest {
             val listed = library.listGames("switch", GameQuery()).games.single()
             assertEquals(Availability.RemoteOnly, listed.availability)
 
+            // Player claims see the base, even though the update is listed first and has its own hash.
+            val base = "Fantasy Life i- The Girl Who Steals Time.nsp"
+            assertEquals(listOf(RomFileIdentity(base)), library.romFileIdentities(listed))
+            assertEquals(listOf(RomFileHashes(base, null, md5Hex(game), null)), library.romFileHashes(listed))
+
             val target = library.ensureLocal(listed) as LaunchTarget.ContentUri
 
             // Each file on its own: asked for both at once, RomM sends a zip.
-            val gameHit = server.recorded.single { it.path.endsWith("/Fantasy Life i.nsp") }
+            val gameHit = server.recorded.single { it.path.endsWith("/$base") }
             val updateHit = server.recorded.single { it.path.endsWith("[Update v2.2.0].nsp") }
             assertTrue(gameHit.query.orEmpty().contains("file_ids=35"))
             assertFalse(gameHit.query.orEmpty().contains("36"))
             assertTrue(updateHit.query.orEmpty().contains("file_ids=36"))
             assertTrue(target.uri.startsWith("content://app.foldcade.romm.folders/tree/"))
             val gameFile = wiring.contentUris.pathFor(target.uri)!!
-            assertEquals("Fantasy Life i.nsp", gameFile.fileName.toString())
+            assertEquals(base, gameFile.fileName.toString())
             assertArrayEquals(game, Files.readAllBytes(gameFile))
             assertArrayEquals(update, Files.readAllBytes(gameFile.resolveSibling("Fantasy Life i [Update v2.2.0].nsp")))
             // One bar for both files.
@@ -2790,7 +2796,7 @@ internal class ScriptedOps : RommOps {
 }
 
 /** Answers one request at a time, or each on its own thread when [concurrent], so a held answer stops no other. */
-private class TinyServer(concurrent: Boolean = false) : AutoCloseable {
+internal class TinyServer(concurrent: Boolean = false) : AutoCloseable {
     private val server: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val pool = if (concurrent) java.util.concurrent.Executors.newCachedThreadPool() else null
     private val routes = mutableListOf<Route>()
@@ -2837,7 +2843,7 @@ private class TinyServer(concurrent: Boolean = false) : AutoCloseable {
     )
 }
 
-private class Hit(
+internal class Hit(
     val path: String,
     val query: String?,
     val body: ByteArray,
@@ -2855,14 +2861,14 @@ private class Hit(
         headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
 }
 
-private fun json(exchange: HttpExchange, status: Int, text: String) {
+internal fun json(exchange: HttpExchange, status: Int, text: String) {
     val body = text.toByteArray(Charsets.UTF_8)
     exchange.responseHeaders.add("Content-Type", "application/json")
     exchange.sendResponseHeaders(status, body.size.toLong())
     exchange.responseBody.use { it.write(body) }
 }
 
-private fun bytes(exchange: HttpExchange, status: Int, body: ByteArray) {
+internal fun bytes(exchange: HttpExchange, status: Int, body: ByteArray) {
     exchange.responseHeaders.add("Content-Type", "application/octet-stream")
     exchange.sendResponseHeaders(status, body.size.toLong())
     exchange.responseBody.use { it.write(body) }
@@ -2898,7 +2904,7 @@ private fun indexOf(data: ByteArray, needle: ByteArray): Int {
 private fun switchFolderPage(game: ByteArray, update: ByteArray): String = """
 {"items":[{"id":35,"name":"Fantasy Life i","fs_name":"Fantasy Life i","fs_extension":"","fs_size_bytes":${game.size + update.size},"platform_id":3,"platform_slug":"switch","platform_fs_slug":"switch","platform_display_name":"Nintendo Switch","alternative_names":[],"path_cover_small":null,"path_cover_large":null,"url_cover":null,"has_simple_single_file":false,"has_nested_single_file":true,"has_multiple_files":false,"files":[
 {"id":36,"file_name":"Fantasy Life i [Update v2.2.0].nsp","file_size_bytes":${update.size},"md5_hash":"${md5Hex(update)}","category":"update","is_top_level":false},
-{"id":35,"file_name":"Fantasy Life i.nsp","file_size_bytes":${game.size},"md5_hash":"${md5Hex(game)}","category":"game","is_top_level":true}
+{"id":35,"file_name":"Fantasy Life i- The Girl Who Steals Time.nsp","file_size_bytes":${game.size},"md5_hash":"${md5Hex(game)}","category":"game","is_top_level":true}
 ]}],"total":1,"limit":50,"offset":0}
 """
 

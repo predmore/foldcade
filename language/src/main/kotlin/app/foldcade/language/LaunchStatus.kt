@@ -8,6 +8,9 @@ enum class LaunchStep {
     /** Downloads, cores, firmware and the player's own checks: anything not about saves. */
     GettingReady,
 
+    /** Setup opens the Peanuts library without starting the selected game. */
+    PeanutsSetup,
+
     /** The last game's save is still being read back; this launch's saves wait for it. */
     FinishingLastSave,
 
@@ -69,6 +72,11 @@ object LaunchCopy {
  * percent. A skipped save check says, once, that the saves sync later.
  */
 fun launchLine(status: LaunchStatus, transfer: TileActivity? = null, led: Boolean = true): String {
+    if (status.step == LaunchStep.PeanutsSetup) {
+        if (transfer == TileActivity.Checking) return "Checking files for Peanuts"
+        val fraction = (transfer as? TileActivity.Downloading)?.fraction
+        return "Getting keys and firmware from RomM" + (fraction?.let { " · ${(it.coerceIn(0f, 1f) * 100).toInt()}%" } ?: "")
+    }
     val doing = when {
         status.step == LaunchStep.Opening -> return listOfNotNull(
             LaunchCopy.opening(status.playerName),

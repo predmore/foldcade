@@ -39,6 +39,24 @@ class RomFolderTest {
     }
 
     @Test
+    fun switchPlayerMatchingOnlySeparatesRecognizedFolderLayouts() {
+        val game = RomFileSummary(11, "Game.nsp", 5, category = "game", isTopLevel = true)
+        val update = RomFileSummary(12, "Update.nsp", 2, category = "update", isTopLevel = false)
+        val dlc = RomFileSummary(13, "DLC.nsp", 3, category = "dlc", isTopLevel = false)
+        val split = folder(update, game, dlc)
+        assertEquals(listOf(game), split.playerFiles())
+        assertEquals(split.files, split.copy(platformSlug = "switch-2").playerFiles())
+        for (rom in listOf(
+            folder(game, update.copy(isTopLevel = null)),
+            folder(game, game.copy(id = 14, fileName = "Other.nsp")),
+            folder(update.copy(isTopLevel = true), dlc),
+        )) {
+            assertEquals(rom.files, rom.playerFiles())
+            assertTrue(rom.bytes().fileIds.size > 1)
+        }
+    }
+
+    @Test
     fun oneFileInAFolderOfItsOwnKeepsItsSizeAndHash() {
         // RomM's PS3 ISO in a folder named after the game: RomM sends the file as it is.
         val iso = folder(RomFileSummary(258, "Skate 3 (USA).dec.iso", 6_968_246_272, isTopLevel = true)).bytes()

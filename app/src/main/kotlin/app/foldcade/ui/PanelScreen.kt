@@ -112,6 +112,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.unit.TextUnit
 import app.foldcade.language.launchLine
 import app.foldcade.language.LaunchCopy
+import app.foldcade.language.LaunchStep
 import app.foldcade.language.launchHints
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ClipOp
@@ -1596,7 +1597,8 @@ private fun Hero(app: FoldcadeApp, screen: HostScreen, scale: Float, onEffect: (
                                 HeroFactFade(artFade, named) { shown ->
                                     if (starting != null) {
                                         // Under the line, what Play now means once it is offered, else the player it opens with.
-                                        val note = if (starting.romSaveApplied) LaunchCopy.deviceCopyKept
+                                        val note = if (starting.step == LaunchStep.PeanutsSetup) "Setting up Peanuts Native"
+                                            else if (starting.romSaveApplied) LaunchCopy.deviceCopyKept
                                             else if (starting.offersPlayNow) LaunchCopy.playNowNote
                                             else (shown as? HeroSubject.Item)?.item?.playerLabel?.let(PlayerChoiceCopy::opensWith)
                                         LaunchFacts(factLine, still = launchStill, note = note, steady = true)
@@ -3468,6 +3470,8 @@ internal fun PanelRows(
                 else -> MenuRow(
                     label = parts.label,
                     icon = rowIcon(row, moveTo),
+                    appIcon = if (row == Row.Peanuts && model.tileActions?.peanuts?.installed == true)
+                        launcherIcon(model.tileActions?.peanuts?.packageName) else null,
                     place = (row as? Row.Collection)?.takeIf { it.folderId != HOME_ROOT }
                         ?.let { app.shell.homeFolder(it.folderId) }?.let { placeSymbol(it) },
                     iconSlot = iconSlot,

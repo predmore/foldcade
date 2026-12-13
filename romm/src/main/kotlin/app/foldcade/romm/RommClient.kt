@@ -794,7 +794,7 @@ class RommClient(
                             }
                         } else {
                             if (local != null && hash != null && serverHash != null && sameAsServer == serverHash) {
-                                run.markSynced(local.slot, hash, op.emulator ?: local.emulator)
+                                run.markSynced(local.slot, hash, local.localPlayerId ?: op.emulator ?: local.emulator)
                             }
                             run.completed++
                         }
@@ -805,7 +805,7 @@ class RommClient(
                         val serverHash = comparableServerHash(op)
                         when {
                             serverHash != null && serverHash == withContext(Dispatchers.IO) { rommSaveHash(local.file) } -> {
-                                run.markSynced(local.slot, hash, local.emulator)
+                                run.markSynced(local.slot, hash, local.localPlayerId ?: local.emulator)
                                 run.completed++
                             }
                             // Nothing new here: these are the bytes last agreed with RomM. Sending them
@@ -949,7 +949,7 @@ class RommClient(
             val hash = md5Hex(bytes)
             val id = sendOrHold(local, bytes, hash, local.slot) ?: return
             uploaded += id
-            markSynced(local.slot, hash, local.emulator)
+            markSynced(local.slot, hash, local.localPlayerId ?: local.emulator)
             completed++
         }
 
@@ -1005,7 +1005,7 @@ class RommClient(
                     archivedSaveId = archived.drop(before).firstOrNull(),
                     serverSaveId = saveId,
                     serverFile = placed,
-                    localEmulator = local.emulator,
+                    localEmulator = local.localPlayerId ?: local.emulator,
                     localUpdatedAtMillis = localWhen,
                     localSizeBytes = localBytes.size.toLong(),
                     remoteEmulator = op.emulator,

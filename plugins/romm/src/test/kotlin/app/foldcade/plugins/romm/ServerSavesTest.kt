@@ -1050,6 +1050,25 @@ class ServerSavesTest {
         assertTrue(server.any { it.id == source.id })
     }
 
+    @Test fun peanutsUsesAnExistingEdenHeadWithoutRewritingItAndPromotesAnOlderSaveIntoThatSameSlot() = runBlocking {
+        val peanuts = app.foldcade.plugins.recomp.RecompEntry().players
+            .filterIsInstance<app.foldcade.plugins.recomp.PeanutsRecompPlayer>().single().apply {
+                bindSaveFolder("content://com.android.externalstorage.documents/tree/primary%3APeanuts%20Saves")
+            }
+        val game = GAME.copy(platformId = "nintendo-switch", label = "Super Mario Odyssey")
+        val old = add(edenZip("old", "0100000000010000"), "savedata", "eden")
+        val head = add(edenZip("newer", "0100000000010000"), "savedata", "eden")
+        val library = library()
+        library.playServerSave(game, peanuts, head.id.toString())
+        assertEquals(listOf(old, head), server)
+        assertEquals(peanuts.id, library.saves(game).slots.single().lastPlayerId)
+        library.copyServerSave(game, old.id.toString(), "savedata", peanuts.id, peanuts)
+        assertEquals(listOf("upload:savedata:eden"), events.filter { it.startsWith("upload:") })
+        assertEquals(old.contentHash, server.last().contentHash)
+        assertTrue(server.any { it.slot == null && it.contentHash == head.contentHash })
+        assertEquals(peanuts.id, library.saves(game).slots.single().lastPlayerId)
+    }
+
     @Test fun twoEdenDevicesChangedShowsTheExistingConflictAndBackKeepsBothZips() = runBlocking {
         val eden = app.foldcade.plugins.eden.EdenPlayer().apply { bindSaveFolder("content://eden/tree/root") }
         val game = GAME.copy(platformId = eden.platformId)
@@ -1082,9 +1101,9 @@ class ServerSavesTest {
         assertEquals(conflict.id, library.pendingSaveConflicts().single().id)
     }
 
-    private fun edenZip(text: String): ByteArray = ByteArrayOutputStream().also { out ->
+    private fun edenZip(text: String, titleId: String = "0100755017EE0000"): ByteArray = ByteArrayOutputStream().also { out ->
         ZipOutputStream(out).use {
-            it.putNextEntry(ZipEntry("0100755017EE0000/systemdata"))
+            it.putNextEntry(ZipEntry("$titleId/systemdata"))
             it.write(text.toByteArray())
             it.closeEntry()
         }

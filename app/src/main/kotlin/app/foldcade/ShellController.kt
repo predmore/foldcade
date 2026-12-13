@@ -35,6 +35,7 @@ import app.foldcade.language.IconPick
 import app.foldcade.language.collectionLook
 import app.foldcade.language.BulkAction
 import app.foldcade.language.HomeSelection
+import app.foldcade.language.PeanutsAction
 import app.foldcade.language.TileActions
 import android.util.Log
 import app.foldcade.api.plugin.Availability
@@ -878,7 +879,10 @@ class ShellController(
         val apk = if (platformId == "moonlight" && gameId != null) {
             apkMoonlightPlayer(gameId)?.takeIf { it.packageNames.any(installed) }
         } else null
-        val platformPlayers = plugins.playersFor(platformId)
+        // A Frontend entry is a shortcut into Peanuts. Never send it to Eden or a title-specific port.
+        val switchGame = if (platformId.isSwitch()) game ?: gameId?.let { launchRoute(tileOf(it))?.play } else null
+        val native = switchGame?.let(plugins::peanutsGame)?.nativeFile == true
+        val platformPlayers = if (native) emptyList() else plugins.playersFor(platformId)
         val usable = platformPlayers.filter { it.packageNames.any(installed) }
         // An experimental emulator doesn't displace a port the player installed for this game.
         val portsFirst = apk == null && usable.isNotEmpty() && usable.all(::experimentalEmulator)
@@ -891,14 +895,15 @@ class ShellController(
             plugins.playersClaiming(it) { player ->
                 // An experimental emulator that claims only some of a system's games, as Swap2-Native does for
                 // Switch 2, opens one only when it's chosen for that game under Open with, never on its own.
-                (needsFallback && !experimentalEmulator(player) || player.id == gameChoice?.playerId) &&
+                (!native || player.id == PEANUTS_PLAYER) &&
+                    (needsFallback && !experimentalEmulator(player) || player.id == gameChoice?.playerId) &&
                     player !in platformPlayers && player.packageNames.any(installed)
             }
         }.orEmpty()
         val result = resolvePlayer(
             platformPlayers,
             gameChoice = gameChoice,
-            systemChoice = if (apk == null) store.systemPlayerChoice(canonicalSystem(platformId)) else null,
+            systemChoice = if (apk == null && !native) store.systemPlayerChoice(canonicalSystem(platformId)) else null,
             installed = { it.packageNames.any(installed) },
             runnable = { runnableWith(it, it.packageNames.firstOrNull(installed)) },
             rank = { playerRankForGame(it, platformId) },
@@ -938,6 +943,9 @@ class ShellController(
     private fun alternateRecompLabel(game: ShelfGame, pressed: Game?, playerLabel: String?): String? {
         if (installedGameApp(game.id) != null) return null
         val record = pressed ?: gameOnShelf(game.id) ?: launchRoute(tileOf(game.id))?.play ?: return null
+        if (record.platformId.isSwitch() && runningPlayer(game.id) == null && gamePlayerChoice(game.id)?.playerId != PEANUTS_PLAYER) {
+            peanutsAction(record, hint = true)?.let { return "${optionsButton()} › ${it.label}" }
+        }
         val ports = plugins.playersClaiming(record) {
             it is RecompPlayer && it.entry.packageId in installedPlayers
         }
@@ -952,7 +960,9 @@ class ShellController(
             .firstOrNull()?.displayName
     }
 
-    internal fun openWithShortcut(): String = "${actionFaces(model.faceMap).optionsGlyph.name.removePrefix("Face")} › Open with"
+    internal fun optionsButton(): String = actionFaces(model.faceMap).optionsGlyph.name.removePrefix("Face")
+
+    internal fun openWithShortcut(): String = "${optionsButton()} › Open with"
 
     private fun gameOnShelf(id: String): Game? {
         val game = home.shelfGame(id) ?: return null
@@ -964,11 +974,14 @@ class ShellController(
     }
 
     internal fun playerOptionsForGame(gameId: String, platformId: String, game: Game? = null): List<PlayerChoice> {
-        val platformPlayers = plugins.playersFor(platformId)
         val apk = if (platformId == "moonlight") apkMoonlightPlayer(gameId) else null
         val record = game ?: launchRoute(tileOf(gameId))?.play
+        val native = record?.let(plugins::peanutsGame)?.nativeFile == true
+        val platformPlayers = if (native) emptyList() else plugins.playersFor(platformId)
         val claimants = record?.let {
-            plugins.playersClaiming(it) { player -> player !in platformPlayers && player.packageNames.any(installedPlayers::contains) }
+            plugins.playersClaiming(it) { player ->
+                (!native || player.id == PEANUTS_PLAYER) && player !in platformPlayers && player.packageNames.any(installedPlayers::contains)
+            }
         }.orEmpty()
         return optionsForPlayers(platformPlayers + listOfNotNull(apk) + claimants, platformId).map {
             if (it.playerId == "recomp.gen1recomp" && platformId in setOf("gba", "game-boy-advance")) {
@@ -1014,11 +1027,22 @@ class ShellController(
         ).takeIf { it.visible || installedAppChoices.isNotEmpty() }
     }
 
+    private fun peanutsAction(game: Game, hint: Boolean = false): PeanutsAction? {
+        val match = plugins.peanutsGame(game) ?: return null
+        val port = model.recomps.firstOrNull { it.playerId == PEANUTS_PLAYER && it.unavailableReason == null } ?: return null
+        val installed = port.packageName in installedPlayers
+        if (installed && (match.nativeFile || hint && match.title?.let(store::peanutsPlayChosen) == true)) return null
+        return PeanutsAction(port.packageName, installed, game.availability == Availability.RemoteOnly,
+            match.title?.let(store::peanutsSetupOpened) == true)
+    }
+
     private fun withOpenWith(tile: TileActions, gameId: String, platformId: String, pressed: Game? = null): TileActions {
-        val choice = openWith(tileOf(gameId), platformId, pressed) ?: return tile
+        val route = launchRoute(tileOf(gameId), pressed)
+        val peanuts = route?.play?.takeIf { !tile.restart }?.let(::peanutsAction)
+        val choice = openWith(tileOf(gameId), platformId, pressed) ?: return tile.copy(peanuts = peanuts)
         val apps = appsForOpenWith(choice)
-        val offered = tile.copy(openWith = choice, installedAppChoices = apps)
-        val route = launchRoute(tileOf(gameId), pressed) ?: return offered
+        val offered = tile.copy(openWith = choice, installedAppChoices = apps, peanuts = peanuts)
+        if (route == null) return offered
         if (installedGameApp(gameId) != null || route.servers.isEmpty() || store.storageSaveSyncPaused(route)) return offered
         val player = playerResolution(route.tileId, route.play.platformId, game = route.play).player
             ?.takeIf { it.packageNames.any(installedPlayers::contains) } ?: return offered
@@ -5069,7 +5093,7 @@ class ShellController(
                 saveSyncScopeCaption = player.saveSyncScope?.caption,
                 saveSyncScopePending = player.saveSyncScope?.pendingDetail,
                 saveSyncScopePendingCaption = player.saveSyncScope?.pendingCaption,
-                saveSyncUsesCard = player !is app.foldcade.plugins.recomp.UnleashedRecompPlayer,
+                saveSyncUsesCard = player !is app.foldcade.plugins.recomp.RecompPlayer,
                 setupSteps = setupSteps[player.id],
                 installed = player.packageNames.any(installedPlayers::contains),
                 packages = player.packageNames.filter(installedPlayers::contains),

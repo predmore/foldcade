@@ -37,6 +37,12 @@ import app.foldcade.plugins.retroarch.RetroArchEntry
 import app.foldcade.plugins.retroarch.RetroArchPlayer
 import app.foldcade.plugins.retroarch.SHARED_STORAGE
 import app.foldcade.plugins.romm.RommStorageRestore
+import app.foldcade.plugins.romm.RommRepairSave
+import app.foldcade.plugins.romm.ROMM_LIBRARY_ID
+import app.foldcade.plugins.recomp.PeanutsRecompPlayer
+import app.foldcade.plugins.recomp.RecompEntry
+import app.foldcade.plugins.eden.EdenPlayer
+import app.foldcade.romm.rommSaveHash
 import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -2080,7 +2086,7 @@ class LaunchSavesTest {
         docs.files[folderSave] = "months in the folder".toByteArray()
         val store = SaveProtectionStore(Files.createTempDirectory("first-link-package"))
         val copies = firstLinkCopies(store) { listOf(version("another device")) }
-        val launch = LaunchSaves(saves, plugins, firstLink = { route, game, player, target, spots, outside ->
+        val launch = LaunchSaves(saves, plugins, firstLink = { route, game, player, target, spots, outside, _ ->
             copies.holdFirstLink(route, game, player, target, spots, outside, packageName = "aenu.aps3e.premium", installFirstMillis = 42)
         }) { awaiting += it }
         val incident = (runCatching { launch.prepare(GameRoute("tile", linkedPlay, owner), folderMelon, local) }.exceptionOrNull() as SaveProtectionStop).incident
@@ -2117,7 +2123,7 @@ class LaunchSavesTest {
         val copies = firstLinkCopies(store) { listOf(version("another device")) }
         // A RomM game played on its own keeps today's policy: RomM's sync keeps both and asks after.
         assertNull(launchStops(copies, route = GameRoute("tile", owner, owner)))
-        // Eden and hosted cards can't finish a chosen placement yet (follow-up in §7.1); so can't a player without a folder.
+        // Hosted cards and players without a save folder cannot finish a chosen placement.
         assertNull(launchStops(copies, player = Melon))
         val hosted = object : Player by Melon, app.foldcade.api.plugin.SaveFolderHolder, app.foldcade.api.plugin.HostedSaveFolder {
             override fun bindSaveFolder(contentUri: String) = Unit
@@ -2139,6 +2145,351 @@ class LaunchSavesTest {
         assertFalse(firstLinkDiffers(hash, "sav", emptyList()))
         assertFalse(firstLinkDiffers(hash, "sav", listOf(version("theirs", slot = "other"))))
         assertFalse(firstLinkDiffers(hash, "sav", listOf(app.foldcade.plugins.romm.RommRepairSave("h", "sav", "", 1, 1))))
+    }
+
+    @Test fun edenAndPeanutsCanExchangeCommittedProgressWithoutTouchingSiblings() = runBlocking {
+        val id = "0100755017EE0000"
+        val name = "Fantasy Life i [$id].nsp"
+        docs.names[local.uri] = name
+        val game = owner.copy(label = name, platformId = "switch")
+        val route = GameRoute("switch", game, game)
+        val root = treeUri("com.android.externalstorage.documents", "primary:Peanuts Saves")
+        val peanuts = app.foldcade.plugins.recomp.RecompEntry().players
+            .filterIsInstance<app.foldcade.plugins.recomp.PeanutsRecompPlayer>().single()
+        assertEquals(SaveLaunchOffer.Folder, saveLaunchOffer(peanuts, true))
+        assertEquals(SaveLaunchContinuation.Cancel, saveLaunchContinuation(peanuts.id, SaveFolderAnswer.PickerCancelled, false))
+        peanuts.bindSaveFolder(root)
+        assertNull(saveLaunchOffer(peanuts, true))
+        val eden = app.foldcade.plugins.eden.EdenPlayer()
+        val nand = EdenSaveDirectory("eden", "content://eden/tree/root", "nand")
+        val profile = app.foldcade.plugins.eden.EdenProfile.User("01" + "00".repeat(15))
+        val access = EdenSaveAccess.Ready(nand.uri, nand, nand, profile, configured = false)
+        val edenSpot = saves.spots(eden, game, local, eden = access).single()
+        val edenFile = "${nand.uri}/${edenSpot.folders.single().path}/systemdata"
+        val sharedFile = "$root/$id/systemdata"
+        docs.files[edenFile] = "Eden progress".toByteArray()
+        val seed = saves.changedSince(game.backendId, game, eden, listOf(edenSpot))
+        saves.noteHandedOver(game.backendId, game, eden, listOf(edenSpot), seed)
+        server.archiveToPlace = saves.readSpot(edenSpot)!!.first
+        server.placementSlot = "savedata"
+        docs.folders += "$root/$id"
+        val first = prepareFiles(route, peanuts)
+        assertEquals("Eden progress", docs.files.getValue(sharedFile).decodeToString())
+        assertEquals(listOf(peanuts.id), awaiting)
+        assertTrue(server.observed.isEmpty())
+        val siblings = listOf("$id.work", "${id}_user_2", "${id}_device", "0100ABCDEF000000")
+        for (dir in siblings) {
+            docs.folders += "$root/$dir"
+            docs.files["$root/$dir/systemdata"] = "private".toByteArray()
+        }
+        val pending = LibraryReturn(game.backendId, game, peanuts, first.spots, local.uri)
+        val spots = returnSpots(saves, pending)
+        assertEquals(spots, saves.probeSpots(peanuts, game, local, root))
+        assertTrue(saves.changedSince(game.backendId, game, peanuts, spots).slots.isEmpty())
+        docs.files[sharedFile] = "Peanuts progress".toByteArray()
+        val observed = saves.changedSince(game.backendId, game, peanuts, spots, strict = true)
+        val zip = Files.readAllBytes(java.nio.file.Paths.get(java.net.URI(observed.slots.single().contentUri!!)))
+        assertArrayEquals(saveZip(mapOf("$id/systemdata" to "Peanuts progress".toByteArray())), zip)
+        saves.noteHandedOver(game.backendId, game, peanuts, spots, observed)
+        server.archiveToPlace = zip
+        assertTrue(saves.place(game.backendId, game, eden, listOf(edenSpot), listOf(PlacedSave("savedata", "lib://server", md5Hex(zip)))))
+        assertEquals("Peanuts progress", docs.files.getValue(edenFile).decodeToString())
+        // A different game's ZIP, a lost grant or an unfinished Peanuts swap may never replace the account.
+        server.archiveToPlace = saveZip(mapOf("0100ABCDEF000000/systemdata" to byteArrayOf(9)))
+        assertTrue(runCatching { prepareFiles(route, peanuts) }.exceptionOrNull() is SaveNotPlaced)
+        docs.folders += "$root/$id.pend1"
+        assertTrue(runCatching { saves.changedSince(game.backendId, game, peanuts, spots) }.exceptionOrNull() is SaveNotPlaced)
+        assertTrue(runCatching { returnSpots(saves, pending) }.exceptionOrNull() is SaveNotPlaced)
+        assertTrue(runCatching { prepareFiles(route, peanuts) }.exceptionOrNull() is UnresolvedSaveNotPlaced)
+        docs.folders -= "$root/$id.pend1"
+        docs.unreadable = true
+        assertTrue(runCatching { prepareFiles(route, peanuts) }.exceptionOrNull() is UnresolvedSaveNotPlaced)
+        assertTrue(runCatching { returnSpots(saves, pending) }.exceptionOrNull() is SaveNotPlaced)
+        assertEquals("Peanuts progress", docs.files.getValue(sharedFile).decodeToString())
+        for (dir in siblings) assertEquals("private", docs.files.getValue("$root/$dir/systemdata").decodeToString())
+    }
+
+    /** Two working folders and one RomM slot, with real Eden account resolution and Peanuts title lookup. */
+    private inner class SwitchGame(val titleId: String = "0100000000010000") {
+        val game = Game(ROMM_LIBRARY_ID, "45", "nintendo-switch", Availability.Cached, "Game [$titleId]")
+        val route = GameRoute("switch", game, game)
+        val romm = RecordingLibrary("switch-test", instanceId = ROMM_LIBRARY_ID)
+        val storeDir = Files.createTempDirectory("switch-first-link")
+        val store = SaveProtectionStore(storeDir)
+        val peanuts = RecompEntry().players.filterIsInstance<PeanutsRecompPlayer>().single()
+        val eden = EdenPlayer()
+        val root = treeUri("com.android.externalstorage.documents", "primary:Peanuts Saves")
+        val edenRoot = "content://${eden.packageNames.first()}.user/tree/root"
+        val profile = "$edenRoot/nand/system/save/8000000000000010/su/avators/profiles.dat"
+        val uuid = "01" + "00".repeat(15)
+        val peanutFile = "$root/$titleId/progress"
+        val edenFile = "$edenRoot/nand/user/save/account/$uuid/$titleId/0/progress"
+
+        init {
+            plugins.register(object : PluginEntry {
+                override val apiVersion = PLUGIN_API_VERSION
+                override val apiMinor = PLUGIN_API_MINOR
+                override val libraries: List<LibraryBackend> = listOf(romm)
+                override val players: List<Player> = listOf(eden, peanuts)
+            })
+            docs.names[local.uri] = "${game.label}.nsp"
+            peanuts.bindSaveFolder(root)
+            eden.bindSaveFolder(edenRoot)
+            docs.files["$edenRoot/config/config.ini"] = "[System]".toByteArray()
+            docs.files[profile] = ByteArray(0x650).apply { this[0x10] = 1 }
+            for (path in listOf(profile, edenFile, "$edenRoot/config/config.ini", peanutFile)) {
+                var dir = path.substringBeforeLast('/')
+                while (dir != root && dir != edenRoot) {
+                    docs.folders += dir
+                    dir = dir.substringBeforeLast('/')
+                }
+            }
+            romm.held = listOf(EdenPlayer.SLOT)
+            romm.placementSlot = EdenPlayer.SLOT
+            romm.archiveToPlace = archive("current")
+        }
+
+        fun archive(text: String) = saveZip(mapOf("$titleId/progress" to text.toByteArray()))
+        fun version(text: String = "current", id: String = "1", slot: String? = EdenPlayer.SLOT) =
+            RommRepairSave(id, slot, rommSaveHash(archive(text))!!, 1, 1)
+        fun copies() = firstLinkCopies(store) { listOf(version()) }
+
+        suspend fun stop(player: Player, copies: SaveIncidentCopies = copies()): SaveIncident {
+            val failure = runCatching { firstLinkLaunch(copies).prepare(route, player, local) }.exceptionOrNull()
+            assertTrue("Expected a save choice, got $failure", failure is SaveProtectionStop)
+            return (failure as SaveProtectionStop).incident
+        }
+    }
+
+    @Test fun firstPeanutsLaunchWithAnEdenCacheStillKeepsBothAndAsksBeforePlaying() = runBlocking {
+        val switch = SwitchGame()
+        with(switch) {
+            docs.files[peanutFile] = "Peanuts progress".toByteArray()
+            val stop = stop(peanuts)
+            assertTrue(stop.firstLink)
+            assertEquals(peanuts.id, stop.subject?.playerId)
+            assertEquals(rommSaveHash(archive("Peanuts progress")), stop.quarantinedHash)
+            assertEquals(origin, saves.queuedCopies().single().origin)
+            assertEquals(stop, SaveProtectionStore(storeDir).incident(stop.id))
+            assertEquals(stop, stop(eden))
+            assertEquals("Peanuts progress", docs.files.getValue(peanutFile).decodeToString())
+            assertTrue(romm.calls.isEmpty())
+            assertTrue(marks.isEmpty())
+        }
+    }
+
+    @Test fun firstEdenLaunchWithAPeanutsCacheBindsRepairAndPlayAnywayToTheOriginalAccount() = runBlocking {
+        val switch = SwitchGame()
+        with(switch) {
+            docs.files[edenFile] = "Eden progress".toByteArray()
+            val copies = copies()
+            val stop = stop(eden, copies)
+            val key = SaveProtectionStore(storeDir).incident(stop.id)!!.subject!!.edenContext
+            val target = saves.edenRepairTarget(eden, game, local, key)!!
+            assertEquals(uuid, target.session.user)
+            val pending = LibraryReturn(game.backendId, game, eden, listOf(target.spot), local.uri, unprotectedSession = true,
+                preserveAsBackup = true, edenSession = target.session, firstLink = copies.firstLinkSession(game, eden))
+            docs.files[edenFile] = "more Eden progress".toByteArray()
+            copies.preserveEdenReturn(pending, planEdenReturn(saves, pending, eden))
+            val updated = store.incident(stop.id)!!
+            assertEquals(rommSaveHash(archive("more Eden progress")), updated.quarantinedHash)
+            assertTrue(saves.queuedCopies().all { it.origin == origin })
+            docs.files.getValue(profile)[0x10] = 2
+            assertNull(saves.edenRepairTarget(eden, game, local, key))
+            assertTrue(romm.calls.isEmpty())
+        }
+    }
+
+    @Test fun playingAnywayWithPeanutsPastAnEdenStopKeepsBothPlayersCopiesSeparate() = runBlocking {
+        with(SwitchGame()) {
+            docs.files[edenFile] = "Eden progress".toByteArray()
+            val copies = copies()
+            val original = stop(eden, copies)
+            assertEquals(original, stop(peanuts, copies))
+            val prepared = firstLinkLaunch(copies).prepare(route, peanuts, local, syncing = false)
+            val session = copies.firstLinkSession(game, peanuts)
+            assertEquals(FirstLinkSession(original.id, origin), session)
+            assertTrue(copies.beginUnprotected(game, peanuts))
+            val pending = LibraryReturn(game.backendId, game, peanuts, prepared.spots, local.uri,
+                unprotectedSession = true, preserveAsBackup = true, firstLink = session)
+            docs.files[peanutFile] = "new Peanuts progress".toByteArray()
+            val spots = returnSpots(saves, pending)
+            assertTrue(copies.preserveReturn(game, peanuts, spots, pending.preserveAsBackup, pending.firstLink))
+            assertEquals(original, store.incident(original.id))
+            assertEquals(setOf(peanuts.id, eden.id), saves.queuedCopies().map { it.playerId }.toSet())
+            assertTrue(saves.queuedCopies().all { it.origin == origin })
+            assertTrue(romm.calls.isEmpty())
+        }
+    }
+
+    @Test fun aReboundPeanutsFolderCannotAnswerOrUpdateTheOriginalFoldersChoice() = runBlocking {
+        with(SwitchGame()) {
+            docs.files[peanutFile] = "original".toByteArray()
+            val copies = copies()
+            val original = stop(peanuts, copies).copy(quarantineBackupId = "verified")
+            store.put(original)
+            val other = treeUri("com.android.externalstorage.documents", "primary:Other/Peanuts Saves")
+            peanuts.bindSaveFolder(other)
+            val request = SavePickerRequest(SavePickerTarget("switch", game.backendId, game.remoteKey, peanuts.id), route, game, peanuts)
+            val flow = ServerSaveFlow(saves, plugins, { false }, firstLink = copies::holdFirstLink) { _, _ -> }
+            assertTrue(runCatching { flow.perform(request, "1") }.exceptionOrNull() is SaveProtectionStop)
+            docs.folders += "$other/$titleId"
+            docs.files["$other/$titleId/progress"] = "different".toByteArray()
+            assertTrue(copies.beginUnprotected(game, peanuts))
+            val spots = saves.spots(peanuts, game, local)
+            assertTrue(copies.preserveReturn(game, peanuts, spots, preserveAsBackup = true, firstLink = copies.firstLinkSession(game, peanuts)))
+            assertEquals(original, store.incident(original.id))
+            assertEquals(2, saves.queuedCopies().size)
+            assertTrue(romm.calls.isEmpty())
+        }
+    }
+
+    @Test fun anOlderSwitchSaveIsReplacedWithoutReuploadingItEvenAfterMarksAreLost() = runBlocking {
+        val switch = SwitchGame()
+        with(switch) {
+            for ((player, file) in listOf<Pair<Player, String>>(peanuts to peanutFile, eden to edenFile)) {
+                docs.files[file] = "older".toByteArray()
+                romm.calls.clear()
+                val copies = firstLinkCopies(store) { listOf(version(), version("older", "old")) }
+                firstLinkLaunch(copies).prepare(route, player, local)
+                assertEquals(listOf("prepareLaunch:45"), romm.calls)
+                assertEquals("current", docs.files.getValue(file).decodeToString())
+                assertTrue(saves.changedSince(game.backendId, game, player, saves.spots(player, game, local)).slots.isEmpty())
+            }
+            assertTrue(romm.observed.isEmpty())
+            assertTrue(store.incidents().isEmpty())
+            assertTrue(saves.queuedCopies().isEmpty())
+        }
+    }
+
+    @Test fun outsideProgressAfterTheOtherSwitchPlayerAdvancedStillNeedsAChoice() = runBlocking {
+        val switch = SwitchGame()
+        with(switch) {
+            val spot = saves.spots(peanuts, game, local).single()
+            marks[PlayerSaves.key(game.backendId, game, peanuts, spot)] = md5Hex(archive("previous"))
+            docs.files[peanutFile] = "new outside progress".toByteArray()
+            assertEquals(rommSaveHash(archive("new outside progress")), stop(peanuts).quarantinedHash)
+            assertTrue(romm.calls.isEmpty())
+        }
+    }
+
+    @Test fun busyPeanutsAccountCannotBeStagedOrSentToRommUntilTheWholeSaveIsAvailable() = runBlocking {
+        with(SwitchGame()) {
+            val spots = saves.spots(peanuts, game, local)
+            docs.files[peanutFile] = "half written".toByteArray()
+            docs.peanutsBusy = true
+            assertNull(saves.settleFingerprint(spots))
+            val read = runCatching { saves.changedSince(game.backendId, game, peanuts, spots) }
+            assertTrue(read.exceptionOrNull() is SaveNotPlaced)
+            val launch = runCatching { firstLinkLaunch(copies()).prepare(route, peanuts, local) }
+            assertTrue(launch.exceptionOrNull() is SaveNotPlaced)
+            assertTrue(romm.calls.isEmpty() && romm.observed.isEmpty())
+            assertTrue(marks.isEmpty() && store.incidents().isEmpty())
+            Files.list(handover).use { assertFalse(it.findAny().isPresent) }
+
+            docs.files[peanutFile] = "complete".toByteArray()
+            docs.peanutsBusy = false
+            docs.requireLockFor = peanutFile
+            val observed = saves.changedSince(game.backendId, game, peanuts, spots, strict = true)
+            assertEquals(md5Hex(archive("complete")), observed.slots.single().contentHash)
+            assertFalse(docs.peanutsLocked)
+        }
+    }
+
+    @Test fun placementRefusesAnActivePeanutsGameAndKeepsTheSameMarkAcrossFileNames() {
+        with(SwitchGame()) {
+            val spot = saves.spots(peanuts, game, local).single()
+            val renamed = saves.spotsForFileName(peanuts, game, "Different name.nsp").single()
+            assertEquals(spot, renamed)
+            val bytes = archive("current")
+            docs.files["incoming"] = bytes
+            val incoming = listOf(PlacedSave(spot.slot, "incoming", md5Hex(bytes)))
+            docs.peanutsBusy = true
+            assertFalse(saves.place(game.backendId, game, peanuts, listOf(spot), incoming))
+            assertNull(docs.files[peanutFile])
+            assertTrue(marks.isEmpty())
+            docs.peanutsBusy = false
+            docs.requireLockFor = peanutFile
+            assertTrue(saves.place(game.backendId, game, peanuts, listOf(spot), incoming))
+            assertFalse(docs.peanutsLocked)
+            assertEquals("current", docs.files.getValue(peanutFile).decodeToString())
+        }
+    }
+
+    @Test fun outsideSwitchProgressCanAdvanceItsOwnCachedBaselineOffline() = runBlocking {
+        with(SwitchGame()) {
+            romm.heldHash = md5Hex(archive("current"))
+            romm.archiveToPlace = null
+            val spot = saves.spots(peanuts, game, local).single()
+            marks[PlayerSaves.key(game.backendId, game, peanuts, spot)] = romm.heldHash
+            docs.files[peanutFile] = "new offline progress".toByteArray()
+            val copies = firstLinkCopies(store) { throw java.io.IOException("offline") }
+            firstLinkLaunch(copies).prepare(route, peanuts, local)
+            assertTrue(romm.observed.isNotEmpty())
+            assertTrue(store.incidents().isEmpty())
+            assertEquals("new offline progress", docs.files.getValue(peanutFile).decodeToString())
+        }
+    }
+
+    @Test fun failedSwitchHistoryChecksAndPendingUnsyncedCopiesCannotReplaceEitherPlayersProgress() = runBlocking {
+        val switch = SwitchGame()
+        with(switch) {
+            docs.files[peanutFile] = "not verified".toByteArray()
+            for (copies in listOf(firstLinkCopies(store) { throw java.io.IOException("offline") },
+                firstLinkCopies(store) { emptyList() }, firstLinkCopies(store) { listOf(version().copy(hash = "")) })) {
+                val failure = runCatching { firstLinkLaunch(copies).prepare(route, peanuts, local) }.exceptionOrNull()
+                assertTrue(failure is SaveNotPlaced)
+                assertTrue(romm.calls.isEmpty())
+                assertEquals("not verified", docs.files.getValue(peanutFile).decodeToString())
+                assertTrue(marks.isEmpty())
+            }
+        }
+    }
+
+    @Test fun theSavesPickerCannotReconcileASwitchConflictAheadOfTheChoice() = runBlocking {
+        val switch = SwitchGame()
+        with(switch) {
+            docs.files[peanutFile] = "not verified".toByteArray()
+            val request = SavePickerRequest(SavePickerTarget("switch", game.backendId, game.remoteKey, peanuts.id), route, game, peanuts)
+            val flow = ServerSaveFlow(saves, plugins, { false }, firstLink = copies()::holdFirstLink) { _, _ -> }
+            for (choice in listOf(null, "1")) {
+                val failure = runCatching { flow.perform(request, choice) }.exceptionOrNull()
+                assertTrue(failure is SaveProtectionStop)
+                assertTrue(romm.calls.isEmpty())
+                assertTrue(marks.isEmpty())
+            }
+            assertEquals(1, saves.queuedCopies().size)
+        }
+    }
+
+    @Test fun remoteSwitchPicksNeedALocalTargetBeforePromotingOverOutsideProgressOrAnOpenStop() = runBlocking {
+        with(SwitchGame()) {
+            docs.files[peanutFile] = "unlinked".toByteArray()
+            val remote = game.copy(availability = Availability.RemoteOnly)
+            val request = SavePickerRequest(SavePickerTarget("switch", game.backendId, game.remoteKey, peanuts.id),
+                GameRoute("switch", remote, remote), remote, peanuts)
+            val copies = copies()
+            val flow = ServerSaveFlow(saves, plugins, { false }, firstLink = copies::holdFirstLink) { _, _ -> }
+            assertTrue(runCatching { flow.perform(request, "1") }.exceptionOrNull() is SaveNeedsDownload)
+            assertTrue(romm.calls.isEmpty())
+            assertTrue(marks.isEmpty())
+            stop(peanuts, copies)
+            docs.files.remove(peanutFile)
+            assertTrue(runCatching { flow.perform(request, "1") }.exceptionOrNull() is SaveNeedsDownload)
+            assertTrue(romm.calls.isEmpty())
+            assertTrue(marks.isEmpty())
+        }
+    }
+
+    @Test fun gamesOnlyEdenRecognizesRetainTheirExistingOfflineFlow() = runBlocking {
+        val switch = SwitchGame("0100000000098000")
+        with(switch) {
+            docs.files[edenFile] = "only Eden".toByteArray()
+            val copies = firstLinkCopies(store) { error("Eden-only games do not need a Switch handover check") }
+            firstLinkLaunch(copies).prepare(route, eden, local)
+            assertEquals(listOf("reconcile:45", "prepareLaunch:45"), romm.calls)
+            assertTrue(store.incidents().isEmpty())
+        }
     }
 
     private val libraries = HashMap<String, RecordingLibrary>()
@@ -2426,7 +2777,7 @@ class LaunchSavesTest {
         assertTrue(docs.files.isEmpty())
     }
 
-    private inner class RecordingLibrary(override val id: String) : LibraryBackend {
+    private inner class RecordingLibrary(override val id: String, override val instanceId: String = id) : LibraryBackend {
         init {
             libraries[id] = this
         }
@@ -2441,6 +2792,7 @@ class LaunchSavesTest {
         var archiveToPlace: ByteArray? = null
         var placementSlot = "sav"
         var held: List<String> = emptyList()
+        var heldHash = "0".repeat(32)
         var declarationsSeen: List<SaveDeclaration> = emptyList()
         var listingFails = false
         var listings = 0
@@ -2451,8 +2803,9 @@ class LaunchSavesTest {
         override suspend fun disconnect() = Unit
         override suspend fun listPlatforms(): List<ListedPlatform> = emptyList()
         override suspend fun listGames(platformId: String, query: GameQuery) = GamePage(emptyList(), null)
-        override suspend fun ensureLocal(game: Game): LaunchTarget = error("no download")
-        override suspend fun saves(game: Game) = SaveSet(id, held.map { SaveSlot(it, "0".repeat(32), null) })
+        override suspend fun ensureLocal(game: Game): LaunchTarget = if (instanceId == ROMM_LIBRARY_ID) local else error("no download")
+        override suspend fun fileName(game: Game): String? = if (instanceId == ROMM_LIBRARY_ID) docs.names[local.uri] else null
+        override suspend fun saves(game: Game) = SaveSet(id, held.map { SaveSlot(it, heldHash, null) })
 
         override suspend fun serverSaves(game: Game, player: Player?): List<app.foldcade.api.plugin.ServerSave> {
             listings++
@@ -2499,6 +2852,15 @@ class LaunchSavesTest {
         val files = HashMap<String, ByteArray>()
         val folders = HashSet<String>()
         val denied = HashSet<String>()
+        var peanutsBusy = false
+        var peanutsLocked = false
+        var requireLockFor: String? = null
+        override fun lockPeanuts(folderUri: String, id: String): java.io.Closeable? {
+            if (peanutsBusy) return null
+            assertFalse("Nested Peanuts lock", peanutsLocked)
+            peanutsLocked = true
+            return java.io.Closeable { peanutsLocked = false }
+        }
         var firmwarePublications = 0
         var failWrites = false
         var unreadable = false
@@ -2512,8 +2874,10 @@ class LaunchSavesTest {
         override fun displayName(uri: String): String? = names[uri] ?: uri.substringAfterLast('/').takeIf { uri in files }
         override fun find(folderUri: String, name: String): String? = "$folderUri/$name".takeIf { it in files }
         override fun create(folderUri: String, name: String): String = "$folderUri/$name".also { files[it] = ByteArray(0) }
-        override fun read(uri: String): ByteArray? =
-            if (unreadable || uri in denied) null else if (uri.startsWith("lib://")) libraries[uri.removePrefix("lib://")]?.let { it.archiveToPlace ?: it.toPlace?.toByteArray() } else files[uri]
+        override fun read(uri: String): ByteArray? {
+            if (uri == requireLockFor) assertTrue("Unlocked account read", peanutsLocked)
+            return if (unreadable || uri in denied) null else if (uri.startsWith("lib://")) libraries[uri.removePrefix("lib://")]?.let { it.archiveToPlace ?: it.toPlace?.toByteArray() } else files[uri]
+        }
         override fun head(uri: String, size: Int): ByteArray? = read(uri)?.take(size)?.toByteArray()
         override fun children(folderUri: String, path: String): List<SaveChild>? {
             if (unreadable) return null

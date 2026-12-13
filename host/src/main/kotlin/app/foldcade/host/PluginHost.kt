@@ -27,6 +27,7 @@ import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.PlayerIntent
 import app.foldcade.api.plugin.PluginEntry
 import app.foldcade.api.plugin.PluginException
+import app.foldcade.api.plugin.RomFileIdentity
 import app.foldcade.api.plugin.SaveConflict
 import app.foldcade.api.plugin.SaveConflictChoice
 import app.foldcade.api.plugin.SaveSet
@@ -281,6 +282,15 @@ class PluginHost(
         val canonical = storedPlatformId(current.platformNames, platformId) ?: return emptyList()
         return current.players.mapNotNull { (id, player) ->
             if (current.playerPlatformIds[id] == canonical) player else null
+        }
+    }
+
+    /** The same optional, cached file metadata used for player claims, with plugin failures isolated. */
+    fun fileIdentities(game: Game): List<RomFileIdentity> {
+        val library = catalog.libraries[game.backendId] ?: return emptyList()
+        return claimResult(library.instanceId) { library.romFileIdentities(game) }.orEmpty().ifEmpty {
+            // Plugin API minor 30 exposed original filenames only alongside cached hashes.
+            claimResult(library.instanceId) { library.romFileHashes(game) }.orEmpty().map { RomFileIdentity(it.fileName) }
         }
     }
 

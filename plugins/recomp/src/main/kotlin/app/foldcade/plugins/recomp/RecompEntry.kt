@@ -24,8 +24,11 @@ class RecompEntry : PluginEntry {
     override val apiVersion = PLUGIN_API_VERSION
     override val apiMinor = PLUGIN_API_MINOR
     override val players: List<Player> = RecompCatalog.allEntries.map { entry ->
-        if (entry.ownApp && entry.packageId == UnleashedRecompPlayer.PACKAGE) UnleashedRecompPlayer(entry)
-        else RecompPlayer(entry)
+        when {
+            entry.id == "peanuts-native" -> PeanutsRecompPlayer(entry)
+            entry.ownApp && entry.packageId == UnleashedRecompPlayer.PACKAGE -> UnleashedRecompPlayer(entry)
+            else -> RecompPlayer(entry)
+        }
     }
 }
 
@@ -89,14 +92,27 @@ open class RecompPlayer(val entry: RecompCatalogEntry) : GameIdentityPlayer {
             RecompHandoff.GAME_URI -> entry.gameUri(romSha1)?.let { link ->
                 main.copy(componentClass = entry.handoffActivity, action = VIEW, dataUri = link)
             }
-            RecompHandoff.FILE_PATH -> (target as? LaunchTarget.SharedFile)?.let { file ->
-                main.copy(
-                    componentClass = entry.handoffActivity,
-                    extras = listOf(PlayerExtra.Text(requireNotNull(entry.handoffExtra), file.path)),
-                )
-            }
+            // Peanuts' .Launch reads prepared containers and frontend entries. Ordinary
+            // Switch dumps have to be imported from its Library, even if they end in .nsp.
+            RecompHandoff.FILE_PATH -> (target as? LaunchTarget.SharedFile)
+                ?.takeIf { entry.id != "peanuts-native" || PeanutsCatalog.isNativeFile(it.path) }
+                ?.let { file ->
+                    main.copy(
+                        componentClass = entry.handoffActivity,
+                        extras = listOf(PlayerExtra.Text(requireNotNull(entry.handoffExtra), file.path)),
+                    )
+                }
             null -> null
         } ?: main
+    }
+
+    /** The public Peanuts launcher looks this ID up in its own library, even if the dump moved. */
+    fun peanutsLaunch(request: LaunchRequest, title: PeanutsTitle): PlayerIntent {
+        require(entry.id == "peanuts-native")
+        return launchIntent(request).copy(
+            componentClass = entry.handoffActivity,
+            extras = listOf(PlayerExtra.Text("title_id", title.titleId)),
+        )
     }
 
     private companion object {

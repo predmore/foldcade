@@ -809,11 +809,12 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
     is Row.EmulatorAlternative -> RowControl.Opens
     // Never syncing is no fault to fix here, so it reads plainly; A says where the saves are.
     is Row.RecompSetup -> RowControl.Value("", opens = true)
-    is Row.RecompSaves -> RowControl.Value(RecompCopy.savesNotSynced, opens = true)
+    is Row.RecompSaves -> RowControl.Value(model.recompSaveStatus(row.packageName), opens = true)
     is Row.StreamHost -> if (model.streamHosts.any { it.key == row.key && it.paired }) RowControl.Toggle(true) else RowControl.Opens
     // RomM out of reach reads in the attention colour until a sync gets through.
     Row.SyncLibrary -> librarySyncValue(model)?.let { RowControl.Value(it, attention = it == Copy.rommUnreachable) } ?: RowControl.None
     // An emulator choice that is not installed reads in the attention colour, as Not syncing does.
+    Row.Peanuts -> RowControl.Opens
     Row.OpenWith -> RowControl.Value(value.orEmpty(), attention = model.tileActions?.openWith?.missing == true, opens = true)
     is Row.LaunchChoice -> RowControl.Value(
         value.orEmpty(),

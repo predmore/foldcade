@@ -212,6 +212,8 @@ data class LocalSave(
     val emulator: String?,
     val updatedAt: Instant,
     val file: Path,
+    /** The writer to remember locally when multiple players share one RomM [emulator] tag. */
+    val localPlayerId: String? = null,
 )
 
 data class SyncOperation(
