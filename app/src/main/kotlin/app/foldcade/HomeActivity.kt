@@ -3340,7 +3340,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         pendingBackend = pending
         val player = foldcade.plugins.player(pending.playerId)
         if (player is PeanutsRecompPlayer) {
-            foldcade.shell.present(peanutsSavesDialog(hostScreen(), beforeLaunch = true))
+            foldcade.shell.presentPeanutsSaves(peanutsSavesDialog(hostScreen(), beforeLaunch = true), ::cancelLaunches)
             return
         }
         foldcade.shell.present(
@@ -5106,13 +5106,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 val prepared = if (linked == null) defaultPeanutsFolder(player, create = true) else null
                 if (!current()) return@launch
                 // Leave the next step waiting behind Peanuts, including across activity recreation.
-                if (foldcade.shell.present(peanutsSavesDialog(hostScreen(), beforeLaunch = pending != null,
-                        linked = linked, returning = true, preparedPath = prepared?.let { peanutsSavePath(it.toString()) }))) {
+                val next = peanutsSavesDialog(hostScreen(), beforeLaunch = pending != null, linked = linked,
+                    returning = true, preparedPath = prepared?.let { peanutsSavePath(it.toString()) })
+                if (foldcade.shell.presentPeanutsSaves(next, ::cancelLaunches)) {
                     openPlayerApp(player.id, pending?.route?.tileId)
                 }
             }
             DialogButton.ChooseSaveFolder -> {
                 folderPurpose = if (pending == null) FolderPurpose.Settings else FolderPurpose.SaveOffer
+                // openSaveFolderPicker records the player ID for either result path.
                 openSaveFolderPicker(player)
             }
             DialogButton.UsePeanutsSaves -> lifecycleScope.launch {
@@ -5121,7 +5123,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     if (!current()) return@launch
                     if (player.hasSaveFolder()) return@withLock true
                     if (folder == null) {
-                        foldcade.shell.present(peanutsSavesDialog(hostScreen(), beforeLaunch = pending != null, wrong = true))
+                        val retry = peanutsSavesDialog(hostScreen(), beforeLaunch = pending != null, wrong = true)
+                        foldcade.shell.presentPeanutsSaves(retry, ::cancelLaunches)
                         return@launch
                     }
                     rememberSaveFolder(folder, player)
@@ -5716,6 +5719,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      */
     private suspend fun pickedSaveFolder(uri: Uri, player: Player?, ask: Boolean): Uri? {
         if (player is EdenPlayer) return uri
+        val held = pendingBackend
         val narrowed = withContext(Dispatchers.IO) {
             val holder = player as? SaveFolderHolder ?: return@withContext uri
             if (player is PeanutsRecompPlayer) {
@@ -5735,10 +5739,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 // A folder the provider cannot list yet passes, as it always has.
                 ?: uri.takeIf { AndroidSaveDocuments(contentResolver).childNames(it.toString()) == null }
         }
+        if (player is PeanutsRecompPlayer && held !== pendingBackend) return null
         if (narrowed != null) return narrowed
         val wrong = rejectedSaveFolderCopy(player)
         if (player is PeanutsRecompPlayer && foldcade.shell.model.saveFix == null) {
-            foldcade.shell.present(peanutsSavesDialog(hostScreen(), beforeLaunch = ask, wrong = true))
+            val retry = peanutsSavesDialog(hostScreen(), beforeLaunch = ask, wrong = true)
+            foldcade.shell.presentPeanutsSaves(retry, ::cancelLaunches)
         } else if (ask) {
             foldcade.shell.present(saveFolderDialog(
                 hostScreen(), syncs = true, wrong = wrong,

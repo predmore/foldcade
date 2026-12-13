@@ -3649,6 +3649,13 @@ class ShellController(
     internal var peanutsSaveGeneration = 0L
         private set
 
+    /** Another screen can claim the dialog while storage is checked. Never leave first play waiting without a prompt. */
+    internal fun presentPeanutsSaves(dialog: DialogState, cancelLaunch: () -> Unit): Boolean {
+        if (present(dialog)) return true
+        if (dialog.holdsLaunch) cancelLaunch()
+        return false
+    }
+
     /** Shows [dialog] unless another is open. True when it is shown. */
     fun present(dialog: DialogState): Boolean {
         if (model.dialog != null) return false

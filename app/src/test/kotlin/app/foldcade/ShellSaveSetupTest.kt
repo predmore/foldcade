@@ -43,6 +43,27 @@ class ShellSaveSetupTest {
         }
     }
 
+    @Test fun aCompetingDialogCancelsOnlyThePeanutsLaunchThatLostItsPrompt() {
+        val shell = Rig().shell
+        val other = playerNotice("Busy", "Other screen", HostScreen.Top)
+        assertTrue(shell.present(other))
+        var cancellations = 0
+        val initial = peanutsSavesDialog(HostScreen.Bottom, beforeLaunch = true)
+        val returning = peanutsSavesDialog(HostScreen.Bottom, beforeLaunch = true, returning = true,
+            preparedPath = "/storage/emulated/0/Peanuts Saves")
+        val retry = peanutsSavesDialog(HostScreen.Bottom, beforeLaunch = true, wrong = true)
+        for (ask in listOf(initial, returning, retry)) {
+            assertFalse(shell.presentPeanutsSaves(ask) { cancellations++ })
+            assertEquals(other, shell.model.dialog)
+        }
+        assertEquals(3, cancellations)
+        assertFalse(shell.presentPeanutsSaves(peanutsSavesDialog(HostScreen.Bottom, beforeLaunch = false)) { cancellations++ })
+        shell.dismissDialog()
+        assertTrue(shell.presentPeanutsSaves(returning) { cancellations++ })
+        assertEquals(returning, shell.model.dialog)
+        assertEquals(3, cancellations)
+    }
+
     @Test fun reopeningPeanutsOrStartingAPickerSupersedesThePreviousFolderCheck() {
         val shell = Rig().shell
         val screen = HostScreen.Bottom
