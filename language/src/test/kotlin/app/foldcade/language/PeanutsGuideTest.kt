@@ -30,13 +30,13 @@ class PeanutsGuideTest {
 
     @Test fun guidanceNamesOnlyAvailablePickerEntriesAndTheSupportedVersions() {
         val guide = peanutsHomeGuide("Game", "4.0.0, 4.0.1", true, "unused", "Firmware 23.0.1.zip", false)
-        for (label in listOf("Build Game", "4.0.0 or 4.0.1", "Play", "A starts", PEANUTS_FILES,
+        for (label in listOf("find Game under Build needed", "4.0.0 or 4.0.1", "Play", "A starts", PEANUTS_FILES,
             "prod.keys", "Firmware 23.0.1.zip", PEANUTS_GAMES)) assertTrue(label, label in guide)
         assertFalse("unused" in guide)
         assertTrue("game version 4.0.0 or 4.0.1" in guide)
         assertTrue("Settings › Library › Add folder › Games" in guide)
         assertTrue(guide.indexOf(PEANUTS_FILES) < guide.indexOf(PEANUTS_GAMES))
-        assertTrue(guide.indexOf(PEANUTS_GAMES) < guide.indexOf("Build Game"))
+        assertTrue(guide.indexOf(PEANUTS_GAMES) < guide.indexOf("find Game under Build needed"))
         val local = peanutsHomeGuide("Game", "1.0", false, "SD card/Games", null, true)
         assertTrue("SD card/Games" in local)
         assertTrue("couldn’t get" in local)

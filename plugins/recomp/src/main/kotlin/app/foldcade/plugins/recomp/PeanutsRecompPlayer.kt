@@ -69,7 +69,7 @@ class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : Reco
         val WAITING = waitingFor("primary:$DEFAULT_FOLDER")
 
         private fun waitingFor(id: String?): String {
-            val folder = id?.removePrefix("primary:") ?: "the linked folder"
+            val folder = id?.recompStorageLabel() ?: "the linked folder"
             return "Waiting for Peanuts to use $folder. In Peanuts, set Settings › Library › Saves folder to $folder " +
                 "(Add folder › Saves if there isn’t one), then start a game."
         }

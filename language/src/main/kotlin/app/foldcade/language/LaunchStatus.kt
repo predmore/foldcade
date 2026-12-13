@@ -38,7 +38,6 @@ data class LaunchStatus(
      * may say the device's save was used.
      */
     val romSaveApplied: Boolean = false,
-    val syncOff: Boolean = false,
 ) {
     /** A press of A starts the game now. Only while a slow save check is what the launch waits on. */
     val offersPlayNow: Boolean get() = slowSaves && !skipped && !romSaveApplied && step == LaunchStep.CheckingSaves
@@ -81,11 +80,7 @@ fun launchLine(status: LaunchStatus, transfer: TileActivity? = null, led: Boolea
     val doing = when {
         status.step == LaunchStep.Opening -> return listOfNotNull(
             LaunchCopy.opening(status.playerName),
-            when {
-                status.syncOff -> "Save sync is off"
-                status.romSaveApplied -> LaunchCopy.romSaveApplied
-                else -> Copy.savesSyncLater.takeIf { status.skipped }
-            },
+            if (status.romSaveApplied) LaunchCopy.romSaveApplied else Copy.savesSyncLater.takeIf { status.skipped },
         ).joinToString(" · ")
         led && transfer is TileActivity.Downloading && transfer.totalBytes != null && transfer.fraction != null -> {
             val bytes = (transfer.fraction.coerceIn(0f, 1f).toDouble() * transfer.totalBytes).toLong()

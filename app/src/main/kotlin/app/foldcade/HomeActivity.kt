@@ -65,6 +65,7 @@ import app.foldcade.api.plugin.StartDisplay
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import app.foldcade.plugins.recomp.PeanutsRecompPlayer
 import app.foldcade.plugins.recomp.PeanutsTitle
+import app.foldcade.plugins.recomp.recompStorageLabel
 import app.foldcade.plugins.recomp.RecompGuidance
 import app.foldcade.plugins.recomp.RecompHandoff
 import app.foldcade.plugins.recomp.RecompPlayer
@@ -2622,7 +2623,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (plan is GameLaunch.Installed && plan.player is RecompPlayer) {
             val syncing = syncState == SaveSyncState.Syncing && owner in route.servers && spots.isNotEmpty() &&
                 saveSyncForLaunch(plan.player, saveSyncDeclinedFor) && !storageRestoreSkipped
-            startRecomp(id, title, game, plan.player, target, generation, profile, builds, syncing, (syncState as? SaveSyncState.NeedsSetup)?.steps) { startedAt ->
+            startRecomp(id, title, game, plan.player, target, generation, profile, builds, syncing,
+                (syncState as? SaveSyncState.NeedsSetup)?.steps, onServer = route.servers.isNotEmpty()) { startedAt ->
                 libraryReturn(plan.player, startedAt)
             }
             return
@@ -2720,6 +2722,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         builds: Set<String>? = null,
         syncing: Boolean = false,
         saveSetup: String? = null,
+        onServer: Boolean = false,
         returnForStart: suspend (Long) -> LibraryReturn? = { null },
     ) {
         val entry = player.entry
@@ -2760,26 +2763,24 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         } ?: planned
         if (!withContext(Dispatchers.Main.immediate) { launchCurrent(generation) }) return
         val rom = requireNotNull(target)
+        val saveNotice = (player as? PeanutsRecompPlayer)?.saveNotice(onServer, syncing, saveSetup)
         val guidance = if (home) {
             val stage = builds?.isEmpty() == true && withContext(Dispatchers.Main.immediate) {
                 foldcade.shell.model.signedIn.any { it.pluginId == RommCredentials.PLUGIN_ID }
             }
             var failed = false
-            val files = if (stage) stagePeanutsFiles(game) { failed = true } ?: foldcade.peanutsSetup.current() else null
+            val files = if (stage) stagePeanutsFiles(game) { failed = true } else null
             foldcade.notifyPeanutsRoots()
             val path = (handed as? LaunchTarget.SharedFile)?.path
             val downloads = foldcade.peanutsDownloads()?.takeIf { builds != null && path?.startsWith("$it/") == true }
             val folder = path?.substringBeforeLast('/')?.recompStorageLabel()
             entry.guidance().copy(
-                rom = peanutsHomeGuide(profile.name, profile.updates, downloads != null, folder, files?.firmware, failed && files == null),
+                rom = peanutsHomeGuide(profile.name, profile.updates, downloads != null, folder, files?.firmware, failed),
                 saveWarning = PEANUTS_KEYS_WARNING.takeIf { files?.checkKeys == true },
-                saves = when {
-                    syncing -> "RomM sync uses the first Peanuts user’s shared saves."
-                    saveSetup != null -> "Save sync is off for this play. $saveSetup"
-                    player is PeanutsRecompPlayer && !player.hasSaveFolder() -> "Save sync is off. ${player.saveSyncScope.pendingDetail}"
-                    else -> "Save sync is off for this play."
-                },
+                saves = saveNotice ?: if (syncing) "RomM sync uses the first Peanuts user’s shared saves." else "",
             )
+        } else if (isPeanuts) {
+            saveNotice?.takeIf { profile != null }?.let { entry.guidance().copy(rom = "", saves = it, saveWarning = null) }
         } else if (entry.romFolder == null || entry.romRating == RecompRomRating.PICKER) {
             val guide = recompPickerGuidance(player, rom)
             if (player is UnleashedRecompPlayer && player.hasSaveFolder()) {
@@ -2793,10 +2794,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         } else {
             prepareRecompRom(player, game, rom, generation) ?: return
         }
-        // Peanuts can take the lower display during gameplay. Its Home leaves it available for setup.
-        val beside = guidance.takeIf { home || !entry.usesSecondaryDisplay }
+        val beside = guidance?.takeUnless { entry.usesSecondaryDisplay }
         val canGuide = withContext(Dispatchers.Main.immediate) { canShowRecompGuide(player) }
-        if (!isPeanuts && !canGuide && !withContext(Dispatchers.Main.immediate) {
+        if (guidance != null && !canGuide && !withContext(Dispatchers.Main.immediate) {
                 launchCurrent(generation) && confirmRecomp(title, guidance)
             }) return
 
@@ -2818,7 +2818,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     return@withContext
                 }
                 // The lower display may have been taken while the panels were waking.
-                if (!isPeanuts && canGuide && !canShowRecompGuide(player) && !confirmRecomp(title, guidance)) return@withContext
+                if (guidance != null && canGuide && !canShowRecompGuide(player) && !confirmRecomp(title, guidance)) return@withContext
                 if (!launchCurrent(generation) || foldcade.store.session.topApp != null) return@withContext
                 clearPendingLaunch()
                 foldcade.music.onExternalLaunch()
@@ -2832,8 +2832,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             runningApp = (launchSubject?.takeIf { it.title == title } ?: RunningApp(title))
                                 .copy(packageName = entry.packageId, recompGuidance = beside),
                         )) {
-                        foldcade.launchProgress.step(LaunchStep.Opening, player.displayName,
-                            syncOff = profile != null && !home && !syncing)
+                        foldcade.launchProgress.step(LaunchStep.Opening, player.displayName)
                         if (player is PeanutsRecompPlayer) foldcade.noteStarted(player, ready.intent)
                         if (profile != null || intent.action == Intent.ACTION_VIEW) noteVersionOpened(game, target)
                         if (beside != null) foldcade.commandCenter.touch(Panel.Bottom)
@@ -2879,7 +2878,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private suspend fun confirmRecomp(title: String, guide: RecompGuidance): Boolean =
         recompPrompt(
             title,
-            listOfNotNull(guide.saveWarning, guide.signerWarning, guide.rom, guide.saves).joinToString("\n\n"),
+            listOfNotNull(guide.saveWarning, guide.signerWarning, guide.rom, guide.saves).filter { it.isNotBlank() }.joinToString("\n\n"),
             listOf(DialogButton.PlayRecomp),
         ) == DialogButton.PlayRecomp
 
@@ -2887,13 +2886,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val path = target.saveReadUri()?.let(foldcade.sharedPaths::pathFor)
         return player.entry.guidance(path?.recompStorageLabel(), portName = player.displayName)
     }
-
-    private fun String.recompStorageLabel(): String =
-        when {
-            startsWith("/storage/emulated/0/") -> "Internal storage/" + removePrefix("/storage/emulated/0/")
-            startsWith("/storage/") -> "SD card/" + removePrefix("/storage/")
-            else -> this
-        }
 
     private suspend fun prepareRecompRom(player: RecompPlayer, game: Game, target: LaunchTarget, generation: Int): RecompGuidance? {
         val entry = player.entry

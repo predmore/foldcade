@@ -15,6 +15,14 @@ import java.io.IOException
 
 internal const val PEANUTS_PLAYER = "recomp.peanuts-native"
 
+/** A built game needs a Play prompt only when its RomM save will not sync. */
+internal fun PeanutsRecompPlayer.saveNotice(onServer: Boolean, syncing: Boolean, setup: String?): String? = when {
+    !onServer || syncing -> null
+    setup != null -> "Save sync is off for this play. $setup"
+    !hasSaveFolder() -> "Save sync is off. ${saveSyncScope.pendingDetail}"
+    else -> "Save sync was skipped for this launch."
+}
+
 /** Read the original filename from the library. Grid labels often have their tags stripped. */
 internal fun PluginHost.peanutsGame(game: Game): PeanutsGame? =
     if (game.platformId.isSwitch()) PeanutsCatalog.resolve(game, identities = fileIdentities(game)) else null

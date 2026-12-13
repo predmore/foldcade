@@ -395,3 +395,14 @@ internal data class CatalogGuidance(
     val saveRecoveryUnavailable: Boolean = false,
     val openAppForSaves: Boolean = false,
 )
+
+/** Shared-storage paths and Android document IDs as shown in the folder picker. */
+fun String.recompStorageLabel(): String = when {
+    this == "/storage/emulated/0" -> "Internal storage"
+    startsWith("/storage/emulated/0/") -> "Internal storage/" + removePrefix("/storage/emulated/0/")
+    startsWith("/storage/") -> ("SD card/" + removePrefix("/storage/").substringAfter('/', "")).trimEnd('/')
+    startsWith("primary:") -> removePrefix("primary:")
+    startsWith("home:") -> "Documents/" + removePrefix("home:")
+    matches(Regex("[0-9a-fA-F]{4}-[0-9a-fA-F]{4}:.*")) -> "SD card/" + substringAfter(':')
+    else -> this
+}

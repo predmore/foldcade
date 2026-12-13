@@ -456,7 +456,7 @@ fun peanutsHomeGuide(
         else -> "For Games, choose the folder with the game and update on this device or SD card."
     })
     add("To add a games folder later, use Settings › Library › Add folder › Games.")
-    add("Build $game in Peanuts (game version ${updates.replace(", ", " or ")}), then press Play there. Next time, A starts it directly.")
+    add("In Peanuts, find $game under Build needed (game version ${updates.replace(", ", " or ")}). Choose Build, then Play. Next time, A starts it directly.")
 }.joinToString("\n")
 
 const val PEANUTS_SAVE_RECOVERY = "Foldcade couldn’t confirm your last Peanuts save. Open Peanuts, finish saving and close the game. " +

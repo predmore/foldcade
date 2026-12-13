@@ -86,7 +86,9 @@ class PeanutsRecompPlayerTest {
         val existing = Folder(listOf(account.copy(name = other)), "ABCD-1234:Switch/Saves")
         assertTrue(PeanutsRecompPlayer.isSaveFolder(existing))
         val waiting = player.saveSyncState(existing) as SaveSyncState.NeedsSetup
-        assertTrue("ABCD-1234:Switch/Saves" in waiting.steps)
+        assertTrue("SD card/Switch/Saves" in waiting.steps)
+        assertEquals("SD card/Switch/Saves", "/storage/ABCD-1234/Switch/Saves".recompStorageLabel())
+        assertEquals("Internal storage/Switch", "/storage/emulated/0/Switch".recompStorageLabel())
         assertNull(player.accountSave(title, existing))
         assertNull(player.accountSave(title, Folder(listOf(account))))
         val recoverable = Folder(listOf(account.copy(name = other), account.copy(name = "$other.work"), account.copy(name = "$id.old")))
