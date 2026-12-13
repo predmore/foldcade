@@ -19,6 +19,7 @@ import kotlin.coroutines.cancellation.CancellationException
 internal fun playerSaveIssue(player: Player?, sync: SaveSyncState?, setup: String?): SaveIssue? = when {
     player is HostedSaveFolder && !player.hostedFolderInUse() -> SaveIssue.HostedFolder
     player is SaveFolderHolder && player !is HostedSaveFolder && !player.hasSaveFolder() -> SaveIssue.NoFolder
+    player is PeanutsRecompPlayer && sync != SaveSyncState.Syncing -> SaveIssue.NeedsSetup
     sync is SaveSyncState.NeedsSetup || setup != null -> SaveIssue.NeedsSetup
     else -> null
 }
@@ -111,10 +112,12 @@ internal fun gameSaveHealth(
     val fileIssue = player?.let { fileSpotIssue(it, file) }
     val spot = when {
         coreIssue != null -> SpotFact.Unresolved(SpotIssue.UnsupportedSaveFormat, coreIssue)
+        // A pending return needs recovery even if the linked folder has since lost its evidence.
+        player is PeanutsRecompPlayer && reachable == false && spotIssue == SpotIssue.Unreadable ->
+            SpotFact.Unresolved(spotIssue, spotDetail)
         // A held Eden save can trigger a receipt check before Peanuts has a folder.
-        // For a known Switch title the missing folder explains the empty result.
-        player is PeanutsRecompPlayer && supportsSync && issue == SaveIssue.NoFolder ->
-            SpotFact.Unresolved(SpotIssue.PlayerSetup, player.saveSyncScope.pendingDetail)
+        player is PeanutsRecompPlayer && supportsSync && sync != SaveSyncState.Syncing ->
+            SpotFact.Unresolved(SpotIssue.PlayerSetup, (sync as? SaveSyncState.NeedsSetup)?.steps ?: player.saveSyncScope.pendingDetail)
         reachable == false -> SpotFact.Unresolved(spotIssue ?: fileIssue?.reason ?: SpotIssue.NoTitleId, spotDetail ?: fileIssue?.detail)
         // Known before the first launch: the file's type alone means its save has no place.
         reachable == null && fileIssue != null -> fileIssue

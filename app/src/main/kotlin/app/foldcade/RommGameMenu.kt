@@ -63,8 +63,6 @@ internal data class GameFileLaunch(
     val game: Game,
     val screen: Panel,
     val fresh: Boolean,
-    // Building is a one-off launch choice. A retry must not fall back to the default player.
-    val peanuts: PeanutsLaunch? = null,
 )
 
 /** Hold the library copy and file identities Y showed, even across a rescan or a change of focus. */

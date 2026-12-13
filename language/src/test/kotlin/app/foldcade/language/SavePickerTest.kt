@@ -47,6 +47,15 @@ class SavePickerTest {
     private val save = SavePickerSave("17", "autosave", "melonds", "Steam Deck", 1_000, 32_768, false, null)
     private val state = SavePickerState(target, "Mario", "melonDS", SaveStatus.Unconfirmed(app.foldcade.language.UnconfirmedWhy.FolderNotChecked), listOf("sav"), listOf(save), index = 1, loading = false)
 
+    @Test fun aPendingSharedFolderExplainsWhyPlayingAServerSaveWaits() {
+        val waiting = "Peanuts isn’t using Peanuts Saves yet."
+        val health = SaveStatus.NotSyncing(SaveIssue.NeedsSetup, SpotIssue.PlayerSetup, detail = waiting)
+        val pending = state.copy(target = target.copy(playerId = PEANUTS_ID), health = health)
+        assertEquals(Copy.savesNotSyncing, SavePickerCopy.header(health))
+        assertEquals(waiting, SavePickerCopy.explanation(health))
+        assertEquals(SavePickerChoice.Setup, applySavePicker(pending, Meaning.Activate).first?.confirmation)
+    }
+
     @Test fun aPausedStorageRestoreOffersAnExplicitSaveWithABackupWarning() {
         val health = SaveStatus.NotSyncing(detail = SavePickerCopy.resumeStorageSync, needsRommSaveChoice = true)
         val paused = state.copy(health = health, index = 0).settled()

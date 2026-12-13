@@ -141,7 +141,9 @@ fun setupSteps(entry: EmulatorShelfEntry, model: PickerModel): List<SetupStep> {
     val setting = { id: String -> model.playerSaves.firstOrNull { it.playerId == id } }
     when (row) {
         is Row.PlayerSave -> setting(row.playerId)?.takeIf { it.hostedTitle == null }?.let {
-            SetupStep.Folder(row.playerId, it.pick, it.findable, done)
+            if (it.playerId == PEANUTS_ID && it.chosen && it.saveSyncSteps != null)
+                SetupStep.InApp(row.playerId, InAppStep.Setup, it.saveSyncSteps, done = false)
+            else SetupStep.Folder(row.playerId, it.pick, it.findable, done)
         }
         is Row.HostedSaves -> SetupStep.InApp(row.playerId, InAppStep.HostedFolder, setting(row.playerId)?.hostedSteps, done)
         // A player that names its own saves row has no memory card to switch: its steps are its setup.
@@ -579,9 +581,7 @@ object SaveSetupCopy {
         }
         // The picker opening in the right place needs no saying: only what to tap there.
         is SetupStep.Fix -> "Check where the emulator saves, then choose the same folder here."
-        is SetupStep.Folder -> if (step.playerId == PEANUTS_ID && !step.done)
-            "Set up one Saves folder in Peanuts for all your Switch games."
-            else if (tile.key.startsWith("gbc-emu.") && !step.done) SaveProtectionCopy.gbcPickInApp
+        is SetupStep.Folder -> if (tile.key.startsWith("gbc-emu.") && !step.done) SaveProtectionCopy.gbcPickInApp
             else if (step.pick == FolderPick.Browse) browse(tile.label) else useThisFolder
         is SetupStep.EdenFolder, is SetupStep.Cores -> useThisFolder
         is SetupStep.InApp -> step.steps
@@ -593,7 +593,7 @@ object SaveSetupCopy {
         null -> SettingsCopy.title
         is SetupStep.Fix -> SaveProtectionCopy.fix
         // One verb for every trip through Android's picker, as its own last button says.
-        is SetupStep.Folder -> if (step.playerId == PEANUTS_ID) "Set up" else allow
+        is SetupStep.Folder -> allow
         is SetupStep.EdenFolder, is SetupStep.Cores, is SetupStep.AllFiles -> allow
         is SetupStep.InApp -> open(tile.label)
     }

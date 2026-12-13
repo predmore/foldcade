@@ -3550,8 +3550,6 @@ internal fun PanelRows(
                 else -> MenuRow(
                     label = parts.label,
                     icon = rowIcon(row, moveTo),
-                    appIcon = if (row == Row.Peanuts && model.tileActions?.peanuts?.installed == true)
-                        launcherIcon(model.tileActions?.peanuts?.packageName) else null,
                     place = (row as? Row.Collection)?.takeIf { it.folderId != HOME_ROOT }
                         ?.let { app.shell.homeFolder(it.folderId) }?.let { placeSymbol(it) },
                     iconSlot = iconSlot,

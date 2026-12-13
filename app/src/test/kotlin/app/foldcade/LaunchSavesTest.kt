@@ -2163,8 +2163,7 @@ class LaunchSavesTest {
         val route = GameRoute("switch", game, game)
         val peanuts = app.foldcade.plugins.recomp.RecompEntry().players
             .filterIsInstance<app.foldcade.plugins.recomp.PeanutsRecompPlayer>().single()
-        assertEquals(SaveLaunchOffer.Folder, saveLaunchOffer(peanuts, true))
-        assertEquals(SaveLaunchContinuation.Cancel, saveLaunchContinuation(peanuts.id, SaveFolderAnswer.PickerCancelled, false))
+        assertNull(saveLaunchOffer(peanuts, true))
         peanuts.bindSaveFolder(root)
         assertNull(saveLaunchOffer(peanuts, true))
         val eden = app.foldcade.plugins.eden.EdenPlayer()
@@ -2179,7 +2178,28 @@ class LaunchSavesTest {
         saves.noteHandedOver(game.backendId, game, eden, listOf(edenSpot), seed)
         server.archiveToPlace = saves.readSpot(edenSpot)!!.first
         server.placementSlot = "savedata"
+        docs.folders += "$root/0100152000022000"
+        docs.folders += "$root/$id.old"
+        assertTrue(runCatching { prepareFiles(route, peanuts) }.exceptionOrNull() is UnresolvedSaveNotPlaced)
+        docs.folders -= "$root/$id.old"
+        val other = route.copy(saves = game.copy(label = "Other [0100152000022000].nsp"))
+        assertTrue(runCatching { prepareFiles(other, peanuts) }.exceptionOrNull() is UnresolvedSaveNotPlaced)
+        docs.folders -= "$root/0100152000022000"
         docs.folders += "$root/$id"
+        val pendingLaunch = prepareFiles(route, peanuts)
+        assertTrue(pendingLaunch.unprotectedSession)
+        assertTrue(pendingLaunch.spots.isEmpty())
+        assertTrue(server.calls.isEmpty())
+        assertFalse(sharedFile in docs.files)
+        assertTrue(awaiting.isEmpty())
+        docs.files["$root/$id.lock"] = byteArrayOf()
+        docs.folders += "$root/${id}_device"
+        docs.files[sharedFile] = "unconfirmed device save".toByteArray()
+        assertTrue(prepareFiles(route, peanuts).spots.isEmpty())
+        assertEquals("unconfirmed device save", docs.files.remove(sharedFile)!!.decodeToString())
+        assertTrue(server.calls.isEmpty())
+        assertTrue(server.observed.isEmpty())
+        docs.folders += "$root/$id.work"
         val first = prepareFiles(route, peanuts)
         assertEquals("Eden progress", docs.files.getValue(sharedFile).decodeToString())
         assertEquals(listOf(peanuts.id), awaiting)
@@ -2191,6 +2211,12 @@ class LaunchSavesTest {
         }
         val pending = LibraryReturn(game.backendId, game, peanuts, first.spots, local.uri)
         val spots = returnSpots(saves, pending)
+        docs.folders -= "$root/$id.work"
+        docs.folders -= "$root/${id}_device"
+        assertTrue(runCatching { returnSpots(saves, pending) }.exceptionOrNull() is SaveNotPlaced)
+        assertTrue(runCatching { saves.changedSince(game.backendId, game, peanuts, spots) }.exceptionOrNull() is SaveNotPlaced)
+        docs.folders += "$root/$id.work"
+        docs.folders += "$root/${id}_device"
         assertEquals(spots, saves.probeSpots(peanuts, game, local, root))
         assertTrue(saves.changedSince(game.backendId, game, peanuts, spots).slots.isEmpty())
         docs.files[sharedFile] = "Peanuts progress".toByteArray()
@@ -2241,6 +2267,7 @@ class LaunchSavesTest {
             })
             docs.names[local.uri] = "${game.label}.nsp"
             peanuts.bindSaveFolder(root)
+            docs.folders += "$root/$titleId.work"
             eden.bindSaveFolder(edenRoot)
             docs.files["$edenRoot/config/config.ini"] = "[System]".toByteArray()
             docs.files[profile] = ByteArray(0x650).apply { this[0x10] = 1 }
@@ -2312,6 +2339,9 @@ class LaunchSavesTest {
             docs.files[edenFile] = "Eden progress".toByteArray()
             val copies = copies()
             val original = stop(eden, copies)
+            docs.folders -= "$root/$titleId.work"
+            assertEquals(original, stop(peanuts, copies))
+            docs.folders += "$root/$titleId.work"
             assertEquals(original, stop(peanuts, copies))
             val prepared = firstLinkLaunch(copies).prepare(route, peanuts, local, syncing = false)
             val session = copies.firstLinkSession(game, peanuts)
@@ -2333,6 +2363,7 @@ class LaunchSavesTest {
         with(SwitchGame()) {
             val shared = folderDocumentUri(SharedStorageProvider.tree("app.foldcade"), "primary:Peanuts Saves")
             peanuts.bindSaveFolder(shared)
+            docs.folders += "$shared/$titleId.work"
             docs.folders += "$shared/$titleId"
             docs.files["$shared/$titleId/progress"] = "original".toByteArray()
             val incident = stop(peanuts)
@@ -2356,6 +2387,7 @@ class LaunchSavesTest {
             assertTrue(marks.containsKey("torn:$key"))
             val other = treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, "primary:Other/Peanuts Saves")
             peanuts.bindSaveFolder(other)
+            docs.folders += "$other/$titleId.work"
             val changed = saves.spots(peanuts, game, local)
             assertFalse(incident.matchesFirstLinkDestination(peanuts, changed))
             assertFalse(key == PlayerSaves.key(game.backendId, game, peanuts, changed.single()))
@@ -2375,6 +2407,9 @@ class LaunchSavesTest {
             peanuts.bindSaveFolder(other)
             val request = SavePickerRequest(SavePickerTarget("switch", game.backendId, game.remoteKey, peanuts.id), route, game, peanuts)
             val flow = ServerSaveFlow(saves, plugins, { false }, firstLink = copies::holdFirstLink) { _, _ -> }
+            assertTrue(runCatching { flow.perform(request, "1") }.exceptionOrNull() is SaveNotPlaced)
+            assertTrue(runCatching { flow.perform(request, null) }.exceptionOrNull() is SaveNotPlaced)
+            docs.folders += "$other/$titleId.work"
             assertTrue(runCatching { flow.perform(request, "1") }.exceptionOrNull() is SaveProtectionStop)
             docs.folders += "$other/$titleId"
             docs.files["$other/$titleId/progress"] = "different".toByteArray()
@@ -2452,6 +2487,11 @@ class LaunchSavesTest {
             assertNull(docs.files[peanutFile])
             assertTrue(marks.isEmpty())
             docs.peanutsBusy = false
+            docs.folders -= "$root/$titleId.work"
+            assertTrue(runCatching { saves.place(game.backendId, game, peanuts, listOf(spot), incoming) }.exceptionOrNull() is SaveNotPlaced)
+            assertNull(docs.files[peanutFile])
+            assertTrue(marks.isEmpty())
+            docs.folders += "$root/$titleId.work"
             docs.requireLockFor = peanutFile
             assertTrue(saves.place(game.backendId, game, peanuts, listOf(spot), incoming))
             assertFalse(docs.peanutsLocked)
@@ -2513,6 +2553,9 @@ class LaunchSavesTest {
                 GameRoute("switch", remote, remote), remote, peanuts)
             val copies = copies()
             val flow = ServerSaveFlow(saves, plugins, { false }, firstLink = copies::holdFirstLink) { _, _ -> }
+            docs.folders -= "$root/$titleId.work"
+            assertTrue(runCatching { flow.perform(request, null) }.exceptionOrNull() is SaveNeedsDownload)
+            docs.folders += "$root/$titleId.work"
             assertTrue(runCatching { flow.perform(request, "1") }.exceptionOrNull() is SaveNeedsDownload)
             assertTrue(romm.calls.isEmpty())
             assertTrue(marks.isEmpty())
@@ -2928,7 +2971,7 @@ class LaunchSavesTest {
             return files.filterKeys { it.startsWith(prefix) && '/' !in it.removePrefix(prefix) }
                 .map { (uri, bytes) -> SaveChild(uri.substringAfterLast('/'), uri, false, bytes.size.toLong()) } +
                 folders.filter { it.startsWith(prefix) && '/' !in it.removePrefix(prefix) }
-                    .map { uri -> SaveChild(uri.substringAfterLast('/'), uri, true, -1) }
+                    .map { uri -> SaveChild(uri.substringAfterLast('/'), uri, true, -1, modifiedMillis = 1L) }
         }
         override fun publishFirmware(folder: String, name: String, source: String, hash: String, header: ByteArray): Boolean =
             publishNewFirmware(this, folder, name, source, hash, header)

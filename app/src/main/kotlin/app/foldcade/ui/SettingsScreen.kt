@@ -1305,7 +1305,6 @@ private fun settingsRowIcon(row: Row): Int? = when (row) {
     is Row.RecompSaves -> R.drawable.symbol_saves
     is Row.PlayerSave -> if (row.playerId == PEANUTS_PLAYER) R.drawable.symbol_saves else rowIcon(row)
     is Row.SaveCheck -> if (row.playerId == PEANUTS_PLAYER) R.drawable.symbol_shield else rowIcon(row)
-    is Row.SaveSync -> if (row.playerId == PEANUTS_PLAYER) R.drawable.ic_badge_sync else rowIcon(row)
     is Row.RecompAutoUpdate -> R.drawable.symbol_restart
     // A catalog emulator's page: its release, or the store a linked one comes from, and its update switch.
     is Row.EmulatorRelease -> R.drawable.symbol_cloud

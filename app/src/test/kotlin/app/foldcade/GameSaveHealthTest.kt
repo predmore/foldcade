@@ -48,8 +48,17 @@ class GameSaveHealthTest {
         assertEquals(SaveStatus.NotSyncing(SaveIssue.NoFolder, SpotIssue.PlayerSetup,
             detail = player.saveSyncScope.pendingDetail), status)
         player.bindSaveFolder(treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, "primary:Peanuts Saves"))
+        val waiting = app.foldcade.plugins.recomp.PeanutsRecompPlayer.WAITING
+        val pending = SaveSyncState.NeedsSetup(waiting)
+        assertEquals(SaveStatus.NotSyncing(SaveIssue.NeedsSetup, SpotIssue.PlayerSetup, detail = waiting),
+            gameSaveHealth(game, player, true, false, sync = pending, reachable = true))
+        assertEquals(SaveStatus.NotSyncing(SaveIssue.NeedsSetup, SpotIssue.PlayerSetup, detail = player.saveSyncScope.pendingDetail),
+            gameSaveHealth(game, player, true, false, sync = null, reachable = true))
+        assertEquals(SaveStatus.NotSyncing(SaveIssue.NeedsSetup, SpotIssue.Unreadable, detail = PEANUTS_SAVE_RECOVERY),
+            gameSaveHealth(game, player, true, false, sync = pending, reachable = false,
+                spotIssue = SpotIssue.Unreadable, spotDetail = PEANUTS_SAVE_RECOVERY))
         assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.FolderNotChecked),
-            gameSaveHealth(game, player, true, false, reachable = true))
+            gameSaveHealth(game, player, true, false, sync = SaveSyncState.Syncing, reachable = true))
     }
 
     @Test fun aFileTypeThatCanNeverSyncIsKnownBeforeTheFirstLaunch() {

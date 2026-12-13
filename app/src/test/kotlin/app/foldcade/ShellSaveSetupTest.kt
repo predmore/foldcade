@@ -43,48 +43,11 @@ class ShellSaveSetupTest {
         }
     }
 
-    @Test fun aCompetingDialogCancelsOnlyThePeanutsLaunchThatLostItsPrompt() {
-        val shell = Rig().shell
-        val other = playerNotice("Busy", "Other screen", HostScreen.Top)
-        assertTrue(shell.present(other))
-        var cancellations = 0
-        val initial = peanutsSavesDialog(HostScreen.Bottom, beforeLaunch = true)
-        val returning = peanutsSavesDialog(HostScreen.Bottom, beforeLaunch = true, returning = true,
-            preparedPath = "/storage/emulated/0/Peanuts Saves")
-        val retry = peanutsSavesDialog(HostScreen.Bottom, beforeLaunch = true, wrong = true)
-        for (ask in listOf(initial, returning, retry)) {
-            assertFalse(shell.presentPeanutsSaves(ask) { cancellations++ })
-            assertEquals(other, shell.model.dialog)
-        }
-        assertEquals(3, cancellations)
-        assertFalse(shell.presentPeanutsSaves(peanutsSavesDialog(HostScreen.Bottom, beforeLaunch = false)) { cancellations++ })
-        shell.dismissDialog()
-        assertTrue(shell.presentPeanutsSaves(returning) { cancellations++ })
-        assertEquals(returning, shell.model.dialog)
-        assertEquals(3, cancellations)
-    }
-
-    @Test fun reopeningPeanutsOrStartingAPickerSupersedesThePreviousFolderCheck() {
-        val shell = Rig().shell
-        val screen = HostScreen.Bottom
-        val dialog = peanutsSavesDialog(screen, beforeLaunch = false, returning = true, preparedPath = "/storage/emulated/0/Peanuts Saves")
-        assertTrue(shell.present(dialog))
-        val opening = shell.peanutsSaveGeneration
-        assertEquals(Effect.DialogChoice(DialogButton.OpenPeanuts, DialogKind.PeanutsSaves),
-            shell.touchDialog(dialog.buttons.indexOf(DialogButton.OpenPeanuts), screen))
-        assertNull(shell.model.dialog)
-        assertNull(shell.touchDialog(dialog.index, screen))
-        assertEquals(opening, shell.peanutsSaveGeneration)
-        assertTrue(shell.present(dialog.copy(index = dialog.buttons.indexOf(DialogButton.UsePeanutsSaves))))
-        val linking = shell.peanutsSaveGeneration
-        assertNotEquals(opening, linking)
-        assertEquals(Effect.DialogChoice(DialogButton.UsePeanutsSaves, DialogKind.PeanutsSaves),
-            shell.onMeaning(Meaning.Activate, screen))
-        assertNull(shell.model.dialog)
-        assertEquals(linking, shell.peanutsSaveGeneration)
-        shell.showFolderGuide(FolderGuide(screen, PEANUTS_PLAYER, true))
-        shell.showFolderGuide(null)
-        assertNotEquals(linking, shell.peanutsSaveGeneration)
+    @Test fun aBoundPeanutsFolderAloneNeverClaimsSyncOnTheEmulatorTile() {
+        val setting = PlayerSaveSetting(PEANUTS_PLAYER, "Peanuts Native", chosen = true, installed = true)
+        assertFalse(emulatorSavesSync(setting))
+        assertFalse(emulatorSavesSync(setting.copy(saveSyncSteps = "Waiting for Peanuts")))
+        assertTrue(emulatorSavesSync(setting.copy(saveSyncing = true)))
     }
 
     @Test fun anEmulatorReinstalledWhileFoldcadeRunsIsOneHomesGamesPlayOnAgain() {

@@ -9,15 +9,9 @@ import app.foldcade.api.plugin.PluginEntry
 import app.foldcade.api.plugin.RomFileHashes
 import app.foldcade.api.plugin.RomFileIdentity
 import app.foldcade.host.PluginHost
-import app.foldcade.language.Effect
 import app.foldcade.language.HeroSubject
-import app.foldcade.language.HostScreen
-import app.foldcade.language.Meaning
 import app.foldcade.language.RecompSetting
-import app.foldcade.language.Row
-import app.foldcade.language.SettingsInner
 import app.foldcade.language.homeGameId
-import app.foldcade.language.panelRows
 import app.foldcade.localfolder.LocalFolderBackend
 import app.foldcade.localfolder.LocalFolderEntry
 import app.foldcade.plugins.eden.EdenEntry
@@ -66,78 +60,31 @@ class PeanutsPlayerChoiceTest {
         showGames(listOf(entry))
     }
 
-    private fun ShellController.activatePeanuts(): Effect? {
-        onMeaning(Meaning.Options, HostScreen.Bottom)
-        val panel = requireNotNull(model.panel)
-        val row = panelRows(panel, model).indexOf(Row.Peanuts)
-        assertTrue(row >= 0)
-        walkPanelTo(this, row, panel.screen)
-        return onMeaning(Meaning.Activate, panel.screen)
-    }
-
-    @Test fun uninstalledOpensTheVerifiedPageAndChecksTheRelease() {
-        val shell = shell("raw", installed = false)
-        assertEquals("Y › Get Peanuts Native", (shell.focusedHero() as HeroSubject.Item).item.recompLabel)
-        assertEquals(Effect.CheckPluginRelease(pkg, onlyIfStale = true), shell.activatePeanuts())
-        assertEquals(SettingsInner.Recomp(pkg), shell.model.settings?.inner)
-        assertNull(store.gamePlayerChoice(id("raw")))
-    }
-
-    @Test fun buildAsksForThePressedGameWithoutChangingThePlayerInAdvance() {
+    @Test fun openWithOffersPeanutsOnlyForRecognizedGamesWhenInstalled() {
         val shell = shell("raw")
         val hero = (shell.focusedHero() as HeroSubject.Item).item
         assertEquals("Eden", hero.playerLabel)
-        assertEquals("Y › Build in Peanuts", hero.recompLabel)
-        assertEquals("eden", shell.playerResolution(id("raw"), "switch", game = game("raw")).player?.id)
-        assertEquals(Effect.BuildInPeanuts(id("raw")), shell.activatePeanuts())
-        assertNull(store.gamePlayerChoice(id("raw")))
-        assertNull(shell.model.panel)
+        assertEquals("Peanuts Native available in Y › Open with", hero.recompLabel)
+        val choices = requireNotNull(shell.model.tileActions?.openWith).options
+        val peanutsChoice = choices.single { it.playerId == PEANUTS_PLAYER }
         assertEquals("4.0.0, 4.0.1", host.peanutsGame(game("raw"))?.title?.updates)
-        assertNull(shell("other").model.tileActions?.peanuts)
+        shell.setGamePlayerChoice(id("raw"), peanutsChoice)
+        assertSame(peanuts, shell.playerResolution(id("raw"), "switch", game = game("raw")).player)
+        assertNull((shell.focusedHero() as HeroSubject.Item).item.recompLabel)
+        assertFalse(shell("other").playerOptionsForGame(id("other"), "switch", game("other")).any { it.playerId == PEANUTS_PLAYER })
+        assertFalse(shell("raw", false).playerOptionsForGame(id("raw"), "switch", game("raw")).any { it.playerId == PEANUTS_PLAYER })
     }
 
-    @Test fun openingSetupDoesNotClaimTheGameIsBuiltOrReplaceItsPlayer() {
-        val title = requireNotNull(host.peanutsGame(game("raw"))?.title)
-        val eden = PlayerChoice("eden", label = "Eden")
-        store.setGamePlayerChoice(id("raw"), eden)
-        store.notePeanutsHandoff(title, play = false)
-        assertTrue(store.peanutsSetupOpened(title))
-        assertFalse(store.peanutsPlayChosen(title))
-        assertEquals(eden, store.gamePlayerChoice(id("raw")))
-        assertTrue(shell("raw").model.tileActions?.peanuts?.opened == true)
-        store.notePeanutsHandoff(title, play = true)
-        assertTrue(store.peanutsPlayChosen(title))
-        assertFalse(store.peanutsPlayChosen(title.copy(titleId = "0100000000010000")))
-    }
-
-    @Test fun remoteGameUsesTheSameFilenameForTheDownloadActionAndThePlayerClaim() {
+    @Test fun remoteGameUsesTheOriginalFilenameForOpenWith() {
         val shell = shell("legacy")
-        assertEquals("Download for Peanuts", shell.model.tileActions?.peanuts?.label)
         assertTrue(shell.playerOptionsForGame(id("legacy"), "switch", game("legacy")).any { it.playerId == PEANUTS_PLAYER })
-        assertEquals(Effect.BuildInPeanuts(id("legacy")), shell.activatePeanuts())
         assertNull(store.gamePlayerChoice(id("legacy")))
-    }
-
-    @Test fun playingWithPeanutsAsTheDefaultRetiresOnlyTheHint() {
-        val shell = shell("raw")
-        shell.setInstalledApps(emptyList(), host.playerPackageNames(), setOf(pkg))
-        fun hero() = (shell.focusedHero() as HeroSubject.Item).item
-        assertEquals("Peanuts Native", hero().playerLabel)
-        assertEquals("Y › Build in Peanuts", hero().recompLabel)
-        val title = requireNotNull(host.peanutsGame(game("raw"))?.title)
-        store.notePeanutsHandoff(title, play = false)
-        assertEquals("Y › Build or play in Peanuts", hero().recompLabel)
-        store.notePeanutsHandoff(title, play = true)
-        assertNull(store.gamePlayerChoice(id("raw")))
-        assertNull(hero().recompLabel)
-        assertEquals(Effect.BuildInPeanuts(id("raw")), shell.activatePeanuts())
     }
 
     @Test fun nativeFilesNeverGoToTheDefaultSwitchEmulatorOrAnotherPort() {
         store.setSystemPlayerChoice("nintendo-switch", PlayerChoice("eden", label = "Eden"))
         for (key in listOf("shortcut", "prepared")) {
             val shell = shell(key)
-            assertNull(shell.model.tileActions?.peanuts)
             assertEquals(listOf(PEANUTS_PLAYER), shell.playerOptionsForGame(id(key), "switch", game(key)).map { it.playerId })
             assertSame(peanuts, shell.playerResolution(id(key), "switch", game = game(key)).player)
             assertNull(shell(key, installed = false).playerResolution(id(key), "switch", game = game(key)).player)

@@ -16,6 +16,7 @@ import app.foldcade.api.plugin.ObservedSlot
 import app.foldcade.api.plugin.PlacedSave
 import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.SaveFolderAccess
+import app.foldcade.api.plugin.SaveFolderEntry
 import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.api.plugin.SaveFolderPart
 import app.foldcade.api.plugin.SaveFolderSearch
@@ -270,6 +271,7 @@ internal class PlayerSaves(
     private val edenReadsAllowed: () -> Boolean = { true },
     private val sharedStorageAuthority: String? = null,
     private val storageRestorePending: (Game) -> Boolean = { false },
+    private val peanutsInstall: () -> Long? = { 0L },
     private val gameFile: (String) -> GameFileReader = { _ -> UnreadableGameFile },
 ) {
     /**
@@ -501,7 +503,7 @@ internal class PlayerSaves(
             if (peanuts != null) {
                 if (!PeanutsRecompPlayer.isSaveRoot(folder)) return@mapNotNull null
                 val title = peanuts.resolveGame(game)?.title ?: return@mapNotNull null
-                val part = peanuts.accountSave(title, folderAccess(peanuts, folder, allowWrite = false)) ?: return@mapNotNull null
+                val part = peanuts.accountSave(title, peanutsFolder(folder)) ?: return@mapNotNull null
                 return@mapNotNull SaveSpot(declaration.slot, folder, "${title.titleId}.zip", listOf(part))
             }
             if (ownProviderOnly(player) && providerSaveRootPackage(player, folder) == null) return@mapNotNull null
@@ -986,7 +988,8 @@ internal class PlayerSaves(
 
     /** What Settings shows for [player], read from [folderUri]. Never writes. */
     fun saveSync(player: Player, folderUri: String): app.foldcade.api.plugin.SaveSyncState? = try {
-        DocumentSaveFolder(docs, folderUri, allowWrite = false, reuseReads = true, sharedStorageAuthority = sharedStorageAuthority, backup = { _, _ -> })
+        if (player is PeanutsRecompPlayer) player.saveSyncState(peanutsFolder(folderUri))
+        else DocumentSaveFolder(docs, folderUri, allowWrite = false, reuseReads = true, sharedStorageAuthority = sharedStorageAuthority, backup = { _, _ -> })
             .use { player.saveSyncState(saveLayoutAccess(player, folderUri, it)) }?.let { state ->
                 if (state is app.foldcade.api.plugin.SaveSyncState.NeedsSetup && state.steps == DolphinPlayer.SETUP)
                     app.foldcade.api.plugin.SaveSyncState.NeedsSetup(app.foldcade.language.Copy.dolphinFolderCard) else state
@@ -1047,6 +1050,20 @@ internal class PlayerSaves(
 
     internal fun folderAccess(player: Player, folderUri: String, allowWrite: Boolean) =
         DocumentSaveFolder(docs, folderUri, allowWrite, sharedStorageAuthority = sharedStorageAuthority) { name, bytes -> backup(player, name, bytes) }
+
+    /** Filter evidence at every use, including reads of persisted spots and checks under lock. */
+    internal fun peanutsFolder(uri: String): SaveFolderAccess {
+        val access = DocumentSaveFolder(docs, uri, allowWrite = false, sharedStorageAuthority = sharedStorageAuthority, backup = { _, _ -> })
+        return object : SaveFolderAccess by access {
+            override fun list(path: String): List<SaveFolderEntry>? {
+                if (path.isNotEmpty()) return access.list(path)
+                val installed = peanutsInstall() ?: return null
+                return try {
+                    docs.children(uri, "")?.mapNotNull { it.peanutsEntry(installed) }
+                } catch (_: Exception) { null }
+            }
+        }
+    }
 
     private fun saveLayoutAccess(player: Player, uri: String, access: SaveFolderAccess): SaveFolderAccess {
         if (player !is UnleashedRecompPlayer || !UnleashedRecompPlayer.isGameRoot(uri)) return access
@@ -1200,8 +1217,7 @@ internal class PlayerSaves(
     // Placement already holds the lock through verification and rollback. Never reopen it there.
     private fun readFoldersUnderLock(spot: SaveSpot, limit: Long = Long.MAX_VALUE): Held {
         val account = spot.peanutsAccountId() ?: return readFolderContents(spot, strict = false, limit)
-        val access = DocumentSaveFolder(docs, spot.folderUri, allowWrite = false,
-            sharedStorageAuthority = sharedStorageAuthority, backup = { _, _ -> })
+        val access = peanutsFolder(spot.folderUri)
         fun checkAccount() {
             if (!PeanutsRecompPlayer.accountReady(account, access)) throw SaveNotPlaced()
         }

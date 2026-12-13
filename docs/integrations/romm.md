@@ -50,7 +50,7 @@ Use the same emulator if you want to continue a save. Check the game's save comp
 
 Use a supported player, meet its [save setup requirements](emulators.md), and check **Settings › Emulators › Set up saves** if offered. Foldcade brings supported in-game saves down before you start and uploads progress when you return to Foldcade. An open game you resume keeps its running session. Save states (snapshots made by an emulator) stay outside RomM sync.
 
-For Switch games, Eden and Peanuts Native share one save history for the same RomM game. [Set up the Peanuts Saves folder once](recomps.md#share-saves-with-eden-through-romm). You can keep Eden’s usual data folder.
+For Switch games, Eden and Peanuts Native share one save history for the same RomM game. [Set up the Peanuts Saves folder once](recomps.md#share-saves-with-eden-through-romm). You can keep Eden’s usual data folder. Both players use Eden’s slot on RomM. With Peanuts selected, **Y › Saves** shows **Eden or Peanuts Native** for Foldcade saves tagged as Eden because the tag can’t tell you which player wrote that version.
 
 For Unleashed Recomp, allow **Unleashed Recomp game files** through **Settings › Emulators › UnleashedRecomp › Save folder**. To use shared storage, choose an **Android/media folder** in the app. Mods can redirect all three save files (SYS-DATA, ACH-DATA, and EXT-DATA). Foldcade pauses sync when it detects save redirection.
 
@@ -116,11 +116,11 @@ If a supported emulator needs a BIOS or firmware (software from the original sys
 
 ### Switch keys and firmware
 
-**Peanuts Native** · Put your own `prod.keys` and a matching firmware ZIP in the Switch firmware section of RomM. With RomM connected and the verified Peanuts app installed, open a [supported game’s build guide](recomps.md#build-a-switch-game-in-peanuts-native) and choose **Keys from RomM**. Foldcade picks the newest numbered ZIP and checks the files against RomM’s sizes and available checksums. Peanuts checks whether the keys work with the firmware.
+**Peanuts Native** · Put your own `prod.keys` and matching firmware ZIP in RomM’s Switch firmware section. While you’re signed in and Foldcade hasn’t detected any builds yet, [starting a supported game in Peanuts](recomps.md#build-a-switch-game-in-peanuts-native) fetches the keys and newest numbered ZIP automatically. Foldcade checks sizes and available checksums. In Peanuts’ file pickers, open **Switch keys & firmware (RomM)** in the sidebar and choose each file.
 
-If you see **Check your Switch keys**, Foldcade found a likely mismatch before downloading the ZIP. For firmware 23.0.1 it checks for the key names Peanuts needs to read the system fonts. It does not log key values. Replace the keys or ZIP in RomM with a matching pair, then choose **Keys from RomM** again. **Try anyway** continues the import if the version in the filename is inaccurate. Other firmware versions go directly to Peanuts for validation.
+If the download fails, Peanuts still opens and you can pick local files. For firmware 23.0.1, Foldcade warns if the keys appear to lack the names needed for system fonts. Peanuts checks compatibility. Use a matching pair from your console.
 
-For up to 20 minutes, **RomM setup** appears in the Android file picker’s sidebar. Only Peanuts Native can open those two files, read-only. Foldcade keeps them in its private cache and leaves Downloads alone. If the folder disappears, choose **Keys from RomM** again. After importing them in Peanuts you can build other games without downloading the keys or firmware again.
+Only the verified Peanuts app can read these private copies. Foldcade clears them when it detects a build, you change servers, Foldcade restarts or 24 hours pass, whichever comes first.
 
 **Eden** · Give Foldcade access to Eden’s data folder by following [Eden’s folder setup](emulators.md#eden-nintendo-switch). Foldcade can add your own missing keys and firmware from RomM. If asked to restart Eden, save any game that’s open first. Choose **Continue**, tap **Force stop** in Android and confirm, then press **B** and try the game again. If you use a custom system storage folder in Eden, manage its firmware in Eden.
 

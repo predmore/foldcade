@@ -75,16 +75,25 @@ class PeanutsRecompPlayerTest {
         }
     }
 
-    @Test fun firstPlacementRequiresAnEmptyDedicatedFolderOrARecognizableAccount() {
+    @Test fun aDedicatedFolderOrAccountCanBeLinkedButNeitherProvesUse() {
         player.bindSaveFolder(tree)
         val empty = Folder(emptyList())
         assertTrue(PeanutsRecompPlayer.isSaveFolder(empty))
-        assertNull(player.saveSyncState(empty))
-        assertEquals(part, player.accountSave(title, empty))
+        assertEquals(SaveSyncState.NeedsSetup(PeanutsRecompPlayer.WAITING), player.saveSyncState(empty))
+        assertTrue(PeanutsRecompPlayer.WAITING.startsWith("Peanuts isn’t using Peanuts Saves yet."))
+        assertTrue("Saves folder to Peanuts Saves" in PeanutsRecompPlayer.WAITING)
+        assertTrue("Add folder › Saves" in PeanutsRecompPlayer.WAITING)
+        assertTrue("then start a game" in PeanutsRecompPlayer.WAITING)
+        assertNull(player.accountSave(title, empty))
         val existing = Folder(listOf(account.copy(name = other)), "ABCD-1234:Switch/Saves")
         assertTrue(PeanutsRecompPlayer.isSaveFolder(existing))
-        assertEquals(part, player.accountSave(title, existing))
-        val recoverable = Folder(listOf(account.copy(name = other), account.copy(name = "$id.old")))
+        val waiting = player.saveSyncState(existing) as SaveSyncState.NeedsSetup
+        assertTrue("SD card/Switch/Saves" in waiting.steps)
+        assertEquals("SD card/Switch/Saves", "/storage/ABCD-1234/Switch/Saves".recompStorageLabel())
+        assertEquals("Internal storage/Switch", "/storage/emulated/0/Switch".recompStorageLabel())
+        assertNull(player.accountSave(title, existing))
+        assertNull(player.accountSave(title, Folder(listOf(account))))
+        val recoverable = Folder(listOf(account.copy(name = other), account.copy(name = "$other.work"), account.copy(name = "$id.old")))
         assertNull(player.accountSave(title, recoverable))
         for (folder in listOf(
             Folder(null), Folder(emptyList(), "primary:Download"), Folder(listOf(account), null),
@@ -99,14 +108,25 @@ class PeanutsRecompPlayerTest {
         }
     }
 
-    @Test fun lockAndWorkingFilesBeforeTheFirstCommitAreNotProgress() {
+    @Test fun onlyWorkingDirectoriesProveUseAcrossTheFolder() {
         player.bindSaveFolder(tree)
         val lock = account.copy(name = "$id.lock", isFolder = false)
         val work = listOf(lock, account.copy(name = "$id.work"), account.copy(name = "${id}_device"))
-        for (entries in listOf(listOf(lock), work)) {
+        assertNull(PeanutsRecompPlayer.builtTitle(lock))
+        assertEquals(id, PeanutsRecompPlayer.builtTitle(account.copy(name = "$id.work")))
+        for (bad in listOf(account, account.copy(name = "$id.lock"), lock.copy(name = "$id.work"),
+            lock.copy(name = "0100FFFFFFFF0000.lock"), lock.copy(name = "$id.lock.bak"))) {
+            assertNull(PeanutsRecompPlayer.builtTitle(bad))
+        }
+        for (entries in listOf(listOf(lock), listOf(work[2]), listOf(account, lock, work[2], lock.copy(name = "$other.pend1")))) {
+            val root = Folder(entries)
+            assertTrue(player.saveSyncState(root, id) is SaveSyncState.NeedsSetup)
+            assertNull(player.accountSave(title, root))
+        }
+        for (entries in listOf(work, listOf(work[1]), listOf(account.copy(name = "$other.work")))) {
             val root = Folder(entries)
             assertEquals(part, player.accountSave(title, root))
-            assertNull(player.saveSyncState(root))
+            assertEquals(SaveSyncState.Syncing, player.saveSyncState(root))
             assertNull(player.accountSave(title, Folder(entries + lock.copy(name = "$id.pend1"))))
         }
     }
@@ -127,17 +147,18 @@ class PeanutsRecompPlayerTest {
     @Test fun aPartialCommitOrAnAmbiguousDirectoryNeverBecomesASave() {
         player.bindSaveFolder(tree)
         for (suffix in listOf(".pend1", ".pend2", "_device.pend1", "_device.pend2", ".restore-set")) {
-            val folder = Folder(listOf(account, SaveFolderEntry(id + suffix, false, 1)))
+            val folder = Folder(listOf(account, account.copy(name = "$other.work"), SaveFolderEntry(id + suffix, false, 1)))
             assertNull(player.accountSave(title, folder))
             assertNull(player.saveSyncState(folder))
-            assertEquals(part, player.accountSave(title, Folder(listOf(account, SaveFolderEntry(other + suffix, false, 1)))))
+            assertEquals(part, player.accountSave(title, Folder(listOf(account, account.copy(name = "$id.work"), SaveFolderEntry(other + suffix, false, 1)))))
         }
         val unrelated = account.copy(name = other)
+        val work = account.copy(name = "$other.work")
         for (folder in listOf(
-            Folder(listOf(account), readable = false), Folder(listOf(account, account)),
-            Folder(listOf(account, account.copy(name = id.lowercase()))),
-            Folder(listOf(unrelated, account.copy(name = id.lowercase()))),
-            Folder(listOf(unrelated, account.copy(isFolder = false))),
+            Folder(listOf(work, account), readable = false), Folder(listOf(work, account, account)),
+            Folder(listOf(work, account, account.copy(name = id.lowercase()))),
+            Folder(listOf(work, unrelated, account.copy(name = id.lowercase()))),
+            Folder(listOf(work, unrelated, account.copy(isFolder = false))),
         )) assertNull(player.accountSave(title, folder))
     }
 
@@ -148,7 +169,7 @@ class PeanutsRecompPlayerTest {
             SaveFolderEntry("game.nup", false, 123), SaveFolderEntry("game.NSP", false, 123),
             SaveFolderEntry("backup.manifest.tsv", false, 123),
         )) {
-            val folder = Folder(listOf(account), "primary:Switch/Builds", files = listOf(entry))
+            val folder = Folder(listOf(account, account.copy(name = "$id.work")), "primary:Switch/Builds", files = listOf(entry))
             assertFalse(PeanutsRecompPlayer.isSaveFolder(folder))
             assertNull(player.saveSyncState(folder))
             assertNull(player.accountSave(title, folder))
@@ -158,7 +179,8 @@ class PeanutsRecompPlayerTest {
 
     @Test fun catalogExplainsSetupAndKeepsManualRecoveryAvailable() {
         val guide = player.entry.guidance()
-        assertTrue(guide.saves.contains("Settings › Library › Add folder › Saves"))
+        assertTrue(guide.saves.contains("Settings › Library › Saves folder"))
+        assertTrue(guide.saves.contains("Add folder › Saves if there isn’t one"))
         assertTrue(guide.saves.contains(PeanutsRecompPlayer.DEFAULT_FOLDER))
         assertTrue(guide.saveWarning.orEmpty().contains("first Peanuts user"))
         assertTrue(player.entry.saveRecovery.orEmpty().contains("back up or restore"))

@@ -4,7 +4,6 @@ import app.foldcade.plugins.romm.RommSwitchFirmware
 import app.foldcade.romm.FirmwareSummary
 import java.io.IOException
 import java.nio.file.Files
-import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,169 +21,118 @@ class PeanutsSetupTest {
     private val keys = FirmwareSummary(1, 1, "PROD.keys", 32)
     private val zip = FirmwareSummary(2, 1, "Firmware.23.0.1.zip", 128)
     private var listing = RommSwitchFirmware("one", listOf(keys, zip), false)
+    private var listings = 0
     private var server: String? = "one"
     private var elapsed = 0L
+    private var built = false
     private val requested = mutableListOf<Long>()
     private var hook: (Long) -> Unit = {}
     private val setup by lazy {
-        PeanutsSetup(scope, cache.root, { server }, { listing },
+        PeanutsSetup(scope, cache.root, { server }, { listings++; listing },
             { origin, file, target, _ ->
                 assertEquals("one", origin)
                 requested += file.id
                 Files.write(target, ByteArray(file.fileSizeBytes.toInt()))
                 hook(file.id)
                 target
-            }, { elapsed }, {})
+            }, { elapsed }, { built }, {})
     }
 
     @After fun close() = scope.cancel()
 
-    @Test fun preparingTheSharedFolderRequiresAccessAndConfirmationNeverRecreatesIt() {
+    @Test fun onlyVerifiedPeanutsGetsExistingPrimaryTreesAndTheStagedPair() = runBlocking {
+        val files = requireNotNull(setup.prepare {})
         val root = cache.newFolder("storage")
-        fun folder(create: Boolean, granted: Boolean = true) = peanutsSaveRoot(root, "app.foldcade.debug", granted, create)
-        assertNull(folder(create = true, granted = false))
-        assertNull(folder(create = false))
-        val uri = requireNotNull(folder(create = true))
+        val rel = "Android/media/app.foldcade.debug/romm/servers/1234/roms"
+        val games = root.resolve(rel)
+        fun roots(verified: Boolean = true, linked: String? = null) =
+            peanutsRoots(verified, root, games.path, files, linked)
+        assertEquals(mapOf(files.id to "Switch keys & firmware (RomM)"), roots())
+        assertNull(peanutsSaveRoot(root, "app.foldcade.debug", granted = false))
+        assertTrue(games.mkdirs())
+        val uri = requireNotNull(peanutsSaveRoot(root, "app.foldcade.debug", granted = true))
         assertEquals("primary:Peanuts Saves", folderDocumentId(uri))
         assertEquals("content://app.foldcade.debug.storage/tree/primary%3A", folderGrantUri(uri))
-        assertTrue(app.foldcade.plugins.recomp.PeanutsRecompPlayer.isSaveRoot(uri))
-        val dir = root.resolve("Peanuts Saves")
-        val marker = dir.resolve("existing").apply { writeText("untouched") }
-        assertEquals(uri, folder(create = true))
-        assertEquals(uri, folder(create = false))
-        assertNull(folder(create = false, granted = false))
+        assertTrue(roots(false).isEmpty())
+        assertEquals("Switch games (RomM)", roots()["primary:$rel"])
+        assertEquals("Peanuts Saves", roots()["primary:Peanuts Saves"])
+        assertNull(roots(linked = "ABCD-1234:Custom")["primary:Peanuts Saves"])
+        assertTrue(peanutsRoots(true, root, cache.root.path, null, "primary:Custom").isEmpty())
+        for (id in roots().keys) assertNull(files.file(id))
+        val marker = root.resolve("Peanuts Saves/existing").apply { writeText("untouched") }
+        assertEquals(uri, peanutsSaveRoot(root, "app.foldcade.debug", granted = true))
         assertEquals("untouched", marker.readText())
-        assertTrue(dir.renameTo(root.resolve("moved")))
-        assertNull(folder(create = false))
-        assertFalse(dir.exists())
-        dir.writeText("unrelated")
-        assertNull(folder(create = true))
-        assertEquals("unrelated", dir.readText())
     }
 
-    private suspend fun open(id: String = UUID.randomUUID().toString()) {
-        assertNull(setup.prepare(id, { true }) {})
-        setup.finish(id, opened = true)
-    }
-
-    @Test fun onlyTheChosenPairIsVisibleAndOldGrantsNeverCarryOver() = runBlocking {
-        listing = listing.copy(files = listOf(keys, zip, zip.copy(id = 3, fileName = "older.9.0.zip"),
-            keys.copy(id = 4, fileName = "title.keys")))
-        open()
-        assertEquals(listOf(1L, 2L), requested)
-        val first = requireNotNull(setup.current())
-        assertEquals("Firmware 23.0.1.zip", first.firmware)
-        assertTrue(first.file(first.keysId)!!.isFile)
-        assertTrue(first.file(first.firmwareId)!!.isFile)
-        assertNull(first.file(first.id + "/../prod.keys"))
-        assertNull(first.file(first.keysId + ".verified"))
-        open()
-        assertNull(setup.current()!!.file(first.keysId))
-        assertFalse(first.directory.exists())
-        server = null
-        assertNull(setup.current())
-        setup.clean()
-        assertTrue(cache.root.list()!!.isEmpty())
-    }
-
-    @Test fun expiryAndRestartSweepPrivateCopies() = runBlocking {
+    @Test fun onlyTheChosenPairIsVisibleUntilExpiryServerChangeOrFirstBuild() = runBlocking {
         cache.newFolder("interrupted")
         setup.clean()
         assertTrue(cache.root.list()!!.isEmpty())
-        open()
-        elapsed += 20 * 60 * 1000L
+        listing = listing.copy(files = listOf(keys, zip, zip.copy(id = 3, fileName = "older.9.0.zip"),
+            keys.copy(id = 4, fileName = "title.keys")))
+        val first = requireNotNull(setup.prepare {})
+        assertEquals(listOf(1L, 2L), requested)
+        assertEquals("Firmware 23.0.1.zip", first.firmware)
+        assertTrue(first.checkKeys)
+        assertTrue(first.file(first.keysId)!!.isFile && first.file(first.firmwareId)!!.isFile)
+        assertNull(first.file(first.id + "/../prod.keys"))
+        assertNull(first.file(first.keysId + ".verified"))
+        elapsed += 24 * 60 * 60 * 1000L - 1
+        assertSame(first, setup.current())
+        elapsed++
         assertNull(setup.current())
         setup.clean()
         assertTrue(cache.root.list()!!.isEmpty())
+        assertNotNull(setup.prepare {})
+        server = "two"
+        assertNull(setup.current())
+        setup.clean()
+        assertTrue(cache.root.list()!!.isEmpty())
+        server = "one"
+        assertNotNull(setup.prepare {})
+        built = true
+        assertNull(setup.current())
+        requested.clear()
+        assertNull(setup.prepare {})
+        assertTrue(requested.isEmpty())
+        assertTrue(cache.root.list()!!.isEmpty())
     }
 
-    @Test fun noDownloadWhenOfflineOrEitherFileIsMissing() = runBlocking {
+    @Test fun noDownloadWhenSignedOutOfflineOrEitherFileIsMissing() = runBlocking {
+        server = null
+        assertNull(setup.prepare {})
+        server = "one"
+        var failures = 0
         listing = listing.copy(failed = true)
-        assertEquals(PeanutsProblem.Unavailable, setup.prepare(confirmMismatch = { true }) {})
+        assertNull(setup.prepare({ failures++ }) {})
+        assertEquals(1, failures)
         listing = listing.copy(failed = false, files = listOf(zip, keys.copy(missingFromFs = true)))
-        assertEquals(PeanutsProblem.MissingKeys, setup.prepare(confirmMismatch = { true }) {})
-        listing = listing.copy(files = listOf(keys, zip.copy(fileSizeBytes = 0)))
-        assertEquals(PeanutsProblem.MissingFirmware, setup.prepare(confirmMismatch = { true }) {})
+        repeat(2) { assertNull(setup.prepare({ failures++ }) {}) }
+        assertEquals(2, listings)
+        server = "two"
+        listing = listing.copy(origin = "two", files = listOf(keys, zip.copy(fileSizeBytes = 0)))
+        assertNull(setup.prepare({ failures++ }) {})
+        assertEquals(3, listings)
+        assertEquals(1, failures)
         assertTrue(requested.isEmpty())
     }
 
-    @Test fun repeatsRefreshKeysAndOnlyReuseTheIdenticalVerifiedZip() = runBlocking {
-        val hashed = zip.copy(md5Hash = "a".repeat(32))
-        listing = listing.copy(files = listOf(keys, hashed))
-        open("first")
-        assertTrue(setup.recentlyPrepared())
-        elapsed += 5 * 60_000
-        assertFalse(setup.recentlyPrepared())
-        open("second")
-        setup.finish("first", opened = false)
-        assertEquals("second", setup.current()?.id)
-        assertEquals(listOf(1L, 2L, 1L), requested)
-        listing = listing.copy(files = listOf(keys, hashed.copy(md5Hash = "b".repeat(32))))
-        open("third")
-        assertEquals(listOf(1L, 2L, 1L, 1L, 2L), requested)
-        assertEquals("third", setup.current()?.id)
-    }
-
-    @Test fun anUnsuccessfulRetryKeepsBothDocumentsAndTheirOriginalExpiry() = runBlocking {
-        val original = listing.copy(files = listOf(keys, zip.copy(md5Hash = "a".repeat(32))))
-        listing = original
-        open("active")
-        val first = requireNotNull(setup.current())
-        fun checkOriginal() {
-            assertSame(first, setup.current())
-            assertTrue(first.file(first.keysId)!!.isFile)
-            assertTrue(first.file(first.firmwareId)!!.isFile)
-            assertEquals(setOf(first.directory), cache.root.listFiles()!!.toSet())
-        }
-        listing = original.copy(failed = true)
-        assertEquals(PeanutsProblem.Unavailable, setup.prepare(confirmMismatch = { true }) {})
-        checkOriginal()
-        listing = original.copy(files = listOf(keys))
-        assertEquals(PeanutsProblem.MissingFirmware, setup.prepare(confirmMismatch = { true }) {})
-        checkOriginal()
-        listing = original.copy(files = listOf(zip))
-        assertEquals(PeanutsProblem.MissingKeys, setup.prepare(confirmMismatch = { true }) {})
-        checkOriginal()
-        listing = original.copy(files = listOf(keys, zip))
-        hook = { if (it == zip.id) throw IOException() }
-        assertEquals(PeanutsProblem.Download, setup.prepare(confirmMismatch = { true }) {})
-        checkOriginal()
-        hook = { throw CancellationException() }
-        try {
-            setup.prepare(confirmMismatch = { true }) {}
-            fail()
-        } catch (_: CancellationException) { }
-        checkOriginal()
-        hook = {}
-        listing = original
-        requested.clear()
-        assertEquals(PeanutsProblem.Cancelled, setup.prepare("cancelled", { false }) {})
-        checkOriginal()
-        assertNull(setup.prepare("retry", { true }) {})
-        assertSame(first, setup.current())
-        assertNotNull(setup.prepared("retry"))
-        setup.finish("retry", opened = false)
-        checkOriginal()
-        open("replacement")
-        assertEquals(listOf(1L, 1L, 1L), requested)
-        assertEquals("replacement", setup.current()?.id)
-        assertFalse(first.directory.exists())
-    }
-
-    @Test fun expiredOrDisconnectedFilesCannotReturnAfterAFailedRetry() = runBlocking {
-        open()
-        hook = { server = null }
-        assertEquals(PeanutsProblem.Unavailable, setup.prepare(confirmMismatch = { true }) {})
-        server = "one"
-        assertNull(setup.current())
-        assertTrue(cache.root.list()!!.isEmpty())
-        hook = {}
-        open()
-        assertNull(setup.prepare("waiting", { true }) {})
-        elapsed += 20 * 60 * 1000L
-        setup.finish("waiting", opened = true)
-        assertNull(setup.current())
-        assertTrue(cache.root.list()!!.isEmpty())
+    @Test fun aMissingPairIsRetriedAfterTenMinutesAndACompletePairIsReused() = runBlocking {
+        listing = listing.copy(files = listOf(zip))
+        assertNull(setup.prepare {})
+        listing = listing.copy(files = listOf(keys, zip))
+        elapsed += 10 * 60 * 1000L - 1
+        assertNull(setup.prepare {})
+        assertEquals(1, listings)
+        elapsed++
+        val pair = requireNotNull(setup.prepare {})
+        assertSame(pair, setup.prepare {})
+        assertEquals(2, listings)
+        assertEquals(listOf(1L, 2L), requested)
+        assertTrue(pair.file(pair.keysId)!!.delete())
+        assertNotNull(setup.prepare {})
+        assertFalse(pair.directory.exists())
+        assertEquals(3, listings)
     }
 
     @Test fun onlyWarnForTheObservedFirmwareAndRespectBothKeyNames() {
@@ -199,32 +147,31 @@ class PeanutsSetupTest {
         }
     }
 
-    @Test fun switchingServersDuringKeysSkipsTheLargeDownload() = runBlocking {
+    @Test fun changingServersOrLearningABuildDuringKeysSkipsTheLargeDownload() = runBlocking {
         hook = { server = "two" }
-        assertEquals(PeanutsProblem.Unavailable, setup.prepare(confirmMismatch = { true }) {})
-        assertEquals(listOf(1L), requested)
+        assertNull(setup.prepare {})
+        server = "one"
+        hook = { built = true }
+        assertNull(setup.prepare {})
+        assertEquals(listOf(1L, 1L), requested)
         assertTrue(cache.root.list()!!.isEmpty())
     }
 
-    @Test fun decliningAMismatchSkipsTheZipAndDeletesTheKeys() = runBlocking {
-        assertEquals(PeanutsProblem.Cancelled, setup.prepare(confirmMismatch = { false }) {})
-        assertEquals(listOf(1L), requested)
-        assertNull(setup.current())
-        assertTrue(cache.root.list()!!.isEmpty())
-    }
-
-    @Test fun partialDownloadsAreNeverPublished() = runBlocking {
+    @Test fun partialDownloadsAreNeverPublishedAndCancellationPropagates() = runBlocking {
         hook = { if (it == zip.id) throw IOException() }
-        assertEquals(PeanutsProblem.Download, setup.prepare(confirmMismatch = { true }) {})
+        var failed = false
+        assertNull(setup.prepare({ failed = true }) {})
+        assertTrue(failed)
         assertTrue(cache.root.list()!!.isEmpty())
         hook = { throw CancellationException() }
         try {
-            setup.prepare(confirmMismatch = { true }) {}
+            setup.prepare {}
             fail()
         } catch (_: CancellationException) { }
+        assertNull(setup.current())
         assertTrue(cache.root.list()!!.isEmpty())
         hook = { if (it == zip.id) server = "two" }
-        assertEquals(PeanutsProblem.Unavailable, setup.prepare(confirmMismatch = { true }) {})
+        assertNull(setup.prepare {})
         assertNull(setup.current())
         assertTrue(cache.root.list()!!.isEmpty())
     }

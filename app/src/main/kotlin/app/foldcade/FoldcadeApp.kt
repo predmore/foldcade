@@ -240,6 +240,7 @@ class FoldcadeApp : Application() {
             edenReadsAllowed = ::edenSaveReadsAllowed,
             sharedStorageAuthority = packageName + SharedStorageProvider.AUTHORITY_SUFFIX,
             storageRestorePending = store::storageSaveRestorePending,
+            peanutsInstall = { verifiedPeanuts()?.firstInstallTime },
         ) { uri -> ContentGameFile(contentResolver, uri) }
     }
 
@@ -2338,6 +2339,32 @@ class FoldcadeApp : Application() {
         }?.singleOrNull()
     }
 
+    /** Called by discovery on resume and again at launch. A saved choice always wins. */
+    internal suspend fun refreshPeanuts(player: PeanutsRecompPlayer): Set<String>? = withContext(Dispatchers.IO) {
+        val installed = verifiedPeanuts()?.firstInstallTime ?: return@withContext null
+        val key = player.saveFolderId()
+        if (store.playerSaveFolder(key) == null) {
+            val uri = peanutsSaveRoot(Environment.getExternalStorageDirectory(), packageName,
+                AllFilesAccess(this@FoldcadeApp).granted())
+            if (uri != null && PeanutsRecompPlayer.isSaveFolder(playerSaves.peanutsFolder(uri))) {
+                withContext(Dispatchers.Main.immediate) {
+                    if (store.playerSaveFolder(key) == null) {
+                        store.setPlayerSaveFolder(key, uri)
+                        player.bindSaveFolder(uri)
+                        notifyPeanutsRoots()
+                        shell.refreshPlayerSaves()
+                    }
+                }
+            }
+        }
+        val folder = playerSaveFolder(player)
+        val entries = folder?.let { playerSaves.peanutsFolder(it).list("") }
+        val seen = entries.orEmpty().mapNotNullTo(peanutsShortcuts().toMutableSet(), PeanutsRecompPlayer::builtTitle)
+        val built = store.rememberPeanutsBuilds(installed, seen)
+        if (built.isNotEmpty()) peanutsSetup.clean()
+        built
+    }
+
     private val saveFolderFindLock = Mutex()
     private val saveFolderStarts = ConcurrentHashMap<String, String>()
 
@@ -2353,8 +2380,10 @@ class FoldcadeApp : Application() {
             val newlyFound = mutableListOf<Pair<String, String>>()
             var firstFound: String? = null
             for (player in players) {
-                // Peanuts' shared root must be selected explicitly in both apps.
-                if (player is PeanutsRecompPlayer) continue
+                if (player is PeanutsRecompPlayer) {
+                    refreshPeanuts(player)
+                    continue
+                }
                 // Eden's explicit, per-package data-folder choice also supplies keys and firmware.
                 // Keep it ahead of discovery; its external-files place is useful with an older SAF grant.
                 val edenPackage = if (player is EdenPlayer) installedEdenPackage(player, ::packageInstalled) else null
@@ -2782,9 +2811,12 @@ class FoldcadeApp : Application() {
 
     internal val peanutsSetup by lazy {
         PeanutsSetup(scope, File(cacheDir, "peanuts-setup"), { store.rommOrigin() },
-            rommFirmware::listSwitch, rommFirmware::download, SystemClock::elapsedRealtime) {
-            contentResolver.notifyChange(android.provider.DocumentsContract.buildRootsUri("$packageName.peanuts.setup"), null)
-        }
+            rommFirmware::listSwitch, rommFirmware::download, SystemClock::elapsedRealtime,
+            store::hasPeanutsBuilds, ::notifyPeanutsRoots)
+    }
+
+    internal fun notifyPeanutsRoots() {
+        contentResolver.notifyChange(DocumentsContract.buildRootsUri("$packageName.peanuts.setup"), null)
     }
 
     /**
@@ -3093,7 +3125,7 @@ class FoldcadeApp : Application() {
     }
 
     fun publishRomm() {
-        scope.launch { peanutsSetup.clean() }
+        scope.launch { peanutsSetup.clean(); notifyPeanutsRoots() }
         rommPublish.publish()
         configureSavedRomm()
         pluginLoad.launch { rommCoverArt.disconnect() }

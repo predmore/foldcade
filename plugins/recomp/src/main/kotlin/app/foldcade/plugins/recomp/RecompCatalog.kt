@@ -177,7 +177,6 @@ class RecompCatalogEntry internal constructor(
         when (id) {
             "wwhd-recomp-android" -> "Use a Wii U disc image (.wux or .wud) with its disc key, or a Cemu archive (.wua)."
             "totk-native" -> "Use your extracted ExeFS and RomFS folders, or your XCI/NSP, 1.4.3 update and prod.keys."
-            "peanuts-native" -> "Add your prod.keys and firmware, then choose the folder with your games and updates."
             else -> null
         },
         "All-files access is required by this port to read its game folders."
@@ -396,3 +395,14 @@ internal data class CatalogGuidance(
     val saveRecoveryUnavailable: Boolean = false,
     val openAppForSaves: Boolean = false,
 )
+
+/** Shared-storage paths and Android document IDs as shown in the folder picker. */
+fun String.recompStorageLabel(): String = when {
+    this == "/storage/emulated/0" -> "Internal storage"
+    startsWith("/storage/emulated/0/") -> "Internal storage/" + removePrefix("/storage/emulated/0/")
+    startsWith("/storage/") -> ("SD card/" + removePrefix("/storage/").substringAfter('/', "")).trimEnd('/')
+    startsWith("primary:") -> removePrefix("primary:")
+    startsWith("home:") -> "Documents/" + removePrefix("home:")
+    matches(Regex("[0-9a-fA-F]{4}-[0-9a-fA-F]{4}:.*")) -> "SD card/" + substringAfter(':')
+    else -> this
+}

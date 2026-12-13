@@ -13,7 +13,7 @@ import app.foldcade.api.plugin.SaveSyncState
 import java.net.URI
 import java.net.URLDecoder
 
-/** Peanuts Native's shared Saves folder, selected in Settings › Library and then in Foldcade. */
+/** Peanuts Native's shared Saves folder, selected in Settings › Library. */
 class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : RecompPlayer(entry), SaveFolderHolder {
     // The host can resolve a shortened library label against the original base file and its title ID.
     @Volatile
@@ -24,10 +24,10 @@ class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : Reco
 
     override val saveSyncLabel = "Save sync"
     override val saveSyncScope = SaveSyncScope(
-        caption = "Syncs the first user’s saves",
+        caption = "Syncs the first Peanuts user’s saves",
         detail = "Only the first user’s account saves for recognized games in the shared Saves folder sync.",
-        pendingCaption = "Sync the first user’s saves",
-        pendingDetail = "Choose the same Saves folder in Peanuts Native and Foldcade.",
+        pendingCaption = "Waiting for Peanuts to use its Saves folder",
+        pendingDetail = "To sync, allow All files access for Foldcade, or choose Peanuts’ Saves folder in Settings › Emulators › Peanuts Native.",
     )
 
     override fun bindSaveFolder(contentUri: String) {
@@ -53,15 +53,27 @@ class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : Reco
         return SaveFolderPart(id, id)
     }
 
-    override fun saveSyncState(folder: SaveFolderAccess): SaveSyncState? {
+    override fun saveSyncState(folder: SaveFolderAccess) = saveSyncState(folder, null)
+
+    /** A pending folder must still pass the launched account’s interrupted-commit and layout checks. */
+    fun saveSyncState(folder: SaveFolderAccess, target: String?): SaveSyncState? {
         if (!hasSaveFolder()) return null
-        val entries = saveEntries(folder) ?: return null
-        return SaveSyncState.Syncing.takeIf { entries.any { it.isFolder && PeanutsCatalog.hasTitleId(it.name) } }
+        val entries = saveEntries(folder, target) ?: return null
+        return if (entries.any { builtTitle(it) != null }) SaveSyncState.Syncing
+            else SaveSyncState.NeedsSetup(waitingFor(folder.storageDocumentId))
     }
 
     companion object {
         const val SLOT = "savedata"
         const val DEFAULT_FOLDER = "Peanuts Saves"
+        val WAITING = waitingFor("primary:$DEFAULT_FOLDER")
+
+        private fun waitingFor(id: String?): String {
+            val folder = id?.recompStorageLabel() ?: "the linked folder"
+            return "Peanuts isn’t using $folder yet. In Peanuts, open Settings › Library and set Saves folder to $folder " +
+                "(Add folder › Saves if there isn’t one), then start a game."
+        }
+
         private const val EXTERNAL_STORAGE = "com.android.externalstorage.documents"
         private val foldcadeStorage = setOf("app.foldcade.storage", "app.foldcade.debug.storage", "app.foldcade.benchmark.storage")
         private val treePath = Regex("/tree/([^/]+)(?:/document/([^/]+))?")
@@ -92,11 +104,11 @@ class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : Reco
             return parts.none { it.equals("save-backups", true) || gameOrProfile.matches(it) }
         }
 
-        // An empty folder has no static marker. Allow first placement only in a dedicated folder.
+        // A dedicated empty folder can be linked, but cannot receive or publish saves yet.
         fun isSaveFolder(folder: SaveFolderAccess): Boolean = saveEntries(folder) != null
 
         fun accountReady(id: String, folder: SaveFolderAccess): Boolean =
-            PeanutsCatalog.hasTitleId(id) && saveEntries(folder, id) != null
+            PeanutsCatalog.hasTitleId(id) && saveEntries(folder, id)?.any { builtTitle(it) != null } == true
 
         private fun saveEntries(folder: SaveFolderAccess, target: String? = null): List<SaveFolderEntry>? {
             val id = folder.storageDocumentId?.takeIf(::isSharedFolder) ?: return null
@@ -120,6 +132,10 @@ class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : Reco
                 }
             }
         }
+
+        // Backups and folder migrations can leave locks, journals and device saves without a mount.
+        fun builtTitle(entry: SaveFolderEntry): String? =
+            entry.name.removeSuffix(".work").takeIf { entry.isFolder && it != entry.name && PeanutsCatalog.hasTitleId(it) }
 
         private val otherUser = Regex("_user_[0-9a-fA-F]{32}")
 

@@ -520,6 +520,18 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
     /** True once Foldcade asked to see RetroArch's cores at a launch. Settings still offers it. */
     fun retroArchCoresOffered(): Boolean = prefs.getBoolean(KEY_RETROARCH_CORES_OFFERED, false)
 
+    internal fun hasPeanutsBuilds() = !prefs.getStringSet("peanuts_builds", emptySet()).isNullOrEmpty()
+
+    /** Recent shortcuts rotate out. Only uninstalling Peanuts invalidates earlier observations. */
+    @Synchronized internal fun rememberPeanutsBuilds(installed: Long, seen: Set<String>): Set<String> {
+        val sameInstall = prefs.getLong("peanuts_install", -1L) == installed
+        val previous = if (sameInstall) stringSet("peanuts_builds") else emptySet()
+        if (sameInstall && previous.containsAll(seen)) return previous
+        val builds = previous + seen
+        prefs.edit().putLong("peanuts_install", installed).putStringSet("peanuts_builds", builds).apply()
+        return builds
+    }
+
     /** The player's note before its first game was answered with Play or Open, see [app.foldcade.api.plugin.Player.firstPlayNote]. */
     fun firstPlayNoteSeen(playerId: String): Boolean = prefs.getBoolean(FIRST_PLAY_NOTE_PREFIX + playerId, false)
 

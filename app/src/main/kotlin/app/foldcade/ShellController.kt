@@ -35,7 +35,6 @@ import app.foldcade.language.IconPick
 import app.foldcade.language.collectionLook
 import app.foldcade.language.BulkAction
 import app.foldcade.language.HomeSelection
-import app.foldcade.language.PeanutsAction
 import app.foldcade.language.TileActions
 import android.util.Log
 import app.foldcade.api.plugin.Availability
@@ -952,9 +951,6 @@ class ShellController(
     private fun alternateRecompLabel(game: ShelfGame, pressed: Game?, playerLabel: String?): String? {
         if (installedGameApp(game.id) != null) return null
         val record = pressed ?: gameOnShelf(game.id) ?: launchRoute(tileOf(game.id))?.play ?: return null
-        if (record.platformId.isSwitch() && runningPlayer(game.id) == null && gamePlayerChoice(game.id)?.playerId != PEANUTS_PLAYER) {
-            peanutsAction(record, hint = true)?.let { return "${optionsButton()} › ${it.label}" }
-        }
         val ports = plugins.playersClaiming(record) {
             it is RecompPlayer && it.entry.packageId in installedPlayers
         }
@@ -1036,15 +1032,6 @@ class ShellController(
         ).takeIf { it.visible || installedAppChoices.isNotEmpty() }
     }
 
-    private fun peanutsAction(game: Game, hint: Boolean = false): PeanutsAction? {
-        val match = plugins.peanutsGame(game) ?: return null
-        val port = model.recomps.firstOrNull { it.playerId == PEANUTS_PLAYER && it.unavailableReason == null } ?: return null
-        val installed = port.packageName in installedPlayers
-        if (installed && (match.nativeFile || hint && match.title?.let(store::peanutsPlayChosen) == true)) return null
-        return PeanutsAction(port.packageName, installed, game.availability == Availability.RemoteOnly,
-            match.title?.let(store::peanutsSetupOpened) == true)
-    }
-
     private fun gameFiles(gameId: String, game: Game?): RommGameMenu? {
         if (game == null || game.backendId in relisting) return null
         val library = plugins.library(game.backendId) ?: return null
@@ -1061,10 +1048,9 @@ class ShellController(
         val menu = if (held) gameFileMenu?.takeIf { it.subject == gameId } else gameFiles(gameId, route?.play)
         if (panel?.side == Side.Tile) gameFileMenu = menu
         val withFiles = menu?.actions(tile, refresh = held) ?: tile
-        val peanuts = route?.play?.takeIf { !tile.restart }?.let(::peanutsAction)
-        val choice = openWith(tileOf(gameId), platformId, pressed) ?: return withFiles.copy(peanuts = peanuts)
+        val choice = openWith(tileOf(gameId), platformId, pressed) ?: return withFiles
         val apps = appsForOpenWith(choice)
-        val offered = withFiles.copy(openWith = choice, installedAppChoices = apps, peanuts = peanuts)
+        val offered = withFiles.copy(openWith = choice, installedAppChoices = apps)
         if (route == null) return offered
         if (installedGameApp(gameId) != null || route.servers.isEmpty() || store.storageSaveSyncPaused(route)) return offered
         val player = playerResolution(route.tileId, route.play.platformId, game = route.play).player
@@ -2952,7 +2938,7 @@ class ShellController(
 
     /** A fresh launch waits for an explicit choice. Resuming the running game never comes here. */
     internal fun holdForGameFiles(
-        game: Game, screen: Panel, fresh: Boolean = false, peanuts: PeanutsLaunch? = null,
+        game: Game, screen: Panel, fresh: Boolean = false,
     ): Boolean {
         val id = homeGameId(game.backendId, game.remoteKey)
         if (id in editingFiles) return true
@@ -2967,7 +2953,7 @@ class ShellController(
             }
             else -> home.keepMenu(tileOf(id))
         }
-        menu.launch = GameFileLaunch(game, screen, fresh, peanuts)
+        menu.launch = GameFileLaunch(game, screen, fresh)
         gameFileMenu = menu
         publish(model.openVersionsForPlay(model.focus, model.layout.gridScreen))
         return true
@@ -3644,22 +3630,9 @@ class ShellController(
         )
     }
 
-    // Both Homes share this counter. A new setup or picker supersedes a slow
-    // folder check even when neither Settings visit has a pending launch.
-    internal var peanutsSaveGeneration = 0L
-        private set
-
-    /** Another screen can claim the dialog while storage is checked. Never leave first play waiting without a prompt. */
-    internal fun presentPeanutsSaves(dialog: DialogState, cancelLaunch: () -> Unit): Boolean {
-        if (present(dialog)) return true
-        if (dialog.holdsLaunch) cancelLaunch()
-        return false
-    }
-
     /** Shows [dialog] unless another is open. True when it is shown. */
     fun present(dialog: DialogState): Boolean {
         if (model.dialog != null) return false
-        if (dialog.kind == DialogKind.PeanutsSaves) peanutsSaveGeneration++
         model = model.copy(dialog = dialog)
         return true
     }
@@ -3974,7 +3947,6 @@ class ShellController(
     }
 
     internal fun showFolderGuide(guide: app.foldcade.language.FolderGuide?) {
-        if (guide != null) peanutsSaveGeneration++
         publish(model.copy(folderGuide = guide))
     }
 
@@ -4492,6 +4464,7 @@ class ShellController(
             incident != null -> Effect.OpenSaveFix(incident.id)
             player is app.foldcade.api.plugin.HostedSaveFolder && !player.hostedFolderInUse() -> Effect.SetUpHostedSaves(player.id)
             player is SaveFolderHolder && !player.hasSaveFolder() -> Effect.ChoosePlayerSave(player.id)
+            player.id == PEANUTS_PLAYER && saveSync[player.id] is SaveSyncState.NeedsSetup -> Effect.OpenPlayer(player.id)
             saveSync[player.id] is SaveSyncState.NeedsSetup -> Effect.ShowSaveSync(player.id)
             setupSteps[player.id] != null -> Effect.ShowPlayerSetup(player.id)
             player is SaveFolderHolder -> Effect.ChoosePlayerSave(player.id)
@@ -5850,6 +5823,7 @@ internal fun emulatorSavesSync(setting: app.foldcade.language.PlayerSaveSetting)
     setting.setupSteps == null && when {
         setting.hostedTitle != null -> setting.hostedInUse
         !setting.chosen -> false
+        setting.playerId == PEANUTS_PLAYER -> setting.saveSyncing
         setting.saveSyncSteps != null -> false
         else -> true
     }
