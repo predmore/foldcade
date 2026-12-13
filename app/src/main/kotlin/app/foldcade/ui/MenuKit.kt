@@ -242,7 +242,7 @@ internal data class IslandScroll(val available: Dp, val state: ScrollState, val 
 internal val LocalIslandScroll = staticCompositionLocalOf<IslandScroll?> { null }
 
 /** Fade only edges with rows beyond them; the ring remains inside the scroll padding. */
-internal fun Modifier.menuFade(scroll: ScrollState, fade: Dp = 12.dp): Modifier =
+internal fun Modifier.menuFade(scroll: ScrollState, fade: Dp = 12.dp, clearTop: Dp = 0.dp): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
         drawContent()
         val edge = minOf(fade.toPx(), size.height / 2f)
@@ -251,7 +251,7 @@ internal fun Modifier.menuFade(scroll: ScrollState, fade: Dp = 12.dp): Modifier 
         val solid = androidx.compose.ui.graphics.Color.Black
         drawRect(
             Brush.verticalGradient(
-                0f to if (scroll.value > 0) clear else solid,
+                minOf(clearTop.toPx(), edge) / size.height to if (scroll.value > 0) clear else solid,
                 edge / size.height to solid,
                 1f - edge / size.height to solid,
                 1f to if (scroll.value < scroll.maxValue) clear else solid,
@@ -709,6 +709,9 @@ internal fun rowIcon(row: Row, moveTo: String? = null): Int? = when (row) {
     Row.About -> R.drawable.ic_status_info
     Row.Peanuts -> R.drawable.symbol_console
     Row.OpenWith -> R.drawable.symbol_emulators
+    Row.ChooseVersion -> R.drawable.symbol_cartridge
+    // An add-on piece that fits the game.
+    Row.Dlc -> R.drawable.symbol_puzzle
     Row.GameFan, Row.FanNow -> R.drawable.ic_status_fan
     // Under the Emulators shelf, so not the shelf's own mark: a system is a console.
     Row.Systems -> R.drawable.symbol_console
@@ -787,6 +790,7 @@ internal fun MenuRow(
     /** Breathes [icon] as a downloading tile's cloud does, for a row whose work is under way. */
     iconBusy: Boolean = false,
     compactValue: Boolean = false,
+    captionWarning: Boolean = false,
 ) {
     val theme = LocalFoldTheme.current.theme
     val lit = eased(if (focused) 1f else 0f, theme.motion.durationFocus, scale)
@@ -835,7 +839,7 @@ internal fun MenuRow(
                 // Three lines at most, for the bottom screen's narrower card; a top-screen caption takes one or two.
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
-                style = labelStyle.copy(color = theme.muted, fontSize = theme.style.type.hint, fontWeight = theme.style.type.bodyWeight),
+                style = labelStyle.copy(color = if (captionWarning) theme.style.colors.attention else theme.muted, fontSize = theme.style.type.hint, fontWeight = theme.style.type.bodyWeight),
             )
         }
         if (control !is RowControl.Choice) {

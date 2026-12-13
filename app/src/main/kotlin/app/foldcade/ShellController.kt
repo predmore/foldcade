@@ -41,6 +41,9 @@ import android.util.Log
 import app.foldcade.api.plugin.Availability
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.Player
+import app.foldcade.api.plugin.PluginException
+import app.foldcade.plugins.romm.rommGameFiles
+import kotlinx.coroutines.sync.withLock
 import app.foldcade.api.plugin.canonicalPlatformId
 import app.foldcade.language.PlayerChoiceRow
 import app.foldcade.language.SystemPlayerChoice
@@ -98,6 +101,7 @@ import app.foldcade.language.PairingCode
 import app.foldcade.language.openRommSignIn
 import app.foldcade.language.Chrome
 import app.foldcade.language.Copy
+import app.foldcade.language.DialogButton
 import app.foldcade.language.DialogKind
 import app.foldcade.language.DialogState
 import app.foldcade.language.HomeGrid
@@ -132,6 +136,7 @@ import app.foldcade.language.SyncMark
 import app.foldcade.language.pendingGameTitle
 import app.foldcade.language.BackupCopy
 import app.foldcade.language.cancellableTransfer
+import app.foldcade.language.DownloadTiming
 import app.foldcade.language.TileActivity
 import app.foldcade.language.PlayKey
 import app.foldcade.language.resolvePlatform
@@ -768,7 +773,11 @@ class ShellController(
 
     /** Counts on-device and server changes, so a scan that read before one does not undo it. */
     @Volatile private var deviceEdits = 0L
-    private val deviceEdited = HashMap<String, Pair<Long, Availability>>()
+    private data class DeviceEdit(val at: Long, val availability: Availability, val sizeBytes: Long? = null)
+    private val deviceEdited = HashMap<String, DeviceEdit>()
+    private val editingFiles = mutableMapOf<String, RommGameMenu>()
+    private var gameFileMenu: RommGameMenu? = null
+    private var dlcRecoveryMenu: RommGameMenu? = null
 
     /** What libraries are doing with games, by home id. Tiles and the top screen show it. */
     var activity by mutableStateOf<Map<String, TileActivity>>(emptyMap())
@@ -1036,12 +1045,26 @@ class ShellController(
             match.title?.let(store::peanutsSetupOpened) == true)
     }
 
-    private fun withOpenWith(tile: TileActions, gameId: String, platformId: String, pressed: Game? = null): TileActions {
+    private fun gameFiles(gameId: String, game: Game?): RommGameMenu? {
+        if (game == null || game.backendId in relisting) return null
+        val library = plugins.library(game.backendId) ?: return null
+        val pending = editingFiles[homeGameId(game.backendId, game.remoteKey)]
+        if (pending?.subject == gameId) return pending
+        val files = library.rommGameFiles(game) ?: return null
+        return RommGameMenu(gameId, game, library, files)
+    }
+
+    private fun withGameOptions(tile: TileActions, gameId: String, platformId: String, panel: SidePanel?, pressed: Game? = null): TileActions {
         val route = launchRoute(tileOf(gameId), pressed)
+        // A first-play picker already holds its launch copy. Y takes the copy the tile would play now.
+        val held = panel?.side == Side.Tile && (panel.forPlay || model.panel?.side == Side.Tile)
+        val menu = if (held) gameFileMenu?.takeIf { it.subject == gameId } else gameFiles(gameId, route?.play)
+        if (panel?.side == Side.Tile) gameFileMenu = menu
+        val withFiles = menu?.actions(tile, refresh = held) ?: tile
         val peanuts = route?.play?.takeIf { !tile.restart }?.let(::peanutsAction)
-        val choice = openWith(tileOf(gameId), platformId, pressed) ?: return tile.copy(peanuts = peanuts)
+        val choice = openWith(tileOf(gameId), platformId, pressed) ?: return withFiles.copy(peanuts = peanuts)
         val apps = appsForOpenWith(choice)
-        val offered = tile.copy(openWith = choice, installedAppChoices = apps, peanuts = peanuts)
+        val offered = withFiles.copy(openWith = choice, installedAppChoices = apps, peanuts = peanuts)
         if (route == null) return offered
         if (installedGameApp(gameId) != null || route.servers.isEmpty() || store.storageSaveSyncPaused(route)) return offered
         val player = playerResolution(route.tileId, route.play.platformId, game = route.play).player
@@ -1750,6 +1773,7 @@ class ShellController(
             }
             return null
         }
+        if (current.panel?.forPlay == true && next.panel == null) heldActions.capture(meaning.ordinal)
         // The press that closes Play activity stays its own until the key comes up, so a held B never reaches the grid.
         if (current.playActivity != null && next.playActivity == null) heldActions.capture(meaning.ordinal)
         val wasSettings = current.settings
@@ -2426,14 +2450,24 @@ class ShellController(
         }
     }
 
-    private fun focusGridId(id: String, leftmost: Boolean = false): Boolean {
-        val index = when {
+    private fun gridIndexOf(id: String): Int =
+        when {
             model.libraryGrid && model.gridKind == GridKind.Games -> (0 until model.count).firstOrNull { index ->
                 entries.getOrNull(displaySource(model, index))?.game?.let { tileOf(homeGameId(it.backendId, it.remoteKey)) } == id
             } ?: -1
             showingHome() -> home.faces().indexOfFirst { !it.empty && it.id?.let(::tileOf) == id }
             else -> -1
         }
+
+    /** Back from browsing returns to the transfer. Only another press there cancels it. */
+    fun browsingDownload(id: String): Boolean =
+        isDownloading(id) && !homeReturnBlocked() && gridFocusId()?.let(::tileOf) != id &&
+            activityFor(id)?.cancellableTransfer == true && gridIndexOf(id) >= 0
+
+    fun returnToDownload(id: String): Boolean = browsingDownload(id) && focusGridId(id)
+
+    private fun focusGridId(id: String, leftmost: Boolean = false): Boolean {
+        val index = gridIndexOf(id)
         if (index < 0) return false
         publish(model.copy(firstColumn = if (leftmost) 0 else model.firstColumn,
             focus = GridFocus(cellIndex = index, lastColumn = GridStrip.column(index))))
@@ -2729,7 +2763,7 @@ class ShellController(
         if (settles) {
             if ((relisting[libraryId] ?: 0L) <= readAt) relisting.remove(libraryId)
             // A download or delete after [readAt] is newer than what the scan saw on disk.
-            deviceEdited.entries.removeAll { (id, edit) -> id.startsWith(prefix) && edit.first <= readAt }
+            deviceEdited.entries.removeAll { (id, edit) -> id.startsWith(prefix) && edit.at <= readAt }
         }
         val items = ArrayList<HomeItem>()
         val remembered = HashMap<String, Game>()
@@ -2762,7 +2796,9 @@ class ShellController(
                     named = fileName == null || (title != fileName && title != fileName.substringBeforeLast('.')),
                 )
             }
-            remembered[id] = deviceEdited[id]?.let { (_, availability) -> game.copy(availability = availability) } ?: game
+            remembered[id] = deviceEdited[id]?.let { edit ->
+                game.copy(availability = edit.availability, sizeBytes = edit.sizeBytes ?: game.sizeBytes)
+            } ?: game
         }
         val replaced = if (settles) emptySet() else items.mapTo(HashSet()) { it.id }
         libraryItems = libraryItems.filterNot { if (settles) it.id.startsWith(prefix) else it.id in replaced } + items
@@ -2787,6 +2823,7 @@ class ShellController(
     fun dropLibrary(libraryId: String) {
         val prefix = "lib:$libraryId:"
         relisting.remove(libraryId)
+        forgetGameFiles(libraryId)
         libraryItems = libraryItems.filterNot { it.id.startsWith(prefix) }
         settledLibraries += libraryId
         libraryGames.keys.removeAll { it.startsWith(prefix) }
@@ -2807,11 +2844,129 @@ class ShellController(
     private fun noteAvailability(libraryId: String, remoteKey: String, from: Availability, to: Availability) {
         val id = homeGameId(libraryId, remoteKey)
         deviceEdits += 1
-        deviceEdited[id] = deviceEdits to to
-        val game = libraryGames[id] ?: return
+        deviceEdited[id] = DeviceEdit(deviceEdits, to, deviceEdited[id]?.sizeBytes)
+        val game = libraryGames[id] ?: entries.firstOrNull { it.game?.backendId == libraryId && it.game.remoteKey == remoteKey }?.game ?: return
         if (game.availability != from) return
-        libraryGames[id] = game.copy(availability = to)
+        updateDeviceGame(id, game.copy(availability = to))
+    }
+
+    private fun updateDeviceGame(id: String, game: Game) {
+        if (id in libraryGames) libraryGames[id] = game
+        if (activeLibraryId == game.backendId) {
+            entries = entries.map { entry ->
+                if (entry.game?.backendId == game.backendId && entry.game.remoteKey == game.remoteKey)
+                    entry.copy(game = game, availabilityLabel = availabilityCopy(game.availability))
+                else entry
+            }
+            if (librarySavesMenuGame?.let { homeGameId(it.backendId, it.remoteKey) } == id) librarySavesMenuGame = game
+        }
         noteShelfChanged()
+        if (model.libraryGrid) publish(model)
+    }
+
+    private fun forgetGameFiles(libraryId: String) {
+        if (gameFileMenu?.game?.backendId == libraryId) gameFileMenu = null
+        if (dlcRecoveryMenu?.game?.backendId == libraryId) dlcRecoveryMenu = null
+        editingFiles.entries.removeAll { it.value.game.backendId == libraryId }
+        deviceEdited.keys.removeAll { libraryOf(it) == libraryId }
+    }
+
+    /** Keep the failed launch, including its requested display, independent of which grid is focused now. */
+    internal fun offerDlcRecovery(title: String, launch: GameFileLaunch, failure: Throwable? = null): Boolean {
+        if (model.dialog != null) return false
+        val game = launch.game
+        val id = homeGameId(game.backendId, game.remoteKey)
+        val library = plugins.library(game.backendId) ?: return false
+        val files = library.rommGameFiles(game) ?: return false
+        val dialog = files.dlcRecovery(title, id, model.layout.gridScreen, failure) ?: return false
+        dlcRecoveryMenu = RommGameMenu(id, game, library, files).also { it.launch = launch }
+        showDialog(dialog)
+        return true
+    }
+
+    internal suspend fun recoverDlc(subject: String?, button: DialogButton): GameFileLaunch? {
+        val menu = dlcRecoveryMenu
+        dlcRecoveryMenu = null
+        if (button == DialogButton.NotNow) return null
+        if (menu == null || menu.subject != subject) throw PluginException.Unavailable("Try playing again.")
+        val missing = menu.missingPacks()
+        return when (button) {
+            DialogButton.TryAgain -> menu.launch
+            DialogButton.PlayWithoutPack, DialogButton.PlayWithoutPacks ->
+                writeGameFiles(menu, missing, enabled = false, launchPending = false, skipMissing = true)
+            else -> null
+        }
+    }
+
+    internal suspend fun changeGameFiles(
+        subject: String, fileIds: Set<Long>, enabled: Boolean?, launchPending: Boolean, restoreSkipped: Set<Long> = emptySet(),
+    ): GameFileLaunch? {
+        val menu = gameFileMenu?.takeIf { it.subject == subject }
+            ?: throw PluginException.Unavailable("The files for this game changed. Open the menu again.")
+        return writeGameFiles(menu, fileIds, enabled, launchPending, restoreSkipped = restoreSkipped)
+    }
+
+    /** Main-thread reservation shared by both displays. The plugin moves its durable write to IO. */
+    private suspend fun writeGameFiles(
+        menu: RommGameMenu, fileIds: Set<Long>, enabled: Boolean?, launchPending: Boolean, skipMissing: Boolean = false,
+        restoreSkipped: Set<Long> = emptySet(),
+    ): GameFileLaunch? {
+        val game = menu.game
+        val id = homeGameId(game.backendId, game.remoteKey)
+        // A reopened Y can show a first-play choice while it saves, but must not replace that launch.
+        if (launchPending || editingFiles[id]?.let { it !== menu || it.pending.any { edit -> edit.launching } } == true ||
+            id in downloading || id in removing || game.backendId in relisting) {
+            throw PluginException.Unavailable("This game is busy. Try again when it finishes.")
+        }
+        val launching = menu.launch != null && (enabled == null || skipMissing)
+        val edit = RommGameMenu.Edit(fileIds, enabled, launching, if (skipMissing) fileIds else restoreSkipped)
+        editingFiles[id] = menu
+        menu.pending += edit
+        var saved: Game? = null
+        if (model.panel != null) publish(model)
+        try {
+            val updated = menu.writes.withLock {
+                if (editingFiles[id] !== menu) return null
+                menu.change(edit, skipMissing)
+            }
+            if (editingFiles[id] !== menu) return null // The server changed during the write.
+            deviceEdited[id] = DeviceEdit(++deviceEdits, updated.availability, updated.sizeBytes)
+            updateDeviceGame(id, updated)
+            saved = updated
+            return if (launching) menu.launch?.copy(game = updated) else null
+        } finally {
+            menu.pending.remove(edit)
+            if (menu.pending.isEmpty()) editingFiles.remove(id, menu)
+            if (gameFileMenu === menu && model.panel != null) publish(model)
+            edit.result.complete(saved)
+        }
+    }
+
+    /** A press just after closing Y waits for the last choice that was visible to the player. */
+    internal fun pendingGameFileEdit(game: Game) =
+        editingFiles[homeGameId(game.backendId, game.remoteKey)]?.pending?.lastOrNull()?.result
+
+    internal fun writingGameFiles(tile: String): Boolean = tileIds(tile).any { it in editingFiles }
+
+    /** A fresh launch waits for an explicit choice. Resuming the running game never comes here. */
+    internal fun holdForGameFiles(game: Game, screen: Panel, fresh: Boolean = false): Boolean {
+        val id = homeGameId(game.backendId, game.remoteKey)
+        if (id in editingFiles) return true
+        val subject = if (model.libraryGrid) id else tileOf(id)
+        val menu = gameFiles(subject, game)?.takeIf { it.needsChoice } ?: return false
+        if (model.panel != null || modalOpen() || model.settings != null || model.connectOpen) return true
+        when {
+            model.libraryGrid -> librarySavesMenuGame = game
+            find != null -> {
+                if (find?.subject?.id != tileOf(id)) return true
+                find?.holdMenu()
+            }
+            else -> home.keepMenu(tileOf(id))
+        }
+        menu.launch = GameFileLaunch(game, screen, fresh)
+        gameFileMenu = menu
+        publish(model.openVersionsForPlay(model.focus, model.layout.gridScreen))
+        return true
     }
 
     /** Taken before a library scan reads the disk, and handed back to [ingestLibrary]. */
@@ -2840,10 +2995,12 @@ class ShellController(
 
     /** The downloaded copy behind the tile [id]. Deleting it leaves a copy in a folder on the tile. */
     private fun downloadOf(id: String): Game? =
-        home.copies(id).firstOrNull { it.availability == Availability.Cached }
+        home.copies(id).firstOrNull { game ->
+            game.availability == Availability.Cached || plugins.library(game.backendId)?.rommGameFiles(game)?.hasDownload == true
+        }
 
     private fun busyOnDevice(id: String): Boolean = isRunning(id) || tileIds(id).any { one ->
-        one in downloading || one in removing || libraryOf(one) in relisting ||
+        one in downloading || one in removing || one in editingFiles || libraryOf(one) in relisting ||
             activity[one]?.cancellableTransfer == true
     }
 
@@ -2872,6 +3029,7 @@ class ShellController(
      * and no list clears that until [settleServerChange].
      */
     fun noteServerChanged(libraryId: String) {
+        forgetGameFiles(libraryId)
         relisting[libraryId] = Long.MAX_VALUE
     }
 
@@ -2906,7 +3064,7 @@ class ShellController(
     /** False when this game's download is already being deleted. */
     fun beginRemove(libraryId: String, remoteKey: String): Boolean {
         val id = homeGameId(libraryId, remoteKey)
-        if (id in removing) return false
+        if (id in removing || id in editingFiles) return false
         removing = removing + id
         return true
     }
@@ -2918,13 +3076,17 @@ class ShellController(
     /** False when this game is already downloading, so a second press does nothing. */
     fun beginDownload(libraryId: String, remoteKey: String): Boolean {
         val id = homeGameId(libraryId, remoteKey)
-        if (id in downloading) return false
+        if (id in downloading || id in editingFiles) return false
         downloading = downloading + id
         return true
     }
 
     fun endDownload(libraryId: String, remoteKey: String) {
-        downloading = downloading - homeGameId(libraryId, remoteKey)
+        val id = homeGameId(libraryId, remoteKey)
+        downloading = downloading - id
+        // The plugin refreshes partial files in ensureLocal's finally, after B has already closed the launch.
+        val tile = model.tileActions
+        if (tile != null && tile.versions.isNotEmpty() && (tile.game == id || tile.game == tileOf(id))) publish(model)
     }
 
     /**
@@ -2942,12 +3104,21 @@ class ShellController(
     ): Long? {
         val id = homeGameId(libraryId, remoteKey)
         val next = when (reported) {
-            is GameActivity.Downloading -> TileActivity.Downloading(
-                reported.totalBytes?.takeIf { it > 0 }?.let { total ->
-                    (reported.bytesSoFar.toDouble() / total).toFloat().coerceIn(0f, 1f)
-                },
-                firmware = firmware,
-            )
+            is GameActivity.Downloading -> {
+                val bytes = reported.bytesSoFar
+                val total = reported.totalBytes?.takeIf { it > 0 }
+                val large = total?.takeIf { !firmware && it >= 1_000_000L }
+                val previous = activity[id] as? TileActivity.Downloading
+                TileActivity.Downloading(
+                    total?.let { (bytes.toDouble() / it).toFloat().coerceIn(0f, 1f) },
+                    firmware = firmware,
+                    totalBytes = large,
+                    timing = large?.let {
+                        previous?.takeIf { it.totalBytes == large }?.timing?.next(bytes, nowMillis)
+                            ?: DownloadTiming(bytes, nowMillis)
+                    },
+                )
+            }
             is GameActivity.GettingFirmware -> TileActivity.Downloading(
                 reported.totalBytes?.takeIf { it > 0 }?.let { total ->
                     (reported.bytesSoFar.toDouble() / total).toFloat().coerceIn(0f, 1f)
@@ -4836,7 +5007,7 @@ class ShellController(
 
     fun showDialog(dialog: DialogState) {
         if (model.dialog != null) return
-        val notify = dialog.kind == DialogKind.Ok
+        val notify = dialog.kind == DialogKind.Ok || dialog.kind == DialogKind.MissingDlc
         publish(model.copy(dialog = dialog))
         if (notify) cue(model.themeIndex, "notify")
     }
@@ -4924,7 +5095,11 @@ class ShellController(
         val targetGame = if (found != null && found.game == null) null else actionGame(counted, tile?.game)
         // A copy still arriving, or already going, is not one to delete.
         val busy = (tile?.game ?: home.face(counted.focus.cellIndex)?.id)?.let(::busyOnDevice) == true
-        val offered = (if (tile?.removeDownload == true && busy) tile.copy(removeDownload = false) else tile)
+        val offered = tile?.let {
+            val removable = it.removeDownload || (it.bulk == null && (onHome || found != null) &&
+                it.game?.let(::downloadOf) != null)
+            it.copy(removeDownload = !busy && removable)
+        }
             // A game still open in its player can start over. Find's menu acts on a result that may not be a tile.
             ?.let {
                 val id = it.game
@@ -4944,7 +5119,8 @@ class ShellController(
                 home.item(id)?.let { item -> app.foldcade.language.listedInLibrary(item) } == true
         }
         val withChoice = if (choiceGame != null && targetGame != null) {
-            withOpenWith((withSaves ?: TileActions()).copy(game = choiceGame), choiceGame, targetGame.platformId.orEmpty())
+            withGameOptions((withSaves ?: TileActions()).copy(game = choiceGame), choiceGame, targetGame.platformId.orEmpty(),
+                panel = counted.panel)
         } else withSaves
         // A game's own play, and where more of it can come from, once anything has been played.
         val playGame = (tile?.game ?: targetGame?.id)?.takeIf {
@@ -5234,9 +5410,9 @@ class ShellController(
             val game = if (ready.panel != null) librarySavesMenuGame ?: libraryEntry(ready)?.game else libraryEntry(ready)?.game
             val id = game?.let { homeGameId(it.backendId, it.remoteKey) }
             val canChoose = game != null && id != null && launchRoute(tileOf(id), game) != null
-            ready.copy(tileActions = if (game != null && id != null) withOpenWith(
+            ready.copy(tileActions = if (game != null && id != null) withGameOptions(
                 TileActions(saves = canChoose, game = id, gameFan = gameFanSetting(tileOf(id), ready.device)),
-                id, game.platformId, pressed = game,
+                id, game.platformId, panel = ready.panel, pressed = game,
             ) else null,
                 playerSaves = playerSaveSettings(), systemPlayers = settingsPlayerChoices(ready))
         } else {

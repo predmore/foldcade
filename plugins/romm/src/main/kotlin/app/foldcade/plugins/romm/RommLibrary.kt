@@ -199,19 +199,48 @@ internal class RommLibrary internal constructor(
 
     internal val connection: RommGate get() = gate
 
-    override fun romFileHashes(game: Game): List<RomFileHashes> {
+    internal fun gameFiles(game: Game): RommGameFiles? =
+        game.remoteKey.toLongOrNull()?.let { gate.peek()?.choices?.view(it) }
+
+    /** Resolve the visible menu's file id again under the same lock used by launches and deletion. */
+    internal suspend fun changeGameFiles(
+        game: Game, fileIds: Set<Long>, enabled: Boolean?, skipMissing: Boolean = false, restoreSkipped: Set<Long> = emptySet(),
+    ): Game {
+        val wiring = gate.wiring()
+        val lock = fileLock(game.romId())
+        lock.lock()
+        try {
+            return runInterruptible(Dispatchers.IO) {
+                val rom = gate.catalog(wiring).rom(game.remoteKey) ?: changedFiles()
+                if (game.backendId != instanceId || gate.peek() !== wiring) changedFiles()
+                wiring.choices.change(rom, fileIds, enabled, skipMissing, restoreSkipped)
+                wiring.listedGame(rom, verifyBytes = false).copy(backendId = game.backendId)
+            }
+        } catch (error: IOException) {
+            throw PluginException.Unavailable("Couldn’t save the game file choice.", error)
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    /** Players must identify the file they will actually open, even if DLC comes first on RomM. */
+    private fun launchFiles(game: Game): List<RomFileSummary> {
         val wiring = gate.peek() ?: return emptyList()
         val rom = gate.catalog(wiring).rom(game.remoteKey) ?: return emptyList()
-        return rom.playerFiles().mapNotNull { file ->
+        val view = wiring.choices.view(rom.id) ?: return rom.playerFiles()
+        val selected = view.versions.singleOrNull { it.selected }?.id
+        return rom.files.filter { it.isTopLevel == true && (it.id == selected || view.versions.isEmpty()) }
+    }
+
+    override fun romFileHashes(game: Game): List<RomFileHashes> {
+        return launchFiles(game).mapNotNull { file ->
             if (file.sha1Hash == null && file.md5Hash == null && file.crcHash == null) null
             else RomFileHashes(file.fileName, file.sha1Hash, file.md5Hash, file.crcHash)
         }
     }
 
     override fun romFileIdentities(game: Game): List<RomFileIdentity> {
-        val wiring = gate.peek() ?: return emptyList()
-        val rom = gate.catalog(wiring).rom(game.remoteKey) ?: return emptyList()
-        return rom.playerFiles().map { RomFileIdentity(it.fileName, it.gameId, it.titleId) }
+        return launchFiles(game).map { RomFileIdentity(it.fileName, it.gameId, it.titleId) }
     }
 
     override fun setup(): List<Setup> = listOf(
@@ -298,7 +327,7 @@ internal class RommLibrary internal constructor(
                             // hide systems whose complete listings are already saved.
                             if (platform.romCount <= 0) emptyList() else catalog.listing(platform.id).orEmpty().map {
                                 // Reading ROM bytes here could delay pending save sync by minutes.
-                                it.toGame(wiring.romRoot, wiring.platforms, verifyBytes = false)
+                                wiring.listedGame(it, verifyBytes = false)
                             }
                         }
                         RommCatalogSnapshot(platforms.map { it.toListedPlatform(wiring) }, games)
@@ -336,8 +365,8 @@ internal class RommLibrary internal constructor(
         downloadReporter { report(romId, it) }
 
     /**
-     * Download progress, at most one report per whole percent and
-     * [PROGRESS_GAP_NS], so a fast link does not flood the host. The last byte is always told.
+     * Limit fast updates to one per percent and [PROGRESS_GAP_NS]. On a slow
+     * link also report moving bytes once a second so a large file never looks stalled.
      */
     private fun downloadReporter(emit: (GameActivity) -> Unit): (RomProgress) -> Unit {
         var shownAt = 0L
@@ -349,7 +378,8 @@ internal class RommLibrary internal constructor(
                     val percent = if (total != null && total > 0) step.bytes * 100 / total else -1L
                     val now = System.nanoTime()
                     val last = total != null && step.bytes >= total
-                    if (last || (percent != shown && now - shownAt >= PROGRESS_GAP_NS)) {
+                    if (last || (percent != shown && now - shownAt >= PROGRESS_GAP_NS) ||
+                        (total != null && total >= 1_000_000L && now - shownAt >= 1_000_000_000L)) {
                         shownAt = now
                         shown = percent
                         emit(GameActivity.Downloading(step.bytes, total))
@@ -485,7 +515,7 @@ internal class RommLibrary internal constructor(
         val offset = query.offset.coerceAtLeast(0).coerceAtMost(matches.size)
         val end = (offset.toLong() + query.limit.coerceIn(1, 10_000)).coerceAtMost(matches.size.toLong()).toInt()
         return GamePage(
-            games = matches.subList(offset, end).map { it.toGame(wiring.romRoot, wiring.platforms) },
+            games = matches.subList(offset, end).map { wiring.listedGame(it) },
             nextOffset = end.takeIf { it < matches.size },
             total = matches.size,
         )
@@ -505,7 +535,7 @@ internal class RommLibrary internal constructor(
         )
         val page = ops.roms(romQuery)
         val games = runInterruptible(Dispatchers.IO) {
-            page.items.map { it.toGame(wiring.romRoot, wiring.platforms) }
+            page.items.map { wiring.listedGame(it) }
         }
         val consumed = page.offset + page.items.size
         val knownTotal = page.total
@@ -533,19 +563,34 @@ internal class RommLibrary internal constructor(
         val romId = game.romId()
         val catalog = gate.restoreCatalog(wiring)
         val cached = runInterruptible(Dispatchers.IO) {
-            val spec = catalog.rom(game.remoteKey)?.bytes() ?: readRomSpec(wiring.romRoot, romId)
+            val rom = catalog.rom(game.remoteKey)
+            val spec = if (rom == null) readRomSpec(wiring.romRoot, romId) else wiring.launchSpec(rom)
+            if (rom != null && spec != null && wiring.choices.view(romId) != null) {
+                val boot = RommClient.romCacheFile(wiring.romRoot, romId, spec.fileName, spec.fileIds)
+                if (!RommClient.adoptLocalRom(boot, spec.expectedSize, comparableMd5(spec))) return@runInterruptible null
+                wiring.prepareExtras(rom, spec)
+            }
             spec?.let { adoptCachedRom(wiring.romRoot, romId, it) }
         }
         if (cached != null) {
-            val boot = runInterruptible(Dispatchers.IO) { bootFile(cached.first, cached.second, game.platformId) }
+            val boot = runInterruptible(Dispatchers.IO) {
+                val rom = catalog.rom(game.remoteKey)
+                if (rom != null && wiring.choices.view(romId) != null) {
+                    pruneRomFolder(cached.first, cached.second)
+                    if (readRomSpec(wiring.romRoot, romId) != cached.second) writeRomSpec(wiring.romRoot, romId, cached.second)
+                    wiring.choices.resolve(rom)
+                }
+                bootFile(cached.first, cached.second, game.platformId)
+            }
             return@withLock launchTarget(wiring, boot)
         }
         report(romId, GameActivity.Downloading(0L, null))
         var done = false
+        val failedPacks = mutableSetOf<Long>()
         try {
             gate.call { current, ops ->
                 val rom = romFor(game, ops, gate.catalog(current))
-                val spec = rom.bytes()
+                val spec = runInterruptible(Dispatchers.IO) { current.launchSpec(rom) }
                 val reporter = downloadReporter(rom.id)
                 // One bar for the game and its add-ons. A total is shown only when every size is known.
                 val sizes = listOf(spec.expectedSize) + spec.addOns.map { it.size }
@@ -577,27 +622,52 @@ internal class RommLibrary internal constructor(
                     size = spec.expectedSize,
                     md5 = spec.md5,
                 )
+                runInterruptible(Dispatchers.IO) { current.prepareExtras(rom, spec) }
                 before += spec.expectedSize ?: 0L
-                for (addOn in spec.addOns) {
-                    download(
-                        name = addOn.fileName,
-                        ids = listOf(addOn.id),
-                        size = addOn.size,
-                        md5 = addOn.md5,
-                        target = RommClient.besideRom(path, addOn.fileName),
-                    )
+                // Finish every required update before optional packs. A bad file on an
+                // otherwise reachable server shouldn't keep the next pack from downloading.
+                var packError: RommException? = null
+                for (addOn in spec.addOns.sortedBy { it.category == "dlc" }) {
+                    try {
+                        download(
+                            name = addOn.fileName,
+                            ids = listOf(addOn.id),
+                            size = addOn.size,
+                            md5 = addOn.md5,
+                            target = RommClient.besideRom(path, addOn.fileName),
+                        )
+                    } catch (error: RommException) {
+                        if (addOn.category != "dlc") throw error
+                        failedPacks += addOn.id
+                        // Keep authentication, rate limits and connection failures terminal.
+                        // In particular don't repeat offline backoff once per missing pack.
+                        val fileError = error is RommResponseException ||
+                            error is RommHttpException && error.status !in setOf(401, 403, 429)
+                        if (!fileError) throw error
+                        packError = error
+                        continue
+                    }
                     before += addOn.size
                 }
+                packError?.let { throw it }
                 val boot = runInterruptible(Dispatchers.IO) {
-                    if (spec.addOns.isNotEmpty()) pruneRomFolder(path, spec)
+                    if (spec.addOns.isNotEmpty() || current.choices.view(rom.id) != null) pruneRomFolder(path, spec)
                     writeRomSpec(current.romRoot, rom.id, spec)
+                    current.choices.resolve(rom)
                     bootFile(path, spec, game.platformId)
                 }
                 launchTarget(current, boot)
             }.also { done = true }
         } finally {
             // A finished download is followed by the launch's save sync, which reports next.
-            if (!done) report(romId, GameActivity.Idle)
+            if (!done) {
+                report(romId, GameActivity.Idle)
+                // A later pack may have failed after the game or another pack finished. Keep
+                // verified downloads visible for retry, for switching off DLC and for deletion.
+                if (wiring.choices.view(romId) != null) withContext(NonCancellable + Dispatchers.IO) {
+                    catalog.rom(game.remoteKey)?.let { wiring.choices.resolve(it, failedPacks) }
+                }
+            }
         }
     }
 
@@ -608,9 +678,10 @@ internal class RommLibrary internal constructor(
             val wiring = gate.wiring()
             val catalog = gate.restoreCatalog(wiring)
             return runInterruptible(Dispatchers.IO) {
-                val spec = catalog.rom(game.remoteKey)?.bytes() ?: readRomSpec(wiring.romRoot, game.romId())
-                if (spec == null) return@runInterruptible null
-                verifiedRom(wiring.romRoot, game.romId(), spec)?.let { launchTarget(wiring, cachedBootFile(it, spec, game.platformId)) }
+                val rom = catalog.rom(game.remoteKey)
+                val spec = wiring.selectedSpec(rom, game.romId()) ?: return@runInterruptible null
+                val available = rom?.verifiedExtras(wiring.romRoot).orEmpty()
+                verifiedRom(wiring.romRoot, game.romId(), spec, available)?.let { launchTarget(wiring, cachedBootFile(it, spec, game.platformId)) }
             }
         } finally { lock.unlock() }
     }
@@ -641,7 +712,10 @@ internal class RommLibrary internal constructor(
             throw PluginException.Unavailable("The RomM copy changed.")
         }
         try {
-            runInterruptible(Dispatchers.IO) { dropRom(wiring.romRoot, romId) }
+            runInterruptible(Dispatchers.IO) {
+                dropRom(wiring.romRoot, romId)
+                gate.catalog(wiring).rom(game.remoteKey)?.let { wiring.choices.resolve(it) }
+            }
         } catch (error: IOException) {
             throw PluginException.Unavailable(error.message ?: "The download could not be deleted", error)
         }
@@ -687,9 +761,9 @@ internal class RommLibrary internal constructor(
                 if (!Files.isDirectory(dir.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) return@mapNotNull null
                 val rom = catalog.rom(dir.name)
                 val spec = readRomSpec(wiring.romRoot, id)
-                val game = rom?.toGame(wiring.romRoot, wiring.platforms, verifyBytes = false)
+                val game = rom?.let { wiring.listedGame(it, verifyBytes = false) }
                     ?: Game(ROMM_LIBRARY_ID, dir.name, "", Availability.Cached, spec?.fileName ?: dir.name)
-                val includes = (spec ?: rom?.bytes())?.storageIncludes(wiring.romRoot, id, rom).orEmpty()
+                val includes = (spec ?: rom?.let { wiring.choices.resolve(it) })?.storageIncludes(wiring.romRoot, id, rom).orEmpty()
                 RommStorageDownload(wiring.romRoot, game, game.remoteKey in listed, includes)
             }
         }
@@ -751,7 +825,7 @@ internal class RommLibrary internal constructor(
         val romId = game.remoteKey.toLongOrNull() ?: return null
         val catalog = gate.restoreCatalog(wiring)
         val spec = runInterruptible(Dispatchers.IO) {
-            catalog.rom(game.remoteKey)?.bytes() ?: readRomSpec(wiring.romRoot, romId)
+            wiring.selectedSpec(catalog.rom(game.remoteKey), romId)
         }?.takeIf { it.fileIds.isEmpty() } ?: return null
         // The name the download is stored under, which is the file the player opens.
         return try {
@@ -1809,23 +1883,39 @@ internal fun RomSummary.playerFiles(): List<RomFileSummary> {
     return soleGameFile()?.let(::listOf) ?: files
 }
 
-internal fun RomSummary.bytes(): RomBytes {
-    soleGameFile()?.let { game ->
-        val taken = mutableSetOf(game.fileName.lowercase())
-        val addOns = files.filter { it.category in ADD_ON_CATEGORIES }.map { file ->
-            // Two files of one name in different folders still get a file each.
-            val name = if (taken.add(file.fileName.lowercase())) file.fileName else "${file.id}-${file.fileName}"
-            taken += name.lowercase()
-            AddOn(file.id, name, file.fileSizeBytes, file.md5Hash?.takeUnless { RommClient.isArchiveName(file.fileName) }, file.category)
-        }
-        return RomBytes(
-            fileName = game.fileName,
-            fileIds = listOf(game.id),
-            expectedSize = game.fileSizeBytes,
-            md5 = game.md5Hash?.takeUnless { RommClient.isArchiveName(game.fileName) },
-            addOns = addOns,
-        )
+private fun RommWiring.selectedSpec(rom: RomSummary?, romId: Long): RomBytes? =
+    if (rom != null) choices.resolve(rom) else readRomSpec(romRoot, romId)
+
+private fun RommWiring.launchSpec(rom: RomSummary): RomBytes =
+    choices.resolve(rom) ?: throw PluginException.Unavailable("Choose a version before playing.")
+
+private fun RommWiring.prepareExtras(rom: RomSummary, spec: RomBytes) {
+    try {
+        choices.prepareExtras(rom, spec)
+    } catch (error: IOException) {
+        throw PluginException.Unavailable("Couldn’t prepare this game’s updates and DLC.", error)
     }
+}
+
+internal fun RomSummary.folderBytes(game: RomFileSummary): RomBytes {
+    val taken = mutableSetOf(game.fileName.lowercase())
+    val addOns = files.filter { it.category in ADD_ON_CATEGORIES }.map { file ->
+        // Reserve names before filtering disabled DLC, so turning one off never renames another.
+        var name = file.fileName
+        while (!taken.add(name.lowercase())) name = "${file.id}-$name"
+        AddOn(file.id, name, file.fileSizeBytes, file.downloadHash(), file.category)
+    }
+    return RomBytes(
+        fileName = game.fileName,
+        fileIds = listOf(game.id),
+        expectedSize = game.fileSizeBytes,
+        md5 = game.downloadHash(),
+        addOns = addOns,
+    )
+}
+
+internal fun RomSummary.bytes(): RomBytes {
+    soleGameFile()?.let { return folderBytes(it) }
     discSheet()?.let { sheet ->
         return RomBytes(
             fileName = sheet.fileName,
@@ -1996,13 +2086,13 @@ internal fun cachedBootFile(rom: Path, spec: RomBytes, platformId: String): Path
 }
 
 /** The downloaded game file for [spec] when it and its add-ons still match their verified markers, else null. */
-internal fun verifiedRom(cacheRoot: Path, romId: Long, spec: RomBytes): Path? {
+internal fun verifiedRom(cacheRoot: Path, romId: Long, spec: RomBytes, available: Map<Long, Path> = emptyMap()): Path? {
     if (!RommClient.canCheckRom(spec.fileIds, spec.expectedSize, spec.md5)) return null
     val target = RommClient.romCacheFile(cacheRoot, romId, spec.fileName, spec.fileIds)
     if (!RommClient.isVerifiedRom(target, spec.expectedSize, comparableMd5(spec))) return null
     val addOnsVerified = spec.addOns.all { addOn ->
         RommClient.isVerifiedRom(
-            RommClient.besideRom(target, addOn.fileName),
+            available[addOn.id] ?: RommClient.besideRom(target, addOn.fileName),
             addOn.size,
             comparableFileMd5(addOn.fileName, addOn.md5),
         )
@@ -2127,27 +2217,39 @@ internal fun dropRom(cacheRoot: Path, romId: Long) {
 internal fun alignedPlatformId(definitions: Iterable<Platform>, slug: String): String =
     canonicalPlatformId(definitions, slug) ?: slug
 
+private fun RommWiring.listedGame(rom: RomSummary, verifyBytes: Boolean = true): Game {
+    val spec = choices.resolve(rom)
+    val size = if (choices.view(rom.id) == null) rom.fsSizeBytes
+        else spec?.expectedSize?.plus(spec.addOns.sumOf { it.size })
+    return rom.toGame(romRoot, platforms, verifyBytes, spec).copy(sizeBytes = size?.takeIf { it > 0 })
+}
+
 internal fun RomSummary.toGame(
     cacheRoot: Path,
     definitions: Iterable<Platform>,
     verifyBytes: Boolean = true,
+    spec: RomBytes? = bytes(),
 ): Game = Game(
     backendId = ROMM_LIBRARY_ID,
     remoteKey = id.toString(),
     platformId = alignedPlatformId(definitions, platformSlug),
-    availability = cacheAvailability(cacheRoot, this, verifyBytes),
+    availability = cacheAvailability(cacheRoot, this, verifyBytes, spec),
     label = name?.takeIf { it.isNotBlank() } ?: fsName,
     // RomM's own figure for the whole ROM, as its web page shows it.
     sizeBytes = fsSizeBytes.takeIf { it > 0 },
 )
 
 /** The early snapshot uses small verified markers; live listings still verify the ROM bytes. */
-internal fun cacheAvailability(cacheRoot: Path, rom: RomSummary, verifyBytes: Boolean = true): Availability {
-    val spec = rom.bytes()
+internal fun cacheAvailability(
+    cacheRoot: Path, rom: RomSummary, verifyBytes: Boolean = true, spec: RomBytes? = rom.bytes(),
+): Availability {
+    if (spec == null) return Availability.RemoteOnly
     val target = RommClient.romCacheFile(cacheRoot, rom.id, spec.fileName, spec.fileIds)
+    val available by lazy { rom.verifiedExtras(cacheRoot) }
     val files = listOf(target to (spec.expectedSize to spec.md5)) + spec.addOns.map { addOn ->
         val hash = addOn.md5?.takeUnless { RommClient.isArchiveName(addOn.fileName) }
-        RommClient.besideRom(target, addOn.fileName) to (addOn.size as Long? to hash)
+        val active = RommClient.besideRom(target, addOn.fileName)
+        (available[addOn.id] ?: active) to (addOn.size as Long? to hash)
     }
     val whole = files.all { (file, expected) ->
         Files.isRegularFile(file) &&
@@ -2426,4 +2528,4 @@ private val DISC_IMAGE_EXTENSIONS = setOf("chd", "iso")
 internal val PLAYLIST_PLATFORMS = setOf("playstation")
 
 /** A disc number in a file name, as Redump writes it: ` (Disc 2)`, also ` (Disc 2 of 3)` or ` (CD 2)`. */
-private val DISC_TAG = Regex("\\s*\\((?:Disc|Disk|CD)\\s*(\\d+)(?:\\s+of\\s+\\d+)?\\)", RegexOption.IGNORE_CASE)
+internal val DISC_TAG = Regex("\\s*\\((?:Disc|Disk|CD)\\s*(\\d+)(?:\\s+of\\s+\\d+)?\\)", RegexOption.IGNORE_CASE)

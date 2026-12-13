@@ -1580,6 +1580,7 @@ class FoldcadeApp : Application() {
         // Libraries report from their own threads. The shell hears them in order on the main one.
         val main = Handler(Looper.getMainLooper())
         plugins.activityListener = { libraryId, remoteKey, reported ->
+            val receivedAt = SystemClock.elapsedRealtime()
             main.post {
                 // The hand-back that upload settles always hears its result, so its waiting notice never fires late.
                 if (reported is GameActivity.Synced) {
@@ -1588,7 +1589,8 @@ class FoldcadeApp : Application() {
                 // But an earlier emulator's upload finishing, even one that showed as waiting, puts no check on
                 // the tile and no "synced" in the hero of a game whose current emulator keeps its saves here (§7.1).
                 val shown = if (reported is GameActivity.Synced && shell.savesStayHere(libraryId, remoteKey)) GameActivity.Idle else reported
-                val until = shell.noteActivity(libraryId, remoteKey, shown, System.currentTimeMillis())
+                val time = if (shown is GameActivity.Downloading) receivedAt else System.currentTimeMillis()
+                val until = shell.noteActivity(libraryId, remoteKey, shown, time)
                 if (reported.refreshesSaveHealth()) {
                     refreshUnsyncedSaves(libraryId)
                 }

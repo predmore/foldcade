@@ -19,6 +19,9 @@ sealed interface TileActivity {
         val firmware: Boolean = false,
         val core: String? = null,
         val copyingRom: Boolean = false,
+        /** A large game transfer can show its size alongside the percent on the other display. */
+        val totalBytes: Long? = null,
+        val timing: DownloadTiming? = null,
     ) : TileActivity
 
     /** Every byte is here and is being checked. */
@@ -37,6 +40,44 @@ sealed interface TileActivity {
 
     /** The computer [host] is streaming this game now. A streams it again where it is. */
     data class OnHost(val host: String) : TileActivity
+}
+
+/** Recent throughput. The first sample after a resume excludes all bytes already on disk. */
+data class DownloadTiming(val bytes: Long, val at: Long, val startedAt: Long = at, val rate: Double = 0.0) {
+    fun next(received: Long, now: Long): DownloadTiming {
+        val gap = now - at
+        if (received < bytes || gap < 0 || gap >= STALE_MS) return DownloadTiming(received, now)
+        if (received == bytes || gap == 0L) return this
+        // Average the first few seconds, then give recent samples more weight as the link changes.
+        val weight = gap.toDouble() / (now - startedAt).coerceAtMost(STALE_MS)
+        val current = (received - bytes) * 1000.0 / gap
+        return DownloadTiming(received, now, startedAt, rate + (current - rate) * weight)
+    }
+
+    companion object { const val STALE_MS = 5_000L }
+}
+
+/** Transfer time only. Verification and opening the player are separate steps. */
+fun TileActivity.Downloading.downloadEstimate(now: Long = timing?.at ?: 0L): String? {
+    val total = totalBytes ?: return null
+    val sample = timing ?: return null
+    val elapsed = sample.at - sample.startedAt
+    if (sample.bytes >= total) return null
+    if (now - sample.at >= DownloadTiming.STALE_MS) return "Waiting for data"
+    if (elapsed < 3_000 || sample.rate <= 0) return null
+    val rate = sample.rate
+    val seconds = (total - sample.bytes) / rate
+    val left = when {
+        seconds < 5 -> "A few seconds left"
+        seconds <= 55 -> "About ${kotlin.math.ceil(seconds / 5).toLong() * 5} sec left"
+        seconds < 3570 -> "About ${kotlin.math.round(seconds / 60).toLong()} min left"
+        else -> {
+            val tenths = kotlin.math.round(seconds / 360).toLong()
+            val hours = if (tenths % 10 == 0L) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
+            "About $hours hr left"
+        }
+    }
+    return "${StorageCopy.size(rate.toLong().coerceAtLeast(1))}/s · $left"
 }
 
 /** How a finished sync reads. Only [Synced] and [KeptBoth] earn the check. */

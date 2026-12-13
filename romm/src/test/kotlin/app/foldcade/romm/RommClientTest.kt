@@ -355,13 +355,19 @@ class RommClientTest {
         val partial = cache.resolve("roms/1234/mario.cci.partial")
         Files.createDirectories(partial.parent)
         Files.write(partial, "hello".toByteArray())
+        val target = partial.resolveSibling("mario.cci")
+        assertEquals(0L, RommClient.resumableBytes(target, 9L))
         Files.writeString(cache.resolve("roms/1234/mario.cci.partial.validator"), "\"v1\"")
+        assertEquals(5L, RommClient.resumableBytes(target, 9L))
+        assertEquals(5L, RommClient.resumableBytes(target, 5L))
+        assertEquals(0L, RommClient.resumableBytes(target, 4L))
         runClient(token = { "rmm_test" }) { client ->
             val file = client.downloadRom(1234, "mario.cci", cache, expectedSize = rom.size.toLong(), expectedMd5 = md5Hex(rom))
             assertEquals("hello-rom", Files.readString(file))
             val again = client.downloadRom(1234, "mario.cci", cache, expectedSize = rom.size.toLong(), expectedMd5 = md5Hex(rom))
             assertEquals(file, again)
         }
+        assertEquals(0L, RommClient.resumableBytes(target, 9L))
         val hits = server.recorded.filter { it.path.contains("/content/") }
         assertEquals(1, hits.size)
         assertEquals("bytes=5-", header(hits.single(), "Range"))
@@ -369,6 +375,72 @@ class RommClientTest {
         assertTrue(hits.single().query.orEmpty().contains("purpose=play"))
         assertFalse(hits.single().query.orEmpty().contains("format"))
         assertFalse(Files.exists(cache.resolve("roms/1234/mario.cci.partial.validator")))
+    }
+
+    @Test
+    fun cancellingDuringCheckingKeepsTheWholeFileForLocalVerification() {
+        val rom = "hello-rom".toByteArray()
+        val hash = md5Hex(rom)
+        server.route("GET", "/api/roms/1234/content/mario.cci") { exchange, _ -> bytes(exchange, 200, rom) }
+        val cache = dir.resolve("cache")
+        val target = cache.resolve("roms/1234/mario.cci")
+        runClient(token = { "rmm_test" }) { client ->
+            val stopped = runCatching {
+                client.downloadRom(1234, "mario.cci", cache, expectedSize = 9, expectedMd5 = hash, progress = {
+                    if (it == RomProgress.Checking) throw CancellationException("Stopped during checking")
+                })
+            }
+            assertTrue(stopped.exceptionOrNull() is CancellationException)
+            assertFalse(Files.exists(target))
+            assertEquals(0L, RommClient.resumableBytes(target, 9))
+            assertEquals(9L, RommClient.resumableBytes(target, 9, hash))
+            assertEquals(target, client.downloadRom(1234, "mario.cci", cache, expectedSize = 9, expectedMd5 = hash))
+        }
+        assertEquals(1, server.recorded.size)
+        assertTrue(RommClient.isVerifiedRom(target, 9, hash))
+        assertFalse(Files.exists(RommClient.partialOf(target)))
+    }
+
+    @Test
+    fun aFullPartialWithTheWrongHashIsReplacedInsteadOfAdopted() {
+        val rom = "fresh-rom".toByteArray()
+        server.route("GET", "/api/roms/1234/content/mario.cci") { exchange, _ -> bytes(exchange, 200, rom) }
+        val cache = dir.resolve("cache")
+        val target = cache.resolve("roms/1234/mario.cci")
+        Files.createDirectories(target.parent)
+        Files.writeString(RommClient.partialOf(target), "stale-rom")
+        Files.writeString(target.resolveSibling("mario.cci.partial.validator"), "\"old\"")
+        runClient(token = { "rmm_test" }) { client ->
+            client.downloadRom(1234, "mario.cci", cache, expectedSize = 9, expectedMd5 = md5Hex(rom))
+        }
+        assertNull(header(server.recorded.single(), "Range"))
+        assertArrayEquals(rom, Files.readAllBytes(target))
+    }
+
+    @Test
+    fun aFullPartialWithoutAHashRevalidatesTheLastByteOrAcceptsAReplacement() {
+        val cache = dir.resolve("cache")
+        val target = cache.resolve("roms/1234/mario.cci")
+        Files.createDirectories(target.parent)
+        server.route("GET", "/api/roms/1234/content/mario.cci") { exchange, _ ->
+            if (exchange.requestHeaders.getFirst("If-Range") == "\"v1\"") {
+                exchange.responseHeaders.add("Content-Range", "bytes 8-8/9")
+                bytes(exchange, 206, "m".toByteArray())
+            } else {
+                bytes(exchange, 200, "fresh-rom".toByteArray())
+            }
+        }
+        runClient(token = { "rmm_test" }) { client ->
+            for (tag in listOf("v1", "old")) {
+                Files.writeString(RommClient.partialOf(target), "hello-ro?")
+                Files.writeString(target.resolveSibling("mario.cci.partial.validator"), "\"$tag\"")
+                client.downloadRom(1234, "mario.cci", cache, expectedSize = 9)
+                assertEquals(if (tag == "v1") "hello-rom" else "fresh-rom", Files.readString(target))
+                assertFalse(Files.exists(target.resolveSibling("mario.cci.partial.validator")))
+            }
+        }
+        assertEquals(listOf("bytes=8-", "bytes=8-"), server.recorded.map { header(it, "Range") })
+        assertEquals(listOf("\"v1\"", "\"old\""), server.recorded.map { header(it, "If-Range") })
     }
 
     @Test

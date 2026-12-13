@@ -81,6 +81,302 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RommLibraryTest {
+    @Test fun versionChoiceDownloadsOneGameWithItsEnabledAddOnsAndSurvivesOffline() = runBlocking {
+        val cache = Files.createTempDirectory("romm-versions")
+        val data = Files.createTempDirectory("romm-choices")
+        val server = TinyServer()
+        try {
+            val listing = """
+                {"items":[{"id":35,"name":"Adventure","fs_name":"Adventure (2.0.1)","fs_extension":"",
+                "fs_size_bytes":20,"platform_id":3,"platform_slug":"switch-2","platform_fs_slug":"switch-2",
+                "platform_display_name":"Nintendo Switch 2","alternative_names":[],"has_simple_single_file":false,
+                "has_nested_single_file":false,"has_multiple_files":true,"files":[
+                {"id":4,"file_name":"Extra.nsp","file_size_bytes":3,"category":"dlc","is_top_level":false},
+                {"id":3,"file_name":"Ádventure (3.0.0).nup","file_size_bytes":5,"category":"game","is_top_level":true},
+                {"id":2,"file_name":"Ádventure [v655360].nup","file_size_bytes":4,"category":"game","is_top_level":true},
+                {"id":5,"file_name":"Patch.nsp","file_size_bytes":2,"category":"update","is_top_level":false},
+                {"id":6,"file_name":"Pack.nsp","file_size_bytes":6,"category":"dlc","is_top_level":false}
+                ]}],"total":1,"limit":50,"offset":0}
+            """
+            server.route("GET", "/api/platforms") { exchange, _ ->
+                json(exchange, 200, """[{"id":3,"slug":"switch-2","fs_slug":"switch-2","rom_count":1,"name":"Nintendo Switch 2"}]""")
+            }
+            server.route("GET", "/api/roms") { exchange, _ -> json(exchange, 200, listing) }
+            for ((name, body) in mapOf("Extra.nsp" to "dlc", "Pack.nsp" to "extras", "Patch.nsp" to "up",
+                    "Ádventure (3.0.0).nup" to "three", "Ádventure [v655360].nup" to "prev")) {
+                server.route("GET", "/api/roms/35/content/$name") { exchange, _ -> bytes(exchange, 200, body.toByteArray()) }
+            }
+            fun wiring() = RommWiring(server.origin, RommTokenSource { "rmm_test" }, cache, data)
+            val current = wiring()
+            val library = RommLibrary(RommGate { current })
+            val game = library.listGames("switch-2", GameQuery()).games.single()
+            assertNull(game.sizeBytes)
+            assertTrue(library.rommGameFiles(game)!!.versions.none { it.selected })
+            assertTrue(library.rommGameFiles(game)!!.versions.all { it.extraDownloadBytes == 11L && it.updateCount == 1 })
+            assertTrue(library.rommGameFiles(game)!!.dlc.all { it.selected })
+            assertTrue(runCatching { library.ensureLocal(game) }.exceptionOrNull() is PluginException.Unavailable)
+            assertTrue(runCatching { library.chooseRommVersion(game, 4) }.exceptionOrNull() is PluginException.Unavailable)
+            assertTrue(runCatching { library.setRommDlc(game, setOf(3L), false) }.exceptionOrNull() is PluginException.Unavailable)
+            assertTrue(runCatching { library.setRommDlc(game, setOf(4L, 99L), false) }.exceptionOrNull() is PluginException.Unavailable)
+            assertTrue(library.rommGameFiles(game)!!.dlc.all { it.selected })
+            library.setRommDlc(game, setOf(4L, 6L), false)
+            assertTrue(library.rommGameFiles(game)!!.dlc.none { it.selected })
+            library.setRommDlc(game, setOf(4L, 6L), true)
+            assertTrue(library.rommGameFiles(game)!!.dlc.all { it.selected })
+            library.setRommDlc(game, setOf(6L), false)
+            assertTrue(library.rommGameFiles(game)!!.versions.all { it.extraDownloadBytes == 5L })
+            val selected = library.chooseRommVersion(game, 3)
+            assertEquals(10L, selected.sizeBytes)
+            assertEquals(game.remoteKey, selected.remoteKey)
+            assertEquals("Ádventure (3.0.0).nup", library.romFileIdentities(game).single().fileName)
+            val target = library.ensureLocal(game) as LaunchTarget.ContentUri
+            val boot = current.contentUris.pathFor(target.uri)!!
+            assertTrue(library.rommGameFiles(game)!!.versions.none { it.lastOpened })
+            library.noteRommVersionOpened(game, target)
+            assertEquals(3L, library.rommGameFiles(game)!!.versions.single { it.lastOpened }.id)
+            assertEquals("three", Files.readString(boot))
+            assertEquals("up", Files.readString(boot.resolveSibling("Patch.nsp")))
+            assertEquals("dlc", Files.readString(boot.resolveSibling("Extra.nsp")))
+            assertFalse(Files.exists(boot.resolveSibling("Pack.nsp")))
+            assertEquals(listOf("3", "5", "4"), server.recorded.filter { "/content/" in it.path }
+                .map { it.query!!.substringAfter("file_ids=") })
+            assertTrue(library.rommGameFiles(game)!!.versions.single { it.selected }.downloaded)
+            assertEquals(0L, library.rommGameFiles(game)!!.versions.single { it.selected }.extraDownloadBytes)
+            assertEquals(0L, library.rommGameFiles(game)!!.versions.single { !it.selected }.extraDownloadBytes)
+            assertEquals(Availability.RemoteOnly, library.chooseRommVersion(game, 2).availability)
+            assertTrue(library.rommGameFiles(game)!!.hasDownload)
+            val other = library.ensureLocal(game) as LaunchTarget.ContentUri
+            val otherBoot = current.contentUris.pathFor(other.uri)!!
+            assertEquals("prev", Files.readString(otherBoot))
+            assertEquals("dlc", Files.readString(otherBoot.resolveSibling("Extra.nsp")))
+            assertEquals("up", Files.readString(otherBoot.resolveSibling("Patch.nsp")))
+            assertFalse(Files.exists(boot.resolveSibling("Extra.nsp")))
+            assertFalse(Files.exists(boot.resolveSibling("Patch.nsp")))
+            assertEquals(listOf("3", "5", "4", "2"), server.recorded.filter { "/content/" in it.path }
+                .map { it.query!!.substringAfter("file_ids=") })
+            assertEquals(3L, library.rommGameFiles(game)!!.versions.single { it.lastOpened }.id)
+            library.noteRommVersionOpened(game, other)
+            assertEquals("three", Files.readString(boot))
+            assertEquals(Availability.Cached, library.chooseRommVersion(game, 3).availability)
+            assertEquals(target, cachedRommSaveTarget(library, game))
+            assertFalse(Files.exists(boot.resolveSibling("Extra.nsp")))
+            val requests = server.recorded.size
+            val offline = wiring().apply { open = { _, _ -> error("no network") } }
+            val restored = RommLibrary(RommGate { offline })
+            assertEquals(target, restored.ensureLocal(game))
+            assertEquals(3L, restored.rommGameFiles(game)!!.versions.single { it.selected }.id)
+            assertEquals(2L, restored.rommGameFiles(game)!!.versions.single { it.lastOpened }.id)
+            assertEquals(4L, restored.rommGameFiles(game)!!.dlc.single { it.selected }.id)
+            restored.setRommDlc(game, setOf(4L), false)
+            assertEquals(target, restored.ensureLocal(game))
+            assertFalse(Files.exists(boot.resolveSibling("Extra.nsp")))
+            assertTrue(Files.exists(boot.resolveSibling("Patch.nsp")))
+            assertTrue(restored.rommGameFiles(game)!!.dlc.single { it.id == 4L }.downloaded)
+            // Even a disabled pack parked beside the other version is reusable without a connection.
+            assertEquals(Availability.Cached, restored.chooseRommVersion(game, 2).availability)
+            assertEquals(Availability.Cached, restored.setRommDlc(game, setOf(4L), true).availability)
+            assertEquals(other, restored.ensureLocal(game))
+            assertEquals("dlc", Files.readString(otherBoot.resolveSibling("Extra.nsp")))
+            assertEquals("up", Files.readString(otherBoot.resolveSibling("Patch.nsp")))
+            assertEquals(Availability.Cached, restored.chooseRommVersion(game, 3).availability)
+            assertEquals(0L, restored.rommGameFiles(game)!!.versions.single { it.selected }.extraDownloadBytes)
+            assertEquals(target, restored.ensureLocal(game))
+            assertEquals("dlc", Files.readString(boot.resolveSibling("Extra.nsp")))
+            restored.setRommDlc(game, setOf(4L), false)
+            assertEquals(requests, server.recorded.size)
+            restored.removeLocal(game)
+            assertFalse(Files.exists(boot))
+            assertTrue(restored.rommGameFiles(game)!!.versions.none { it.downloaded })
+            assertFalse(restored.rommGameFiles(game)!!.hasDownload)
+            assertTrue(restored.rommGameFiles(game)!!.dlc.none { it.selected })
+        } finally {
+            server.close()
+            cache.toFile().deleteRecursively()
+            data.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun aResumableVersionIsDeletableButNeverReportedAsPlayable() = runBlocking {
+        val ops = ScriptedOps()
+        val h = harness(ops)
+        try {
+            val files = listOf(
+                RomFileSummary(9, "Game (2.0).nup", 100, category = "game", isTopLevel = true),
+                RomFileSummary(8, "Game (1.0).nup", 90, category = "game", isTopLevel = true),
+            )
+            ops.onPlatforms = { listOf(platform(3, "switch-2")) }
+            ops.onRoms = { page(rom("switch-2", 3).copy(hasSimpleSingleFile = false, hasMultipleFiles = true, files = files)) }
+            val game = h.library.listGames("switch-2", GameQuery()).games.single()
+            val path = RommClient.romCacheFile(h.wiring.romRoot, 1234, files.first().fileName, listOf(9L))
+            Files.createDirectories(path.parent)
+            Files.write(path.resolveSibling("${path.fileName}.partial"), ByteArray(25))
+            Files.writeString(path.resolveSibling("${path.fileName}.partial.validator"), "etag")
+            assertEquals(Availability.RemoteOnly, h.library.chooseRommVersion(game, 9).availability)
+            val view = h.library.rommGameFiles(game)!!
+            assertTrue(view.hasDownload)
+            assertTrue(view.versions.none { it.downloaded })
+            assertEquals(listOf(25L, 0L), view.versions.map { it.partialBytes })
+            h.library.removeLocal(game)
+            assertFalse(h.library.rommGameFiles(game)!!.hasDownload)
+            assertEquals(0L, h.library.rommGameFiles(game)!!.versions.single { it.selected }.partialBytes)
+        } finally {
+            h.wiring.cacheRoot.toFile().deleteRecursively()
+            h.wiring.dataRoot.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun brokenDlcDoesNotBlockRequiredUpdatesOrHealthyPacks() = runBlocking {
+        val ops = ScriptedOps()
+        val h = harness(ops)
+        try {
+            val boot = RomFileSummary(9, "Game.nsp", 4, category = "game", isTopLevel = true)
+            val pack = RomFileSummary(4, "Extra.nsp", 3, category = "dlc", isTopLevel = false)
+            val files = listOf(boot, pack, pack.copy(id = 5, fileName = "Patch.nsp", category = "update"),
+                pack.copy(id = 6, fileName = "Bonus.nsp"), pack.copy(id = 7, fileName = "Pack.nsp"))
+            ops.onPlatforms = { listOf(platform(3, "switch")) }
+            ops.onRoms = { page(rom("switch", 3).copy(hasSimpleSingleFile = false, hasMultipleFiles = true, files = files)) }
+            val requested = mutableListOf<Long>()
+            val broken = setOf(4L, 7L)
+            ops.onDownload = { id, name, root, ids, size, _ ->
+                requested += ids.single()
+                if (ids.single() in broken) throw RommHttpException(404, "missing")
+                val base = RommClient.romCacheFile(root, id, boot.fileName, listOf(boot.id))
+                Files.createDirectories(base.parent)
+                base.resolveSibling(name).also {
+                    Files.write(it, ByteArray(size!!.toInt()))
+                    assertTrue(RommClient.adoptLocalRom(it, size, null))
+                }
+            }
+            val game = h.library.listGames("switch", GameQuery()).games.single()
+            assertTrue(runCatching { h.library.ensureLocal(game) }.exceptionOrNull() is PluginException)
+            assertEquals(listOf(9L, 5L, 4L, 6L, 7L), requested)
+            val recovered = h.library.rommGameFiles(game)!!
+            assertTrue(recovered.onlyDlcMissing)
+            assertEquals(broken, recovered.dlc.filter { it.downloadFailed }.map { it.id }.toSet())
+            assertEquals(6L, recovered.dlc.single { it.downloaded }.id)
+            ops.onDownload = { _, _, _, _, _, _ -> error("Should already be playable offline") }
+            h.library.setRommDlc(game, broken, false, skipMissing = true)
+            val restarted = RommFileChoices(h.wiring.data.catalogFile().resolveSibling("game-files"), h.wiring.romRoot)
+            val summary = rom("switch", 3).copy(hasSimpleSingleFile = false, hasMultipleFiles = true, files = files)
+            restarted.resolve(summary)
+            assertEquals(broken, restarted.view(summary.id)!!.dlc.filter { it.skipped }.map { it.id }.toSet())
+            restarted.change(summary, setOf(4L), true)
+            restarted.resolve(summary)
+            assertEquals(7L, restarted.view(summary.id)!!.dlc.single { it.skipped }.id)
+            restarted.change(summary, setOf(4L), false)
+            restarted.resolve(summary)
+            assertFalse(restarted.view(summary.id)!!.dlc.single { it.id == 4L }.skipped)
+            restarted.change(summary, setOf(4L, 6L, 7L), false)
+            restarted.resolve(summary)
+            assertTrue(restarted.view(summary.id)!!.dlc.single { it.id == 7L }.skipped)
+            restarted.change(summary, setOf(4L, 6L, 7L), true)
+            restarted.resolve(summary)
+            restarted.change(summary, broken, false, restoreSkipped = setOf(7L))
+            restarted.resolve(summary)
+            assertEquals(7L, restarted.view(summary.id)!!.dlc.single { it.skipped }.id)
+            assertTrue(h.library.ensureLocal(game) is LaunchTarget.ContentUri)
+            assertEquals(6L, h.library.rommGameFiles(game)!!.dlc.single { it.selected }.id)
+        } finally {
+            h.wiring.cacheRoot.toFile().deleteRecursively()
+            h.wiring.dataRoot.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun aFailedPackKeepsTheVerifiedBaseAvailableWithoutARescan() = runBlocking {
+        val ops = ScriptedOps()
+        val h = harness(ops)
+        try {
+            val boot = RomFileSummary(9, "Game.nsp", 4, category = "game", isTopLevel = true)
+            val pack = RomFileSummary(4, "Extra.nsp", 3, category = "dlc", isTopLevel = false)
+            var files = listOf(boot, pack)
+            ops.onPlatforms = { listOf(platform(3, "switch")) }
+            ops.onRoms = { page(rom("switch", 3).copy(hasSimpleSingleFile = false, hasMultipleFiles = true, files = files)) }
+            ops.onDownload = { id, name, root, ids, _, _ ->
+                if (name == pack.fileName) throw RommHttpException(404, "missing")
+                RommClient.romCacheFile(root, id, name, ids).also {
+                    Files.createDirectories(it.parent)
+                    Files.writeString(it, "game")
+                    assertTrue(RommClient.adoptLocalRom(it, 4L, null))
+                }
+            }
+            val game = h.library.listGames("switch", GameQuery()).games.single()
+            assertFalse(h.library.rommGameFiles(game)!!.onlyDlcMissing)
+            assertTrue(runCatching { h.library.ensureLocal(game) }.exceptionOrNull() is PluginException)
+            val failed = h.library.rommGameFiles(game)!!
+            assertTrue(failed.hasDownload)
+            assertTrue(failed.onlyDlcMissing)
+            assertTrue(failed.dlc.single().selected)
+            assertTrue(failed.dlc.single().downloadFailed)
+            h.library.listGames("switch", GameQuery())
+            assertTrue(h.library.rommGameFiles(game)!!.dlc.single().downloadFailed)
+            ops.onDownload = { _, _, _, _, _, _ -> error("No download after opting out") }
+            assertEquals(Availability.Cached, h.library.setRommDlc(game, setOf(pack.id), false).availability)
+            assertFalse(h.library.rommGameFiles(game)!!.onlyDlcMissing)
+            assertTrue(h.library.ensureLocal(game) is LaunchTarget.ContentUri)
+            val local = RommClient.romCacheFile(h.wiring.romRoot, 1234, boot.fileName, listOf(boot.id))
+                .resolveSibling(pack.fileName)
+            Files.writeString(local, "dlc")
+            assertTrue(RommClient.adoptLocalRom(local, 3L, null))
+            h.library.listGames("switch", GameQuery())
+            assertFalse(h.library.rommGameFiles(game)!!.dlc.single().downloadFailed)
+            Files.delete(local)
+            files += pack.copy(id = 5, fileName = "Patch.nsp", category = "update")
+            h.library.listGames("switch", GameQuery())
+            h.library.setRommDlc(game, setOf(pack.id), true)
+            assertFalse(h.library.rommGameFiles(game)!!.onlyDlcMissing)
+        } finally {
+            h.wiring.cacheRoot.toFile().deleteRecursively()
+            h.wiring.dataRoot.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun aSecondVersionKeepsTheVerifiedGameAndAStaleChoiceNeverPicksADifferentFile() = runBlocking {
+        val ops = ScriptedOps()
+        val h = harness(ops)
+        try {
+            val old = RomFileSummary(9, "Game.nsp", 4, category = "game", isTopLevel = true)
+            val newer = old.copy(id = 17, fileName = "Game (v2).nsp", fileSizeBytes = 8_204_325_541)
+            val extra = RomFileSummary(4, "Extra.nsp", 3, category = "dlc", isTopLevel = false)
+            var files = listOf(extra, old)
+            ops.onPlatforms = { listOf(platform(3, "switch")) }
+            ops.onRoms = { page(rom("switch", 3).copy(hasSimpleSingleFile = false, hasMultipleFiles = true, files = files)) }
+            suspend fun listed() = h.library.listGames("switch", GameQuery()).games.single()
+            val game = listed()
+            assertTrue(h.library.rommGameFiles(game)!!.versions.isEmpty())
+            h.library.setRommDlc(game, setOf(extra.id), false)
+            val boot = RommClient.romCacheFile(h.wiring.romRoot, 1234, old.fileName, listOf(old.id))
+            Files.createDirectories(boot.parent)
+            Files.writeString(boot, "game")
+            h.library.ensureLocal(game)
+            files = listOf(extra.copy(id = 24), newer, old)
+            assertEquals(Availability.Cached, listed().availability)
+            assertFalse(h.library.rommGameFiles(game)!!.dlc.single().selected)
+            assertEquals(old.id, h.library.rommGameFiles(game)!!.versions.single { it.selected }.id)
+            assertEquals(newer.fileSizeBytes, h.library.chooseRommVersion(game, newer.id).sizeBytes)
+            files = files.reversed()
+            assertEquals(newer.fileSizeBytes, listed().sizeBytes)
+            files = listOf(extra, old, newer.copy(id = 21))
+            assertNull(listed().sizeBytes)
+            assertTrue(h.library.rommGameFiles(game)!!.versions.none { it.selected })
+            assertTrue(runCatching { h.library.ensureLocal(game) }.exceptionOrNull() is PluginException.Unavailable)
+            assertTrue(Files.exists(boot))
+            // Two different packs can share a filename. Removing one must not turn off its twin.
+            files = listOf(old, extra, extra.copy(id = 25))
+            listed()
+            h.library.setRommDlc(game, setOf(extra.id), false)
+            files = listOf(old, extra.copy(id = 25))
+            listed()
+            assertTrue(h.library.rommGameFiles(game)!!.dlc.single().selected)
+            files = listOf(old, extra.copy(category = "update"))
+            listed()
+            assertNull(h.library.rommGameFiles(game))
+            assertEquals(old.fileName, h.library.romFileIdentities(game).single().fileName)
+        } finally {
+            h.wiring.cacheRoot.toFile().deleteRecursively()
+            h.wiring.dataRoot.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun remoteGameFileHashesComeFromTheListing() = runBlocking {
         val ops = ScriptedOps()
         ops.onPlatforms = { listOf(platform(3, "3ds")) }

@@ -307,7 +307,8 @@ class RommClient(
      *
      * A `.partial` sibling is resumed with `Range` and `If-Range`, using the
      * `ETag` or `Last-Modified` the first response sent. A partial without one,
-     * or a 206 that does not start where the partial ends, starts over. The
+     * or a 206 that does not start where the partial ends, starts over. A full
+     * partial with a known MD5 can be verified locally even without a validator. The
      * finished bytes must match [expectedSize] and [expectedMd5] when RomM
      * gave them, and are synced to storage before the rename that publishes them.
      * Two calls for the same file take turns. [progress] hears the bytes as they
@@ -356,6 +357,42 @@ class RommClient(
             // The old file stays until a verified replacement is renamed over it.
             Files.deleteIfExists(markerOf(target))
         }
+        suspend fun verifyAndPublish(): Boolean {
+            progress?.invoke(RomProgress.Checking)
+            return withContext(Dispatchers.IO) {
+                val size = Files.size(partial)
+                val md5 = runInterruptible { md5File(partial) }
+                if (!checkable) {
+                    Files.deleteIfExists(markerOf(target))
+                    Files.deleteIfExists(target)
+                    throw RommResponseException("This ROM has no size or hash to check, so it was not kept.")
+                }
+                if ((expectedSize != null && size != expectedSize) || (expectedMd5 != null && md5 != expectedMd5)) {
+                    Files.deleteIfExists(partial)
+                    Files.deleteIfExists(validatorFile)
+                    return@withContext false
+                }
+                forceToDisk(partial)
+                moveIntoPlace(partial, target)
+                writeVerifiedMarker(target, size, md5)
+                Files.deleteIfExists(validatorFile)
+                true
+            }
+        }
+
+        // Cancellation can leave all the bytes on disk while Checking. A known hash
+        // lets us verify them locally. Size alone cannot identify the server's file.
+        if (expectedSize != null && expectedSize > 0 && Files.isRegularFile(partial, java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+            Files.size(partial) == expectedSize
+        ) {
+            if (expectedMd5 != null) {
+                if (verifyAndPublish()) return target
+            } else if (readValidator(validatorFile) != null) {
+                // Revalidate with If-Range using the last byte. Starting at EOF would
+                // elicit a 416 and throw away the whole transfer on the next attempt.
+                FileChannel.open(partial, StandardOpenOption.WRITE).use { it.truncate(expectedSize - 1) }
+            }
+        }
         val params = mutableListOf("purpose" to "play")
         if (fileIds.isNotEmpty()) params += "file_ids" to fileIds.joinToString(",")
         val uri = api("/roms/$romId/content/${encode(safeFileName(fileName))}", params)
@@ -378,24 +415,8 @@ class RommClient(
             Files.deleteIfExists(validatorFile)
             streamRom(uri, partial, validatorFile, resumeFrom = null, validator = null, expectedSize, progress)
         }
-        progress?.invoke(RomProgress.Checking)
-        withContext(Dispatchers.IO) {
-            val size = Files.size(partial)
-            val md5 = runInterruptible { md5File(partial) }
-            if (!checkable) {
-                Files.deleteIfExists(markerOf(target))
-                Files.deleteIfExists(target)
-                throw RommResponseException("This ROM has no size or hash to check, so it was not kept.")
-            }
-            if ((expectedSize != null && size != expectedSize) || (expectedMd5 != null && md5 != expectedMd5)) {
-                Files.deleteIfExists(partial)
-                Files.deleteIfExists(validatorFile)
-                throw RommResponseException("The ROM RomM sent does not match its size or hash. Try again.")
-            }
-            forceToDisk(partial)
-            moveIntoPlace(partial, target)
-            writeVerifiedMarker(target, size, md5)
-            Files.deleteIfExists(validatorFile)
+        if (!verifyAndPublish()) {
+            throw RommResponseException("The ROM RomM sent does not match its size or hash. Try again.")
         }
         return target
     }
@@ -1479,6 +1500,18 @@ class RommClient(
         )
 
         internal fun partialOf(target: Path): Path = target.resolveSibling(target.fileName.toString() + ".partial")
+
+        /** A full partial still needs verification. A shorter one always needs a server validator. */
+        fun resumableBytes(target: Path, size: Long, expectedMd5: String? = null): Long {
+            val partial = partialOf(target)
+            if (!Files.isRegularFile(partial, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return 0L
+            val bytes = try { Files.size(partial) } catch (_: IOException) { return 0L }
+            if (bytes !in 1..size) return 0L
+            if (bytes == size && expectedMd5 != null && !isArchiveName(target.fileName.toString())) return bytes
+            val validator = target.resolveSibling(target.fileName.toString() + VALIDATOR_SUFFIX)
+            if (!Files.isRegularFile(validator, java.nio.file.LinkOption.NOFOLLOW_LINKS) || readValidator(validator) == null) return 0L
+            return bytes
+        }
 
         private fun readValidator(file: Path): String? = try {
             String(Files.readAllBytes(file), Charsets.UTF_8).trim().ifEmpty { null }

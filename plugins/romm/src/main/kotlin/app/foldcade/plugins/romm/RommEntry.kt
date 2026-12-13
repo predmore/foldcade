@@ -63,6 +63,7 @@ class RommWiring(
 
     /** Downloaded ROMs for [origin]. A ROM id names a different game on another server. */
     internal val romRoot: Path = cacheRoot.resolve("servers").resolve(RommData.serverKey(origin))
+    internal val choices = RommFileChoices(data.catalogFile().resolveSibling("game-files"), romRoot)
 
     /** Cover art for [origin]. */
     internal val artRoot: Path = artCacheRoot.resolve("servers").resolve(RommData.serverKey(origin)).resolve("artwork")

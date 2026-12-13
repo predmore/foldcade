@@ -21,6 +21,69 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RomFolderTest {
+    @Test fun sharedDlcUsesEachVersionsLocalNameAndRequiresVerifiedBytes() {
+        val root = Files.createTempDirectory("romm-reuse")
+        try {
+            val first = RomFileSummary(11, "Game.nsp", 4, category = "game", isTopLevel = true)
+            val second = first.copy(id = 12, fileName = "Other.nsp")
+            val pack = RomFileSummary(21, "Game.nsp", 3, category = "dlc", isTopLevel = false)
+            val rom = folder(first, second, pack)
+            val choices = RommFileChoices(root.resolve("settings"), root)
+            fun boot(file: RomFileSummary): Path {
+                val path = RommClient.romCacheFile(root, rom.id, file.fileName, listOf(file.id))
+                Files.createDirectories(path.parent)
+                Files.writeString(path, "game")
+                assertTrue(RommClient.adoptLocalRom(path, 4L, null))
+                return path
+            }
+            val a = boot(first)
+            val b = boot(second)
+            val source = a.resolveSibling("21-Game.nsp")
+            val destination = b.resolveSibling("Game.nsp")
+            Files.writeString(source, "dlc")
+            choices.resolve(rom)
+            assertFalse(choices.view(rom.id)!!.dlc.single().downloaded)
+            assertTrue(RommClient.adoptLocalRom(source, 3L, null))
+            val changed = folder(first, second, pack.copy(md5Hash = "0".repeat(32)))
+            choices.resolve(changed)
+            assertFalse(choices.view(rom.id)!!.dlc.single().downloaded)
+            val partial = Files.writeString(destination.resolveSibling("Game.nsp.partial"), "d")
+            choices.resolve(rom)
+            assertTrue(choices.view(rom.id)!!.dlc.single().downloaded)
+            choices.change(rom, setOf(second.id), null)
+            val spec = choices.resolve(rom)!!
+            assertTrue(Files.exists(source))
+            choices.prepareExtras(rom, spec)
+            assertFalse(Files.exists(partial))
+            assertFalse(Files.exists(source))
+            assertTrue(RommClient.isVerifiedRom(destination, 3L, null))
+            assertEquals("dlc", Files.readString(destination))
+            assertEquals("game", Files.readString(a))
+            assertEquals("game", Files.readString(b))
+            writeRomSpec(root, rom.id, spec)
+            val withoutSecond = folder(first, pack)
+            val previous = choices.resolve(withoutSecond)!!
+            assertTrue(choices.view(rom.id)!!.dlc.single().downloaded)
+            choices.prepareExtras(withoutSecond, previous)
+            assertEquals("dlc", Files.readString(source))
+            assertFalse(Files.exists(destination))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun onlyIndependentGameFilesOfferVersions() {
+        fun game(id: Long, name: String) = RomFileSummary(id, name, 100, category = "game", isTopLevel = true)
+        for (ext in listOf("chd", "iso", "rvz", "pbp", "zip", "7z")) {
+            assertTrue(folder(game(1, "Game (Disc 1).$ext"), game(2, "Game (Disc 2).$ext")).selectableGames().isEmpty())
+        }
+        for (ext in listOf("nup", "xci", "gba", "nes", "nds", "3ds", "zip")) {
+            assertEquals(2, folder(game(1, "Game (USA).$ext"), game(2, "Game (Europe).$ext")).selectableGames().size)
+        }
+        assertTrue(folder(game(1, "Game.cue"), game(2, "Game.bin")).selectableGames().isEmpty())
+        assertTrue(folder(game(1, "Game.nup"), game(2, "Game.nup").copy(isTopLevel = false)).selectableGames().isEmpty())
+    }
+
     @Test
     fun aFolderWithItsGameOnTopFetchesThatFileAloneAndItsUpdateAndDlcBesideIt() {
         val spec = folder(

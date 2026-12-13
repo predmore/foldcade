@@ -30,7 +30,21 @@ Foldcade keeps one RomM server. To change or remove it, open its tile in **Setti
 2. Open the downloaded game again to play without downloading it a second time. It can play offline if Foldcade already has its library details and the emulator has what it needs.
 3. To free space, open **Y** on the game and hold **A** on **Delete download**. This keeps your saves. You can also use [Storage](../storage.md) to clear several downloads.
 
-If your local copy has the same system and file name as your RomM copy, Foldcade shows one tile and opens the file already on your Thor. For disc games, keep the disc files together on RomM, and include a playlist if you want to open several discs as one game. For Eden, Switch updates and add-ons RomM lists as **update** or **DLC** are downloaded with your game.
+If your local copy has the same system and file name as your RomM copy, Foldcade shows one tile and opens the file already on your Thor. For disc games, keep the disc files together on RomM, and include a playlist if you want to open several discs as one game.
+
+### Choose a game version and DLC
+
+Keep each complete version in the same game folder on RomM. For example, a Switch 2 game can have two `.nup` files at the top of its folder, an `updates/` folder and a `dlc/` folder. RomM should list each complete file as **game** and the extras as **update** or **dlc**. Foldcade keeps a single tile for that RomM entry. Disc sets and playlists still open together.
+
+- Press **Y › Version** to choose which file opens next. Foldcade keeps a previous single-version download selected when it recognizes it. Otherwise, pressing **A** asks you to choose before the first download. From that list, press **Y** to choose DLC before downloading. Press **B** to return to the same version and see the new total. **B** from the version list backs out.
+- Each version has its own game file. Foldcade reuses verified updates and DLC across versions, moving them next to the game when you play. The download estimate includes any missing updates and enabled DLC. The other screen shows details for the focused file, including its original filename when needed to tell files apart. When a file has only a build number, Foldcade shows that number and keeps RomM’s order.
+- **Last opened** marks the version Foldcade most recently sent to the emulator on this device. Selecting a version or downloading it leaves that marker where it was. When the available version numbers are comparable, **Newest** and **Older** show their order even after you play. Foldcade asks before you switch to a version it can identify as older than the one you last opened. Only the game knows which version wrote a save.
+- Press **Y › DLC** to turn individual extras on or off. All start on. With several packs, **X** turns them all off or back on. If you started with a mix, press **Y** in the same list to restore it after either bulk change. Foldcade downloads the selected game, updates and enabled DLC separately when you play. Turning off a downloaded pack keeps a local copy for later and takes it out of the game's folder at the next launch. Your emulator decides which extras it can use.
+- During a download, use the D-pad to browse. Press **B** to return to the downloading game, then **B** on that game to cancel. For larger downloads, the game card estimates the time left after a few seconds. If RomM supplied a way to check the partial game file, the version list estimates how much is left. Press Play again to resume. If the server has changed the file or can’t resume it, the download starts over.
+- If a pack fails to download, Foldcade keeps the files that finished. When only DLC is missing, choose **Try again** or **Play without it**. Playing without missing packs turns just those packs off. The game card reminds you how many packs you skipped. Turn them back on in **Y › DLC** to retry the next time you play.
+- Close a running game before starting another version. Resuming continues the version already running. Foldcade remembers your choices on this device and keeps earlier downloads available. To free that space, hold **A** on **Delete downloads** in the game's menu. This removes all downloaded versions and their add-ons for that game.
+
+Use the same emulator if you want to continue a save. Check the game's save compatibility before switching back to an older version. Foldcade doesn't sync [Switch 2 saves](emulators.md#hokkaido-nintendo-switch-2).
 
 ## Save sync
 
