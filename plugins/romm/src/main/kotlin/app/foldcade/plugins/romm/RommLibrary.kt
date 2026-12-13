@@ -229,7 +229,9 @@ internal class RommLibrary internal constructor(
         val rom = gate.catalog(wiring).rom(game.remoteKey) ?: return emptyList()
         val view = wiring.choices.view(rom.id) ?: return rom.playerFiles()
         val selected = view.versions.singleOrNull { it.selected }?.id
-        return rom.files.filter { it.isTopLevel == true && (it.id == selected || view.versions.isEmpty()) }
+        // Until the player chooses, keep all candidate identities. An empty list lets
+        // players like Peanuts guess from the game label despite conflicting title IDs.
+        return rom.files.filter { it.isTopLevel == true && (selected == null || it.id == selected) }
     }
 
     override fun romFileHashes(game: Game): List<RomFileHashes> {

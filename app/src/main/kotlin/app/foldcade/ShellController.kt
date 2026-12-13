@@ -2255,6 +2255,8 @@ class ShellController(
      */
     fun closeFindAfterLaunch() {
         val id = find?.subject?.id
+        // Find owns the version picker until its deferred launch takes over.
+        if (model.panel?.forPlay == true || id != null && writingGameFiles(id)) return
         if (isDownloading(id) && showOnHome(id, burst = false)) return
         closeFind()
     }

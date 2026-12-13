@@ -242,7 +242,8 @@ class ShellGameFilesTest {
         openFind()
         typeText("Adventure")
         onMeaning(Meaning.Done, screen)
-        assertTrue(holdForGameFiles(game, Panel.Top))
+        assertTrue(holdForGameFiles(game, Panel.Top, peanuts = PeanutsLaunch.Guide))
+        closeFindAfterLaunch()
         assertEquals(id, find?.menuId)
         assertEquals(id, model.tileActions?.game)
         val choice = choose(Row.VersionFile(11)) as Effect.ChooseVersion

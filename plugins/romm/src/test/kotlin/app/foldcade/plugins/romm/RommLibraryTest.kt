@@ -358,6 +358,7 @@ class RommLibraryTest {
             files = listOf(extra, old, newer.copy(id = 21))
             assertNull(listed().sizeBytes)
             assertTrue(h.library.rommGameFiles(game)!!.versions.none { it.selected })
+            assertEquals(listOf(old.fileName, newer.fileName), h.library.romFileIdentities(game).map { it.fileName })
             assertTrue(runCatching { h.library.ensureLocal(game) }.exceptionOrNull() is PluginException.Unavailable)
             assertTrue(Files.exists(boot))
             // Two different packs can share a filename. Removing one must not turn off its twin.
