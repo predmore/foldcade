@@ -446,17 +446,24 @@ const val PEANUTS_GAMES = "Switch games (RomM)"
 const val PEANUTS_KEYS_WARNING = "Your prod.keys may be too old for firmware 23.0.1. Use matching keys and firmware from your console."
 
 fun peanutsHomeGuide(
-    game: String, updates: String, romm: Boolean, folder: String?, firmware: String?, failed: Boolean,
+    game: String, updates: String, romm: Boolean, folder: String?, firmware: String?, failed: Boolean, setUp: Boolean = false,
 ): String = buildList {
+    val games = when {
+        romm -> "choose $PEANUTS_GAMES in the sidebar"
+        folder != null -> "choose $folder"
+        else -> "choose the folder with the game and update on this device or SD card"
+    }
+    val build = "In Peanuts, find $game under Build needed (game version ${updates.replace(", ", " or ")}). Choose Build, then Play. Next time, A starts it directly."
+    if (setUp) {
+        // Peanuts has built a game before, so its keys, firmware and Games folder are already set.
+        add(build)
+        add("If it isn’t listed, open Settings › Library › Add folder › Games and $games.")
+        return@buildList
+    }
     if (failed) add("Foldcade couldn’t get keys and firmware from RomM. Choose your own files if asked.")
     if (firmware != null) add("For keys and firmware, open the picker’s sidebar and choose $PEANUTS_FILES for prod.keys and $firmware.")
-    add(when {
-        romm -> "For Games, choose $PEANUTS_GAMES in the sidebar."
-        folder != null -> "For Games, choose $folder."
-        else -> "For Games, choose the folder with the game and update on this device or SD card."
-    })
-    add("To add a games folder later, use Settings › Library › Add folder › Games.")
-    add("In Peanuts, find $game under Build needed (game version ${updates.replace(", ", " or ")}). Choose Build, then Play. Next time, A starts it directly.")
+    add("For Games, ${games}.")
+    add(build)
 }.joinToString("\n")
 
 const val PEANUTS_SAVE_RECOVERY = "Foldcade couldn’t confirm your last Peanuts save. Open Peanuts, finish saving and close the game. " +
