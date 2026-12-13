@@ -82,12 +82,15 @@ class PeanutsCatalogTest {
 
     @Test fun anUpdateTagWinsEvenWhenTheBaseIdIsPresent() {
         val id = "0100152000022000"
-        val update = "Game [$id] [v65536].nsp"
-        assertNull(match(update))
-        assertFalse(entry.matches(game, emptyList(), listOf(RomFileIdentity(update))))
-        assertFalse(entry.matches(game, emptyList(), listOf(RomFileIdentity("Game [V131072].nsz", titleId = id))))
-        assertFalse(entry.matches(game, listOf(RomFileHashes(update, null, null, null))))
+        for (tag in listOf("[v65536]", "(v65536)", "[v1.2.0]", "(V2.0)", "[v256]", "[v1]", "[v0001]", "(v 0.1)")) {
+            val update = "Game [$id] $tag.nsp"
+            assertNull(tag, match(update))
+            assertFalse(tag, entry.matches(game, emptyList(), listOf(RomFileIdentity(update))))
+            assertFalse(tag, entry.matches(game, emptyList(), listOf(RomFileIdentity("Game $tag.nsz", titleId = id))))
+            assertFalse(tag, entry.matches(game, listOf(RomFileHashes(update, null, null, null))))
+        }
         assertEquals(id, match("Game [$id] [v0].nsp")?.titleId)
+        assertEquals(id, match("Game [$id] (v0).nsp")?.titleId)
     }
 
     @Test fun preparedGamesAndEntriesNeverGoToTheGamesOwnPort() {

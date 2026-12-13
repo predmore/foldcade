@@ -34,7 +34,8 @@ object PeanutsCatalog {
 
     private val titleId = Regex("""(?i)(?<![a-f0-9])01[a-f0-9]{14}(?![a-f0-9])""")
     private val extra = Regex("""(?i)(?<![a-z0-9])(update|upd|dlc|patch|demo)(?![a-z])""")
-    private val updateTag = Regex("""(?i)\[v[1-9]\d{4,}]""")
+    // v0 denotes a base dump. Other version tags are ambiguous even beside a base ID.
+    private val updateTag = Regex("""(?i)[\[(]\s*v\s*(?:0*[1-9]\d*|\d+(?:\.\d+)+)\s*[\])]""")
     private val accents = Regex("""\p{M}+""")
     private val punctuation = Regex("""[^\p{L}\p{N}]+""")
     private val extensions = setOf("nsp", "xci", "nsz", "xcz", "nup", "nutshell")
