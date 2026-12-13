@@ -185,7 +185,7 @@ Foldcade syncs the saves of `.wua` games, for every account in Fractal. For now,
 
 ### Eden (Nintendo Switch)
 
-Open **Settings › Emulators › Eden › Saves, keys & firmware**. When the picker opens at Eden’s own entry, tap **Use this folder**, then **Allow** before opening any folder inside it. Foldcade syncs supported saves for Eden’s current profile. For a supported Switch game, you can [share this progress with Peanuts Native through RomM](recomps.md#share-saves-with-eden-through-romm). If you use a custom save folder and see **Fix it**, follow the prompt to allow the folder Eden uses. [Switch keys and firmware](romm.md#switch-keys-and-firmware)
+Open **Settings › Emulators › Eden › Saves, keys & firmware**. When the picker opens at Eden’s own entry, tap **Use this folder**, then **Allow** before opening any folder inside it. Foldcade syncs supported saves for Eden’s current profile. To [share progress with Peanuts Native through RomM](recomps.md#share-saves-with-eden-through-romm), keep Eden’s data folder and select **Peanuts Saves** in Peanuts. Check **Y › Saves** before switching players. If you use a custom save folder and see **Fix it**, follow the prompt to allow the folder Eden uses. [Switch keys and firmware](romm.md#switch-keys-and-firmware)
 
 ### Hokkaido: Nintendo Switch 2
 
