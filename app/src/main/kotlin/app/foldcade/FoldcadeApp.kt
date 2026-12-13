@@ -2492,7 +2492,8 @@ class FoldcadeApp : Application() {
             is app.foldcade.plugins.aps3e.Aps3ePlayer -> player.packageNames.firstOrNull(::packageInstalled)?.let { "content://$it.provider/root/root" }
             is app.foldcade.plugins.dolphin.DolphinPlayer, is app.foldcade.plugins.xendroid.XendroidPlayer,
             is app.foldcade.plugins.fractal.FractalPlayer -> it.suggestedSaveFolder
-            is PeanutsRecompPlayer -> playerSaveFolder(player) ?: primaryFolderDocument(PeanutsRecompPlayer.DEFAULT_FOLDER)
+            is PeanutsRecompPlayer -> playerSaveFolder(player)?.let { storageFolderDocument(folderDocumentId(it)) }
+                ?: primaryFolderDocument(PeanutsRecompPlayer.DEFAULT_FOLDER)
             is app.foldcade.plugins.recomp.UnleashedRecompPlayer -> app.foldcade.plugins.recomp.UnleashedRecompPlayer.PICKER_ROOT
             else -> null
         })
@@ -3116,6 +3117,12 @@ class FoldcadeApp : Application() {
      * without shared storage do they stay in the app cache.
      */
     private fun rommCacheRoot(): Path = rommSharedRoot() ?: rommPrivateRoot()
+
+    internal fun peanutsDownloads(): String? {
+        val shared = rommSharedRoot() ?: return null
+        return RommPlugins.wiring?.takeIf { it.cacheRoot == shared && it.origin == store.rommOrigin() }
+            ?.downloadDirectory?.takeIf { it.toFile().isDirectory }?.toString()
+    }
 
     private fun rommPrivateRoot(): Path = cacheDir.toPath().resolve("romm")
 

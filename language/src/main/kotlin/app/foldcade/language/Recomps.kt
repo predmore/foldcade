@@ -45,7 +45,7 @@ fun PickerModel.recompSaveStatus(packageName: String): String {
     val setting = playerSaves.firstOrNull { it.playerId == port.playerId }
     return when {
         setting?.incident != null -> SaveSetupCopy.needsYou
-        setting?.chosen == true -> SaveProtectionCopy.folderSet
+        setting?.chosen == true -> boundFolderLabel(setting.location) ?: SaveProtectionCopy.folderSet
         else -> "Set up saves"
     }
 }
@@ -399,7 +399,7 @@ fun recompSetupNotes(setting: RecompSetting): List<String> =
 fun recompSetupSummary(setting: RecompSetting): String =
     when (setting.id) {
         "totk-native" -> "Use your own extracted ExeFS and RomFS, or XCI/NSP, update and prod.keys. All-files access required."
-        "peanuts-native" -> "In Peanuts, add your keys, firmware and game folder. Select a game and tap Build."
+        "peanuts-native" -> "Add your games folder in Peanuts, then build each game."
         "gsrecomp" -> "Put your Golden Sun ROMs in the shared ROMs folder. All-files access required."
         else -> setting.rom
     }
@@ -459,6 +459,7 @@ data class PeanutsAction(val packageName: String, val installed: Boolean, val do
     }
 }
 
+internal const val PEANUTS_ID = "recomp.peanuts-native"
 const val PEANUTS_FILES = "RomM setup"
 const val PEANUTS_BUILD = "Build in Peanuts"
 const val PEANUTS_RETURN = "Build or play in Peanuts"
@@ -474,8 +475,7 @@ fun peanutsBuildGuide(
         else if (romm) add("Select “Keys from RomM” for keys and firmware, or “Open Peanuts” to use your own files.")
         else if (firstSetup) add("Allow All files access and add your prod.keys and firmware.")
         if (opened && !romm) add("To finish setup or rebuild, choose Open Peanuts.")
-        val choose = if (opened) "In Peanuts, choose" else "Choose"
-        add(if (folder != null) peanutsFolderStep(folder, choose) else
+        add(if (folder != null) peanutsFolderStep(folder) else
             "Move your game and update to a folder on the device or SD card, then choose that folder in Peanuts.")
         if (downloaded && folder != null) add("Keep this download. If the update is in a separate folder, add it in Peanuts too.")
         add(if (downloaded) "Select the game and tap Build (5–40 min)."
@@ -486,22 +486,83 @@ fun peanutsBuildGuide(
         steps.mapIndexed { index, step -> "${index + 1}. $step" }.joinToString("\n")
 }
 
-/** Android's picker can search for a RomM file folder by its short ID. Keep the parent to disambiguate it. */
-fun peanutsFolderStep(folder: String, choose: String = "Choose"): String {
-    val leaf = folder.substringAfterLast('/')
-    val parent = folder.substringBeforeLast('/').substringAfterLast('/')
-    return if ("/romm/servers/" in folder && leaf.matches(Regex("f[0-9]+")) && parent.toLongOrNull() != null) {
-        "In the game folder picker, search for “$leaf”. Choose $parent › $leaf under ${folder.substringBefore('/')}."
-    } else "$choose ${peanutsFolderLabel(folder)} as your game folder."
+/** Peanuts' LibraryWalk includes files two directories below the selected Games folder. */
+private val rommGameFolder = Regex("""(.*/romm/servers/[0-9a-fA-F]+/roms)/[0-9]+(?:/f[0-9]+(?:-[0-9]+)*)?""")
+
+fun peanutsFolderStep(folder: String): String {
+    val root = rommGameFolder.matchEntire(folder)?.groupValues?.get(1)
+    return if (root != null) "For all RomM downloads, add ${peanutsFolderLabel(root)} once under Games."
+        else "Choose ${peanutsFolderLabel(folder)} as your game folder."
 }
+
+fun peanutsGamesDialog(screen: HostScreen, downloads: String?, optionsButton: String) = DialogState(
+    kind = DialogKind.PeanutsGames,
+    title = "Games in Peanuts Native",
+    body = "Add a folder once, then build each game in Peanuts.\n" +
+        "1. In Peanuts, open Settings › Library › Add folder › Games.\n" +
+        (if (downloads != null) "2. For RomM, choose ${peanutsFolderLabel(downloads)}. For local games, choose your Switch folder.\n"
+         else "2. Choose your Switch folder. For RomM, download a game in Foldcade first.\n") +
+        "3. Select a game and tap Build. Don’t delete the game or its update after building.",
+    detail = "For keys, firmware and game versions, press $optionsButton on a Switch game in Foldcade and choose Peanuts.",
+    buttons = listOf(DialogButton.OpenPeanuts),
+    index = 0,
+    safeIndex = BACK_CLOSES,
+    screen = screen,
+)
 
 // Preserve the storage location and the folder to pick without pushing the actions off a handheld screen.
 private fun peanutsFolderLabel(folder: String): String =
     if (folder.length <= 120) folder else folder.take(42).substringBeforeLast('/') + "/…/" +
         folder.takeLast(72).substringAfter('/', missingDelimiterValue = "…" + folder.takeLast(70))
 
-const val PEANUTS_SAVE_STEPS = "1. In Peanuts, go to Settings › Library › Add folder › Saves. Create an empty folder named Peanuts Saves.\n" +
-    "2. Return to Foldcade and choose that same folder."
+private const val PEANUTS_SAVES_MENU = "Settings › Library › Saves folder"
+private const val PEANUTS_DEFAULT_PATH = "Internal storage › Peanuts Saves"
+private const val PEANUTS_OVERRIDES = "A game’s own folder overrides shared saves. Back up that save before choosing Folders › Save folder › Default."
+
+/** Only the user's explicit confirmation links the prepared folder. Opening the app proves nothing. */
+fun peanutsSavesDialog(
+    screen: HostScreen,
+    beforeLaunch: Boolean,
+    linked: String? = null,
+    returning: Boolean = false,
+    preparedPath: String? = null,
+    wrong: Boolean = false,
+): DialogState {
+    val confirm = returning && preparedPath != null && linked == null && !wrong
+    val actions = listOfNotNull(
+        DialogButton.OpenPeanuts,
+        DialogButton.ChooseSaveFolder,
+        DialogButton.UsePeanutsSaves.takeIf { confirm },
+        DialogButton.PlayWithoutPeanutsSync.takeIf { beforeLaunch },
+    )
+    return DialogState(
+        kind = DialogKind.PeanutsSaves,
+        title = when {
+            wrong -> "Choose the shared Saves folder"
+            confirm -> "Does Peanuts use this folder?"
+            else -> "Shared saves in Peanuts Native"
+        },
+        body = when {
+            wrong -> PEANUTS_WRONG_FOLDER
+            linked != null -> "Foldcade uses $linked. Check that Peanuts shows the same path under $PEANUTS_SAVES_MENU."
+            confirm -> "In Peanuts, $PEANUTS_SAVES_MENU should show $preparedPath.\n" +
+                "If it matches, select “Use Peanuts Saves”. For a different path, select “Choose folder”."
+            returning -> "In Foldcade, choose the folder shown in Peanuts under $PEANUTS_SAVES_MENU. " +
+                "If it’s missing, use Add folder › Saves in Peanuts first."
+            else -> "One folder shares the first Peanuts user’s saves with Eden through RomM.\n" +
+                "1. In Peanuts, close any running game and open Settings › Library. If you see Saves folder, use that folder here.\n" +
+                "2. Otherwise, select Add folder › Saves and choose $PEANUTS_DEFAULT_PATH. Create it if needed, then return here."
+        },
+        detail = PEANUTS_OVERRIDES.takeUnless { confirm },
+        buttons = actions,
+        // Returning from the other app is not evidence that its setting changed.
+        index = if (returning || wrong) actions.indexOf(DialogButton.ChooseSaveFolder) else 0,
+        safeIndex = BACK_CLOSES,
+        holdsLaunch = beforeLaunch,
+        screen = screen,
+    )
+}
+
 const val PEANUTS_SAVE_RECOVERY = "Foldcade couldn’t confirm your last Peanuts save. Open Peanuts, finish saving and close the game. " +
     "Make sure both apps use the same Peanuts Saves folder, then start this game again in Foldcade."
 
@@ -515,8 +576,8 @@ fun peanutsRecoveryDialog(screen: HostScreen) = DialogState(
     screen = screen,
 )
 
-const val PEANUTS_WRONG_FOLDER = "That folder can’t be used. Choose the Peanuts Saves folder you added in Peanuts under Settings › Library › Add folder › Saves. " +
-    "Stop one level above the individual game folders."
+const val PEANUTS_WRONG_FOLDER = "Choose the folder shown in Peanuts under $PEANUTS_SAVES_MENU. " +
+    "A single game’s folder or loose files won’t work. If there’s no shared folder, use Add folder › Saves and create Peanuts Saves."
 
 fun peanutsSaveNote(changePlayer: Boolean, linked: Boolean = false, onServer: Boolean = true): String =
     (if (changePlayer) "Playing switches this game to Peanuts. " else "") + when {

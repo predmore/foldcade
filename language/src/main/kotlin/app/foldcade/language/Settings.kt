@@ -383,6 +383,8 @@ fun emulatorShelf(model: PickerModel): List<EmulatorShelfEntry> {
                 // The save row the player must act on comes first: a hosted player's own folder only holds its BIOS.
                 if (setting.hostedTitle != null) add(Row.HostedSaves(setting.playerId))
                 add(Row.PlayerSave(setting.playerId))
+                if (setting.playerId == PEANUTS_ID) model.recomps.firstOrNull { it.playerId == setting.playerId }
+                    ?.let { add(Row.RecompSetup(it.packageName)) }
                 // Nothing to check until a folder is bound.
                 if (setting.incident != null || boundFolderLabel(setting.location) != null || setting.chosen || setting.hostedInUse || setting.saveSyncing)
                     add(Row.SaveCheck(setting.playerId))

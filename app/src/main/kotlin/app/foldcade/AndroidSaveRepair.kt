@@ -51,10 +51,10 @@ internal fun FoldcadeApp.repairWork(incident: SaveIncident): SaveRepairWork? {
             ?: if (incident.firstLink) throw RepairFoldersUnavailable() else return null
     } else null
     val current = eden?.spot?.folderUri ?: playerSaveFolder(player) ?: return null
+    val currentId = storageIdentity(current, packageName)
     // A first-link choice is for the original working folder. Retry when it is available again.
     if (incident.firstLink && (player is EdenPlayer || player is app.foldcade.plugins.recomp.PeanutsRecompPlayer) &&
-        incident.bound?.identity != storageIdentity(current)) throw RepairFoldersUnavailable()
-    val currentId = storageIdentity(current, packageName)
+        incident.bound?.identity != currentId) throw RepairFoldersUnavailable()
     val live = when {
         isQuarantine -> FolderRef(currentId, folderPathLabel(current))
         besideGame -> incident.bound ?: return null

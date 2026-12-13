@@ -65,6 +65,9 @@ class RommWiring(
     internal val romRoot: Path = cacheRoot.resolve("servers").resolve(RommData.serverKey(origin))
     internal val choices = RommFileChoices(data.catalogFile().resolveSibling("game-files"), romRoot)
 
+    /** Parent of this server's per-game download folders, for players that scan a library. */
+    val downloadDirectory: Path get() = romRoot.resolve("roms")
+
     /** Cover art for [origin]. */
     internal val artRoot: Path = artCacheRoot.resolve("servers").resolve(RommData.serverKey(origin)).resolve("artwork")
 

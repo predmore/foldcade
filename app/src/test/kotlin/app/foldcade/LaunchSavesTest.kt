@@ -2148,12 +2148,19 @@ class LaunchSavesTest {
     }
 
     @Test fun edenAndPeanutsCanExchangeCommittedProgressWithoutTouchingSiblings() = runBlocking {
+        exchangePeanutsProgress(treeUri("com.android.externalstorage.documents", "primary:Peanuts Saves"))
+    }
+
+    @Test fun allFilesPeanutsSavesUseTheSameProtectedRoundTrip() = runBlocking {
+        exchangePeanutsProgress(folderDocumentUri(SharedStorageProvider.tree("app.foldcade"), "primary:Peanuts Saves"))
+    }
+
+    private suspend fun exchangePeanutsProgress(root: String) {
         val id = "0100755017EE0000"
         val name = "Fantasy Life i [$id].nsp"
         docs.names[local.uri] = name
         val game = owner.copy(label = name, platformId = "switch")
         val route = GameRoute("switch", game, game)
-        val root = treeUri("com.android.externalstorage.documents", "primary:Peanuts Saves")
         val peanuts = app.foldcade.plugins.recomp.RecompEntry().players
             .filterIsInstance<app.foldcade.plugins.recomp.PeanutsRecompPlayer>().single()
         assertEquals(SaveLaunchOffer.Folder, saveLaunchOffer(peanuts, true))
@@ -2319,6 +2326,40 @@ class LaunchSavesTest {
             assertEquals(setOf(peanuts.id, eden.id), saves.queuedCopies().map { it.playerId }.toSet())
             assertTrue(saves.queuedCopies().all { it.origin == origin })
             assertTrue(romm.calls.isEmpty())
+        }
+    }
+
+    @Test fun aPickerRegrantOfTheSamePeanutsFolderKeepsTheOriginalReturnAndProtection() = runBlocking {
+        with(SwitchGame()) {
+            val shared = folderDocumentUri(SharedStorageProvider.tree("app.foldcade"), "primary:Peanuts Saves")
+            peanuts.bindSaveFolder(shared)
+            docs.folders += "$shared/$titleId"
+            docs.files["$shared/$titleId/progress"] = "original".toByteArray()
+            val incident = stop(peanuts)
+            assertEquals("primary:Peanuts Saves", incident.bound?.identity)
+            val old = saves.spots(peanuts, game, local).single()
+            val pending = LibraryReturn(game.backendId, game, peanuts, listOf(old), local.uri)
+            val key = PlayerSaves.key(game.backendId, game, peanuts, old)
+            marks["placing:$key"] = "incomplete"
+            docs.files.remove("$shared/$titleId/progress")
+            docs.folders.remove("$shared/$titleId")
+            docs.denied += shared
+            docs.files[peanutFile] = "partial".toByteArray()
+            peanuts.bindSaveFolder(root)
+            val restored = returnSpots(saves, pending)
+            assertEquals(root, restored.single().folderUri)
+            assertTrue(incident.matchesFirstLinkDestination(peanuts, restored))
+            assertEquals(key, PlayerSaves.key(game.backendId, game, peanuts, restored.single()))
+            assertTrue(saves.changedSince(game.backendId, game, peanuts, restored).slots.isEmpty())
+            assertTrue(marks.containsKey("torn:$key"))
+            val other = treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, "primary:Other/Peanuts Saves")
+            peanuts.bindSaveFolder(other)
+            val changed = saves.spots(peanuts, game, local)
+            assertFalse(incident.matchesFirstLinkDestination(peanuts, changed))
+            assertFalse(key == PlayerSaves.key(game.backendId, game, peanuts, changed.single()))
+            assertTrue(runCatching { returnSpots(saves, pending) }.exceptionOrNull() is SaveNotPlaced)
+            docs.denied.remove(shared)
+            assertEquals(shared, returnSpots(saves, pending).single().folderUri)
         }
     }
 
@@ -2499,7 +2540,7 @@ class LaunchSavesTest {
     private val marks = HashMap<String, String>()
     private val handover = Files.createTempDirectory("launch-handover")
     private val backups = Files.createTempDirectory("launch-saves")
-    private val saves = PlayerSaves(docs, Marks(marks), backups, handover)
+    private val saves = PlayerSaves(docs, Marks(marks), backups, handover, sharedStorageAuthority = "app.foldcade.storage")
     private val awaiting = mutableListOf<String>()
     private val firmwarePasses = mutableListOf<Pair<LaunchTarget, String>>()
     private val plugins = PluginHost(Dispatchers.Unconfined, MemoryCredentialStore()).apply {
@@ -2880,7 +2921,7 @@ class LaunchSavesTest {
         }
         override fun head(uri: String, size: Int): ByteArray? = read(uri)?.take(size)?.toByteArray()
         override fun children(folderUri: String, path: String): List<SaveChild>? {
-            if (unreadable) return null
+            if (unreadable || folderUri in denied) return null
             val prefix = folderUri + "/" + if (path.isEmpty()) "" else "$path/"
             return files.filterKeys { it.startsWith(prefix) && '/' !in it.removePrefix(prefix) }
                 .map { (uri, bytes) -> SaveChild(uri.substringAfterLast('/'), uri, false, bytes.size.toLong()) } +
