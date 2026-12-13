@@ -33,7 +33,7 @@ A file ending helps Foldcade identify the game. Some endings, like `.iso`, need 
 | GameCube | `gamecube` | `.gcm`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/) |
 | Wii | `wii` | `.wbfs`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/) |
 | Wii U | `wiiu` | `.wua`, `.wux`, `.wud`, `.iso`, `.rpx`, `.wuhb`, a game folder with `code`, `content` and `meta` | [Fractal](https://github.com/dfdx047/Fractal/releases) (experimental, beta) |
-| Nintendo Switch | `switch` | `.nsp`, `.xci` | Eden |
+| Nintendo Switch | `switch` | `.nsp`, `.xci`, `.nutshell`, plus `.nsz`, `.xcz` and `.nup` in a Switch folder | Eden, [Peanuts Native](recomps.md#build-a-switch-game-in-peanuts-native) (experimental, required for `.nutshell` and `.nup`) |
 | Nintendo Switch 2 | `switch2` | `.nsp`, `.xci`, `.nsz`, `.xcz`, `.nup`, a game folder with `base/exefs` and `base/romfs`, only in a Switch 2 folder | [Hokkaido](https://github.com/pavelgajdo/Hokkaido/releases/latest) (experimental), [Swap2-Native](https://github.com/mamcjr/Swap2-Native/releases) (experimental, beta, `.nup` and game folders only) |
 | Nintendo DS / DSi | `ds` | `.nds`, `.dsi` | [melonDS](https://github.com/rafaelvcaetano/melonDS-android/releases/latest) |
 | Nintendo 3DS | `3ds` | `.cci`, `.zcci`, `.3ds` | [Azahar](https://github.com/azahar-emu/azahar/releases/latest) |

@@ -18,12 +18,28 @@ Foldcade downloads APKs only from each port’s own GitHub releases. It checks t
 
 **Open with** lists installed ports that match your game. Some ports require a specific region or revision. If you only see the port in **Android Games**, you can open it there and follow its setup. **Default** uses the system’s installed player when there is one. If no system player is installed, it can use a matching port.
 
+## Build a Switch game in Peanuts Native
+
+1. Highlight a supported Switch game in Foldcade and press **Y**. If you see **Get Peanuts Native**, choose it to open the verified installer. Return to the game after installing.
+2. Choose **Build in Peanuts**. For a game still on RomM, choose **Download for Peanuts** to fetch it first. Check the game version and folder in the guide. Add your own matching update. Keep the RomM download. If Peanuts already found its update, you can use it. Add any other updates from a separate folder. Removing the download can break the build and erase anything you put in the download folder.
+3. If your own `prod.keys` and firmware ZIP are in RomM, choose **Keys from RomM**. Foldcade downloads and verifies them. Choose **Open Peanuts** and allow **All files access** when asked. In each file picker, open the sidebar and scroll to **RomM setup**. Pick `prod.keys` first, then choose **Firmware › Zip file** and pick the ZIP. If you already finished onboarding, use **Settings › Console**. [How RomM setup works](romm.md#switch-keys-and-firmware)
+4. If you already have the files on your device, go straight to **Open Peanuts**. In Peanuts, choose the **Game folder** shown by Foldcade. For RomM downloads, search for the short folder name shown in the guide and check the game inside it before choosing **Use this folder**. For another folder, open **Settings › Library › Add folder**.
+5. Select the game in Peanuts and choose **Build**. Leave room for the game and a few extra GB. [Peanuts estimates 5–40 minutes on Thor](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/README.md#getting-started). When it finishes, return to Foldcade and choose **Y › Build or play in Peanuts › Play built game**. Next time, just press **A** on the game.
+
+If you already built the game, choose **Play built game** right away. Only this choice switches the game to Peanuts. **Open Peanuts** and **Not now** keep your current player. Peanuts keeps its own saves. To return to your emulator and its progress, choose it under **Y › Open with**.
+
+If Peanuts shows **Choose firmware** instead of **Build**, open **Settings › Console › Firmware** in Peanuts for the exact reason. **Keys loaded** means Peanuts recognized the file. It may still lack a key needed to read the firmware’s fonts. In that case, add matching keys and firmware from your own console, then reopen the game. See [Peanuts’ keys and firmware guide](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/peanuts-docs/players/faq/keys-and-firmware.md).
+
+If Peanuts says the game isn’t on Home, choose **Y › Build or play in Peanuts › Open Peanuts** to finish setup. Foldcade remembers opening setup but can’t see whether the build finished. If Foldcade can’t show a game folder, move your dump to shared storage or an SD card and add that folder. For different game versions or a missing game, check the [supported games and updates](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/README.md#supported-games). Foldcade uses the title ID when available, then an unambiguous game name. Use the original filename with the title ID in brackets for regional variants.
+
+**Already using Peanuts?** In Peanuts, choose **Settings › Library › Add folder › Frontend** and add that folder to Foldcade. The small `.nutshell` entries open your builds directly. Adding both the original dumps and the Frontend folder gives you two tiles for each game. You can also put prepared `.nup` files in a `switch` folder.
+
 ## How the game reaches the port
 
 Foldcade hands your game to the port when the port can take it. The **ROM handoff** column in the tables below says which way each port works:
 
-- **Sends the file:** Foldcade sends your game file. Sonic 3 A.I.R. reads it straight away. Peanuts Native opens it by its path, so keep the game in a folder on your device storage (not in Foldcade’s downloads) and allow all-files access for Peanuts Native.
-- **Opens your game:** Gen1Recomp opens on your game, such as Crystal. Import the ROM there the first time. After that, Foldcade starts that game directly.
+- **Sends the file:** Foldcade sends your game file. Sonic 3 A.I.R. reads it straight away. Peanuts Native opens prepared `.nup` files and `.nutshell` entries by their shared storage path.
+- **Opens your game:** Peanuts Native starts a built game by its title ID. Gen1Recomp opens on your game, such as Crystal. Import the ROM there the first time. After that, Foldcade starts that game directly.
 - **Game folder:** Foldcade copies your ROM into the folder the port reads, after you choose that folder once.
 - **Your folder:** Put your ROM in the folder the port reads yourself.
 - **In-app picker:** The port opens at its own start screen. Pick your ROM there once. Most ports keep their copy, so you don’t need to pick it again.
@@ -86,7 +102,7 @@ Ports marked **In-app picker**, **Game folder** or **Your folder** can’t take 
 | Wind Waker HD Recomp (Wii U) | In-app picker | Pick your own Wind Waker HD disc image (or .wua) in the app. | Keep a backup |
 | Breath of the Wild Recomp (Switch) **Experimental** | In-app picker | Pick your own extracted Breath of the Wild folder (exefs and romfs). | Keep a backup |
 | TotK Native (Switch) **Experimental** | In-app picker | Follow TotK Native’s setup and pick your own game files. Use extracted ExeFS and RomFS folders, or an XCI/NSP, the 1.4.3 update and your prod.keys. Allow all-files access. | User-accessible folder |
-| Peanuts Native (Switch, multi-title) **Experimental** | Sends the file | Add your prod.keys and a firmware dump in Peanuts Native’s first-run setup. Keep your NSP/XCI games in a folder on your device storage, not in Foldcade’s downloads. Allow all-files access. | Keep a backup |
+| Peanuts Native (Switch, multi-title) **Experimental** | Opens your game | [Build once in Peanuts](#build-a-switch-game-in-peanuts-native) using your NSP, XCI, NSZ or XCZ, matching update, keys and firmware. | Keep a backup |
 
 With [Fractal](emulators.md#fractal-wii-u) installed too, Wind Waker HD Recomp stays the default for Wind Waker HD. Choose Fractal on **Open with** to play it there instead. Other Wii U games open in Fractal.
 
@@ -106,7 +122,7 @@ With [Xendroid+](emulators.md#xendroid-xbox-360) installed too, a port made for 
 
 If Foldcade offers to copy your ROM, you can choose **Set up in app** to pick it inside the port instead. If a port is missing from **Open with**, check for the right region and revision and try an unzipped ROM. Foldcade checks the contents of the ROM, so renaming it won’t make it compatible.
 
-Experimental ports can be unstable. Keep a separate save backup. Peanuts Native matches the title IDs in the [published list for the catalog release](https://github.com/igawa6/peanuts-native/blob/v0.1.10-1/peanuts/release-titles.txt).
+Experimental ports can be unstable. Keep a separate save backup. Peanuts Native compatibility follows the [0.2.1 catalog](https://github.com/igawa6/peanuts-native/blob/v0.2.1-1/peanuts/release-titles.txt).
 
 ## Recomp apps you installed yourself
 

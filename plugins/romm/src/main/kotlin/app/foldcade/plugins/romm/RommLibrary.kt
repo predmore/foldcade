@@ -202,7 +202,7 @@ internal class RommLibrary internal constructor(
     override fun romFileHashes(game: Game): List<RomFileHashes> {
         val wiring = gate.peek() ?: return emptyList()
         val rom = gate.catalog(wiring).rom(game.remoteKey) ?: return emptyList()
-        return rom.files.mapNotNull { file ->
+        return rom.playerFiles().mapNotNull { file ->
             if (file.sha1Hash == null && file.md5Hash == null && file.crcHash == null) null
             else RomFileHashes(file.fileName, file.sha1Hash, file.md5Hash, file.crcHash)
         }
@@ -211,7 +211,7 @@ internal class RommLibrary internal constructor(
     override fun romFileIdentities(game: Game): List<RomFileIdentity> {
         val wiring = gate.peek() ?: return emptyList()
         val rom = gate.catalog(wiring).rom(game.remoteKey) ?: return emptyList()
-        return rom.files.map { RomFileIdentity(it.fileName, it.gameId, it.titleId) }
+        return rom.playerFiles().map { RomFileIdentity(it.fileName, it.gameId, it.titleId) }
     }
 
     override fun setup(): List<Setup> = listOf(
@@ -1794,6 +1794,16 @@ internal class RommLibrary internal constructor(
 internal fun Game.romId(): Long =
     remoteKey.toLongOrNull()?.takeIf { it >= 1 }
         ?: throw PluginException.NotFound("RomM game key is not a ROM id")
+
+/**
+ * Match Switch players against the same base file [bytes] will hand them. A separately
+ * downloaded update or DLC has its own title ID. Keep ambiguous folders intact so a
+ * player that needs one file can decline the archive.
+ */
+internal fun RomSummary.playerFiles(): List<RomFileSummary> {
+    if (!platformSlug.equals("switch", true) && !platformSlug.equals("nintendo-switch", true)) return files
+    return soleGameFile()?.let(::listOf) ?: files
+}
 
 internal fun RomSummary.bytes(): RomBytes {
     soleGameFile()?.let { game ->

@@ -202,6 +202,10 @@ enum class DialogButton {
     ChooseRomFolder,
     OpenRecomp,
     PlayRecomp,
+    PeanutsFromRomm,
+    TryPeanutsFiles,
+    OpenPeanuts,
+    AlreadyBuilt,
 
     /** Android's App info for the port [DialogState.subject] names, where it can be uninstalled. */
     AppInfo,
@@ -284,6 +288,10 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.ChooseRomFolder -> "Choose folder"
     DialogButton.OpenRecomp -> "Set up in app"
     DialogButton.PlayRecomp -> Copy.hintPlay
+    DialogButton.TryPeanutsFiles -> "Try anyway"
+    DialogButton.PeanutsFromRomm -> "Keys from RomM"
+    DialogButton.OpenPeanuts -> "Open Peanuts"
+    DialogButton.AlreadyBuilt -> "Play built game"
     DialogButton.AppInfo -> RecompCopy.openAppInfo
     DialogButton.Uninstall -> EmulatorAppCopy.uninstall
     DialogButton.PlayWithoutSyncing -> SaveProtectionCopy.playAnyway
@@ -1201,6 +1209,7 @@ sealed interface Row {
     data object Tidy : Row
 
     data object OpenWith : Row
+    data object Peanuts : Row
     data class LaunchSection(val label: String, val caption: String? = null) : Row
     data class LaunchChoice(
         val choice: PlayerChoice?,
@@ -1670,6 +1679,7 @@ data class TileActions(
     val moveGame: HostScreen? = null,
     val saves: Boolean = false,
     val openWith: PlayerChoiceRow? = null,
+    val peanuts: PeanutsAction? = null,
     val installedAppChoices: List<Row.LaunchChoice> = emptyList(),
     val openWithStopsSaveSync: Set<PlayerChoice?> = emptySet(),
     val installedAppsStopSaveSync: Boolean = false,
@@ -1731,6 +1741,7 @@ fun actionRows(tile: TileActions?): List<Row> = buildList {
     if (tile.icon) add(Row.FolderIcon)
     if (tile.newCollection && tile.collections == null) add(Row.NewCollection)
     if (tile.openWith != null && tile.showOnHome == null) add(Row.OpenWith)
+    if (tile.peanuts != null) add(Row.Peanuts)
     if (tile.gameFan != null) add(Row.GameFan)
     // A game never played says nothing with "0m", so the row waits for real time or time found to move.
     if (tile.playTime != null && (tile.playTime > 0L || tile.playFound != null)) add(Row.PlayTime)
@@ -1864,6 +1875,7 @@ private fun validMenuRows(rows: List<Row>, model: PickerModel): List<Row> = rows
     (it == Row.Undo && model.tileActions?.undo != true) ||
         // The device plugin went, or can no longer set a game's tier: its row leaves the open menu.
         (it == Row.GameFan && model.tileActions?.gameFan == null) ||
+        (it == Row.Peanuts && model.tileActions?.peanuts == null) ||
         (model.tileActions?.kept == true && (it == Row.SelectTile || it == Row.MoveTile || it == Row.RemoveTile))
 }
 
@@ -1977,6 +1989,7 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
     Row.PlayOn -> RowText(ScreenCopy.playOn, screenLabel(model.playOn))
     is Row.LaunchSection -> RowText(row.label, row.caption)
     is Row.LaunchChoice -> RowText(row.label, row.detail)
+    Row.Peanuts -> RowText(model.tileActions?.peanuts?.label.orEmpty(), null)
     Row.OpenWith -> RowText(PlayerChoiceCopy.openWith, model.tileActions?.openWith?.value())
     Row.Systems -> RowText(PlayerChoiceCopy.systems)
     is Row.SystemPlayer -> model.systemPlayers.firstOrNull { it.platformId == row.platformId }.let {
@@ -2339,6 +2352,7 @@ sealed interface Effect {
     /** Close the gaps on the board on screen. */
     data object Tidy : Effect
 
+    data class BuildInPeanuts(val gameId: String) : Effect
     data class SetGamePlayerChoice(val gameId: String, val choice: PlayerChoice?) : Effect
     data class SetSystemPlayerChoice(val platformId: String, val choice: PlayerChoice?) : Effect
 
@@ -3561,6 +3575,18 @@ private fun activateRow(
         // Left and right step the pack. A opens every pack, Add a theme, and what was found in each.
         Row.Theme -> model.copy(panel = panel) to Effect.OpenThemes
         // A choice row too, whose value is the board's: the shell steps it.
+        Row.Peanuts -> {
+            val tile = model.tileActions ?: return model to null
+            val game = tile.game ?: return model to null
+            val action = tile.peanuts ?: return model to null
+            if (action.installed) {
+                model.copy(panel = null, focus = panel.grid) to Effect.BuildInPeanuts(game)
+            } else {
+                val inner = SettingsInner.Recomp(action.packageName)
+                val opened = model.openSettings(model.layout.pageScreen, SettingsCategory.Recomps, panel.grid)
+                opened.copy(settings = opened.settings?.copy(inner = inner, onRows = true)) to pluginPageCheck(inner, model)
+            }
+        }
         Row.OpenWith -> {
             val picker = panel.copy(level = PanelLevel.OpenWith, index = 0)
             val selected = model.tileActions?.openWith?.selected

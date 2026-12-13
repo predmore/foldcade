@@ -100,7 +100,13 @@ If a supported emulator needs a BIOS or firmware (software from the original sys
 
 ### Switch keys and firmware
 
-Give Foldcade access to Eden’s data folder by following [Eden’s folder setup](emulators.md#eden-nintendo-switch). Foldcade can add your own missing keys and firmware from RomM. If asked to restart Eden, save any game that’s open first. Choose **Continue**, tap **Force stop** in Android and confirm, then press **B** and try the game again. If you use a custom system storage folder in Eden, manage its firmware in Eden.
+**Peanuts Native** · Put your own `prod.keys` and a matching firmware ZIP in the Switch firmware section of RomM. With RomM connected and the verified Peanuts app installed, open a [supported game’s build guide](recomps.md#build-a-switch-game-in-peanuts-native) and choose **Keys from RomM**. Foldcade picks the newest numbered ZIP and checks the files against RomM’s sizes and available checksums. Peanuts checks whether the keys work with the firmware.
+
+If you see **Check your Switch keys**, Foldcade found a likely mismatch before downloading the ZIP. For firmware 23.0.1 it checks for the key names Peanuts needs to read the system fonts. It does not log key values. Replace the keys or ZIP in RomM with a matching pair, then choose **Keys from RomM** again. **Try anyway** continues the import if the version in the filename is inaccurate. Other firmware versions go directly to Peanuts for validation.
+
+For up to 20 minutes, **RomM setup** appears in the Android file picker’s sidebar. Only Peanuts Native can open those two files, read-only. Foldcade keeps them in its private cache and leaves Downloads alone. If the folder disappears, choose **Keys from RomM** again. After importing them in Peanuts you can build other games without downloading the keys or firmware again.
+
+**Eden** · Give Foldcade access to Eden’s data folder by following [Eden’s folder setup](emulators.md#eden-nintendo-switch). Foldcade can add your own missing keys and firmware from RomM. If asked to restart Eden, save any game that’s open first. Choose **Continue**, tap **Force stop** in Android and confirm, then press **B** and try the game again. If you use a custom system storage folder in Eden, manage its firmware in Eden.
 
 ## If something goes wrong
 

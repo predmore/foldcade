@@ -664,6 +664,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is Effect.ShowPlayerSetup -> showPlayerSetup(effect.playerId)
             is Effect.ChooseFirmwareFolder -> foldcade.plugins.player(effect.playerId)?.let(::openFirmwareFolder)
             is Effect.ShowThorSetup -> showThorSetup(effect.playerId)
+            is Effect.BuildInPeanuts -> {
+                val route = foldcade.shell.savesMenuRoute(effect.gameId) ?: return
+                if (foldcade.plugins.peanutsGame(route.play)?.nativeFile != false) return
+                launchSubject = foldcade.shell.focusedRunningApp()
+                launchScreen = Panel.Top
+                launchBackendGame(route.play.label, route.play.platformId, route, peanutsSetup = true)
+                foldcade.shell.closeFindAfterLaunch()
+            }
             is Effect.OpenPlayer -> {
                 cancelLaunches()
                 openPlayerApp(effect.playerId)
@@ -2249,15 +2257,16 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         fresh: Boolean = false,
         saveSyncDeclinedFor: String? = null,
         retryStorageRestore: Boolean = false,
+        peanutsSetup: Boolean = false,
     ) {
         if (foldcade.launchWork.pending(route.tileId)) return
         if (waitForSavePreparation {
             val preparedRoute = foldcade.shell.launchRoute(route.tileId, pressed = route.play) ?: route
-            launchBackendGame(title, platformId, preparedRoute, fresh, saveSyncDeclinedFor, retryStorageRestore)
+            launchBackendGame(title, platformId, preparedRoute, fresh, saveSyncDeclinedFor, retryStorageRestore, peanutsSetup)
         }) return
         foldcade.noteSaveLaunch(route)
         // A game still open in its player comes back where it was, with nothing downloaded or placed.
-        if (!fresh && resumeRunning(route.tileId, title, platformId) {
+        if (!fresh && !peanutsSetup && resumeRunning(route.tileId, title, platformId) {
             launchBackendGame(title, platformId, route, fresh = true, retryStorageRestore = retryStorageRestore)
         }) return
         val game = route.play
@@ -2286,7 +2295,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.suppressSaveConflict = true
         foldcade.launchWork.job = foldcade.scope.launch {
             try {
-                runBackendLaunch(title, platformId, route, fetching, generation, fresh, saveSyncDeclinedFor, retryStorageRestore)
+                runBackendLaunch(title, platformId, route, fetching, generation, fresh, saveSyncDeclinedFor, retryStorageRestore, peanutsSetup)
             } finally {
                 // Opened or not, a half-told download or sync is stale now. A sync's mark stays.
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
@@ -2315,6 +2324,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         fresh: Boolean,
         saveSyncDeclinedFor: String?,
         retryStorageRestore: Boolean,
+        peanutsSetup: Boolean,
     ) {
         val game = route.play
         val libraryId = game.backendId
@@ -2322,7 +2332,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // Refresh before resolving: both the choice and its save path depend on core visibility.
         if (foldcade.mayOpenRetroArch(id, game.platformId, game)) foldcade.readRetroArchCores()
         val resolution = foldcade.playerResolution(id, game.platformId, game = game)
-        val players = listOfNotNull(resolution.player)
+        // A build is an explicit, provisional choice. Cancelling must keep the existing player.
+        val players = listOfNotNull(if (peanutsSetup) foldcade.plugins.player(PEANUTS_PLAYER) else resolution.player)
         val installedPackage = { player: Player ->
             player.packageNames.firstOrNull { name ->
                 runCatching { packageManager.getPackageInfo(name, 0) }.isSuccess
@@ -2355,7 +2366,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
         }
         if (first != null && withContext(Dispatchers.Main.immediate) {
-                firstPlayHeld(first, generation, id) { launchBackendGame(title, platformId, route, fresh, saveSyncDeclinedFor, retryStorageRestore) }
+                firstPlayHeld(first, generation, id) { launchBackendGame(title, platformId, route, fresh, saveSyncDeclinedFor, retryStorageRestore, peanutsSetup) }
             }) {
             if (fetching) withContext(Dispatchers.Main.immediate) { foldcade.shell.endDownload(libraryId, game.remoteKey) }
             return
@@ -2434,11 +2445,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
         }
         if (first != null && withContext(Dispatchers.Main.immediate) {
-                gameFolderHeld(first, local, generation, id) { launchBackendGame(title, platformId, route, fresh, saveSyncDeclinedFor, retryStorageRestore) }
+                gameFolderHeld(first, local, generation, id) { launchBackendGame(title, platformId, route, fresh, saveSyncDeclinedFor, retryStorageRestore, peanutsSetup) }
             }) return
         if (first is RecompPlayer) {
             if (first !is SaveFolderHolder) {
-                startRecomp(id, title, game, first, local, generation)
+                startRecomp(id, title, game, first, local, generation, peanutsSetup = peanutsSetup)
                 return
             }
             // Installation needs the downloaded files. Check before writing a save into this root.
@@ -2627,6 +2638,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         generation: Int,
         syncing: Boolean = false,
         saveSetup: String? = null,
+        peanutsSetup: Boolean = false,
         returnForStart: suspend (Long) -> LibraryReturn? = { null },
     ) {
         val entry = player.entry
@@ -2649,10 +2661,62 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 }
             }
         } ?: return
-        // A port that takes a link to one of its games is told which game by the ROM's SHA-1, once
-        // the launch is planned. The planned intent is this port's own, so the link only changes its
-        // action and data. A ROM that can't be read, or isn't in the port's list, opens its main screen.
-        val ready = handed?.takeIf { entry.handoff == RecompHandoff.GAME_URI }?.saveReadUri()?.let { uri ->
+        val peanuts = player.id == PEANUTS_PLAYER
+        val profile = if (peanuts) foldcade.plugins.peanutsGame(game)?.takeUnless { it.nativeFile }?.title else null
+        // Peanuts has no public build-status API. Remember the explanation, never a guessed build status.
+        val showGuide = profile != null && (peanutsSetup || !foldcade.store.peanutsPlayChosen(profile))
+        if (peanuts && profile == null && planned.intent.componentClass == entry.mainActivity) {
+            withContext(Dispatchers.Main.immediate) {
+                if (launchCurrent(generation)) foldcade.shell.present(playerNotice(player.displayName,
+                    "Add the game from a folder on this device or SD card so Peanuts can open it.", hostScreen()))
+            }
+            return
+        }
+        var cleanup: kotlinx.coroutines.DisposableHandle? = null
+        val setup = if (profile != null && showGuide) {
+            val folder = (handed as? LaunchTarget.SharedFile)?.path?.substringBeforeLast('/')?.recompStorageLabel()
+            val answer = withContext(Dispatchers.Main.immediate) {
+                if (!launchCurrent(generation)) return@withContext DialogButton.NotNow
+                val change = peanutsSetup && (foldcade.shell.installedGameApp(id) != null ||
+                    foldcade.shell.effectivePlayerResolution(id, game.platformId, game = game).player?.id != player.id)
+                val opened = foldcade.store.peanutsSetupOpened(profile)
+                val romm = foldcade.shell.model.signedIn.any { it.pluginId == RommCredentials.PLUGIN_ID } && verifiedPeanuts()
+                val retryKeys = romm && foldcade.peanutsSetup.current()?.checkKeys == true
+                val buttons = listOfNotNull(DialogButton.PeanutsFromRomm.takeIf { romm },
+                    DialogButton.OpenPeanuts, DialogButton.AlreadyBuilt)
+                val first = !foldcade.store.firstPlayNoteSeen(player.id)
+                recompPrompt(if (opened) PEANUTS_RETURN else PEANUTS_BUILD,
+                    peanutsBuildGuide(profile.name, profile.updates, folder, first,
+                        downloaded = game.availability != Availability.LocalOnly,
+                        opened = opened, optionsButton = foldcade.shell.optionsButton(), romm = romm, retryKeys = retryKeys),
+                    buttons, detail = peanutsSaveNote(change), focus = when {
+                        opened && retryKeys -> 0
+                        opened && romm && foldcade.peanutsSetup.recentlyPrepared() -> buttons.indexOf(DialogButton.OpenPeanuts)
+                        opened -> buttons.indexOf(DialogButton.AlreadyBuilt)
+                        first -> 0
+                        else -> buttons.indexOf(DialogButton.OpenPeanuts)
+                    })
+            }
+            when (answer) {
+                DialogButton.PeanutsFromRomm -> {
+                    val sessionId = java.util.UUID.randomUUID().toString()
+                    // Also covers cancellation while waking panels, failed starts and replacement launches.
+                    val app = foldcade
+                    cleanup = currentCoroutineContext()[Job]!!.invokeOnCompletion {
+                        app.scope.launch { app.peanutsSetup.discard(sessionId) }
+                    }
+                    if (!preparePeanuts(game, generation, folder, sessionId)) return
+                    true
+                }
+                DialogButton.OpenPeanuts -> true
+                DialogButton.AlreadyBuilt -> false
+                else -> return
+            }
+        } else false
+        // Peanuts looks up a built game by title ID. A GAME_URI port chooses its link by SHA-1.
+        val ready = if (profile != null && !setup) {
+            planned.copy(intent = player.peanutsLaunch(LaunchRequest(game, requireNotNull(handed), entry.packageId), profile))
+        } else handed?.takeIf { entry.handoff == RecompHandoff.GAME_URI }?.saveReadUri()?.let { uri ->
             withContext(Dispatchers.IO) { runCatching { recompRomSha1(contentResolver, Uri.parse(uri)) }.getOrNull() }
         }?.let { sha1 ->
             planned.copy(intent = player.launchIntent(LaunchRequest(game, requireNotNull(handed), planned.intent.packageName), sha1))
@@ -2673,7 +2737,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             prepareRecompRom(player, game, rom, generation) ?: return
         }
         val canGuide = withContext(Dispatchers.Main.immediate) { canShowRecompGuide(player) }
-        if (!canGuide && !withContext(Dispatchers.Main.immediate) {
+        if (!peanuts && !canGuide && !withContext(Dispatchers.Main.immediate) {
                 launchCurrent(generation) && confirmRecomp(title, guidance)
             }) return
 
@@ -2695,11 +2759,26 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     return@withContext
                 }
                 // The lower display may have been taken while the panels were waking.
-                if (canGuide && !canShowRecompGuide(player) && !confirmRecomp(title, guidance)) return@withContext
+                if (!peanuts && canGuide && !canShowRecompGuide(player) && !confirmRecomp(title, guidance)) return@withContext
                 if (!launchCurrent(generation) || foldcade.store.session.topApp != null) return@withContext
                 clearPendingLaunch()
                 foldcade.music.onExternalLaunch()
                 try {
+                    fun rememberPeanuts() {
+                        if (profile == null || !showGuide) return
+                        foldcade.store.notePeanutsHandoff(profile, play = !setup)
+                        if (peanutsSetup && !setup) foldcade.shell.setGamePlayerChoice(id, player.asPlayerChoice())
+                    }
+                    if (setup) {
+                        // Opening the library to build is setup, not a running game or a play session for the title.
+                        val appId = "android:${entry.packageId}"
+                        if (startExternal(appId, player.displayName, null, false, intent, primary = true, keepsBottomLit = true)) {
+                            cleanup?.dispose()
+                            foldcade.shell.returnToAfter(appId, id)
+                            rememberPeanuts()
+                        }
+                        return@withContext
+                    }
                     val startedAt = System.currentTimeMillis()
                     val fromBackground = sendingFromBackground()
                     if (startExternal(
@@ -2710,6 +2789,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                                 .copy(packageName = entry.packageId, recompGuidance = guidance.takeUnless { entry.usesSecondaryDisplay }),
                         )) {
                         foldcade.launchProgress.step(LaunchStep.Opening, player.displayName)
+                        rememberPeanuts()
                         if (!entry.usesSecondaryDisplay) foldcade.commandCenter.touch(Panel.Bottom)
                         foldcade.notePlayerChoiceLaunch(id, game.platformId,
                             foldcade.playerResolution(id, game.platformId, game = game).copy(player = player), game)
@@ -2719,11 +2799,46 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             recompGuidance = guidance.takeUnless { entry.usesSecondaryDisplay }, fromBackground = fromBackground)
                     }
                 } catch (failure: RuntimeException) {
-                    foldcade.store.update { it.clearIfCurrent(Panel.Top, id) }
+                    foldcade.store.update { it.clearIfCurrent(Panel.Top, if (setup) "android:${entry.packageId}" else id) }
                     Log.w("Foldcade", "Could not open ${player.displayName}", failure)
                     showMissing(player.displayName, emptyList())
                 }
             }
+        }
+    }
+
+    private suspend fun preparePeanuts(game: Game, generation: Int, folder: String?, sessionId: String): Boolean {
+        foldcade.launchProgress.step(LaunchStep.PeanutsSetup)
+        val progress = TileDownload(foldcade.shell, game.backendId, game.remoteKey)
+        val problem = try {
+            foldcade.peanutsSetup.prepare(sessionId, confirmMismatch = {
+                withContext(Dispatchers.Main.immediate) {
+                    launchCurrent(generation) && recompPrompt("Check your Switch keys", PEANUTS_KEYS_WARNING,
+                        listOf(DialogButton.TryPeanutsFiles), focus = 1) == DialogButton.TryPeanutsFiles
+                }
+            }, progress = progress::onStep)
+        } finally {
+            withContext(NonCancellable) { progress.finish() }
+        }
+        return withContext(Dispatchers.Main.immediate) {
+            if (!launchCurrent(generation)) return@withContext false
+            val files = foldcade.peanutsSetup.current()?.takeIf { it.id == sessionId }
+            val failure = when (problem) {
+                PeanutsProblem.Cancelled -> return@withContext false
+                PeanutsProblem.MissingKeys -> "RomM is missing prod.keys."
+                PeanutsProblem.MissingFirmware -> "RomM is missing a firmware ZIP."
+                PeanutsProblem.Download -> "Foldcade couldn’t download and verify both files."
+                PeanutsProblem.Unavailable -> "Foldcade couldn’t reach your Switch firmware on RomM."
+                null -> if (files == null) "The setup files expired." else null
+            }
+            if (failure != null) {
+                return@withContext recompPrompt("Couldn’t get files from RomM",
+                    "$failure Add prod.keys and a matching ZIP under Nintendo Switch › Firmware in RomM, or choose your own files in Peanuts.",
+                    listOf(DialogButton.OpenPeanuts)) == DialogButton.OpenPeanuts
+            }
+            requireNotNull(files)
+            recompPrompt("Keys and firmware from RomM", peanutsImportGuide(files.firmware),
+                listOf(DialogButton.OpenPeanuts), detail = folder?.let { peanutsFolderStep(it) }) == DialogButton.OpenPeanuts
         }
     }
 
@@ -2841,8 +2956,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         return pending.await()
     }
 
-    private suspend fun recompPrompt(title: String, body: String, actions: List<DialogButton>): DialogButton = kotlinx.coroutines.coroutineScope {
-        val prompt = recompSetupDialog(title, body, actions, hostScreen(), java.util.UUID.randomUUID().toString())
+    private suspend fun recompPrompt(
+        title: String, body: String, actions: List<DialogButton>, detail: String? = null, focus: Int = 0,
+    ): DialogButton = kotlinx.coroutines.coroutineScope {
+        val prompt = recompSetupDialog(title, body, actions, hostScreen(), java.util.UUID.randomUUID().toString()).copy(detail = detail, index = focus)
         if (!foldcade.shell.present(prompt)) return@coroutineScope DialogButton.NotNow
         val answer = CompletableDeferred<DialogButton>()
         foldcade.recompAsk = requireNotNull(prompt.subject) to answer

@@ -1129,6 +1129,7 @@ class FoldcadeApp : Application() {
     private val playScreen = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             notePlayScreen()
+            if (intent?.action == Intent.ACTION_SCREEN_ON) scope.launch { peanutsSetup.clean() }
             componentUpdates.screenChanged(intent?.action == Intent.ACTION_SCREEN_OFF)
         }
     }
@@ -2769,6 +2770,13 @@ class FoldcadeApp : Application() {
     /** Switch keys and firmware on the signed-in RomM server. */
     internal val rommFirmware: RommFirmware by lazy { RommFirmware { RommPlugins.wiring } }
 
+    internal val peanutsSetup by lazy {
+        PeanutsSetup(scope, File(cacheDir, "peanuts-setup"), { store.rommOrigin() },
+            rommFirmware::listSwitch, rommFirmware::download, SystemClock::elapsedRealtime) {
+            contentResolver.notifyChange(android.provider.DocumentsContract.buildRootsUri("$packageName.peanuts.setup"), null)
+        }
+    }
+
     /**
      * Adds the keys and firmware the granted Eden folder is missing.
      * One install at a time. The cached zip lives under `cache/eden-firmware`.
@@ -3075,6 +3083,7 @@ class FoldcadeApp : Application() {
     }
 
     fun publishRomm() {
+        scope.launch { peanutsSetup.clean() }
         rommPublish.publish()
         configureSavedRomm()
         pluginLoad.launch { rommCoverArt.disconnect() }

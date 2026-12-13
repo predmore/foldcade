@@ -66,9 +66,11 @@ class Switch2FolderScanTest {
         assertEquals("nintendo-switch", resolvePlatform("nsp", switch)?.id)
         assertEquals("nintendo-switch", resolvePlatform("xci", null)?.id)
         assertEquals("nintendo-switch", platformFromExtension("nsp")?.id)
-        // Compressed packages need the Switch 2 folder; the Switch's list doesn't take them.
+        // Compressed packages need a system folder.
         assertNull(resolvePlatform("nsz", null))
-        assertNull(resolvePlatform("nsz", switch))
+        assertEquals("nintendo-switch", resolvePlatform("nsz", switch)?.id)
+        assertEquals("nintendo-switch", resolvePlatform("xcz", switch)?.id)
+        assertEquals("nintendo-switch", resolvePlatform("nutshell", null)?.id)
         // Hokkaido opens neither archives nor loose parts as a game.
         for (ext in listOf("zip", "7z", "nca", "nso", "nro", "bin", "txt")) assertNull(ext, resolvePlatform(ext, switch2))
         // The platform claims no extension of its own: no loose file is ever read as Switch 2.
@@ -102,16 +104,21 @@ class Switch2FolderScanTest {
     }
 
     @Test
-    fun aNupIsAGameOnlyInASwitch2Folder() {
+    fun aNupNeedsASwitchGenerationAndFrontendEntriesWorkInTheirOwnFolder() {
         assertEquals(NINTENDO_SWITCH_2_PLATFORM_ID, resolvePlatform("nup", platformFromFolderName("switch2"))?.id)
-        assertNull(resolvePlatform("nup", platformFromFolderName("switch")))
+        assertEquals("nintendo-switch", resolvePlatform("nup", platformFromFolderName("switch"))?.id)
         assertNull(resolvePlatform("nup", null))
         val games = scan(dir("ROMs",
             dir("switch2", file("Foldcade Test Update.nup")),
             dir("switch", file("Foldcade Test Switch.nup")),
             file("Foldcade Test Loose.nup"),
+            dir("Frontend", file("Example [0100000000010000].nutshell")),
         )).games
-        assertEquals(listOf("Foldcade Test Update.nup" to NINTENDO_SWITCH_2_PLATFORM_ID), games.map { it.fileName to it.platformId })
+        assertEquals(mapOf(
+            "Foldcade Test Update.nup" to NINTENDO_SWITCH_2_PLATFORM_ID,
+            "Foldcade Test Switch.nup" to "nintendo-switch",
+            "Example [0100000000010000].nutshell" to "nintendo-switch",
+        ), games.associate { it.fileName to it.platformId })
     }
 
     @Test

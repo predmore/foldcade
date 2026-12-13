@@ -188,12 +188,12 @@ class RecompPlayerTest {
     @Test
     fun aPortThatOpensGamesByPathGetsTheSharedPath() {
         val peanuts = player("peanuts-native")
-        val shared = LaunchTarget.SharedFile("/storage/emulated/0/Switch/game.nsp", "content://shared/game.nsp")
+        val shared = LaunchTarget.SharedFile("/storage/emulated/0/Switch/game.nup", "content://shared/game.nup")
         val intent = peanuts.launchIntent(LaunchRequest(game, shared, peanuts.entry.packageId))
 
         assertEquals("dev.nxnative.android.peanuts.Launch", intent.componentClass)
         assertEquals("android.intent.action.MAIN", intent.action)
-        assertEquals(listOf(PlayerExtra.Text("game", "/storage/emulated/0/Switch/game.nsp")), intent.extras)
+        assertEquals(listOf(PlayerExtra.Text("game", "/storage/emulated/0/Switch/game.nup")), intent.extras)
         assertNull(intent.dataUri)
         assertFalse(intent.grantReadUri)
 
@@ -202,6 +202,24 @@ class RecompPlayerTest {
             peanuts.entry.packageId))
         assertEquals("dev.nxnative.android.MainActivity", private.componentClass)
         assertTrue(private.extras.isEmpty())
+    }
+
+    @Test
+    fun peanutsImportsOrdinaryDumpsInItsLibraryAndStartsBuiltGamesById() {
+        val peanuts = player("peanuts-native")
+        val title = PeanutsTitle("0100152000022000", "Mario Kart 8 Deluxe", "4.0.0, 4.0.1")
+        for (extension in listOf("nsp", "xci", "nsz", "xcz")) {
+            val shared = LaunchTarget.SharedFile("/storage/emulated/0/Switch/game.$extension", "content://shared/game")
+            val request = LaunchRequest(game, shared, peanuts.entry.packageId)
+            assertEquals("dev.nxnative.android.MainActivity", peanuts.launchIntent(request).componentClass)
+            assertTrue(peanuts.launchIntent(request).extras.isEmpty())
+            val play = peanuts.peanutsLaunch(request, title)
+            assertEquals("dev.nxnative.android.peanuts.Launch", play.componentClass)
+            assertEquals(listOf(PlayerExtra.Text("title_id", title.titleId)), play.extras)
+        }
+        val path = "/storage/emulated/0/Frontend/Example [0100152000022000].nutshell"
+        val request = LaunchRequest(game, LaunchTarget.SharedFile(path, "content://shared/entry"), peanuts.entry.packageId)
+        assertEquals(listOf(PlayerExtra.Text("game", path)), peanuts.launchIntent(request).extras)
     }
 
     @Test
