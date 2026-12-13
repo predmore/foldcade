@@ -2192,6 +2192,8 @@ class LaunchSavesTest {
         assertTrue(server.calls.isEmpty())
         assertFalse(sharedFile in docs.files)
         assertTrue(awaiting.isEmpty())
+        docs.files["$root/$id.lock"] = byteArrayOf()
+        docs.folders += "$root/${id}_device"
         docs.files[sharedFile] = "unconfirmed device save".toByteArray()
         assertTrue(prepareFiles(route, peanuts).spots.isEmpty())
         assertEquals("unconfirmed device save", docs.files.remove(sharedFile)!!.decodeToString())
@@ -2969,7 +2971,7 @@ class LaunchSavesTest {
             return files.filterKeys { it.startsWith(prefix) && '/' !in it.removePrefix(prefix) }
                 .map { (uri, bytes) -> SaveChild(uri.substringAfterLast('/'), uri, false, bytes.size.toLong()) } +
                 folders.filter { it.startsWith(prefix) && '/' !in it.removePrefix(prefix) }
-                    .map { uri -> SaveChild(uri.substringAfterLast('/'), uri, true, -1) }
+                    .map { uri -> SaveChild(uri.substringAfterLast('/'), uri, true, -1, modifiedMillis = 1L) }
         }
         override fun publishFirmware(folder: String, name: String, source: String, hash: String, header: ByteArray): Boolean =
             publishNewFirmware(this, folder, name, source, hash, header)
