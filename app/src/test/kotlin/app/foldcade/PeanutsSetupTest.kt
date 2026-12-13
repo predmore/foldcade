@@ -39,6 +39,29 @@ class PeanutsSetupTest {
 
     @After fun close() = scope.cancel()
 
+    @Test fun preparingTheSharedFolderRequiresAccessAndConfirmationNeverRecreatesIt() {
+        val root = cache.newFolder("storage")
+        fun folder(create: Boolean, granted: Boolean = true) = peanutsSaveRoot(root, "app.foldcade.debug", granted, create)
+        assertNull(folder(create = true, granted = false))
+        assertNull(folder(create = false))
+        val uri = requireNotNull(folder(create = true))
+        assertEquals("primary:Peanuts Saves", folderDocumentId(uri))
+        assertEquals("content://app.foldcade.debug.storage/tree/primary%3A", folderGrantUri(uri))
+        assertTrue(app.foldcade.plugins.recomp.PeanutsRecompPlayer.isSaveRoot(uri))
+        val dir = root.resolve("Peanuts Saves")
+        val marker = dir.resolve("existing").apply { writeText("untouched") }
+        assertEquals(uri, folder(create = true))
+        assertEquals(uri, folder(create = false))
+        assertNull(folder(create = false, granted = false))
+        assertEquals("untouched", marker.readText())
+        assertTrue(dir.renameTo(root.resolve("moved")))
+        assertNull(folder(create = false))
+        assertFalse(dir.exists())
+        dir.writeText("unrelated")
+        assertNull(folder(create = true))
+        assertEquals("unrelated", dir.readText())
+    }
+
     private suspend fun open(id: String = UUID.randomUUID().toString()) {
         assertNull(setup.prepare(id, { true }) {})
         setup.finish(id, opened = true)

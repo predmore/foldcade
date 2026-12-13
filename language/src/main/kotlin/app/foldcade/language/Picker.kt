@@ -112,6 +112,8 @@ enum class DialogKind {
     ClosePlayer,
     SaveFolder,
     PeanutsRecovery,
+    PeanutsSaves,
+    PeanutsGames,
     SaveProtection,
     StorageSaveRestore,
     SaveFolderFine,
@@ -223,6 +225,7 @@ enum class DialogButton {
     PeanutsFromRomm,
     TryPeanutsFiles,
     OpenPeanuts,
+    UsePeanutsSaves,
     AlreadyBuilt,
 
     /** Android's App info for the port [DialogState.subject] names, where it can be uninstalled. */
@@ -310,6 +313,7 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.TryPeanutsFiles -> "Try anyway"
     DialogButton.PeanutsFromRomm -> "Keys from RomM"
     DialogButton.OpenPeanuts -> "Open Peanuts"
+    DialogButton.UsePeanutsSaves -> "Use Peanuts Saves"
     DialogButton.AlreadyBuilt -> "Play built game"
     DialogButton.AppInfo -> RecompCopy.openAppInfo
     DialogButton.Uninstall -> EmulatorAppCopy.uninstall
@@ -694,26 +698,20 @@ fun saveFolderDialog(
     opensThere: Boolean = false,
     needed: Boolean = false,
     inApp: String? = null,
-    peanuts: Boolean = false,
-    returning: Boolean = false,
 ): DialogState = DialogState(
     kind = DialogKind.SaveFolder,
-    title = if (peanuts && wrong != null) "Choose Peanuts Saves" else playerName?.let(Copy::syncSavesTitle) ?: Copy.saveFolderTitle,
+    title = playerName?.let(Copy::syncSavesTitle) ?: Copy.saveFolderTitle,
     body = wrong
         ?: listOfNotNull(
             inApp ?: when {
-                peanuts && returning -> "1. In Peanuts, go to Settings › Library › Add folder › Saves. If you haven’t yet, create an empty folder named Peanuts Saves.\n" +
-                    "2. Here in Foldcade, choose that same folder."
-                peanuts -> "Share your first Peanuts user’s progress with Eden through RomM. Use the same game version in both.\n\n" + PEANUTS_SAVE_STEPS
                 needed -> Copy.saveFolderNeededBody
                 syncs -> playerName?.let(Copy::syncSavesBody) ?: Copy.saveFolderSyncBody
                 else -> Copy.saveFolderBody
             },
             Copy.saveFolderOpensThere.takeIf { opensThere },
         ).joinToString(" "),
-    buttons = if (peanuts) listOf(DialogButton.OpenPeanuts, DialogButton.ChooseSaveFolder, DialogButton.PlayWithoutPeanutsSync)
-        else listOf(DialogButton.ChooseSaveFolder, if (needed) DialogButton.NotNow else DialogButton.PlayWithoutSyncing),
-    index = if (peanuts && (returning || wrong != null)) 1 else 0,
+    buttons = listOf(DialogButton.ChooseSaveFolder, if (needed) DialogButton.NotNow else DialogButton.PlayWithoutSyncing),
+    index = 0,
     // Back cancels the launch. Playing without syncing is its own button, never a reflex press.
     safeIndex = BACK_CLOSES,
     screen = screen,
@@ -2165,7 +2163,11 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
         }
         // A player whose saves live in the folder Foldcade hosts (DuckStation) asks for its own
         // folder only for its BIOS, so the row says that, and its Choose is not a save waiting.
-        RowText(if (setting?.hostedTitle != null) Copy.biosFolder else Copy.saveFolder, chosen)
+        RowText(when {
+            setting?.hostedTitle != null -> Copy.biosFolder
+            row.playerId == PEANUTS_ID -> "Shared saves"
+            else -> Copy.saveFolder
+        }, chosen)
     }
     is Row.HostedSaves -> {
         val setting = model.playerSaves.firstOrNull { it.playerId == row.playerId }
@@ -2455,6 +2457,7 @@ sealed interface Effect {
     data object Tidy : Effect
 
     data class BuildInPeanuts(val gameId: String) : Effect
+    data object ShowPeanutsGames : Effect
     data class SetGamePlayerChoice(val gameId: String, val choice: PlayerChoice?) : Effect
 
     /**
@@ -2812,7 +2815,7 @@ fun reduce(
     if (dialog != null) {
         // Asks that open by themselves, or under a held press, take only a fresh one.
         if (dialog.kind in setOf(DialogKind.Backup, DialogKind.RestoreBackup, DialogKind.BackupDone, DialogKind.PlayHistory, DialogKind.RommSignOut,
-                DialogKind.SaveFolderFine, DialogKind.SaveProtection, DialogKind.StorageSaveRestore, DialogKind.AddGames, DialogKind.FindGames, DialogKind.RetroArchCores, DialogKind.ThorSetup, DialogKind.RestoreThorSetup, DialogKind.RecompSetup, DialogKind.EmulatorReplace) && repeatCount > 0 &&
+                DialogKind.PeanutsSaves, DialogKind.PeanutsGames, DialogKind.SaveFolderFine, DialogKind.SaveProtection, DialogKind.StorageSaveRestore, DialogKind.AddGames, DialogKind.FindGames, DialogKind.RetroArchCores, DialogKind.ThorSetup, DialogKind.RestoreThorSetup, DialogKind.RecompSetup, DialogKind.EmulatorReplace) && repeatCount > 0 &&
             meaning in setOf(Meaning.Activate, Meaning.ActivateBottom, Meaning.Back, Meaning.Dismiss)) return coerced to null
         if (dialog.kind in setOf(DialogKind.CloseGame, DialogKind.OpenWithWithoutSync, DialogKind.OlderVersion, DialogKind.MissingDlc) && repeatCount > 0 &&
             (meaning == Meaning.Activate || meaning == Meaning.ActivateBottom)) return coerced to null
@@ -3662,7 +3665,9 @@ private fun applySettings(
             if (row is Row.RecompSaves) {
                 val port = model.recomp(row.packageName)
                 if (port?.id == "peanuts-native" && model.playerSaves.any { it.playerId == port.playerId && it.installed }) {
-                    return model.openSaveSetup(current.screen, target = port.playerId, settings = current) to null
+                    val incident = model.playerSaves.first { it.playerId == port.playerId }.incident
+                    return model.copy(settings = current) to (incident?.let { Effect.OpenSaveFix(it.id) }
+                        ?: Effect.ChoosePlayerSave(port.playerId))
                 }
             }
             // Rows act through the menu path. A stand-in panel tells "stays open" from "leaves".
@@ -3985,7 +3990,9 @@ private fun activateRow(
         // Settings opens its page itself; anywhere else it stays put.
         is Row.EmulatorAlternative -> model.copy(panel = panel) to null
         is Row.RecompSetup -> model.recomp(row.packageName)?.let {
-            model.copy(panel = panel, dialog = playerNotice("Game setup", recompSetupNotes(it).joinToString("\n\n"), screen)) to null
+            if (it.id == "peanuts-native" && model.playerSaves.any { player -> player.playerId == it.playerId && player.installed })
+                model.copy(panel = panel) to Effect.ShowPeanutsGames
+            else model.copy(panel = panel, dialog = playerNotice("Game setup", recompSetupNotes(it).joinToString("\n\n"), screen)) to null
         } ?: (model.copy(panel = panel) to null)
         is Row.RecompSaves -> model.recomp(row.packageName)?.let {
             model.copy(panel = panel, dialog = recompSavesDialog(it, model.recompRelease(row.packageName).recompInstalled, screen)) to null

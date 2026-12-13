@@ -1362,7 +1362,7 @@ internal class PlayerSaves(
 
         // A different Peanuts root may hold independent progress for the same game.
         private fun markedFileName(playerId: String, spot: SaveSpot) =
-            if (playerId == PEANUTS_PLAYER) "${spot.folderUri}\u0000${spot.fileName}" else spot.fileName
+            if (playerId == PEANUTS_PLAYER) "${peanutsFolderKey(spot.folderUri)}\u0000${spot.fileName}" else spot.fileName
 
         private fun key(libraryId: String, remoteKey: String, playerId: String, slot: String, fileName: String): String =
             sha256("$libraryId\u0000$remoteKey\u0000$playerId\u0000$slot\u0000$fileName")

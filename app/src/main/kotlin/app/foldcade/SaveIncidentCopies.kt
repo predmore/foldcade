@@ -120,7 +120,7 @@ internal class SaveIncidentCopies(
         val edenContext = if (player is EdenPlayer) edenSession?.repairKey() ?: throw SaveNotPlaced() else null
         val id = firstLinkIncidentId(owner, player, origin)
         val uri = withContext(Dispatchers.IO) { saves.stageCopy(owner, player, spot, bytes, origin) }
-        val folder = FolderRef(storageIdentity(spot.folderUri), runCatching { folderPathLabel(spot.folderUri) }.getOrDefault(spot.folderUri))
+        val folder = FolderRef(player.firstLinkFolderIdentity(spot.folderUri), runCatching { folderPathLabel(spot.folderUri) }.getOrDefault(spot.folderUri))
         store.put(SaveIncident(id, IncidentKind.MaybeNewSave, player.saveFolderId(), player.displayName, listOf(owner.remoteKey), folder, null,
             Evidence(EvidenceKind.SessionWrite, SaveProtectionCopy.firstLinkDetail), System.currentTimeMillis(),
             staged = listOf(uri), repair = RepairState.Keeping,
@@ -508,12 +508,15 @@ internal fun Player.sharesSwitchSave(game: Game, spots: List<SaveSpot>) =
     game.backendId == ROMM_LIBRARY_ID && (this is PeanutsRecompPlayer || this is EdenPlayer &&
         spots.singleOrNull()?.folders?.singleOrNull()?.name?.let(PeanutsCatalog::hasTitleId) == true)
 
+private fun Player.firstLinkFolderIdentity(uri: String) =
+    storageIdentity(if (this is PeanutsRecompPlayer) peanutsFolderKey(uri) else uri)
+
 /** A bypassed session can belong to the other player or to a different account or save root. */
 internal fun SaveIncident.matchesFirstLinkDestination(player: Player, spots: List<SaveSpot>, session: EdenSaveSession? = null): Boolean {
     if (subject?.playerId != player.id || playerKey != player.saveFolderId()) return false
     if (player !is EdenPlayer && player !is PeanutsRecompPlayer) return true
     val spot = spots.singleOrNull() ?: return false
-    if (bound?.identity != storageIdentity(spot.folderUri)) return false
+    if (bound?.identity != player.firstLinkFolderIdentity(spot.folderUri)) return false
     return player !is EdenPlayer || session?.repairKey()?.let { it == subject?.edenContext } == true
 }
 
