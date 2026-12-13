@@ -2763,7 +2763,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         } ?: planned
         if (!withContext(Dispatchers.Main.immediate) { launchCurrent(generation) }) return
         val rom = requireNotNull(target)
-        val saveNotice = (player as? PeanutsRecompPlayer)?.saveNotice(onServer, syncing, saveSetup)
+        val savesFolder = if (home && onServer && saveSetup != null && isPeanuts)
+            foldcade.playerSaveFolder(player)?.let { folderDocumentId(it).recompStorageLabel() } else null
+        val saveNotice = (player as? PeanutsRecompPlayer)?.saveNotice(onServer, syncing, saveSetup, guided = savesFolder != null)
         val guidance = if (home) {
             val stage = builds?.isEmpty() == true && withContext(Dispatchers.Main.immediate) {
                 foldcade.shell.model.signedIn.any { it.pluginId == RommCredentials.PLUGIN_ID }
@@ -2776,9 +2778,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val folder = path?.substringBeforeLast('/')?.recompStorageLabel()
             entry.guidance().copy(
                 rom = peanutsHomeGuide(profile.name, profile.updates, downloads != null, folder, files?.firmware, failed,
-                    setUp = !builds.isNullOrEmpty()),
+                    setUp = !builds.isNullOrEmpty(), savesFolder = savesFolder),
                 saveWarning = PEANUTS_KEYS_WARNING.takeIf { files?.checkKeys == true },
-                saves = saveNotice ?: if (syncing) "RomM sync uses the first Peanuts user’s shared saves." else "",
+                saves = saveNotice ?: if (syncing) "Saves sync with RomM." else "",
             )
         } else if (isPeanuts) {
             // The player just chose Play without syncing. Only a folder Peanuts hasn't used yet needs telling.
@@ -5861,9 +5863,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 // A copy of bytes a slot still holds is shown once, as that slot's version.
                 val saves = listed.filter { kinds[it.id] != app.foldcade.api.plugin.ServerSaveKind.Duplicate }.map {
                     // A source names the emulator only when it is an emulator's id outright.
-                    val label = it.emulator?.substringBefore('.')?.lowercase()?.let(names::get)
+                    val emulatorName = it.emulator?.substringBefore('.')?.lowercase()?.let(names::get)
                         ?: it.source?.takeIf { _ -> it.emulator == null }?.lowercase()?.let(names::get)
                     val origin = origins[it.id]?.let { detail -> app.foldcade.language.SavePickerOrigin(detail.client, detail.deviceName, detail.thisDevice) }
+                    val label = saveEmulatorLabel(target.playerId, it.emulator, origin?.client, emulatorName)
                     // A library that names kinds says which saves are its Backups in this same listing.
                     val backup = if (kinds.isEmpty()) it.id in backups else kinds[it.id] == app.foldcade.api.plugin.ServerSaveKind.Backup
                     app.foldcade.language.SavePickerSave(it.id, it.slot, it.emulator, it.source, it.updatedAtMillis, it.sizeBytes, it.playing, it.screenshotUri, backup, origin, label,

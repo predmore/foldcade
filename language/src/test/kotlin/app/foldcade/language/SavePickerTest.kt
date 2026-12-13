@@ -48,7 +48,7 @@ class SavePickerTest {
     private val state = SavePickerState(target, "Mario", "melonDS", SaveStatus.Unconfirmed(app.foldcade.language.UnconfirmedWhy.FolderNotChecked), listOf("sav"), listOf(save), index = 1, loading = false)
 
     @Test fun aPendingSharedFolderExplainsWhyPlayingAServerSaveWaits() {
-        val waiting = "Waiting for Peanuts to use Peanuts Saves."
+        val waiting = "Peanuts isn’t using Peanuts Saves yet."
         val health = SaveStatus.NotSyncing(SaveIssue.NeedsSetup, SpotIssue.PlayerSetup, detail = waiting)
         val pending = state.copy(target = target.copy(playerId = PEANUTS_ID), health = health)
         assertEquals(Copy.savesNotSyncing, SavePickerCopy.header(health))

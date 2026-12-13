@@ -15,8 +15,16 @@ class PeanutsEvidenceTest {
         player.bindSaveFolder(treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, "primary:Peanuts Saves"))
         assertNull(player.saveNotice(false, false, PeanutsRecompPlayer.WAITING))
         assertNull(player.saveNotice(true, true, null))
-        assertTrue(PeanutsRecompPlayer.WAITING in requireNotNull(player.saveNotice(true, false, PeanutsRecompPlayer.WAITING)))
+        assertEquals(PeanutsRecompPlayer.WAITING, player.saveNotice(true, false, PeanutsRecompPlayer.WAITING))
+        assertEquals("Saves won’t sync this time.", player.saveNotice(true, false, PeanutsRecompPlayer.WAITING, guided = true))
         assertEquals("Save sync was skipped for this launch.", player.saveNotice(true, false, null))
+    }
+
+    @Test fun sharedWriterLabelOnlyAppliesToFoldcadeEdenSavesWhenPlayingWithPeanuts() {
+        assertEquals("Eden or Peanuts Native", saveEmulatorLabel(PEANUTS_PLAYER, "eden", "Foldcade", "Eden"))
+        assertEquals("Eden", saveEmulatorLabel("eden", "eden", "foldcade", "Eden"))
+        assertEquals("Eden", saveEmulatorLabel(PEANUTS_PLAYER, "eden", "other", "Eden"))
+        assertEquals("Other", saveEmulatorLabel(PEANUTS_PLAYER, "other", "foldcade", "Other"))
     }
 
     @Test fun onlyGameShortcutsCountAndReinstallClearsOldBuilds() {

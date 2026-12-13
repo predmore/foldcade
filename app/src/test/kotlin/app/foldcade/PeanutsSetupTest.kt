@@ -47,7 +47,7 @@ class PeanutsSetupTest {
         val games = root.resolve(rel)
         fun roots(verified: Boolean = true, linked: String? = null) =
             peanutsRoots(verified, root, games.path, files, linked)
-        assertEquals(mapOf(files.id to "RomM keys & firmware"), roots())
+        assertEquals(mapOf(files.id to "Switch keys & firmware (RomM)"), roots())
         assertNull(peanutsSaveRoot(root, "app.foldcade.debug", granted = false))
         assertTrue(games.mkdirs())
         val uri = requireNotNull(peanutsSaveRoot(root, "app.foldcade.debug", granted = true))

@@ -441,29 +441,31 @@ fun toggleRecompAutoUpdate(packageName: String, model: PickerModel): Pair<Picker
 }
 
 internal const val PEANUTS_ID = "recomp.peanuts-native"
-const val PEANUTS_FILES = "RomM keys & firmware"
+const val PEANUTS_FILES = "Switch keys & firmware (RomM)"
 const val PEANUTS_GAMES = "Switch games (RomM)"
 const val PEANUTS_KEYS_WARNING = "Your prod.keys may be too old for firmware 23.0.1. Use matching keys and firmware from your console."
 
 fun peanutsHomeGuide(
     game: String, updates: String, romm: Boolean, folder: String?, firmware: String?, failed: Boolean, setUp: Boolean = false,
+    savesFolder: String? = null,
 ): String = buildList {
     val games = when {
         romm -> "choose $PEANUTS_GAMES in the sidebar"
         folder != null -> "choose $folder"
         else -> "choose the folder with the game and update on this device or SD card"
     }
-    val build = "In Peanuts, find $game under Build needed (game version ${updates.replace(", ", " or ")}). Choose Build, then Play. Next time, A starts it directly."
+    val build = "find $game under Build needed (needs game version ${updates.replace(", ", " or ")}). Choose Build, then Play. Building can take a while. Next time, A starts it directly."
+    if (!setUp) {
+        if (failed) add("Foldcade couldn’t get keys and firmware from RomM. Choose your own files when Peanuts asks.")
+        if (firmware != null) add("Keys and firmware: in the file picker’s sidebar, choose $PEANUTS_FILES, then prod.keys or $firmware.")
+        add("Games: $games.")
+    }
+    if (savesFolder != null) add("Saves: in Settings › Library, set Saves folder to $savesFolder.")
     if (setUp) {
         // Peanuts has built a game before, so its keys, firmware and Games folder are already set.
-        add(build)
+        add("In Peanuts, $build")
         add("If it isn’t listed, open Settings › Library › Add folder › Games and $games.")
-        return@buildList
-    }
-    if (failed) add("Foldcade couldn’t get keys and firmware from RomM. Choose your own files if asked.")
-    if (firmware != null) add("For keys and firmware, open the picker’s sidebar and choose $PEANUTS_FILES for prod.keys and $firmware.")
-    add("For Games, ${games}.")
-    add(build)
+    } else add("Then $build")
 }.joinToString("\n")
 
 const val PEANUTS_SAVE_RECOVERY = "Foldcade couldn’t confirm your last Peanuts save. Open Peanuts, finish saving and close the game. " +

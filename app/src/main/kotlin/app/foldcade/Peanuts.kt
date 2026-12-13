@@ -15,10 +15,15 @@ import java.io.IOException
 
 internal const val PEANUTS_PLAYER = "recomp.peanuts-native"
 
+// The ledger tracks the current local slot, not the writer of each version in RomM.
+internal fun saveEmulatorLabel(playerId: String?, emulator: String?, client: String?, name: String?): String? =
+    if (playerId == PEANUTS_PLAYER && emulator.equals("eden", true) && client.equals("foldcade", true))
+        "Eden or Peanuts Native" else name
+
 /** A built game needs a Play prompt only when its RomM save will not sync. */
-internal fun PeanutsRecompPlayer.saveNotice(onServer: Boolean, syncing: Boolean, setup: String?): String? = when {
+internal fun PeanutsRecompPlayer.saveNotice(onServer: Boolean, syncing: Boolean, setup: String?, guided: Boolean = false): String? = when {
     !onServer || syncing -> null
-    setup != null -> "Save sync is off for this play. $setup"
+    setup != null -> if (guided) "Saves won’t sync this time." else setup
     !hasSaveFolder() -> "Save sync is off. ${saveSyncScope.pendingDetail}"
     else -> "Save sync was skipped for this launch."
 }

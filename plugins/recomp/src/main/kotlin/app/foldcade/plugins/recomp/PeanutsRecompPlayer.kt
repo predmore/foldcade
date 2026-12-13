@@ -24,10 +24,10 @@ class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : Reco
 
     override val saveSyncLabel = "Save sync"
     override val saveSyncScope = SaveSyncScope(
-        caption = "Syncs the first user’s saves",
+        caption = "Syncs the first Peanuts user’s saves for supported games.",
         detail = "Only the first user’s account saves for recognized games in the shared Saves folder sync.",
         pendingCaption = "Waiting for Peanuts to use its Saves folder",
-        pendingDetail = "Allow All files access in Foldcade or choose the same shared Saves folder as Peanuts.",
+        pendingDetail = "To sync, allow All files access for Foldcade, or choose Peanuts’ Saves folder in Settings › Emulators › Peanuts Native.",
     )
 
     override fun bindSaveFolder(contentUri: String) {
@@ -70,7 +70,7 @@ class PeanutsRecompPlayer internal constructor(entry: RecompCatalogEntry) : Reco
 
         private fun waitingFor(id: String?): String {
             val folder = id?.recompStorageLabel() ?: "the linked folder"
-            return "Waiting for Peanuts to use $folder. In Peanuts, set Settings › Library › Saves folder to $folder " +
+            return "Peanuts isn’t using $folder yet. In Peanuts, open Settings › Library and set Saves folder to $folder " +
                 "(Add folder › Saves if there isn’t one), then start a game."
         }
 
