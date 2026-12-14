@@ -19,6 +19,8 @@ private const val ROM_LOCATION = "{location}"
 private const val ROM_FILE = "{file}"
 private const val LAUNCH_GAME = "{game}"
 
+private val EMULATOR_IDS = setOf("peanuts-native")
+
 object RecompCatalog {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -47,16 +49,28 @@ object RecompCatalog {
     /** Every app the recomp players launch: [entries], then [ownApps]. */
     val allEntries: List<RecompCatalogEntry> by lazy { entries + ownApps }
 
-    /** Packages of [allEntries]. Home files these apps under Android Games. */
+    /** Packages of [allEntries]. Home files these apps under Android Games, except [emulatorPackageIds]. */
     val packageIds: Set<String> by lazy { allEntries.mapTo(mutableSetOf()) { it.packageId } }
 
-    /** Hide only installed players whose package is represented in the visible game catalog. */
+    /**
+     * Recomps that build and run a whole library of games, as Peanuts Native does for Switch games.
+     * Home files these with the emulators and always shows their tile, so the app opens directly.
+     */
+    val emulatorPackageIds: Set<String> by lazy {
+        allEntries.filter { it.id in EMULATOR_IDS }.mapTo(mutableSetOf()) { it.packageId }
+    }
+
+    /**
+     * Hide only installed players whose package is represented in the visible game catalog.
+     * [emulatorPackageIds] are never hidden: their games are too many to stand in for the app.
+     */
     fun hiddenPackageIds(
         installedPackages: Set<String>,
         games: Sequence<Game>,
         playersClaiming: (Game, (Player) -> Boolean) -> List<Player>,
     ): Set<String> {
-        val pending = allEntries.map { it.packageId }.filterTo(mutableSetOf(), installedPackages::contains)
+        val pending = allEntries.map { it.packageId }
+            .filterTo(mutableSetOf()) { it in installedPackages && it !in emulatorPackageIds }
         if (pending.isEmpty()) return emptySet()
         return buildSet {
             for (game in games) {

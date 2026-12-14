@@ -28,6 +28,8 @@ Foldcade downloads APKs only from each port’s own GitHub releases. It checks t
 
 Already using Peanuts? Its **Frontend** folder contains `.nutshell` shortcuts that open builds directly. A prepared `.nup` file also opens directly, without automatic save sync.
 
+Peanuts Native runs many games, so Foldcade files it with the emulators. Open its tile in **Emulators** to go straight to Peanuts Home. It stays there even when your library has games it plays.
+
 ### Share saves with Eden through RomM
 
 Use the original RomM tile and the same game version in both players. Close the game and back up existing progress before changing folders or players.
