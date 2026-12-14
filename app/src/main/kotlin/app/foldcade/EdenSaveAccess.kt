@@ -55,16 +55,19 @@ internal fun PlayerSaves.edenRepairTarget(player: Player, game: Game, target: La
 }
 
 internal fun planEdenReturn(saves: PlayerSaves, pending: LibraryReturn, player: Player): EdenReturnPlan {
-    fun unavailable(): EdenReturnPlan {
+    fun unavailable(detail: String = HokkaidoCopy.unavailable): EdenReturnPlan {
         // An offline bridge says nothing about the account. Keep the return in front of the
         // next placement, without writing a Backup-only decision or rebinding the ledger.
-        if (player is HokkaidoPlayer) throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+        if (player is HokkaidoPlayer) throw HokkaidoNotPlaced(detail)
         return EdenReturnPlan(pending.spots, backupOnly = true)
     }
     val frozen = pending.edenSession ?: return unavailable()
     val access = saves.edenSaveAccess(player, pending.game)
-    val current = (access as? EdenSaveAccess.Ready)?.session() ?: return unavailable()
-    if (player is HokkaidoPlayer && current.user == null && frozen.user != null) return unavailable()
+    // Bound but unresolved: the bridge answered, or Hokkaido's settings changed. Say what the user can check.
+    val current = (access as? EdenSaveAccess.Ready)?.session()
+        ?: return unavailable(if (player.hasSaveFolderBound()) HokkaidoCopy.settings else HokkaidoCopy.unavailable)
+    // A reinstalled or cleared Hokkaido has no user until it starts once.
+    if (player is HokkaidoPlayer && current.user == null && frozen.user != null) return unavailable(HokkaidoCopy.firstRun)
     if (frozen.user != null && current.user != frozen.user) {
         return EdenReturnPlan(pending.spots, backupOnly = true, change = SaveProtectionCopy.userChanged(player.displayName))
     }
@@ -133,3 +136,5 @@ internal fun edenStorageDocumentId(path: String): String? {
     val volume = parts.getOrNull(volumeIndex)?.takeIf { it.matches(Regex("[0-9a-fA-F]{4}-[0-9a-fA-F]{4}")) } ?: return null
     return "${volume.uppercase(Locale.ROOT)}:${parts.drop(volumeIndex + 1).joinToString("/")}"
 }
+
+private fun Player.hasSaveFolderBound(): Boolean = (this as? app.foldcade.api.plugin.SaveFolderHolder)?.hasSaveFolder() == true

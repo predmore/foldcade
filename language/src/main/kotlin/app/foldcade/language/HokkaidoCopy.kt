@@ -12,6 +12,7 @@ object HokkaidoCopy {
     const val root = "Give Foldcade Thor root access to sync Hokkaido saves."
     const val unavailable = "Couldn’t reach Foldcade Thor. Try again."
     const val firstRun = "Start Hokkaido once, then try again."
+    const val settings = "Foldcade couldn’t read Hokkaido’s settings. Keep its default save location, then try again."
     const val location = "Set Hokkaido’s save location back to the default in its settings to sync."
     const val check = "Check your user and save location in Hokkaido."
 
