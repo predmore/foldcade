@@ -2518,7 +2518,7 @@ class LaunchSavesTest {
             assertFalse(peanutFile in docs.files)
             val conflict = failure as UnresolvedSaveNotPlaced
             val message = serverSaveFailure(conflict)
-            assertTrue("two programs" in message && "progress" in message)
+            assertTrue("two different copies of progress" in message)
             val dialog = app.foldcade.language.saveNotPlacedDialog("Sonic", app.foldcade.language.HostScreen.Bottom,
                 playAnyway = true, incompatible = conflict.incompatible, programConflicts = conflict.programConflicts)
             assertEquals(message, dialog.body)
