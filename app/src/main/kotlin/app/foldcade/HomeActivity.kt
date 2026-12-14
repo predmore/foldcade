@@ -2101,7 +2101,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     // Android games and stand-ins also occupy externalPlay, which would suppress lost-return recovery.
     private fun launchAndroid(game: ShelfGame) {
-        if (waitForSavePreparation(game.id) { launchAndroid(game) }) return
+        // A plain app opens no session, so it doesn't wait for save recovery; an Android game does.
+        if (game.androidPackage?.let(foldcade.shell::isAndroidGame) != false && waitForSavePreparation(game.id) { launchAndroid(game) }) return
         if (launchChosenApp(game.id, game.title, game.platformId) { launchInstalled(game) }) return
         launchInstalled(game)
     }
@@ -6085,6 +6086,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 // Picking a save can replace the working copy before launching it.
                 foldcade.awaitSavePreparation()
                 foldcade.saveFlow.withLock {
+                    // Recovery after a restart may have opened an incident (a save beside the ROM, say) while
+                    // this waited; the check before the wait didn't see it, so look again before placing.
+                    if (saveId != null || resumeStorageSync) request.player?.let { player ->
+                        foldcade.saveProtection.incidents().firstOrNull { it.gatesLaunch(player, request.owner) }
+                            ?.let { throw SaveProtectionStop(it) }
+                    }
                     if (installedPlayer != null) finishSwitchReturn(request.route, installedPlayer)
                     val eden = (installedPlayer as? EdenPlayer)?.let { player ->
                         withContext(Dispatchers.IO) {
