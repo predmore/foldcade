@@ -42,9 +42,9 @@ Only the first Peanuts user’s account save syncs with [Eden’s selected profi
 
 Some Switch games, including **SONIC X SHADOW GENERATIONS**, run several programs. Eden keeps their saves in separate folders. Peanuts uses one folder for the whole game. If two programs use the same file path for different data, Foldcade names the conflicting paths and stops before copying anything into Peanuts. You can play without syncing for that launch.
 
-When sending progress back, Foldcade uses the program folders from the last save it synced or placed. For new files it uses known game rules first. For example, `gene_NX` goes to Sonic Generations even if you haven’t played it in Eden yet. When Foldcade knows the game has multiple programs and has a previous save layout, it can also check the selected Eden profile. Otherwise it uses the account folder.
+When syncing progress from Peanuts, Foldcade checks known game rules first. For example, it puts `gene_NX` in the Sonic Generations folder even if an older save used the main folder. You may see a one-time upload or a prompt to choose between saves.
 
-Older saves may put a file in the main folder where Eden can’t find it. If Eden writes a different copy under one other program and the main copy still matches what Foldcade placed, Foldcade syncs the new copy. Keep both saves until you’ve checked progress in each program.
+For other files, Foldcade uses the program folders from the last save it synced or placed. For new paths, it can check the selected Eden profile if it has a previous save layout and knows the game has multiple programs. If it can’t identify a single owner, it uses the account folder. When syncing from Eden, Foldcade keeps each program’s copy, even if only one changed.
 
 ## How the game reaches the port
 

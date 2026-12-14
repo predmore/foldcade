@@ -2299,7 +2299,7 @@ class LaunchSavesTest {
         }
     }
 
-    @Test fun edenSkipsOnlyAnUntouchedApplicationCopyAndKeepsItUntilPlacement() {
+    @Test fun edenKeepsBothProgramsAndBacksUpTheWholeTreeBeforeReplacement() {
         with(SwitchGame()) {
             val other = titleId.dropLast(1) + "1"
             val sibling = edenFile.replace(titleId, other)
@@ -2311,17 +2311,15 @@ class LaunchSavesTest {
             }
             place(archive("guess"))
             docs.files[sibling] = "live".toByteArray()
-            docs.files[edenFile] = "edited".toByteArray()
-            assertEquals(setOf(titleId, other), saveZipRoots(saves.readSpot(spots.single())!!.first))
-            docs.files[edenFile] = "guess".toByteArray()
             val live = saves.readSpot(spots.single())!!.first
-            assertEquals(setOf(other), saveZipRoots(live))
-            assertEquals("guess", docs.files.getValue(edenFile).decodeToString())
+            assertArrayEquals(saveZip(mapOf("$titleId/progress" to "guess".toByteArray(), "$other/progress" to "live".toByteArray())), live)
+            assertFalse(saves.canPlaceSave(saves.spots(peanuts, game, local), EdenPlayer.SLOT, live))
             saves.noteHandedOver(game.backendId, game, eden, spots, saves.changedSince(game.backendId, game, eden, spots))
             place(saveZip(mapOf("$other/progress" to "next".toByteArray())))
             assertEquals("next", docs.files.getValue(sibling).decodeToString())
+            assertEquals("guess", docs.files.getValue(edenFile).decodeToString())
             assertTrue(Files.list(backups.resolve(eden.id)).use { files -> files.anyMatch {
-                saveEntries(Files.readAllBytes(it), setOf(titleId, other))?.get("$titleId/progress")?.decodeToString() == "guess"
+                Files.readAllBytes(it).contentEquals(live)
             } })
         }
     }
@@ -2339,36 +2337,23 @@ class LaunchSavesTest {
         }
     }
 
-    @Test fun verifiedOldLayoutWinsOverSonicHintOnReturn() = runBlocking {
+    @Test fun sonicHintCorrectsVerifiedOldLayoutOnReturn() = runBlocking {
         with(SwitchGame("01005EA01C0FC000")) {
             val spots = saves.spots(peanuts, game, local)
             val old = saveZip(mapOf("$titleId/gene_NX" to "MainFile".toByteArray()))
             docs.files["$root/$titleId/gene_NX"] = "MainFile".toByteArray()
-            saves.seedSwitchLayout(game, peanuts, spots.single()) { old }
+            saves.seedSwitchLayout(peanuts, spots.single()) { old }
             val regression = SaveRegression(saves, store, { _, _, _ -> null })
             val returned = regression.capture(game.backendId, game, peanuts, spots).second!!
-            assertArrayEquals(old, returned.bytes)
+            assertArrayEquals(saveZip(mapOf("01005EA01C0FC001/gene_NX" to "MainFile".toByteArray())), returned.bytes)
         }
     }
 
-    @Test fun edenNeedsMatchingUpgradeEvidenceAndExactlyOneNewSibling() = runBlocking {
-        with(SwitchGame()) {
-            val other = titleId.dropLast(1) + "1"
-            val third = titleId.dropLast(1) + "2"
-            val sibling = edenFile.replace(titleId, other)
-            val extra = edenFile.replace(titleId, third)
-            docs.parents(sibling, edenRoot)
-            docs.parents(extra, edenRoot)
-            val spot = saves.spots(eden, game, local).single()
-            docs.files[edenFile] = "guess".toByteArray()
-            docs.files[sibling] = "live".toByteArray()
-            marks[PlayerSaves.key(game.backendId, game, eden, spot)] = md5Hex(archive("guess"))
-            saves.seedSwitchLayout(game, eden, spot) { archive("other head") }
-            assertEquals(setOf(titleId, other), saveZipRoots(saves.readSpot(spot)!!.first))
-            saves.seedSwitchLayout(game, eden, spot) { archive("guess") }
-            assertEquals(setOf(other), saveZipRoots(saves.readSpot(spot)!!.first))
-            docs.files[extra] = "another".toByteArray()
-            assertEquals(setOf(titleId, other, third), saveZipRoots(saves.readSpot(spot)!!.first))
+    @Test fun peanutsCanPlaceAnOldSonicSaveBeforeCorrectingItsOwnerOnCapture() = runBlocking {
+        with(SwitchGame("01005EA01C0FC000")) {
+            romm.archiveToPlace = saveZip(mapOf("$titleId/gene_NX" to "MainFile".toByteArray()))
+            val spot = prepareFiles(route, peanuts).spots.single()
+            assertArrayEquals(saveZip(mapOf("01005EA01C0FC001/gene_NX" to "MainFile".toByteArray())), saves.readSpot(spot)!!.first)
         }
     }
 
