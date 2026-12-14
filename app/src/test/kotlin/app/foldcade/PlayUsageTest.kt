@@ -126,6 +126,17 @@ class PlayUsageTest {
         assertEquals(listOf("android:com.example.game"), shell.usageGameIds())
     }
 
+    @Test fun recompPlayersOfLibraryGamesTakeNoUsageLikeEmulators() {
+        val shell = ShellController(SessionStore(MemoryPrefs()), app.foldcade.host.PluginHost(
+            kotlinx.coroutines.Dispatchers.Unconfined, app.foldcade.api.plugin.MemoryCredentialStore()))
+        val recomp = "io.github.zelda64recomp"
+        shell.setInstalledApps(listOf(
+            app.foldcade.language.LaunchableApp("com.example.game", "Game", true),
+            app.foldcade.language.LaunchableApp(recomp, "Zelda 64 Recompiled", true),
+        ), setOf(recomp))
+        assertEquals(listOf("android:com.example.game"), shell.usageGameIds())
+    }
+
     @Test fun peanutsUsageDoesNotTurnALibraryLaunchIntoASecondAndroidGame() {
         val shell = ShellController(SessionStore(MemoryPrefs()), app.foldcade.host.PluginHost(
             kotlinx.coroutines.Dispatchers.Unconfined, app.foldcade.api.plugin.MemoryCredentialStore()))
