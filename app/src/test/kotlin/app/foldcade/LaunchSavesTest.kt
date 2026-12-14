@@ -2347,14 +2347,17 @@ class LaunchSavesTest {
 
             // A torn tree is known, but a torn program folder is never kept beside a partial placement.
             marks["torn:$key"] = md5Hex(live)
-            marks["torn-parts:$key"] = titleId
+            marks["torn-parts:$key"] = "${md5Hex(live)}\n$titleId"
             assertFalse(place(partial))
             assertEquals("live", docs.files.getValue(sibling).decodeToString())
             // An older build's torn mark doesn't say which programs it touched.
             marks.remove("torn-parts:$key")
             assertFalse(place(partial))
+            // A parts record written for another torn mark doesn't count.
+            marks["torn-parts:$key"] = "stale\n$other"
+            assertFalse(place(partial))
             // When only the incoming program was torn, the untouched one stays and the retry goes through.
-            marks["torn-parts:$key"] = other
+            marks["torn-parts:$key"] = "${md5Hex(live)}\n$other"
             assertTrue(place(partial))
             assertEquals("next", docs.files.getValue(sibling).decodeToString())
             assertEquals("guess", docs.files.getValue(edenFile).decodeToString())

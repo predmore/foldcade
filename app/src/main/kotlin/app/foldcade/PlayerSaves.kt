@@ -582,7 +582,7 @@ internal class PlayerSaves(
                     // A folder placement is many writes, and one still pending stopped part way, so
                     // these files are half the old save and half the new. Later changes are progress.
                     marks.setMark(tornKey(key), snapshot.fragment)
-                    carryTornParts(key)
+                    carryTornParts(key, snapshot.fragment)
                     marks.clearMark(pendingKey(key))
                     marks.clearMark(baselineKey(key))
                     null
@@ -938,12 +938,13 @@ internal class PlayerSaves(
         incoming.filterKeys { part(it) in parts }.let(wanted::putAll)
         // An older build left a known program's file under another program (Sonic's gene_NX under C000).
         // Eden never reads that copy, so the owner's incoming copy replaces it. The backup below keeps it.
-        if (account == null) wanted.keys.filter { name ->
+        val retired = if (account != null) emptyList() else wanted.keys.filter { name ->
             val program = partOf(name)
             val path = name.substringAfter('/', "")
             val owner = if (program.length == 16 && path.isNotEmpty()) switchProgramOwner(program.dropLast(1) + "0", path) else null
             owner != null && owner != program && "$owner/$path" in incoming
-        }.forEach { wanted.remove(it) }
+        }
+        retired.forEach { wanted.remove(it) }
         // A filtered-out file may own an incoming name. Never replace another game's save.
         if (spot.filter != null && incoming.any { (name, bytes) ->
                 bytes != null && name !in current.entries && docs.find(spot.folderUri, documentPath(spot, name)) != null
@@ -958,9 +959,11 @@ internal class PlayerSaves(
         val currentHash = currentZip?.let(::md5Hex)
         // A torn program folder must never be kept and then uploaded as progress. Programs the torn
         // placement never touched can stay; unknown torn programs (an older build's mark) can't.
-        val kept = wanted.filter { (name, bytes) -> bytes != null && part(name) !in parts }.keys.map(::part).toSet()
-        if (kept.isNotEmpty() && marks.mark(tornKey(key)).let { it != null && (it == currentHash || it == md5Hex(saveZip(current.entries))) }) {
-            val tornParts = marks.mark(tornPartsKey(key))?.split('\n')?.toSet()
+        val torn = marks.mark(tornKey(key))
+        if (synced != hash && torn != null && (torn == currentHash || torn == md5Hex(saveZip(current.entries)))) {
+            val kept = wanted.filter { (name, bytes) -> bytes != null && part(name) !in parts }.keys.map(::part).toSet()
+            // The parts record counts only when it was written for this torn mark.
+            val tornParts = marks.mark(tornPartsKey(key))?.split('\n')?.takeIf { it.first() == torn }?.drop(1)?.toSet()
             if (tornParts == null || kept.any { it in tornParts }) return Placing.Failed
         }
         if (currentHash == hash) {
@@ -971,15 +974,15 @@ internal class PlayerSaves(
         // Folders with no file in them hold no progress, so there is nothing to hand over or keep.
         val progress = current.entries.values.any { it != null }
         if (progress && currentHash !in known(key)) {
-            val torn = marks.mark(tornKey(key))
             if (account == null || torn == null || torn != md5Hex(saveZip(current.entries))) return Placing.Failed
         }
         if (progress && currentZip != null) backup(player, spot.fileName, currentZip)
         val previousLayout = account?.let { marks.mark(layoutKey(spot)) }
         marks.setMark(pendingKey(key), hash)
         if (synced != hash) marks.setMark(baselineKey(key), synced) else marks.clearMark(baselineKey(key))
+        // Retiring a stray copy alone doesn't put the rest of that program at risk.
         val touched = (current.entries.keys + wanted.keys).filter { name ->
-            (name in current.entries) != (name in wanted) || !bytesEqual(current.entries[name], wanted[name])
+            name !in retired && ((name in current.entries) != (name in wanted) || !bytesEqual(current.entries[name], wanted[name]))
         }.map(::part).toSet()
         marks.setMark(placingPartsKey(key), touched.joinToString("\n"))
         if (account != null) rememberPrograms(spot, wanted.keys)
@@ -1048,7 +1051,7 @@ internal class PlayerSaves(
         }
         if (left != null) {
             marks.setMark(tornKey(key), left)
-            carryTornParts(key)
+            carryTornParts(key, left)
             // What is left is recorded, so a change after this is progress.
             marks.clearMark(pendingKey(key))
         }
@@ -1547,9 +1550,9 @@ internal class PlayerSaves(
         marks.clearMark(tornPartsKey(key))
     }
 
-    /** The programs a torn placement was writing, so the others may stay beside it. */
-    private fun carryTornParts(key: String) {
-        marks.mark(placingPartsKey(key))?.let { marks.setMark(tornPartsKey(key), it) } ?: marks.clearMark(tornPartsKey(key))
+    /** The programs a torn placement was writing, tied to its [torn] hash, so the others may stay beside it. */
+    private fun carryTornParts(key: String, torn: String) {
+        marks.mark(placingPartsKey(key))?.let { marks.setMark(tornPartsKey(key), "$torn\n$it") } ?: marks.clearMark(tornPartsKey(key))
         marks.clearMark(placingPartsKey(key))
     }
 
