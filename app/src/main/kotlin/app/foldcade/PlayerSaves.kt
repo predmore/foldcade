@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -36,7 +37,9 @@ import app.foldcade.plugins.fractal.FractalPlayer
 import app.foldcade.plugins.xendroid.XendroidPlayer
 import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.eden.EdenProfile
+import app.foldcade.plugins.eden.switch2TitleId
 import app.foldcade.plugins.eden.edenAccountSaves
+import app.foldcade.language.HokkaidoCopy
 import app.foldcade.plugins.eden.edenProgramSaves
 import app.foldcade.plugins.eden.switchProgramIds
 import app.foldcade.plugins.eden.switchProgramOwner
@@ -283,6 +286,7 @@ internal class PlayerSaves(
     private val storageRestorePending: (Game) -> Boolean = { false },
     private val edenRoot: () -> String? = { null },
     private val peanutsInstall: () -> Long? = { 0L },
+    private val hokkaido: HokkaidoBridge? = null,
     private val gameFile: (String) -> GameFileReader = { _ -> UnreadableGameFile },
 ) {
     /**
@@ -333,7 +337,7 @@ internal class PlayerSaves(
         try {
             val uri = when (target) { is LaunchTarget.ContentUri -> target.uri; is LaunchTarget.SharedFile -> target.uri; else -> null }
             val name = uri?.let(docs::displayName)
-            if (name != null && player is EdenPlayer) return unresolvedEdenSpot(player, game)
+            if (name != null && player.usesSwitchAccounts) return unresolvedEdenSpot(player, game)
             var gameCardRead = false
             if (player is app.foldcade.plugins.retroarch.RetroArchPlayer) player.unsupportedSaveFormat(name.orEmpty())?.let { detail ->
                 return app.foldcade.language.SpotFact.Unresolved(app.foldcade.language.SpotIssue.UnsupportedSaveFormat, detail)
@@ -498,11 +502,14 @@ internal class PlayerSaves(
         val namedReader = object : GameFileReader by reader {
             override val fileName: String = romName
         }
-        if (player is EdenPlayer) {
+        if (player.usesSwitchAccounts) {
             val ready = (eden ?: edenSaveAccess(player, game)) as? EdenSaveAccess.Ready ?: return emptyList()
             val profile = ready.profile as? EdenProfile.User ?: return emptyList()
             val parts = try {
-                edenAccountSaves(namedReader, edenFolderAccess(player, ready.dataUri), edenFolderAccess(player, ready.save.uri), ready.save.prefix, profile)
+                if (player is HokkaidoPlayer) {
+                    val folder = edenFolderAccess(player, ready.dataUri)
+                    switch2TitleId(namedReader, folder)?.let { edenProgramSaves(it, folder, ready.save.prefix, profile) }
+                } else edenAccountSaves(namedReader, edenFolderAccess(player, ready.dataUri), edenFolderAccess(player, ready.save.uri), ready.save.prefix, profile)
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (_: Exception) { return emptyList() }
             val zipName = romName.substringBeforeLast('.').ifEmpty { romName } + ".zip"
@@ -682,6 +689,16 @@ internal class PlayerSaves(
             val bytes = docs.read(save.contentUri) ?: return false
             if (md5Hex(bytes) != save.contentHash) return false
             val eden = spot.peanutsAccountId()?.let { programMatches(spot, it) }.orEmpty()
+            if (player is HokkaidoPlayer) {
+                // A download or a conflict choice may have outlived the selected account.
+                val access = edenSaveAccess(player, game) as? EdenSaveAccess.Ready ?: throw HokkaidoNotPlaced(HokkaidoCopy.location)
+                val profile = access.profile as? EdenProfile.User ?: throw HokkaidoNotPlaced(HokkaidoCopy.profile)
+                val folder = edenFolderAccess(player, access.dataUri)
+                if (spot.folderUri != access.dataUri || spot.folders.isEmpty() ||
+                    edenProgramSaves(spot.folders.first().name, folder, access.save.prefix, profile) != spot.folders)
+                    throw HokkaidoNotPlaced(HokkaidoCopy.profile)
+                checkHokkaido(spot, writing = true)
+            }
             val outcome = synchronized(SaveFileLock) {
                 when {
                     player.id == PEANUTS_PLAYER -> {
@@ -1090,26 +1107,38 @@ internal class PlayerSaves(
         null
     }
 
-    fun edenSaveAccess(player: EdenPlayer, game: Game): EdenSaveAccess =
+    fun edenSaveAccess(player: Player, game: Game): EdenSaveAccess =
         player.saveDeclarations(game).singleOrNull()?.locationUri?.let { edenSaveAccess(player, it) } ?: EdenSaveAccess.Unknown
 
-    fun unresolvedEdenSpot(player: EdenPlayer, game: Game): SpotFact.Unresolved = when (val access = edenSaveAccess(player, game)) {
-        EdenSaveAccess.Unknown -> SpotFact.Unresolved(SpotIssue.EdenLocation)
-        is EdenSaveAccess.NeedsGrant -> SpotFact.Unresolved(SpotIssue.EdenGrant)
-        is EdenSaveAccess.Ready -> when (access.profile) {
-            EdenProfile.Missing -> SpotFact.Unresolved(SpotIssue.NoProfile)
-            EdenProfile.Unreadable -> SpotFact.Unresolved(SpotIssue.EdenProfile)
-            is EdenProfile.User -> SpotFact.Unresolved(SpotIssue.NoTitleId, "Foldcade couldn’t find this Switch game’s save folder.")
+    fun unresolvedEdenSpot(player: Player, game: Game): SpotFact.Unresolved {
+        val access = edenSaveAccess(player, game)
+        if (player is HokkaidoPlayer) return when {
+            !player.hasSaveFolder() -> SpotFact.Unresolved(SpotIssue.PlayerSetup, HokkaidoCopy.link)
+            access !is EdenSaveAccess.Ready -> SpotFact.Unresolved(SpotIssue.PlayerSetup, HokkaidoCopy.location)
+            access.profile !is EdenProfile.User -> SpotFact.Unresolved(SpotIssue.PlayerSetup, HokkaidoCopy.profile)
+            else -> SpotFact.Unresolved(SpotIssue.NoTitleId, HokkaidoCopy.title)
+        }
+        return when (access) {
+            EdenSaveAccess.Unknown -> SpotFact.Unresolved(SpotIssue.EdenLocation)
+            is EdenSaveAccess.NeedsGrant -> SpotFact.Unresolved(SpotIssue.EdenGrant)
+            is EdenSaveAccess.Ready -> when (access.profile) {
+                EdenProfile.Missing -> SpotFact.Unresolved(SpotIssue.NoProfile)
+                EdenProfile.Unreadable -> SpotFact.Unresolved(SpotIssue.EdenProfile)
+                is EdenProfile.User -> SpotFact.Unresolved(SpotIssue.NoTitleId, "Foldcade couldn’t find this Switch game’s save folder.")
+            }
         }
     }
 
-    fun edenSaveAccess(player: EdenPlayer, folderUri: String): EdenSaveAccess = try {
-        if (edenReadsAllowed()) resolveEdenSaveAccess(folderUri, { edenFolderAccess(player, it) }, edenGrant) else EdenSaveAccess.Unknown
+    fun edenSaveAccess(player: Player, folderUri: String): EdenSaveAccess = try {
+        if (player is HokkaidoPlayer) {
+            if (hokkaido?.holds(folderUri) == true) resolveHokkaidoAccess(folderUri, edenFolderAccess(player, folderUri))
+            else EdenSaveAccess.Unknown
+        } else if (edenReadsAllowed()) resolveEdenSaveAccess(folderUri, { edenFolderAccess(player, it) }, edenGrant) else EdenSaveAccess.Unknown
     } catch (cancelled: CancellationException) { throw cancelled }
       catch (_: Exception) { EdenSaveAccess.Unknown }
 
     /** A missing layout and an unreadable one must lead to different decisions. */
-    private fun edenFolderAccess(player: EdenPlayer, uri: String): app.foldcade.api.plugin.SaveFolderAccess =
+    private fun edenFolderAccess(player: Player, uri: String): app.foldcade.api.plugin.SaveFolderAccess =
         object : app.foldcade.api.plugin.SaveFolderAccess by folderAccess(player, uri, allowWrite = false) {
             override fun list(path: String) = readableChildren(uri, path)?.map { app.foldcade.api.plugin.SaveFolderEntry(it.name, it.isFolder, it.size) }
         }
@@ -1187,6 +1216,7 @@ internal class PlayerSaves(
         if (strict) readableChildren(spot.folderUri, "")
         if (spot.folders.isNotEmpty() || spot.search != null) {
             val folders = readFolders(spot, strict, limit)
+            if (folders == Held.Unreadable && isHokkaidoTree(spot.folderUri)) throw HokkaidoNotPlaced(HokkaidoCopy.unreadable)
             if (strict && folders == Held.Unreadable) throw SaveNotPlaced()
             val held = folders as? Held.Found ?: return null
             val entries = if (batteryProgressOnly) held.save.entries.filter { (name, bytes) ->
@@ -1428,6 +1458,7 @@ internal class PlayerSaves(
 
     private fun readFolderContents(spot: SaveSpot, strict: Boolean, limit: Long): Held {
         if (spot.missingFilter) return Held.Unreadable
+        if (isHokkaidoTree(spot.folderUri)) checkHokkaido(spot, writing = false)
         val parts = try {
             folderParts(spot, strict)
         } catch (_: Exception) {
@@ -1470,6 +1501,17 @@ internal class PlayerSaves(
         if (entry.isFolder) return false
         val head = if (filter.headerSize == 0) ByteArray(0) else docs.head(entry.uri, filter.headerSize) ?: return null
         return filter.accepts(folderEntryName(part, entry), head)
+    }
+
+    fun checkHokkaido(spot: SaveSpot, writing: Boolean) {
+        val bridge = hokkaido ?: throw HokkaidoNotPlaced(HokkaidoCopy.link)
+        bridge.check(spot, writing)
+        // Status covers the base title. Check every program, including absent legacy targets.
+        val programs = spot.folders.map { it.name }
+        for (parent in spot.folders.map { it.path.removeSuffix("/0").substringBeforeLast('/') }.distinct()) {
+            val children = readableChildren(spot.folderUri, parent).orEmpty()
+            if (hasHokkaidoJournal(children.map { it.name }, programs)) throw HokkaidoNotPlaced(HokkaidoCopy.journal)
+        }
     }
 
     /** A snapshot kept until the library has accepted its exact bytes. */
@@ -2135,6 +2177,15 @@ internal class AndroidSaveDocuments(private val resolver: ContentResolver) : Sav
     override fun write(uri: String, bytes: ByteArray) {
         val out = resolver.openOutputStream(Uri.parse(uri), "wt") ?: error("save could not be opened for writing")
         out.use { it.write(bytes) }
+        // A bridge descriptor can finish committing asynchronously after close. Do not advance to
+        // another file (or start rollback) until the published bytes are visible.
+        if (isHokkaidoTree(uri.substringBefore("/document/"))) {
+            val deadline = android.os.SystemClock.elapsedRealtime() + 5_000
+            while (read(uri)?.contentEquals(bytes) != true) {
+                if (android.os.SystemClock.elapsedRealtime() >= deadline) error("Save commit could not be verified")
+                Thread.sleep(50)
+            }
+        }
     }
 
     override fun delete(uri: String): Boolean = try {
@@ -2204,7 +2255,11 @@ internal class AndroidSaveDocuments(private val resolver: ContentResolver) : Sav
 
     override fun children(folderUri: String, path: String): List<SaveChild>? {
         val tree = Uri.parse(folderUri)
-        val parent = if (path.isEmpty()) {
+        val parent = if (isHokkaidoTree(folderUri)) {
+            // The bridge has stable path IDs. Avoid walking every ancestor on every strict listing.
+            if (path.isNotEmpty() && savePathParts(path) == null) return null
+            "hokkaido:$path"
+        } else if (path.isEmpty()) {
             folderDocumentId(tree.toString())
         } else {
             val parts = savePathParts(path) ?: return null

@@ -207,8 +207,8 @@ fun saveFixCard(incident: SaveIncident, page: SaveFixPage): SaveFixCard {
         }, page.note)
     }
     if (incident.isEdenSessionChange) return SaveFixCard(
-        if (page.hasRommDestination) "Check the user in Eden’s Profile Manager, then choose a save in Y › Saves."
-        else "Check the user in Eden’s Profile Manager.", page.note)
+        if (page.hasRommDestination) "Check the user in ${incident.playerName}’s Profile Manager, then choose a save in Y › Saves."
+        else "Check the user in ${incident.playerName}’s Profile Manager.", page.note)
     if (incident.armsX2OutsideCard) return SaveFixCard(SaveProtectionCopy.armsX2OutsideCardSteps, page.note)
     if (incident.dolphinCustomCard) return SaveFixCard(SaveProtectionCopy.dolphinCustomCardSteps, page.note)
     if (page.playerManagesFolder && page.steps != null) return SaveFixCard(page.steps, page.note)
@@ -289,7 +289,7 @@ fun saveFixSteps(incident: SaveIncident, page: SaveFixPage): List<SaveFixStep> {
         .takeIf { page.hasRommDestination }
     if (page.playerManagesFolder) return copySteps + listOfNotNull(choose.takeIf { incident.hostedCardMismatch })
     if (incident.isEdenSessionChange) return copySteps + listOfNotNull(
-        SaveFixStep("Check your Eden user", SaveFixStepState.Now),
+        SaveFixStep("Check your ${incident.playerName} user", SaveFixStepState.Now),
         choose,
     )
     return copySteps + listOfNotNull(
@@ -320,7 +320,7 @@ fun saveFolderState(incident: SaveIncident): String = incident.bound?.label ?: w
     IncidentKind.WrongFolder, IncidentKind.MaybeWrongFolder -> "Wrong folder"
     IncidentKind.FolderEmptied -> "Folder empty"
     IncidentKind.LostAccess -> "No access"
-    IncidentKind.MaybeNewSave -> if (incident.isEdenSessionChange) "Check Eden" else "Two saves"
+    IncidentKind.MaybeNewSave -> if (incident.isEdenSessionChange) "Check ${incident.playerName}" else "Two saves"
 }
 
 /** Settings › Emulators' Check row during an incident: what the evidence says, once. */
@@ -332,7 +332,7 @@ fun saveCheckState(incident: SaveIncident): String = when (incident.kind) {
     IncidentKind.FolderEmptied -> "Folder empty"
     IncidentKind.LostAccess -> "No access"
     IncidentKind.MaybeNewSave -> when {
-        incident.isEdenSessionChange -> "Check Eden"
+        incident.isEdenSessionChange -> "Check ${incident.playerName}"
         incident.hostedCardMismatch -> "Different card"
         else -> "Two saves"
     }

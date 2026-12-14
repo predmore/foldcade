@@ -251,6 +251,47 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         pending?.complete(result)
     }
 
+    private var bridgeResult: CompletableDeferred<ActivityResult?>? = null
+    private val bridgeLink = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        bridgeResult?.complete(it)
+    }
+
+    /** No folder picker. Re-check consent, the exact tree, and the durable grant after the activity returns. */
+    internal suspend fun linkHokkaido() = withContext(Dispatchers.Main.immediate) {
+        val control = foldcade.deviceControl
+        if (control.pluginPackage != null && foldcade.offeredHokkaidoTree() == null) {
+            control.check()
+            kotlinx.coroutines.withTimeoutOrNull(5_000) { control.awaitIdle() }
+        }
+        foldcade.refreshHokkaidoBinding()
+        val expected = foldcade.offeredHokkaidoTree() ?: return@withContext
+        if (foldcade.linkedHokkaidoTree() != null || isFinishing || isDestroyed) return@withContext
+        val pkg = control.pluginPackage ?: return@withContext
+        val pending = bridgeResult ?: CompletableDeferred<ActivityResult?>().also {
+            bridgeResult = it
+            try {
+                bridgeLink.launch(Intent().setClassName(pkg, "app.foldcade.thor.LinkSavesActivity").putExtra("root", HokkaidoPlayer.ID))
+            } catch (_: RuntimeException) { it.complete(null) }
+        }
+        val result = try { pending.await() } finally { if (bridgeResult === pending) bridgeResult = null }
+        val data = result?.data
+        if (result?.resultCode != Activity.RESULT_OK || data == null ||
+            !acceptsHokkaidoLink(expected, foldcade.offeredHokkaidoTree(), data.dataString, data.flags)) throw HokkaidoNotPlaced(app.foldcade.language.HokkaidoCopy.link)
+        try {
+            contentResolver.takePersistableUriPermission(Uri.parse(expected), LINK_ACCESS)
+        } catch (_: SecurityException) { throw HokkaidoNotPlaced(app.foldcade.language.HokkaidoCopy.link) }
+        foldcade.refreshHokkaidoBinding()
+        if (foldcade.linkedHokkaidoTree() != expected) throw HokkaidoNotPlaced(app.foldcade.language.HokkaidoCopy.link)
+    }
+
+    internal suspend fun showHokkaidoLink(explicit: Boolean = false) {
+        try {
+            linkHokkaido()
+            if (!explicit || foldcade.linkedHokkaidoTree() != null) return
+        } catch (_: HokkaidoNotPlaced) { /* Explain a refused link in Settings. */ }
+        foldcade.shell.present(playerNotice(HokkaidoPlayer.DISPLAY_NAME, app.foldcade.language.HokkaidoCopy.local, hostScreen()))
+    }
+
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         folderGuide = null
         foldcade.shell.showFolderGuide(null)
@@ -1426,6 +1467,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     override fun onDestroy() {
+        bridgeResult?.complete(null)
         usageReconcile.cancel()
         // A download still running on this instance would finish on a dead
         // activity and, if the start threw, send both screens home.
@@ -1647,7 +1689,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             return
         }
         // Only a player that would ask for its folder looks first, so other launches start at once.
-        if (!foldersChecked && player is SaveFolderHolder && player !is PeanutsRecompPlayer && !player.hasSaveFolder()) {
+        if (!foldersChecked && player is SaveFolderHolder && player !is PeanutsRecompPlayer && player !is HokkaidoPlayer && !player.hasSaveFolder()) {
             // A library game already preparing keeps going, as before.
             if (game.libraryId != null && game.remoteKey != null && foldcade.launchWork.active) {
                 foldcade.launchWork.keepGoing()
@@ -1694,6 +1736,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     notPlaced = failure
                     null
                 } catch (_: Exception) {
+                    if (player is HokkaidoPlayer) notPlaced = SaveNotPlaced()
                     null
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -2458,7 +2501,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val peanuts = (first as? PeanutsRecompPlayer)?.resolveGame(game)
         val profile = peanuts?.takeUnless { it.nativeFile }?.title
         val builds = if (profile != null) foldcade.refreshPeanuts(first) else null
-        if (first is SaveFolderHolder && first !is PeanutsRecompPlayer && !first.hasSaveFolder()) foldcade.findPlayerSaveFolders()
+        if (first is SaveFolderHolder && first !is PeanutsRecompPlayer && first !is HokkaidoPlayer && !first.hasSaveFolder()) foldcade.findPlayerSaveFolders()
         // Eden's keys and firmware need its discovered folder, also before a download.
         if (first != null && installedEdenPackage(first, ::packageInstalled) != null) {
             try {
@@ -2590,7 +2633,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         } catch (failure: SaveNotPlaced) {
                             throw failure
                         } catch (failure: Exception) {
-                            if (plan.player is PeanutsRecompPlayer || (plan.player is UnleashedRecompPlayer && plan.player.hasSaveFolder())) {
+                            if (plan.player is HokkaidoPlayer || plan.player is PeanutsRecompPlayer || (plan.player is UnleashedRecompPlayer && plan.player.hasSaveFolder())) {
                                 throw SaveNotPlaced().apply { initCause(failure) }
                             }
                             // The player keeps its own save. Firmware still runs before play.
@@ -2627,6 +2670,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // A player that still needs its own setup, such as firmware, does not start.
         suspend fun libraryReturn(player: Player, startedAt: Long): LibraryReturn? {
             if (storageRestoreSkipped || unleashedSaveSetup != null) return null
+            if (player is HokkaidoPlayer && !player.hasSaveFolder()) return null
             if (player is PeanutsRecompPlayer && spots.isEmpty()) return null
             val bypass = !saveSyncForLaunch(player, saveSyncDeclinedFor)
             return LibraryReturn(
@@ -3528,6 +3572,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val unresolved = failure as? UnresolvedSaveNotPlaced
         foldcade.shell.showDialog(app.foldcade.language.saveNotPlacedDialog(
             title, hostScreen(), pending != null, needsEdenUser = unresolved?.needsEdenUser == true,
+            detail = (failure as? HokkaidoNotPlaced)?.detail ?: unresolved?.detail,
             incompatible = unresolved?.incompatible == true, programConflicts = unresolved?.programConflicts.orEmpty(),
         ))
         if (pending != null) foldcade.hostedAsk = HostedAsk(pending.playerId, pending)
@@ -3599,6 +3644,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         route: GameRoute, player: Player, local: LaunchTarget, declinedFor: String?, resolvedPackage: String?,
         retryStorageRestore: Boolean = false,
     ): PreparedLaunch {
+        if (player is HokkaidoPlayer) linkHokkaido()
         // The last game's read-back holds the save flow; this launch's saves wait for it.
         if (foldcade.saveFlow.isLocked) foldcade.launchProgress.step(LaunchStep.FinishingLastSave)
         return foldcade.saveFlow.withLock {
@@ -4996,6 +5042,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private fun choosePlayerSave(playerId: String) {
         clearPendingLaunch()
         val player = foldcade.plugins.player(playerId)
+        if (player is HokkaidoPlayer) {
+            foldcade.scope.launch(Dispatchers.Main.immediate) { showHokkaidoLink(explicit = true) }
+            return
+        }
         if (player is EdenPlayer) {
             openEdenFolder(fromOffer = false)
             return
@@ -5752,7 +5802,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     /** One return record per game. Finish the previous account before another player can replace it. */
     private suspend fun finishSwitchReturn(route: GameRoute, player: Player) {
-        if (player !is PeanutsRecompPlayer && player !is EdenPlayer) return
+        if (player !is PeanutsRecompPlayer && !player.usesSwitchAccounts) return
         for (owner in (listOf(route.saves) + route.servers).distinct()) {
             val record = foldcade.store.pendingSaveReturn("${owner.backendId}\u0000${owner.remoteKey}") ?: continue
             val pending = decodeLibraryReturn(record, foldcade.plugins::player) ?: throw SaveNotPlaced()
@@ -6093,7 +6143,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             ?.let { throw SaveProtectionStop(it) }
                     }
                     if (installedPlayer != null) finishSwitchReturn(request.route, installedPlayer)
-                    val eden = (installedPlayer as? EdenPlayer)?.let { player ->
+                    val eden = installedPlayer?.takeIf { it.usesSwitchAccounts }?.let { player ->
                         withContext(Dispatchers.IO) {
                             val access = foldcade.playerSaves.edenSaveAccess(player, request.owner)
                             val probe = foldcade.saveProbes.snapshot(player)
@@ -6304,7 +6354,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }) { pending ->
             val endedAtMillis = checkNotNull(pending.sessionEndedAtMillis)
             val saves = foldcade.playerSaves
-            val eden = (pending.player as? EdenPlayer)?.let { player -> planEdenReturn(saves, pending, player) }
+            val eden = pending.player.takeIf { it.usesSwitchAccounts }?.let { player -> planEdenReturn(saves, pending, player) }
             if (eden?.backupOnly == true) {
                 foldcade.store.setPendingSaveReturn(pending.storeKey, pending.copy(preserveAsBackup = true).encode())
                 foldcade.saveIncidentCopies.preserveEdenReturn(pending, eden)
@@ -6316,7 +6366,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             // Read the card again, and do not set one up: the player has just been holding it.
             val spots = if (legacyBackup) emptyList() else eden?.spots ?: returnSpots(saves, pending)
             // Seed once before probes, Backup capture and both ordinary return paths.
-            if (pending.player is PeanutsRecompPlayer || pending.player is EdenPlayer) {
+            if (pending.player is PeanutsRecompPlayer || pending.player.usesSwitchAccounts) {
                 saves.seedSwitchLayout(foldcade.plugins.library(pending.libraryId), pending.game, pending.player, spots)
             }
             if (settleSince != null && spots.isNotEmpty()) {
@@ -6588,7 +6638,7 @@ internal class SwitchReturnPending(private val previous: Player) : SaveNotPlaced
 }
 
 internal suspend fun finishPendingSwitchSave(player: Player, previous: LibraryReturn, read: suspend (LibraryReturn) -> Boolean) {
-    if (player !is PeanutsRecompPlayer && previous.player !is PeanutsRecompPlayer) return
+    if (player !is PeanutsRecompPlayer && previous.player !is PeanutsRecompPlayer && previous.player !is HokkaidoPlayer) return
     if (read(previous)) return
     throw SwitchReturnPending(previous.player)
 }
@@ -6624,6 +6674,9 @@ internal suspend fun reconcilePendingSaveReturn(
     reconcile(returned).also { done ->
         if (done) store.clearPendingSaveReturn(pending.storeKey) { storedSessionStart(it) == returned.sessionStartedAtMillis }
     }
+} catch (blocked: HokkaidoNotPlaced) {
+    unreachable(SpotFact.Unresolved(SpotIssue.Unreadable, blocked.detail))
+    false
 } catch (_: ReturnSpotUnavailable) {
     unreachable(SpotFact.Unresolved(SpotIssue.Unreadable, if (pending.player is PeanutsRecompPlayer)
         PEANUTS_SAVE_RECOVERY else "Make the original game file available to finish syncing this save."))

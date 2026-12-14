@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.PluginException
@@ -64,7 +65,7 @@ internal class SaveIncidentCopies(
         if (!shared) {
             if (route.play.backendId != LocalFolderBackend.ID || owner.backendId == LocalFolderBackend.ID) return null
             if (route.servers.distinctBy { it.backendId to it.remoteKey }.size != 1) return null
-            if (player !is SaveFolderHolder || player is HostedSaveFolder || player is EdenPlayer) return null
+            if (player !is SaveFolderHolder || player is HostedSaveFolder || player.usesSwitchAccounts) return null
         }
         val spot = spots.singleOrNull() ?: return null
         val observed = outside.slots.singleOrNull { it.slot == spot.slot } ?: return null
@@ -117,7 +118,7 @@ internal class SaveIncidentCopies(
             // library nor the server has moved on and the account/folder hasn't been rebound.
             if (ownBaseline && synced != null && rommSaveHash(synced) == head.hash) return null
         } else if (!firstLinkDiffers(hash, spot.slot, listed)) return null
-        val edenContext = if (player is EdenPlayer) edenSession?.repairKey() ?: throw SaveNotPlaced() else null
+        val edenContext = if (player.usesSwitchAccounts) edenSession?.repairKey() ?: throw SaveNotPlaced() else null
         val id = firstLinkIncidentId(owner, player, origin)
         val uri = withContext(Dispatchers.IO) { saves.stageCopy(owner, player, spot, bytes, origin) }
         val folder = FolderRef(player.firstLinkFolderIdentity(spot.folderUri), runCatching { folderPathLabel(spot.folderUri) }.getOrDefault(spot.folderUri))
@@ -156,7 +157,7 @@ internal class SaveIncidentCopies(
     fun firstLinkSession(game: Game, player: Player): FirstLinkSession? {
         val origin = rommOrigin() ?: return null
         val incident = openFirstLink(game, player, origin) ?: if (game.backendId == ROMM_LIBRARY_ID &&
-            (player is PeanutsRecompPlayer || player is EdenPlayer)) {
+            (player is PeanutsRecompPlayer || player.usesSwitchAccounts)) {
             // Another player can bypass this game's stop too. Its return is a Backup on the same
             // server, but only the original player and account may update the pending choice.
             store.incidents().firstOrNull { it.isOpenFirstLink(origin) && it.appliesTo(game) }
@@ -505,7 +506,7 @@ internal fun firstLinkDiffers(hash: String, slot: String, versions: List<app.fol
 }
 
 internal fun Player.sharesSwitchSave(game: Game, spots: List<SaveSpot>) =
-    game.backendId == ROMM_LIBRARY_ID && (this is PeanutsRecompPlayer || this is EdenPlayer &&
+    game.backendId == ROMM_LIBRARY_ID && (this is PeanutsRecompPlayer || this is HokkaidoPlayer || this is EdenPlayer &&
         spots.singleOrNull()?.folders?.firstOrNull()?.name?.let(PeanutsCatalog::hasTitleId) == true)
 
 private fun Player.firstLinkFolderIdentity(uri: String) =
@@ -514,10 +515,10 @@ private fun Player.firstLinkFolderIdentity(uri: String) =
 /** A bypassed session can belong to the other player or to a different account or save root. */
 internal fun SaveIncident.matchesFirstLinkDestination(player: Player, spots: List<SaveSpot>, session: EdenSaveSession? = null): Boolean {
     if (subject?.playerId != player.id || playerKey != player.saveFolderId()) return false
-    if (player !is EdenPlayer && player !is PeanutsRecompPlayer) return true
+    if (!player.usesSwitchAccounts && player !is PeanutsRecompPlayer) return true
     val spot = spots.singleOrNull() ?: return false
     if (bound?.identity != player.firstLinkFolderIdentity(spot.folderUri)) return false
-    return player !is EdenPlayer || session?.repairKey()?.let { it == subject?.edenContext } == true
+    return !player.usesSwitchAccounts || session?.repairKey()?.let { it == subject?.edenContext } == true
 }
 
 /** Null leaves ordinary reconciliation in charge. Known progress can be replaced without uploading it again. */

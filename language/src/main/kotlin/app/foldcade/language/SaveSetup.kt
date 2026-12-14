@@ -176,7 +176,7 @@ fun saveSetupRank(onHome: Boolean, needsYou: Boolean): Int = when {
  * [saveSetupRank], A to Z within each, held in [SaveSetupPage.order] once the page is open.
  */
 fun saveSetupTiles(model: PickerModel, page: SaveSetupPage): List<SetupTile> {
-    val emulators = emulatorShelf(model).map { entry ->
+    val emulators = emulatorShelf(model).filterNot { it.key == "hokkaido" }.map { entry ->
         SetupTile(
             entry.key, entry.label, entry.packageName, setupSteps(entry, model),
             model.playerSaves.firstOrNull { it.playerId == entry.key }?.foundIn,

@@ -243,6 +243,7 @@ class FoldcadeApp : Application() {
             store,
             filesDir.toPath().resolve("save-backups"),
             filesDir.toPath().resolve("save-handover"),
+            hokkaido = HokkaidoBridge(ProviderTransport(this), ::linkedHokkaidoTree),
             edenGrant = { id -> edenExternalGrant(id, folders.grants(emptyList())) },
             edenReadsAllowed = ::edenSaveReadsAllowed,
             sharedStorageAuthority = packageName + SharedStorageProvider.AUTHORITY_SUFFIX,
@@ -1072,7 +1073,10 @@ class FoldcadeApp : Application() {
         DeviceControl(
             transport = ProviderTransport(this),
             scope = scope,
-            onState = { shell.setDevice(it) },
+            onState = {
+                shell.setDevice(it)
+                refreshHokkaidoBinding()
+            },
             wantedScreens = ::wantedDeviceScreens,
             // Every game on a screen, one-screen, both-screen or a stand-in, by the id the session holds it under.
             liveFans = { store.session.let { session -> Panel.entries.mapNotNull { session.externalOn(it)?.id }.distinct().associateWith(shell::gameFan) } },
@@ -1553,6 +1557,7 @@ class FoldcadeApp : Application() {
         artChoices.adopt(shell.sameGroups()).takeIf { it != artChoices }?.let(::saveArtChoices)
         plays.onChanged = shell::notePlayChanged
         shell.onGameFanChanged = { if (shell.model.device != null) deviceControl.reconcile() }
+        shell.onHokkaidoOpened = { scope.launch(Dispatchers.Main) { liveHome()?.showHokkaidoLink() } }
         shell.onRightOpened = { if (shell.model.device != null) deviceControl.refresh() }
         commandCenter = CommandCenter(
             store = store,
@@ -2146,7 +2151,7 @@ class FoldcadeApp : Application() {
         val reachable = spots.isNotEmpty() && player.saveDeclarations(game).all { declaration -> spots.any { it.slot == declaration.slot } }
         // Keep the reason a launch or return found. A bare unreachable reads as an unreadable game ID.
         val issue = if (reachable) RefreshSpot.Reason(null) else try {
-            if (player is EdenPlayer) RefreshSpot.Reason(playerSaves.unresolvedEdenSpot(player, game))
+            if (player.usesSwitchAccounts) RefreshSpot.Reason(playerSaves.unresolvedEdenSpot(player, game))
             else local()?.let { target -> refreshSpotIssue(player, game, target) } ?: RefreshSpot.Reason(null)
         } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { RefreshSpot.Reason(null) }
         receiptReachability(reachable, issue)?.let { note ->
@@ -2423,6 +2428,7 @@ class FoldcadeApp : Application() {
             val newlyFound = mutableListOf<Pair<String, String>>()
             var firstFound: String? = null
             for (player in players) {
+                if (player is HokkaidoPlayer) continue // No SAF picker or discovered folder can prove this binding.
                 if (player is PeanutsRecompPlayer) {
                     refreshPeanuts(player)
                     continue
@@ -2897,9 +2903,37 @@ class FoldcadeApp : Application() {
         )
     }
 
+    internal fun offeredHokkaidoTree(): String? {
+        val control = deviceControl
+        val pkg = control.pluginPackage ?: return null
+        val plugin = installedApkPlugins.firstOrNull { it.packageName == pkg && it.device != null } ?: return null
+        if (!apkPluginGrants.granted(plugin, app.foldcade.language.DEVICE_SCOPE)) return null
+        return hokkaidoTree(control.state, pkg, packageInstalled(HokkaidoPlayer.PACKAGE))
+    }
+
+    /** The persisted grant never substitutes for current device consent and a matching provider. */
+    internal fun linkedHokkaidoTree(): String? = offeredHokkaidoTree()?.takeIf { tree ->
+        val authority = Uri.parse(tree).authority ?: return@takeIf false
+        packageManager.resolveContentProvider(authority, 0)?.packageName == deviceControl.pluginPackage &&
+            contentResolver.persistedUriPermissions.any { it.uri.toString() == tree && it.isReadPermission && it.isWritePermission }
+    }
+
+    internal fun refreshHokkaidoBinding() {
+        if (!::plugins.isInitialized) return
+        val player = plugins.player(HokkaidoPlayer.ID) as? HokkaidoPlayer ?: return
+        val tree = linkedHokkaidoTree()
+        if (player.linkedTree == tree) return
+        player.bindSaveFolder(tree.orEmpty())
+        shell.refreshPlayerSaves()
+        refreshSaveFolderNotes()
+        scope.launch { refreshSaveProtection(player) }
+    }
+
     /** Eden has one grant for saves, keys and firmware. Other players use their save-folder store. */
     internal fun playerSaveFolder(player: Player): String? = if (player is EdenPlayer) {
         installedEdenPackage(player, ::packageInstalled)?.let { edenFolderReader.granted(it)?.toString() }
+    } else if (player is HokkaidoPlayer) {
+        linkedHokkaidoTree()
     } else if (player is SaveFolderHolder) {
         store.playerSaveFolder(player.saveFolderId())
     } else null

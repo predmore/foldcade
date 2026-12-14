@@ -111,6 +111,72 @@ class SwitchTitleTest {
         assertTrue(reads <= 4)
     }
 
+    @Test fun switch2DoesNotBroadenSwitch1OrAcceptItsIds() {
+        val title = "0400A3A01EE4C000"
+        val tag = reader(byteArrayOf(), "Game [0400a3a01ee4c800].xci")
+        assertEquals(title, switch2TitleId(tag, folder))
+        assertNull(switchTitleId(tag, folder))
+        assertNull(applicationId(title))
+        assertNull(switch2TitleId(reader(ticket(), "Game [$BASE].nsp"), folder))
+        assertNull(switch2TitleId(reader(byteArrayOf(), "[$title][04007EF01F8AE000].nup"), folder))
+        val program = listOf("program.nca" to nca(title, 0))
+        for (image in listOf(partition(false, program), xci(0, program))) {
+            assertEquals(title, switch2TitleId(reader(image), folder))
+            assertNull(switchTitleId(reader(image), folder))
+            assertNull(switch2TitleId(reader(image), Folder()))
+        }
+    }
+
+    @Test fun mainNpdmUsesTheDeclaredAciOffsetAndProgramId() {
+        val meta = ByteArray(0x120).apply {
+            "META".toByteArray().copyInto(this)
+            putInt(0x70, 0x100)
+            putInt(0x74, 0x20)
+            "ACI0".toByteArray().copyInto(this, 0x100)
+            putLong(0x110, 0x04007EF01F8AE003L)
+        }
+        assertEquals("04007EF01F8AE000", switch2TitleId(reader(meta, "main.npdm"), folder))
+        assertNull(switchTitleId(reader(meta, "main.npdm"), folder))
+        assertNull(switch2TitleId(reader(meta.copyOf(0x116), "main.npdm"), folder))
+        meta.putInt(0x70, 0x80)
+        assertNull(switch2TitleId(reader(meta, "main.npdm"), folder))
+    }
+
+    @Test fun nupChecksTheHashedTocAndSelectsTheSingleBasePackage() {
+        fun nup(vararg kinds: Int): ByteArray {
+            val offset = 0xa0
+            val toc = ByteArray(0x30 + kinds.size * 0x40 + 0x20).apply {
+                "TOC\u0001".toByteArray().copyInto(this)
+                putInt(4, kinds.size)
+                putLong(8, 1)
+                putLong(24, size.toLong())
+                for ((index, kind) in kinds.withIndex()) {
+                    val record = 0x30 + index * 0x40
+                    putLong(record, if (kind == 0) 0x04007EF01F8AE000L else 0x0400A3A01EE4C800L)
+                    this[record + 24] = kind.toByte()
+                }
+            }
+            return ByteArray(offset + toc.size).apply {
+                "NUP\u0001".toByteArray().copyInto(this)
+                putInt(4, offset)
+                putLong(8, offset.toLong())
+                putLong(16, toc.size.toLong())
+                java.security.MessageDigest.getInstance("SHA-256").digest(toc).copyInto(this, 24)
+                putLong(56, size.toLong())
+                putLong(64, size.toLong())
+                putInt(72, kinds.size)
+                toc.copyInto(this, offset)
+            }
+        }
+        val image = nup(1, 0, 2)
+        assertEquals("04007EF01F8AE000", switch2TitleId(reader(image, "game.nup"), folder))
+        assertNull(switchTitleId(reader(image, "game.nup"), folder))
+        for (broken in listOf(nup(0, 0), nup(1), nup(0, 5), image.copyOf(image.size - 1),
+                image.copyOf().apply { putLong(16, Long.MAX_VALUE) }, image.copyOf().apply { this[lastIndex] = 1 })) {
+            assertNull(switch2TitleId(reader(broken, "game.nup"), folder))
+        }
+    }
+
     private fun ticket() = partition(false, listOf("${BASE}0000000000000000.tik" to byteArrayOf(1)))
 
     private fun nca(id: String, type: Int, magic: String = "NCA3"): ByteArray {

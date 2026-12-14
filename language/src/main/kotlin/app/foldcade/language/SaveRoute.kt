@@ -154,8 +154,8 @@ object SaveRouteCopy {
     const val notOnRomm = "RomM doesn’t have this game, so its saves stay on this device."
     /** This file's saves can't sync whatever RomM has: its own step says which file would. */
     const val cantSyncFile = "Foldcade can’t sync saves for this game file yet."
-    fun cantSync(player: String) = "Foldcade can’t sync $player, so its saves stay on this device."
-    fun cantSyncYet(player: String) = "Foldcade can’t sync $player yet, so its saves stay on this device."
+    fun cantSync(player: String) = if (player == "Hokkaido") HokkaidoCopy.local else "Foldcade can’t sync $player, so its saves stay on this device."
+    fun cantSyncYet(player: String) = if (player == "Hokkaido") HokkaidoCopy.local else "Foldcade can’t sync $player yet, so its saves stay on this device."
     const val noPlayer = "No emulator Foldcade syncs is installed for this game."
     const val notOnRommAlso = "RomM doesn’t have this game either."
 

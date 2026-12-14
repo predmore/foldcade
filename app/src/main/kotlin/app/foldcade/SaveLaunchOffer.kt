@@ -55,6 +55,7 @@ internal fun saveLaunchOffer(
     declinedFor: String? = null,
     sync: SaveSyncState? = null,
 ): SaveLaunchOffer? = when {
+    player is app.foldcade.plugins.hokkaido.HokkaidoPlayer -> null
     !onServer || declinedFor == player.id || player is PeanutsRecompPlayer -> null
     player is HostedSaveFolder && !player.hostedFolderInUse() -> SaveLaunchOffer.Setup(player.hostedFolderSteps)
     player is SaveFolderHolder && player !is HostedSaveFolder && !player.hasSaveFolder() -> SaveLaunchOffer.Folder

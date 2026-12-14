@@ -530,6 +530,7 @@ class ShellController(
         get() = current
         private set(next) {
             val previousPanelSide = current.panel?.side
+            val wasHokkaido = current.settings?.inner == SettingsInner.Emulator("hokkaido")
             val returnedToStorage = next.storage != null && current.savePicker != null && next.savePicker == null
             val changedView = next.homeGrid != current.homeGrid || next.libraryGrid != current.libraryGrid ||
                 next.gridKind != current.gridKind || next.layout != current.layout ||
@@ -584,6 +585,7 @@ class ShellController(
                 storageShown = next.storage != null
                 onStorageShown(storageShown)
             }
+            if (!wasHokkaido && stable.settings?.inner == SettingsInner.Emulator("hokkaido")) onHokkaidoOpened()
             if (stable.panel?.side == Side.Right && previousPanelSide != Side.Right) onRightOpened()
             publishSavesDue()
             if (stable.saveSetup != null) saveSetupSeen = true
@@ -829,6 +831,7 @@ class ShellController(
     internal var onGameFanChanged: () -> Unit = {}
 
     /** R1 opened: its brightness reads the device afresh, since another app may have moved a screen's level. */
+    internal var onHokkaidoOpened: () -> Unit = {}
     internal var onRightOpened: () -> Unit = {}
     internal var onPlayerChoiceChanged: (String) -> Unit = {}
     internal var onPlayerAvailabilityChanged: () -> Unit = {}
@@ -5259,7 +5262,7 @@ class ShellController(
                 label = player.displayName,
                 chosen = player.hasSaveFolder(),
                 thorSetup = thorSetups[player.id],
-                location = saveLocations[player.saveFolderId()],
+                location = saveLocations[player.saveFolderId()].takeUnless { player is app.foldcade.plugins.hokkaido.HokkaidoPlayer && !player.hasSaveFolder() },
                 incident = saveIncidents.firstOrNull { it.playerKey == player.saveFolderId() && it.repair != app.foldcade.language.RepairState.Done },
                 saveConfigReadable = duckStationConfigReadable.takeIf { player is app.foldcade.plugins.duckstation.DuckStationPlayer },
                 hostedTitle = (player as? HostedSaveFolder)?.hostedFolderTitle,

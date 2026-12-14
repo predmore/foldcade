@@ -212,7 +212,13 @@ Without All files access, Hokkaido can’t read the folder and refuses the game,
 
 Hokkaido can choose Banana Native automatically. You can also choose the engine in Hokkaido’s settings for each game. With All files access, Foldcade can pass a game’s path straight to Hokkaido. If the file has no shared path or the path contains `%`, `#`, `?` or `:`, Foldcade sends a content link instead. Banana Native may be unable to open that link.
 
-Foldcade doesn’t sync Switch 2 saves. They stay in Hokkaido on this device, and the game’s **Saves** page says so. Hokkaido hands many games to its Banana Native engine, and Foldcade can’t be certain where that engine keeps a game’s save, so it doesn’t guess.
+#### Sync Hokkaido saves with RomM
+
+On a rooted AYN Thor, install or update [Foldcade Thor](../thor.md) to **0.2.0** or later. Give the plugin root access and turn on **Control this device**. Open **Settings › Emulators › Hokkaido** or start a game from Foldcade. The save folder links automatically. Without the plugin and its permissions, saves stay in Hokkaido on this device.
+
+Keep Hokkaido’s default NAND and save folders. Foldcade checks the selected user and the game’s title ID before syncing. It can read a bracketed Switch 2 title ID in the file name, a NUP package, a game folder’s `main.npdm`, or supported NSP and XCI headers. Some files need your keys in Hokkaido. A title name alone never identifies a save. Check **Y › Saves** for the game’s status.
+
+Close the game in Hokkaido before restoring a save. Foldcade checks for progress on this device before placing RomM’s copy and reads back the files after writing. If you see two saves, choose which to play. After play, it syncs the committed account save for that game, from either Hokkaido or Banana Native. Changing users during play keeps the original user’s progress as a Backup. Device saves, working folders, locks and save states stay on this device. If a save was interrupted, open the game in Hokkaido and close it normally before trying again.
 
 ### Swap2-Native: Nintendo Switch 2
 

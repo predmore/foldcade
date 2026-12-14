@@ -8,7 +8,7 @@ With no device plugin installed, without consent, or with a plugin that reports 
 
 ## 1. Declaring a device plugin (plugin manifest)
 
-The plugin exports one `ContentProvider` with this intent filter and metadata:
+The plugin exports a device `ContentProvider` with this intent filter and metadata:
 
 ```xml
 <provider android:name=".FoldcadeDeviceProvider"
@@ -31,7 +31,7 @@ The authority is the plugin's package name plus `.device`. The host finds device
 
 ## 2. Identity and consent (host)
 
-Identity, the plugin card, the Verified mark, and grants work exactly as in [APK plugins §2](apk-plugins.md#2-identity-and-consent-host): package plus current signer set. A device plugin asks for one scope, `device`. Its switch reads "Control this device", with the caption "It can change the fan, stick lights and screens. Foldcade tells it when a game with its own fan setting starts and stops."
+Identity, the plugin card, the Verified mark, and grants work exactly as in [APK plugins §2](apk-plugins.md#2-identity-and-consent-host): package plus current signer set. A device plugin asks for one scope, `device`. Its switch reads "Control this device", with the caption "It can change the fan, stick lights and screens and link Hokkaido saves. Foldcade tells it when a game with its own fan setting starts and stops."
 
 The host calls only a device plugin that holds the `device` grant. At most one device plugin is used: the one granted most recently.
 
@@ -68,7 +68,8 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830�
 | `protocol` | int | The plugin's device protocol. |
 | `device` | String | As the manifest's `DEVICE`. |
 | `root` | String | `granted`, `denied` (the root manager refused this app), or `absent` (no `su`). |
-| `capabilities` | String[] | Which of `fan`, `lights`, `brightness`, `screens`, `gameFan` work now. Empty unless `root` is `granted`. |
+| `capabilities` | String[] | Which of `fan`, `lights`, `brightness`, `screens`, `gameFan`, `saves` work now. Empty unless `root` is `granted`. |
+| `saveRoots` | String[] | Roots available with `saves`. Foldcade Thor 0.2.0 offers `hokkaido` when root is granted and Hokkaido is installed. |
 | `fan` | String | Present with `fan`. The tier in force: `quiet`, `balanced`, `performance`, or `default` (stock trip points). |
 | `fanBaseline` | String | Present with `fan`. The tier the user chose: equal to `fan`, except during a game override, when it is the tier `game.end` restores. |
 | `fanGame` | String | Present only while a game override is active: its tier. |
@@ -78,9 +79,19 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830�
 
 Error codes: `not_allowed` (caller check), `no_root`, `unsupported` (the capability isn't there), `bad_request` (unknown method or value), `needs_color` (`lights.set` only: the mode needs a stick color and every stick LED color is black), `failed` (the CLI failed, or read back a different value), `internal`.
 
+### Save bridge
+
+Foldcade Thor 0.2.0 adds a separate, authenticated Android `DocumentsProvider` at `<plugin package>.saves`. The supported packages are `app.foldcade.thor` and `app.foldcade.thor.debug`. Device protocol 1 stays unchanged. The catalog follows the newest full release of the pinned repository and verifies the APK signer. The host checks the capability and root list at runtime.
+
+When the user opens Hokkaido’s save settings or starts a game, Foldcade starts the authorized plugin’s `app.foldcade.thor.LinkSavesActivity` for a result with string extra `root=hokkaido`. No picker is involved. The activity checks the caller, root and package. Foldcade accepts only `RESULT_OK` with the exact `content://<plugin package>.saves/tree/hokkaido` URI and read, write, persistable and prefix flags. It takes the persisted read/write grant. A canceled link, lost consent or unavailable root cannot authorize operations. Document IDs are `hokkaido:<relative path>`.
+
+The bridge exposes Hokkaido’s `config/config.ini`, `keys/prod.keys`, NAND profile database and `nand/user/save` under the external files of `dev.lichii.android`. Only committed title folders under a user profile are write targets. Config, keys and profile data never enter a save ZIP. The `savedata` ZIP holds program IDs and their contents, so a restore uses the destination device’s active profile.
+
+Foldcade calls `saves.status` on the saves authority with argument `hokkaido` and string extra `title`. A successful reply has `ok`, `root`, `installed`, `running`, optional `runningTitle`, `titleBusy` and `journal`. A running game or busy title blocks placement. A pending journal blocks capture too. Foldcade leaves `.work`, `.lock`, `_device` and journal siblings alone. The provider enforces the write guard independently. Foldcade verifies the bytes it places and uses the same conflict, Backup and receipt checks as other account saves.
+
 ## 5. What each capability means on the Thor
 
-Each capability is a probe of a thor-features CLI, so an older or missing module hides only its own control. Every action is one fixed command line built from an allowlisted value:
+Each hardware capability is a probe of a thor-features CLI, so an older or missing module hides only its own control. Every action is one fixed command line built from an allowlisted value:
 
 | Capability | Probe | Actions |
 | --- | --- | --- |

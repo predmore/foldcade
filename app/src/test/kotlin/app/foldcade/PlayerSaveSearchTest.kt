@@ -28,6 +28,7 @@ import app.foldcade.api.plugin.StartDisplay
 import app.foldcade.api.plugin.SyncOutcome
 import app.foldcade.api.plugin.SyncResult
 import app.foldcade.host.PluginHost
+import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import app.foldcade.language.Copy
 import app.foldcade.language.DialogButton
 import app.foldcade.language.DialogKind
@@ -680,6 +681,100 @@ class PlayerSaveSearchTest {
         assertEquals(app.foldcade.language.SpotIssue.EdenGrant, reason())
         docs.file(config, "[corrupt")
         assertEquals(app.foldcade.language.SpotIssue.EdenLocation, reason())
+    }
+
+    private val switch2 = "04007EF01F8AE000"
+    private val committed = "nand/user/save/0000000000000000/${"0".repeat(31)}1/$switch2"
+    private var bridgeStatus = mapOf<String, Any?>("ok" to true, "installed" to true, "root" to "granted",
+        "running" to false, "titleBusy" to false, "journal" to false)
+
+    private fun hokkaido(): HokkaidoPlayer {
+        val tree = HokkaidoPlayer.DEBUG_TREE
+        val bridge = HokkaidoBridge(DeviceTransport { authority, method, arg, extras ->
+            assertEquals("app.foldcade.thor.debug.saves", authority)
+            assertEquals("saves.status", method)
+            assertEquals("hokkaido", arg)
+            assertEquals(mapOf("title" to switch2), extras)
+            bridgeStatus
+        }) { tree }
+        saves = PlayerSaves(docs, marks, backups, backups.resolve("handover"), hokkaido = bridge)
+        docs.names[ROM] = "Game [$switch2].nsp"
+        docs.file("config/config.ini", "[Data%20Storage]\nnand_directory=/storage/emulated/0/Android/data/dev.lichii.android/files/nand\n" +
+            "save_directory\\default=true\n[System]\ncurrent_user=0\n[UI]\nPaths\\nand_directory=/storage/emulated/0/Android/data/dev.lichii.android/files/nand")
+        docs.file("nand/system/save/8000000000000010/su/avators/profiles.dat", ByteArray(0x650).apply { this[0x10] = 1 })
+        docs.file("$committed/000/Global", "old")
+        docs.file("$committed.work/000/Global", "unfinished")
+        docs.file("$committed.lock", "idle")
+        docs.file("${committed}_device/000/Global", "device")
+        return HokkaidoPlayer().apply { bindSaveFolder(tree) }
+    }
+
+    @Test fun hokkaidoNegotiatesCommittedProgressPlacesTheHeadAndReadsBackOnlyTheFrozenUser() = runBlocking {
+        val player = hokkaido()
+        val route = edenRoute(player)
+        val target = LaunchTarget.ContentUri(ROM)
+        val captured = saves.readSpot(saves.spots(player, route.saves, target).single(), strict = true)!!.first
+        val bytes = saveZip(mapOf("$switch2/000/" to null, "$switch2/000/Global" to "head".toByteArray()))
+        docs.library[SERVER] = bytes
+        val library = SaveLibrary().apply {
+            placement = app.foldcade.api.plugin.Placement(target, listOf(PlacedSave("savedata", SERVER, md5Hex(bytes))))
+        }
+        val prepared = LaunchSaves(saves, plugins(library)) {}.prepare(route, player, target)
+        assertEquals("head", docs.text("$committed/000/Global"))
+        assertEquals("unfinished", docs.text("$committed.work/000/Global"))
+        assertEquals("idle", docs.text("$committed.lock"))
+        assertEquals("device", docs.text("${committed}_device/000/Global"))
+        assertEquals(md5Hex(captured), library.captured.single().contentHash)
+        val archive = saveEntries(captured, setOf(switch2))!!
+        assertEquals(setOf("$switch2/000/", "$switch2/000/Global"), archive.keys)
+        assertEquals("old", archive.getValue("$switch2/000/Global")!!.decodeToString())
+        val pending = LibraryReturn("server", route.saves, player, prepared.spots, ROM, edenSession = prepared.edenSession)
+        docs.file("$committed/000/Global", "new progress")
+        val live = planEdenReturn(saves, pending, player)
+        assertFalse(live.backupOnly)
+        assertEquals(1, saves.changedSince("server", route.saves, player, live.spots).slots.size)
+        docs.file("nand/system/save/8000000000000010/su/avators/profiles.dat", ByteArray(0x650).apply { this[0x10] = 2 })
+        val changed = planEdenReturn(saves, pending, player)
+        assertTrue(changed.backupOnly)
+        assertEquals(prepared.spots, changed.spots)
+        assertEquals("Hokkaido’s user changed during play.", changed.change)
+    }
+
+    @Test fun hokkaidoGuardsBothStoredSpotsAndNewLaunches() {
+        val player = hokkaido()
+        val route = edenRoute(player)
+        val target = LaunchTarget.ContentUri(ROM)
+        val spots = saves.spots(player, route.saves, target)
+        val spot = spots.single()
+        val bytes = zipOf("$switch2/000/Global" to "server")
+        docs.library[SERVER] = bytes
+        val incoming = listOf(PlacedSave("savedata", SERVER, md5Hex(bytes)))
+        val ready = bridgeStatus
+        fun place() = saves.place("server", route.saves, player, spots, incoming)
+        for (flag in listOf("running", "titleBusy")) {
+            bridgeStatus = ready + (flag to true)
+            assertTrue(saves.readSpot(spot, strict = true) != null)
+            assertThrows(HokkaidoNotPlaced::class.java) { place() }
+        }
+        bridgeStatus = ready + ("journal" to true)
+        assertThrows(HokkaidoNotPlaced::class.java) { saves.readSpot(spot) }
+        bridgeStatus = ready
+        for (suffix in listOf(".new", ".re", ".restore", ".pend1", ".pend2", ".restore-set", ".old")) {
+            val sibling = committed.dropLast(1) + "1" + suffix
+            docs.file(sibling, "journal")
+            assertThrows(HokkaidoNotPlaced::class.java) { saves.readSpot(spot) }
+            assertThrows(HokkaidoNotPlaced::class.java) { place() }
+            docs.files.remove(sibling)
+        }
+        assertEquals("old", docs.text("$committed/000/Global"))
+        assertTrue(marks.stored.isEmpty())
+        docs.file("config/config.ini", "[System]\ncurrent_user=0")
+        assertTrue(saves.spots(player, route.saves, target).isEmpty())
+        for (key in listOf("nand_directory", "save_directory")) {
+            docs.file("config/config.ini", "[Data%20Storage]\n$key=/sdcard/custom")
+            assertTrue(saves.spots(player, route.saves, target).isEmpty())
+            assertEquals(app.foldcade.language.HokkaidoCopy.location, saves.unresolvedSpot(player, route.saves, target).detail)
+        }
     }
 
     private fun edenRoute(player: Player): GameRoute {

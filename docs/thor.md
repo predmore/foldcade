@@ -10,6 +10,8 @@
 
 Foldcade shows controls as the plugin makes them available. If one is missing, check the plugin’s setup page for its module and any restart it needs.
 
+With Foldcade Thor 0.2.0 or later, the same permission lets Foldcade [sync Hokkaido account saves with RomM](integrations/emulators.md#sync-hokkaido-saves-with-romm).
+
 ## Use the controls
 
 - **Fan.** Choose a mode under **Settings › Thor › Fan** or in **R1**. Choose **Y › Fan** on a game to give it its own fan setting.
