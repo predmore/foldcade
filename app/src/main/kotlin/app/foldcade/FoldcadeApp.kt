@@ -184,6 +184,9 @@ class FoldcadeApp : Application() {
     internal val saveFlow = ObservableMutex()
     private val protectionSweep = SaveProtectionSweep(saveFlow)
 
+    /** A Home save pass is running, though it lets launches through between probes. Updates wait for it as for the save flow. */
+    internal val saveSweepRunning: Boolean get() = protectionSweep.running
+
     /**
      * Save deletes waiting out their undo window, by Saves page and save. App-wide, as both screens'
      * activities dispatch the page's keys: Undo from either one cancels the delete the other started.
@@ -2106,6 +2109,10 @@ class FoldcadeApp : Application() {
         for ((route, player) in routes) for (game in (listOf(route.saves) + route.servers).distinct()) {
             if (libraryId != null && game.backendId != libraryId || !seen.add(game.backendId to game.remoteKey)) continue
             saveFlow.withLock {
+                // A launch may have run since the routes were read and picked another player for this game; its
+                // receipt is newer, so this pass leaves the game alone rather than replace it with the old player's.
+                val current = withContext(Dispatchers.Main.immediate) { shell.savePlayer(route) }
+                if (current?.id != player.id) return@withLock
                 val prior = if (receiptSpots.containsKey(game)) game else cached[game.backendId to game.remoteKey] ?: game
                 refreshHomeSaveReceipt(route, player, game, prior)
             }

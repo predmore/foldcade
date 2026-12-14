@@ -10,6 +10,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.withLock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SaveProtectionSweepTest {
@@ -103,5 +104,26 @@ class SaveProtectionSweepTest {
             publish = { assertEquals(emptyMap<String, LocationFact>(), it) },
             receipts = {},
         )
+    }
+
+    @Test fun aPassCountsAsRunningInTheGapsWhereTheSaveFlowIsFree() = runBlocking {
+        val inGap = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        assertFalse(sweep.running)
+        val home = launch(start = CoroutineStart.UNDISPATCHED) {
+            sweep.refresh(
+                players = { mapOf("first" to "first") },
+                probe = { old },
+                publish = {},
+                // Receipts run after the last probe, with the save flow free.
+                receipts = { inGap.complete(Unit); finish.await() },
+            )
+        }
+        inGap.await()
+        assertFalse(flow.isLocked)
+        assertTrue(sweep.running)
+        finish.complete(Unit)
+        home.join()
+        assertFalse(sweep.running)
     }
 }

@@ -4,10 +4,13 @@ import app.foldcade.language.LocationFact
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Only one Home pass can queue behind a return. A launch queued during a probe gets the flow before the next one. */
+/** Home passes run one at a time. A launch queued during a probe gets the save flow before the next probe. */
 internal class SaveProtectionSweep(private val saveFlow: Mutex) {
     private val sweeps = Mutex()
     private val readings = mutableMapOf<String, LocationFact>()
+
+    /** True for a whole pass, including the gaps where the save flow is free. */
+    val running: Boolean get() = sweeps.isLocked
 
     /** Caller holds saveFlow. A gate or repair supersedes any reading already staged for Home. */
     fun published(locations: Map<String, LocationFact>) {
