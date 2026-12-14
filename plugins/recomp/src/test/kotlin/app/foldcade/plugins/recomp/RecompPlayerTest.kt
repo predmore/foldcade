@@ -83,6 +83,22 @@ class RecompPlayerTest {
     }
 
     @Test
+    fun peanutsNativeIsAnEmulatorThatStaysOnHomeWhenItClaimsGames() {
+        val peanuts = player("peanuts-native")
+        val zelda = player("zelda64-recompiled")
+        assertEquals(setOf(peanuts.entry.packageId), RecompCatalog.emulatorPackageIds)
+        assertTrue(peanuts.entry.packageId in RecompCatalog.packageIds)
+
+        val switchGame = game.copy(platformId = "switch")
+        fun claimsEverything(candidate: Game, eligible: (Player) -> Boolean): List<Player> =
+            listOf(peanuts, zelda).filter(eligible)
+        assertEquals(
+            setOf(zelda.entry.packageId),
+            RecompCatalog.hiddenPackageIds(setOf(peanuts.entry.packageId, zelda.entry.packageId), sequenceOf(switchGame), ::claimsEverything),
+        )
+    }
+
+    @Test
     fun guidanceUsesTheActualRomPlacementAndCatalogSaveRatings() {
         val twoShip = player("2ship2harkinian").entry
         assertEquals(RecompRomRating.FOLDER, twoShip.romRating)

@@ -499,6 +499,11 @@
       "tint": false,
       "accent": "#D9C27E"
     },
+    "app.dev.nxnative.android.peanuts": {
+      "file": "icons/app_peanuts_native.xml",
+      "tint": false,
+      "accent": "#4FC27A"
+    },
     "app.io.github.huskydg.magisk": {
       "file": "icons/app_magisk.xml",
       "tint": false,

@@ -5642,14 +5642,15 @@ class ShellController(
     }
 
     /**
-     * What an installed app is: an emulator when a player launches games in it or it is one of
-     * [EMULATOR_APPS], else a game or
+     * What an installed app is: a game for a single-game recomp, an emulator when a player launches
+     * games in it or it is one of [EMULATOR_APPS] or [RecompCatalog.emulatorPackageIds], else a game or
      * an app. The Android folder the user moved it to on Home decides that, and still does while
      * it is hidden, then the system's game flag, so All, Find and art follow a move between
      * Android Games and Android Apps.
      */
     private fun appKind(app: LaunchableApp, players: Set<String> = playerPackages): HomeKind {
         return when {
+            app.packageName in RecompCatalog.emulatorPackageIds -> HomeKind.Emulator
             app.packageName in RecompCatalog.packageIds -> HomeKind.AndroidGame
             app.packageName in players || app.packageName in EMULATOR_APPS -> HomeKind.Emulator
             else -> when (androidFolderOf(home.board, androidHomeId(app.packageName))) {

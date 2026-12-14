@@ -89,6 +89,17 @@ class ControllerGridHostTest {
         assertEquals("Play!", shell.homeFace(0)?.title)
     }
 
+    @Test fun peanutsNativeIsFiledAsAnEmulatorThoughItIsARecomp() {
+        val shell = ShellController(SessionStore(MemoryPrefs()), PluginHost(Dispatchers.Unconfined, MemoryCredentialStore()))
+        val peanuts = "dev.nxnative.android.peanuts"
+        shell.setInstalledApps(listOf(LaunchableApp(peanuts, "Peanuts Native", true)), setOf(peanuts))
+        assertFalse(shell.isAndroidGame(peanuts))
+        shell.openHomeAll()
+        assertEquals(0, shell.model.count)
+        shell.openHomeFolder(HOME_EMULATORS)
+        assertEquals("Peanuts Native", shell.homeFace(0)?.title)
+    }
+
     @Test fun hiddenTriggersUseAlphabeticalLabelsAndAppsOfferTheOtherAndroidFolder() {
         val store = SessionStore(MemoryPrefs())
         store.saveHomeBoard(encodeHome(HomeBoard(hidden = setOf(androidHomeId("a"), androidHomeId("b")))))

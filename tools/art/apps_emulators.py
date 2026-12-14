@@ -404,6 +404,92 @@ def swap2_native(c):
         out += [body(xf(d, dx=-1.8, dy=1.6), "#FF4D6A", gloss=0, sym=None), body(xf(d, dx=1.8, dy=1.6), c, gloss=0, sym=None)]
     return out + [body(top, "#F4F6FF", gloss=0.25), body(bot, "#F4F6FF", gloss=0.25)]
 
+# A peanut's two lobes, (dy from the middle, radius), and how softly the waist between them is filled.
+PEANUT_LOBES = ((-14.2, 13.9), (13.6, 15.5))
+PEANUT_WAIST = 7.0
+# The beak: a small knob (dx, dy, radius) melted onto the top lobe off its axis, so the shell is lopsided like a real one.
+PEANUT_BEAK, PEANUT_BEAK_SOFT = (3.0, -27.6, 3.0), 5
+PEANUT = "#E0B070"
+# The whole peanut is drawn about the middle, then grown, tilted, and nudged by these, so it fills the tile on the diagonal.
+PEANUT_SCALE, PEANUT_TILT, PEANUT_SHIFT = 1.04, 28, (1.4, -0.5)
+
+def _smin(a, b, k):
+    h = max(k - abs(a - b), 0) / k
+    return min(a, b) - h * h * k / 4
+
+def _peanut_r(x, y):
+    """Signed distance to the shell: the lobes' circles and the beak joined by smooth minimums, so a waist forms."""
+    (ya, ra), (yb, rb) = PEANUT_LOBES
+    bx, by, br = PEANUT_BEAK
+    d = _smin(math.hypot(x, y - ya) - ra, math.hypot(x, y - yb) - rb, PEANUT_WAIST)
+    return _smin(d, math.hypot(x - bx, y - by) - br, PEANUT_BEAK_SOFT)
+
+def _peanut_half(y):
+    """The shell's half-width at height y from the middle, or 0 past its ends."""
+    lo, hi = 0.0, 30.0
+    if _peanut_r(0, y) > 0: return 0.0
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if _peanut_r(mid, y) < 0 else (lo, mid)
+    return lo
+
+def _peanut(n=120):
+    """The shell's outline about (32, 32)."""
+    pts = []
+    for i in range(n):
+        a = 2 * math.pi * i / n; ux, uy = math.cos(a), math.sin(a)
+        lo, hi = 0.0, 40.0
+        for _ in range(40):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if _peanut_r(ux * mid, uy * mid) < 0 else (lo, mid)
+        pts.append((32 + ux * lo, 32 + uy * lo))
+    return poly(pts)
+
+PEANUT_RIDGES = (-0.66, -0.22, 0.22, 0.66)
+
+def _peanut_ridges(k=PEANUT_RIDGES, trims=(1.5, 4.5, 2.5, 1.8)):
+    """The shell's lengthwise ridges, each a fixed share of the half-width, so they pinch in at the waist.
+    Each stops a few units short of the ends, by its own amount, so they never meet like a globe's meridians."""
+    (ya, ra), (yb, rb) = PEANUT_LOBES
+    out = []
+    for u, t in zip(k, trims):
+        y0, y1 = ya - ra + t, yb + rb - t
+        ys = [y0 + (y1 - y0) * i / 60 for i in range(61)]
+        out.append(poly([(32 + u * _peanut_half(y), 32 + y) for y in ys], close=False))
+    return out
+
+def peanuts_native(c):
+    """Peanuts Native: a peanut in its shell, standing tilted, with a lit screen set in each lobe.
+    After its icon's peanut with two screens, as a raised thing: tan shell, ridges that pinch at its waist, warm glass.
+    The shell is peanut tan, not the accent; the accent is the app's own green, so it shows in the light behind."""
+    turn = lambda d: xf(d, s=PEANUT_SCALE, deg=PEANUT_TILT, dx=PEANUT_SHIFT[0], dy=PEANUT_SHIFT[1], cx=32, cy=32)
+    shell = turn(_peanut())
+    # Each ridge is a groove pressed into the shell: a dark line with light catching just below it, as a recess is lit.
+    ridges = []
+    for u, d in zip(PEANUT_RIDGES, _peanut_ridges()):
+        outer = abs(u) > 0.5
+        ridges += [L(turn(d), stroke=tone(PEANUT, -0.45), sw=0.7, salpha=0.32 if outer else 0.55),
+                   L(xf(turn(d), dy=0.5), stroke="#FFF0D2", sw=0.5, salpha=0.15 if outer else 0.32)]
+    (ya, _), (yb, _) = PEANUT_LOBES
+    glass = "#FFC63A"
+    screen = lambda y, w, h, r: bezel(32 - w / 2, 32 + y - h / 2, w, h, r, PEANUT, glass, inset=0.95)
+    screens = screen(ya, 15.3, 11, 2.4) + screen(yb, 17.3, 12.5, 2.6)
+    screens = [Part(p.kind, turn(p.d), p.color, p.sym, p.obj, p.gloss) for p in screens]
+    # Each screen glows from its middle, so the glass reads lit from inside rather than painted on.
+    a = math.radians(PEANUT_TILT)
+    def middle(y):
+        x, y = -math.sin(a) * y * PEANUT_SCALE, math.cos(a) * y * PEANUT_SCALE
+        return 32 + x + PEANUT_SHIFT[0], 32 + y + PEANUT_SHIFT[1]
+    glows = [paint(G([halo(*middle(y), r, "#FFFBE6", 0.45)], clip=p.d))
+             for y, r, p in ((ya, 8.5, screens[1]), (yb, 9.5, screens[3]))]
+    # Each lobe is its own dome: a soft highlight high on it, and the shell turning under into shade at the base.
+    (_, ra), (_, rb) = PEANUT_LOBES
+    domes = paint(G([halo(*middle(ya - ra * 0.35), ra * 0.75, "#FFF2D8", 0.22),
+                     halo(*middle(yb - rb * 0.55), rb * 0.75, "#FFF2D8", 0.24)], clip=shell))
+    roast = tone(PEANUT, -0.6)
+    turn_under = paint(L(shell, fill=Lin(0, 4, 0, 62, [(0, roast, 0), (0.55, roast, 0), (1, roast, 0.15)])))
+    return [shadow(28, 60.6, 18, 2.8), body(shell, PEANUT), domes, turn_under, paint(G(ridges, clip=shell)),
+            *screens[:2], glows[0], *screens[2:], glows[1]]
 
 # name -> (drawing, accent, what it stands for, packages that wear it)
 APPS = {
@@ -447,5 +533,6 @@ APPS = {
     "hokkaido": (hokkaido, "#D9C27E", "Hokkaido: a netted melon with a slice in front", ["dev.lichii.android"]),
     "fractal": (fractal, "#FF3DA8", "Fractal: a raised Sierpinski triangle", ["dev.dfd.fractal"]),
     "swap2_native": (swap2_native, "#3CD3F0", "Swap2-Native: two arrows swapping places, with a cyan and a red edge", ["com.swap2native"]),
+    "peanuts_native": (peanuts_native, "#4FC27A", "Peanuts Native: a peanut with a lit screen in each lobe", ["dev.nxnative.android.peanuts"]),
     "redream": (redream, "#3F8CFF", "Redream: two lightning bolts in a vortex", ["io.recompiled.redream"]),
 }

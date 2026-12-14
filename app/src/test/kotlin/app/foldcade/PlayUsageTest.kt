@@ -144,7 +144,9 @@ class PlayUsageTest {
         val androidTile = "android:$pkg"
         val sonic = "lib:romm:64"
         shell.setInstalledApps(listOf(app.foldcade.language.LaunchableApp(pkg, "Peanuts Native", true)), setOf(pkg))
-        assertTrue(shell.isAndroidGame(pkg))
+        // Peanuts is filed with the emulators, so opening its tile no longer starts a session. The direct
+        // session below stands for play recorded before that move, which must keep its time.
+        assertFalse(shell.isAndroidGame(pkg))
 
         var now = 1_000_000L
         val plays = PlaySessions.open(File(Files.createTempDirectory("play-peanuts").toFile(), "events.log"), PlayClock { now })
