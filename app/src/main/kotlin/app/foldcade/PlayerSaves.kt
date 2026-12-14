@@ -1462,13 +1462,15 @@ internal class PlayerSaves(
 
     /** A program first played during this session may have created its account/…/0 directory. */
     fun onlyNewEdenPrograms(placed: SaveSpot, live: SaveSpot): Boolean {
-        if (!live.isEdenSave || placed.folders.firstOrNull() != live.folders.first()) return false
+        if (!live.isEdenSave || placed.folders.isEmpty()) return false
+        // Eden creates account/<id>/0 the first time a program saves. Only an absent legacy directory may move there.
+        fun same(before: SaveFolderPart, after: SaveFolderPart) = before == after ||
+            (before.name == after.name && before.path.endsWith("/${before.name}") && after.path.endsWith("/${before.name}/0") &&
+                readableChildren(placed.folderUri, before.path) == null)
+        if (!same(placed.folders.first(), live.folders.first())) return false
         if (placed.folders.size == 1) return true // A return recorded before multi-program support.
         if (!placed.isEdenSave) return false
-        return placed.folders.zip(live.folders).all { (before, after) ->
-            before == after || (before.path.endsWith("/${before.name}") && after.path.endsWith("/${before.name}/0") &&
-                readableChildren(placed.folderUri, before.path) == null)
-        }
+        return placed.folders.zip(live.folders).all { (before, after) -> same(before, after) }
     }
 
     // List the legacy user directory once instead of walking the provider for each absent program.

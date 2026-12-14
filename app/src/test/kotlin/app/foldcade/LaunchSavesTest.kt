@@ -2556,6 +2556,22 @@ class LaunchSavesTest {
         }
     }
 
+    @Test fun edenCanCreateTheApplicationsOwnAccountDuringPlay() {
+        with(SwitchGame("01005EA01C0FC000")) {
+            // No save yet: the application program resolves to Eden's legacy directory at launch.
+            val account = "$edenRoot/nand/user/save/account/$uuid/$titleId"
+            docs.folders.removeAll { it == account || it.startsWith("$account/") }
+            val access = saves.edenSaveAccess(eden, game) as EdenSaveAccess.Ready
+            val pending = LibraryReturn(game.backendId, game, eden, saves.spots(eden, game, local), local.uri, edenSession = access.session())
+            assertFalse(pending.spots.single().folders.first().path.endsWith("/0"))
+            docs.parents(edenFile, edenRoot)
+            docs.files[edenFile] = "first save".toByteArray()
+            val plan = planEdenReturn(saves, pending, eden)
+            assertFalse(plan.backupOnly)
+            assertTrue(plan.spots.single().folders.first().path.endsWith("/$titleId/0"))
+        }
+    }
+
     @Test fun edenCanCreateAnotherProgramsAccountDuringPlay() {
         with(SwitchGame("01005EA01C0FC000")) {
             val access = saves.edenSaveAccess(eden, game) as EdenSaveAccess.Ready
