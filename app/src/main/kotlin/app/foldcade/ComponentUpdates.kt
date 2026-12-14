@@ -203,7 +203,7 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
     private fun gate(): UpdateGate = UpdateGate(
         automatic = app.shell.model.automaticUpdates,
         screensFree = app.store.session.bothScreensFree(),
-        saveSync = app.saveFlow.isLocked || app.shell.model.librarySyncing || app.shell.activity.values.any { it == TileActivity.Syncing },
+        saveSync = app.saveFlow.isLocked || app.saveSweepRunning || app.shell.model.librarySyncing || app.shell.activity.values.any { it == TileActivity.Syncing },
         romDownload = app.shell.downloading.isNotEmpty() || app.shell.activity.values.any {
             it is TileActivity.Downloading || it == TileActivity.Checking || it == TileActivity.PreparingOnServer
         },

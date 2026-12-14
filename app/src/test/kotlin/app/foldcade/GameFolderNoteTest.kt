@@ -11,17 +11,20 @@ class GameFolderNoteTest {
     @Test fun theGameFolderNoteIsSeenPerPlayerApartFromTheFirstPlayNote() {
         val prefs = MemoryPrefs()
         val store = SessionStore(prefs)
-        // A player who answered the first-play note before it named game folders still sees this one.
+        // Answering the first-play note, or an earlier release's game-folder note, doesn't decline this one.
         store.setFirstPlayNoteSeen("hokkaido")
-        assertFalse(store.gameFolderNoteSeen("hokkaido"))
-        store.setGameFolderNoteSeen("hokkaido")
-        assertTrue(store.gameFolderNoteSeen("hokkaido"))
-        assertFalse(store.gameFolderNoteSeen("eden"))
-        assertTrue(SessionStore(prefs).gameFolderNoteSeen("hokkaido"))
+        prefs.edit().putBoolean("game_folder_note_seen:hokkaido", true).apply()
+        assertFalse(store.allFilesNoteDeclined("hokkaido"))
+        store.setAllFilesNoteDeclined("hokkaido")
+        assertTrue(store.allFilesNoteDeclined("hokkaido"))
+        assertFalse(store.allFilesNoteDeclined("eden"))
+        assertTrue(SessionStore(prefs).allFilesNoteDeclined("hokkaido"))
     }
 
     @Test fun itStaysOnThisDevice() {
         // It's about the player's access on this device, which a restore doesn't bring.
+        assertEquals(BackupDisposition.DeviceOnly, BackupSettings.classify("all_files_note_declined:hokkaido")?.disposition)
+        // The old key earlier releases wrote stays device-only, and is no longer read.
         assertEquals(BackupDisposition.DeviceOnly, BackupSettings.classify("game_folder_note_seen:hokkaido")?.disposition)
     }
 }

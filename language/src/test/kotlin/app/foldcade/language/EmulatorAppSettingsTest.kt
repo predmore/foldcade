@@ -544,8 +544,8 @@ class EmulatorAppSettingsTest {
     @Test fun theGameFolderNoteHoldsTheLaunchAndOpensOnFileAccess() {
         val dialog = gameFolderAccessDialog("Hokkaido", HostScreen.Bottom)
         assertEquals(DialogKind.GameFolderAccess, dialog.kind)
-        assertEquals("Game folders need All files access", dialog.title)
-        assertEquals("Hokkaido opens a game folder only with All files access. Without it, Hokkaido may say the game is encrypted.", dialog.body)
+        assertEquals("Hokkaido needs All files access", dialog.title)
+        assertEquals("With it, Hokkaido opens games straight from Foldcade, so game folders and games set to Banana Native can start. Without it, those may not start.", dialog.body)
         assertEquals(listOf(DialogButton.AllowFiles, DialogButton.PlayAnyway), dialog.buttons)
         assertEquals(listOf("Allow file access", "Play anyway"), dialog.buttons.map { dialogButtonLabel(it, dialog.subject) })
         assertEquals(0, dialog.index)

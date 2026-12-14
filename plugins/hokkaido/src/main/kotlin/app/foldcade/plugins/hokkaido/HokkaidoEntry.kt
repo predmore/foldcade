@@ -34,11 +34,13 @@ class HokkaidoEntry : PluginEntry {
  * Hokkaido (read from 0.8.1). It keeps the application id `dev.lichii.android` from its
  * earlier name, so installs update in place.
  *
- * The launch starts its exported `EmulationActivity` with `VIEW`, the game's content URI as
- * `application/octet-stream`, and a read grant, the same filter that frontends use
- * (src/android/app/src/main/AndroidManifest.xml:81-103 @ android-0.8.1). A file opens by its
- * content URI when Hokkaido knows its extension, `.nsp`, `.xci`, `.nsz`, `.xcz` and `.nup`
- * among them (model/Game.kt:121, fragments/EmulationFragment.kt:243-247 @ android-0.8.1).
+ * The launch starts its exported `EmulationActivity` with `VIEW` and `application/octet-stream`
+ * (src/android/app/src/main/AndroidManifest.xml:81-103 @ android-0.8.1). Banana Native needs
+ * a path and can't resolve Foldcade's content links (utils/GameEngine.kt:161-174 @ android-0.8.1).
+ * With All files access, send a plain path when possible. GameHelper hands the URI string
+ * to native code, while Banana reads the decoded path, so both must name the same file.
+ * Otherwise keep the content link and read grant for Hokkaido's own engine
+ * (model/Game.kt:121, fragments/EmulationFragment.kt:243-247 @ android-0.8.1).
  *
  * A game dumped as folders (see `Switch2Dump.kt` in local-folder) can't open by a content URI.
  * Hokkaido's own library starts one with the folder's path in the `exefs_path` extra
@@ -49,7 +51,7 @@ class HokkaidoEntry : PluginEntry {
  * filter. Reading the path needs Hokkaido's All files access (utils/GameHelper.kt:160, :389-391);
  * without it Hokkaido can't read the folder and refuses the game, with a message that may blame
  * keys or say no game is present, so [firstPlayNote] says to give it that access, and the shell says it
- * again before the first game folder ([opensGameFolder]) for players who saw that note before it did.
+ * again when that access is missing.
  *
  * Hokkaido then starts the game on the engine chosen for it in Hokkaido, its own or Banana
  * Native, handing the start on to its home screen for the latter (EmulationActivity.kt:274-298,
@@ -77,6 +79,7 @@ class HokkaidoPlayer : Player {
     override val platformId: String = PLATFORM_ID
     override val packageNames: List<String> = listOf(PACKAGE)
     override val needsLocalFile: Boolean = true
+    override val prefersSharedFile: Boolean = true
     override val startDisplay: StartDisplay = StartDisplay.PickerChoice
     override val occupiesBothDisplays: Boolean = false
     override val requiresImportedGame: Boolean = false
@@ -96,18 +99,10 @@ class HokkaidoPlayer : Player {
     @Volatile
     var libraryAuthority: String? = null
 
-    /**
-     * True when [target] starts a game folder by its path, as [launchIntent] does, which Hokkaido reads
-     * only with its All files access. False for a file, and for a folder start that is refused.
-     */
-    fun opensGameFolder(target: LaunchTarget?): Boolean {
-        val uri = (target as? LaunchTarget.ContentUri)?.uri ?: return false
-        return isDumpStart(uri) && dumpFolderPath(uri, libraryAuthority) != null
-    }
-
     override fun launchIntent(request: LaunchRequest): PlayerIntent {
         if (request.resolvedPackage !in packageNames) throw PluginException.NotFound("$DISPLAY_NAME isn’t installed.")
-        val uri = (request.target as? LaunchTarget.ContentUri)?.uri?.takeIf { it.startsWith("content:") }
+        val shared = request.target as? LaunchTarget.SharedFile
+        val uri = (shared?.uri ?: (request.target as? LaunchTarget.ContentUri)?.uri)?.takeIf { it.startsWith("content:") }
             ?: throw PluginException.NotFound("$DISPLAY_NAME opens games from a content link.")
         val extras = if (isDumpStart(uri)) {
             val folder = dumpFolderPath(uri, libraryAuthority)
@@ -116,14 +111,17 @@ class HokkaidoPlayer : Player {
         } else {
             emptyList()
         }
+        val path = shared?.path?.takeIf { path ->
+            extras.isEmpty() && path.startsWith('/') && path.none { it in PATH_UNSAFE }
+        }
         return PlayerIntent(
             packageName = request.resolvedPackage,
             componentClass = EMULATION_ACTIVITY,
             action = ACTION_VIEW,
-            dataUri = uri,
+            dataUri = path ?: uri,
             extras = extras,
             mimeType = MIME_TYPE,
-            grantReadUri = true,
+            grantReadUri = path == null,
             flags = setOf(LaunchFlag.NewTask, LaunchFlag.ClearTop, LaunchFlag.ClearTask),
         )
     }
@@ -133,6 +131,12 @@ class HokkaidoPlayer : Player {
         const val DISPLAY_NAME: String = "Hokkaido"
         const val PLATFORM_ID: String = "nintendo-switch-2"
         const val PACKAGE: String = "dev.lichii.android"
+
+        /**
+         * Characters a scheme-less path can't carry through `Uri.parse`: `%` is decoded by `Uri.getPath`,
+         * `#` and `?` end the path, and any `:` is read as the end of a scheme, so Banana Native would get no path.
+         */
+        private const val PATH_UNSAFE: String = "%#?:"
 
         const val EMULATION_ACTIVITY: String = "org.yuzu.yuzu_emu.activities.EmulationActivity"
         const val ACTION_VIEW: String = "android.intent.action.VIEW"
@@ -144,7 +148,7 @@ class HokkaidoPlayer : Player {
         const val FIRST_PLAY_NOTE: String =
             "Hokkaido is experimental and untested on the AYN Thor. A game’s first start can take a while.\n" +
                 "1. Open Hokkaido and add your keys and firmware. Dump them from your own console. Foldcade doesn’t provide them.\n" +
-                "2. To play a game folder, give Hokkaido All files access in Android’s settings.\n" +
+                "2. Give Hokkaido All files access in Android’s settings. Game folders and games set to Banana Native need it.\n" +
                 "3. If games look wrong, try another GPU driver in Hokkaido’s settings."
     }
 }

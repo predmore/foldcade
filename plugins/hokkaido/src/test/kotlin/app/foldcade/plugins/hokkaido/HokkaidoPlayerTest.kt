@@ -33,6 +33,7 @@ class HokkaidoPlayerTest {
         assertEquals(listOf("dev.lichii.android"), player.packageNames)
         assertTrue(player.needsLocalFile)
         assertFalse(player.opensByPath)
+        assertTrue(player.prefersSharedFile)
         assertFalse(player.requiresImportedGame)
         assertFalse(player.occupiesBothDisplays)
         assertEquals(StartDisplay.PickerChoice, player.startDisplay)
@@ -88,20 +89,28 @@ class HokkaidoPlayerTest {
             player.launchIntent(LaunchRequest(game, LaunchTarget.ContentUri(card), "dev.lichii.android")).extras)
     }
 
-    @Test fun onlyAFolderStartedByItsPathNeedsAllFilesAccess() {
-        val start = "content://com.android.externalstorage.documents/tree/primary%3AROMs/document/" +
-            "primary%3AROMs%2Fswitch2%2FFoldcade%20Test%20Dump%2Fbase%2Fexefs%2Fmain.npdm"
-        val found = "content://app.foldcade.debug.library/document/primary%3AROMs%2Fswitch2%2FFoldcade%20Test%20Dump%2Fbase%2Fexefs%2Fmain.npdm"
-        assertTrue(player.opensGameFolder(LaunchTarget.ContentUri(start)))
-        assertTrue(player.opensGameFolder(LaunchTarget.ContentUri(found)))
-        // A file, a folder start that is refused, and no content link.
-        assertFalse(player.opensGameFolder(LaunchTarget.ContentUri(uri)))
-        assertFalse(player.opensGameFolder(LaunchTarget.ContentUri(uri.replace(".nsp", ".nup"))))
-        assertFalse(player.opensGameFolder(LaunchTarget.ContentUri("content://app.foldcade.romm/document/switch2%2FFoldcade%20Test%2Fbase%2Fexefs%2Fmain.npdm")))
-        assertFalse(player.opensGameFolder(LaunchTarget.SharedFile("/storage/emulated/0/ROMs/switch2/Foldcade Test Dump/base/exefs/main.npdm", start)))
-        assertFalse(player.opensGameFolder(null))
+    @Test fun aSharedFileSendsThePlainPathWithoutAGrant() {
+        val path = "/storage/emulated/0/ROMs/Game (Game + Update).nup"
+        val link = "content://app.foldcade.romm.folders/tree/a/document/Game%20(Game%20+%20Update).nup"
+        val content = player.launchIntent(LaunchRequest(game, LaunchTarget.ContentUri(link), HokkaidoPlayer.PACKAGE))
+        val shared = player.launchIntent(LaunchRequest(game, LaunchTarget.SharedFile(path, link), HokkaidoPlayer.PACKAGE))
+        assertEquals(content.copy(dataUri = path, grantReadUri = false), shared)
+    }
+
+    @Test fun aPathThatCannotRoundTripKeepsTheContentGrant() {
+        val content = player.launchIntent(LaunchRequest(game, LaunchTarget.ContentUri(uri), HokkaidoPlayer.PACKAGE))
+        for (path in listOf("relative.nsp", "/games/a%20b.nsp", "/games/a#b.nsp", "/games/a?b.nsp", "/games/A: B.nsp")) {
+            val shared = LaunchTarget.SharedFile(path, uri)
+            assertEquals(path, content, player.launchIntent(LaunchRequest(game, shared, HokkaidoPlayer.PACKAGE)))
+        }
+    }
+
+    @Test fun aSharedDumpStillUsesItsContentLinkAndFolderExtra() {
+        val found = "content://app.foldcade.debug.library/document/primary%3AROMs%2Fswitch2%2FDump%2Fbase%2Fexefs%2Fmain.npdm"
+        val target = LaunchTarget.SharedFile("/storage/emulated/0/ROMs/switch2/Dump/base/exefs/main.npdm", found)
+        val content = player.launchIntent(LaunchRequest(game, LaunchTarget.ContentUri(found), HokkaidoPlayer.PACKAGE))
+        assertEquals(content, player.launchIntent(LaunchRequest(game, target, HokkaidoPlayer.PACKAGE)))
         // Another build's found-folders authority is no folder start: it may be any app's provider.
-        assertFalse(player.opensGameFolder(LaunchTarget.ContentUri(found.replace("app.foldcade.debug.library", "app.foldcade.library"))))
         assertThrows(PluginException.NotFound::class.java) {
             player.launchIntent(LaunchRequest(game, LaunchTarget.ContentUri(found.replace("app.foldcade.debug.library", "app.foldcade.library")),
                 "dev.lichii.android"))
@@ -178,7 +187,7 @@ class HokkaidoPlayerTest {
             player.launchIntent(LaunchRequest(game, LaunchTarget.ContentUri("file:///sdcard/ROMs/switch2/Foldcade%20Test.nsp"), "dev.lichii.android"))
         }
         assertThrows(PluginException.NotFound::class.java) {
-            player.launchIntent(LaunchRequest(game, LaunchTarget.SharedFile("/sdcard/ROMs/switch2/Foldcade Test.nsp", uri), "dev.lichii.android"))
+            player.launchIntent(LaunchRequest(game, LaunchTarget.SharedFile("/sdcard/ROMs/switch2/Foldcade Test.nsp", "file:///bad"), "dev.lichii.android"))
         }
     }
 
@@ -205,7 +214,7 @@ class HokkaidoPlayerTest {
         assertTrue(note.lines()[3].startsWith("3. "))
         // Setup first: keys and firmware, then All files access for game folders, then a tip.
         assertTrue(note.lines()[1], "keys and firmware" in note.lines()[1])
-        assertTrue(note.lines()[2], "game folder" in note.lines()[2] && "All files access" in note.lines()[2])
+        assertEquals("2. Give Hokkaido All files access in Android’s settings. Game folders and games set to Banana Native need it.", note.lines()[2])
         assertTrue(note.lines()[3], "GPU driver" in note.lines()[3])
         for (word in listOf("http", "official", "download", "compatib", "plays ", "works")) {
             assertFalse(word, note.contains(word, ignoreCase = true))

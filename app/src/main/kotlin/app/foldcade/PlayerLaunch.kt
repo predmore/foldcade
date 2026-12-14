@@ -81,6 +81,18 @@ fun anotherBothPanelRunning(session: Session, gameId: String): Boolean {
     return running.id != gameId
 }
 
+/** Only a required path can block a file start. An optional path needs the receiving app's access. */
+internal fun Player.fileTarget(
+    target: LaunchTarget.ContentUri,
+    resolvedPackage: String,
+    hasAllFilesAccess: (String) -> Boolean,
+    sharedFile: (String) -> LaunchTarget.SharedFile?,
+): LaunchTarget? = when {
+    opensByPath -> sharedFile(target.uri)
+    prefersSharedFile && hasAllFilesAccess(resolvedPackage) -> sharedFile(target.uri) ?: target
+    else -> target
+}
+
 /**
  * Decides the next step for [player].
  * A both-panel game asks to close a different both-panel game first.
@@ -102,6 +114,7 @@ fun planPlayerLaunch(
     closeConfirmed: Boolean,
     saveFolderSettled: Boolean = false,
     componentResolves: (PlayerIntent) -> Boolean = { true },
+    hasAllFilesAccess: (String) -> Boolean = { false },
     sharedFile: (String) -> LaunchTarget.SharedFile? = { null },
 ): PlayerLaunch {
     if (player.occupiesBothDisplays && anotherBothPanelRunning && !closeConfirmed) {
@@ -112,8 +125,9 @@ fun planPlayerLaunch(
     if (player.needsLocalFile && target !is LaunchTarget.ContentUri && target !is LaunchTarget.SharedFile) {
         return PlayerLaunch.Blocked(LaunchBlock.NoLocalFile, player.displayName)
     }
-    val opened = if (player.opensByPath && target is LaunchTarget.ContentUri) {
-        sharedFile(target.uri) ?: return PlayerLaunch.Blocked(LaunchBlock.NoSharedPath, player.displayName)
+    val opened = if (target is LaunchTarget.ContentUri) {
+        player.fileTarget(target, resolved, hasAllFilesAccess, sharedFile)
+            ?: return PlayerLaunch.Blocked(LaunchBlock.NoSharedPath, player.displayName)
     } else {
         target
     }
@@ -133,9 +147,16 @@ fun planPlayerLaunch(
 }
 
 /** Probe the package the player's actual launch intent chooses, using the same path adaptation. */
-internal fun saveProbePackage(player: Player, game: Game, target: LaunchTarget, installed: Set<String>, sharedFile: (String) -> LaunchTarget.SharedFile?): String? =
+internal fun saveProbePackage(
+    player: Player,
+    game: Game,
+    target: LaunchTarget,
+    installed: Set<String>,
+    hasAllFilesAccess: (String) -> Boolean = { false },
+    sharedFile: (String) -> LaunchTarget.SharedFile?,
+): String? =
     (planPlayerLaunch(player, game, target, installed, anotherBothPanelRunning = false, closeConfirmed = true,
-        saveFolderSettled = true, sharedFile = sharedFile) as? PlayerLaunch.Ready)?.intent?.packageName
+        saveFolderSettled = true, hasAllFilesAccess = hasAllFilesAccess, sharedFile = sharedFile) as? PlayerLaunch.Ready)?.intent?.packageName
 
 /** A key for [intent], kept to tell whether the next start is the same one. */
 internal fun startKey(intent: PlayerIntent): String =

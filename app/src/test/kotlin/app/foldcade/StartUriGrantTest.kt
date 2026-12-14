@@ -59,6 +59,7 @@ class StartUriGrantTest {
         assertEquals(emptyList<StartUriGrant>(), startUriGrants(release, emptyList(), read, ours))
         assertEquals(emptyList<StartUriGrant>(), startUriGrants("content://$folders.evil/x", emptyList(), read, ours))
         assertEquals(emptyList<StartUriGrant>(), startUriGrants("file:///sdcard/ROMs/Game.nsp", emptyList(), read, ours))
+        assertEquals(emptyList<StartUriGrant>(), startUriGrants("/storage/emulated/0/Game + Update.nup", emptyList(), 0, ours))
     }
 
     @Test

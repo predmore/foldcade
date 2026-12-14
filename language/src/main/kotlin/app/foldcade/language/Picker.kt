@@ -167,8 +167,7 @@ enum class DialogKind {
     FirstPlay,
 
     /**
-     * Once, before a player's first game folder from Foldcade, when the player can read one only with
-     * its own All files access, see [gameFolderAccessDialog]. It holds the launch.
+     * Before a game starts when Hokkaido lacks All files access, see [gameFolderAccessDialog]. It holds the launch.
      */
     GameFolderAccess,
 
@@ -766,15 +765,14 @@ fun firstPlayDialog(playerName: String, note: String, screen: HostScreen, inGame
 )
 
 /**
- * Before [playerName]'s first game folder from Foldcade: the player reads a folder only with its own
- * All files access, which Foldcade can't check, and blames the game when it lacks it. Shown once.
+ * Before a file or folder start while [playerName] lacks All files access, until Play anyway.
  * It opens on Allow file access, which opens Android's page for that access and cancels the start, so
  * the player presses Play again when back. Play anyway starts the game it held. Back cancels that
  * start, and the note comes back next time.
  */
 fun gameFolderAccessDialog(playerName: String, screen: HostScreen): DialogState = DialogState(
     kind = DialogKind.GameFolderAccess,
-    title = Copy.gameFolderAccessTitle,
+    title = Copy.gameFolderAccessTitle(playerName),
     body = Copy.gameFolderAccessBody(playerName),
     buttons = listOf(DialogButton.AllowFiles, DialogButton.PlayAnyway),
     index = 0,

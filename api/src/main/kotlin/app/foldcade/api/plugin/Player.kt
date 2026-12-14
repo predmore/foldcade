@@ -25,8 +25,8 @@ interface GameIdentityPlayer : Player {
  * They stay synchronous. A player uses `suspend` only when that plugin itself does I/O.
  *
  * [needsLocalFile] is the whole handoff flag. True means the player reads a
- * [LaunchTarget.ContentUri], or a [LaunchTarget.SharedFile] when [opensByPath]
- * is also true. False means it reads a [LaunchTarget.AppRef].
+ * [LaunchTarget.ContentUri], or a [LaunchTarget.SharedFile] with [opensByPath]
+ * or [prefersSharedFile]. False means it reads a [LaunchTarget.AppRef].
  */
 interface Player {
     val id: String
@@ -58,6 +58,14 @@ interface Player {
      * or does not start the player when the file has no such path. Added in API minor 9.
      */
     val opensByPath: Boolean
+        get() = false
+
+    /**
+     * Accepts a [LaunchTarget.SharedFile] when the resolved package has All files
+     * access and the shell can map the file. Otherwise the player gets the original
+     * [LaunchTarget.ContentUri]. [opensByPath] takes precedence. Added in API minor 37.
+     */
+    val prefersSharedFile: Boolean
         get() = false
 
     /** Save slots this player already knows how to read and write for [game]. */

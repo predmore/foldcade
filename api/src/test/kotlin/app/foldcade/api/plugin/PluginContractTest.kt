@@ -121,8 +121,8 @@ class PluginContractTest {
         assertTrue(aliases.isDefault)
         assertTrue(IdlePlatform().aliases.isEmpty())
         assertEquals(1, PLUGIN_API_VERSION)
-        assertEquals(36, PLUGIN_API_MINOR)
-        for (name in listOf("findSaveFolderParts", "saveArchiveFilter", "canPlaceSave", "firmwareDestination", "getFirmwareKeepsFolders", "missingFirmware", "playsGame", "getFirstPlayNote", "getFirstPlayNoteInGame", "getBottomScreenHint")) {
+        assertEquals(37, PLUGIN_API_MINOR)
+        for (name in listOf("findSaveFolderParts", "saveArchiveFilter", "canPlaceSave", "firmwareDestination", "getFirmwareKeepsFolders", "missingFirmware", "playsGame", "getFirstPlayNote", "getFirstPlayNoteInGame", "getBottomScreenHint", "getPrefersSharedFile")) {
             assertTrue(Player::class.java.methods.single { it.name == name }.isDefault)
         }
         assertTrue(SaveLocationProbe::class.java.methods.single { it.name == "getSignatureFile" }.isDefault)
