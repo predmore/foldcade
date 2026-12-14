@@ -1,11 +1,13 @@
 package app.foldcade
 
 import app.foldcade.api.plugin.Game
+import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.LaunchTarget
 import app.foldcade.api.plugin.SaveFolderAccess
+import app.foldcade.language.HokkaidoCopy
 import app.foldcade.language.SaveProtectionCopy
+import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import app.foldcade.plugins.eden.EDEN_PACKAGES
-import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.eden.EdenProfile
 import app.foldcade.plugins.eden.readEdenProfile
 import app.foldcade.plugins.eden.readEdenStorageConfig
@@ -44,7 +46,7 @@ internal data class EdenRepairTarget(val spot: SaveSpot, val session: EdenSaveSe
 /** A repair is for this known account in these resolved directories. */
 internal fun EdenSaveSession.repairKey(): String? = user?.let { uuid -> listOf(saveRoot, nandRoot, uuid).joinToString("\u0000") }
 
-internal fun PlayerSaves.edenRepairTarget(player: EdenPlayer, game: Game, target: LaunchTarget, key: String?): EdenRepairTarget? {
+internal fun PlayerSaves.edenRepairTarget(player: Player, game: Game, target: LaunchTarget, key: String?): EdenRepairTarget? {
     if (key == null) return null
     val access = edenSaveAccess(player, game) as? EdenSaveAccess.Ready ?: return null
     val session = access.session()?.takeIf { it.repairKey() == key } ?: return null
@@ -52,22 +54,32 @@ internal fun PlayerSaves.edenRepairTarget(player: EdenPlayer, game: Game, target
     return EdenRepairTarget(spot, session)
 }
 
-internal fun planEdenReturn(saves: PlayerSaves, pending: LibraryReturn, player: EdenPlayer): EdenReturnPlan {
-    val frozen = pending.edenSession ?: return EdenReturnPlan(pending.spots, backupOnly = true)
+internal fun planEdenReturn(saves: PlayerSaves, pending: LibraryReturn, player: Player): EdenReturnPlan {
+    fun unavailable(detail: String = HokkaidoCopy.unavailable): EdenReturnPlan {
+        // An offline bridge says nothing about the account. Keep the return in front of the
+        // next placement, without writing a Backup-only decision or rebinding the ledger.
+        if (player is HokkaidoPlayer) throw HokkaidoNotPlaced(detail)
+        return EdenReturnPlan(pending.spots, backupOnly = true)
+    }
+    val frozen = pending.edenSession ?: return unavailable()
     val access = saves.edenSaveAccess(player, pending.game)
-    val current = (access as? EdenSaveAccess.Ready)?.session() ?: return EdenReturnPlan(pending.spots, backupOnly = true)
+    // Bound but unresolved: the bridge answered, or Hokkaido's settings changed. Say what the user can check.
+    val current = (access as? EdenSaveAccess.Ready)?.session()
+        ?: return unavailable(if (player.hasSaveFolderBound()) HokkaidoCopy.settings else HokkaidoCopy.unavailable)
+    // A reinstalled or cleared Hokkaido has no user until it starts once.
+    if (player is HokkaidoPlayer && current.user == null && frozen.user != null) return unavailable(HokkaidoCopy.firstRun)
     if (frozen.user != null && current.user != frozen.user) {
-        return EdenReturnPlan(pending.spots, backupOnly = true, change = SaveProtectionCopy.edenUserChanged)
+        return EdenReturnPlan(pending.spots, backupOnly = true, change = SaveProtectionCopy.userChanged(player.displayName))
     }
     if (frozen.saveRoot != current.saveRoot || frozen.nandRoot != current.nandRoot) {
-        return EdenReturnPlan(pending.spots, backupOnly = true, change = SaveProtectionCopy.edenLocationChanged)
+        return EdenReturnPlan(pending.spots, backupOnly = true, change = SaveProtectionCopy.locationChanged(player.displayName))
     }
     val fresh = pending.targetUri?.let { saves.spots(player, pending.game, LaunchTarget.ContentUri(it), eden = access) }.orEmpty()
     val placed = pending.spots.singleOrNull()
     val live = fresh.singleOrNull()
-    if (placed != null && live == null) return EdenReturnPlan(pending.spots, backupOnly = true)
+    if (placed != null && live == null) return unavailable()
     if (placed != null && live != null && placed.folders != live.folders && !saves.onlyNewEdenPrograms(placed, live)) {
-        return EdenReturnPlan(listOf(placed, live), backupOnly = true, change = SaveProtectionCopy.edenLocationChanged)
+        return EdenReturnPlan(listOf(placed, live), backupOnly = true, change = SaveProtectionCopy.locationChanged(player.displayName))
     }
     return EdenReturnPlan(fresh, backupOnly = pending.unprotectedSession || pending.preserveAsBackup, context = current)
 }
@@ -124,3 +136,5 @@ internal fun edenStorageDocumentId(path: String): String? {
     val volume = parts.getOrNull(volumeIndex)?.takeIf { it.matches(Regex("[0-9a-fA-F]{4}-[0-9a-fA-F]{4}")) } ?: return null
     return "${volume.uppercase(Locale.ROOT)}:${parts.drop(volumeIndex + 1).joinToString("/")}"
 }
+
+private fun Player.hasSaveFolderBound(): Boolean = (this as? app.foldcade.api.plugin.SaveFolderHolder)?.hasSaveFolder() == true

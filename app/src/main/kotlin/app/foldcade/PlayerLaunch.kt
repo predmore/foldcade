@@ -131,7 +131,7 @@ fun planPlayerLaunch(
     } else {
         target
     }
-    if (player is SaveFolderHolder && !player.hasSaveFolder() && !saveFolderSettled) {
+    if (player is SaveFolderHolder && player !is app.foldcade.plugins.hokkaido.HokkaidoPlayer && !player.hasSaveFolder() && !saveFolderSettled) {
         return PlayerLaunch.Blocked(LaunchBlock.SaveFolder, player.displayName)
     }
     val handoff = opened ?: LaunchTarget.AppRef(emptyMap())

@@ -26,8 +26,16 @@ class DevicePluginsTest {
         device = device?.let { if (extra.isEmpty()) it else parseDeviceState(thor, reply + extra) },
     )
 
+    @Test fun hokkaidoSetupExplainsTheMissingPermissionOrCapability() {
+        assertEquals(HokkaidoCopy.link, HokkaidoCopy.setup(null, false))
+        assertEquals(HokkaidoCopy.unavailable, HokkaidoCopy.setup(null, true))
+        assertEquals(HokkaidoCopy.root, HokkaidoCopy.setup(full.copy(root = DeviceRoot.Denied), true))
+        assertEquals(HokkaidoCopy.update, HokkaidoCopy.setup(full, true))
+        assertEquals(HokkaidoCopy.unavailable, HokkaidoCopy.setup(full.copy(capabilities = setOf(DeviceCapability.Saves)), true))
+    }
+
     @Test fun theStateBundleParsesIntoTheModel() {
-        assertEquals(DeviceState(thor, DEVICE_THOR, DeviceRoot.Granted, DeviceCapability.entries.toSet(), FanTier.Balanced, FanTier.Balanced, null,
+        assertEquals(DeviceState(thor, DEVICE_THOR, DeviceRoot.Granted, DeviceCapability.entries.toSet() - DeviceCapability.Saves, FanTier.Balanced, FanTier.Balanced, null,
             StickLights.Breathe, 0.5f, 0.25f, DeviceScreens.Dual), full)
         // A game's override names the tier in force and the one game.end returns to.
         val game = parseDeviceState(thor, reply + mapOf("fan" to "performance", "fanGame" to "performance", "fanBaseline" to "default"))!!

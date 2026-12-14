@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.LaunchTarget
 import app.foldcade.api.plugin.ObservedSaves
@@ -12,7 +13,6 @@ import app.foldcade.plugins.recomp.PeanutsRecompPlayer
 import app.foldcade.plugins.romm.RommStorageRestore
 import app.foldcade.plugins.romm.restoreRommStorageSave
 import app.foldcade.host.PluginHost
-import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.eden.EdenProfile
 import app.foldcade.plugins.dolphin.DolphinPlayer
 import app.foldcade.plugins.ppsspp.PpssppPlayer
@@ -75,6 +75,7 @@ internal class LaunchSaves(
             }
         }
         val storageRestoreSkipped = due?.withoutSync == true
+        if (player is HokkaidoPlayer && !player.hasSaveFolder()) return PreparedLaunch(local, emptyList(), route.saves)
         if (!syncing || storageRestoreSkipped) {
             if (player is PeanutsRecompPlayer) {
                 val title = player.resolveGame(route.play)?.title?.titleId
@@ -82,7 +83,7 @@ internal class LaunchSaves(
                     saves.spots(player, route.saves, local) else emptyList()
                 return PreparedLaunch(local, spots, route.saves, unprotectedSession = true, storageRestoreSkipped = storageRestoreSkipped)
             }
-            if (player is EdenPlayer) {
+            if (player.usesSwitchAccounts) {
                 val eden = saves.edenSaveAccess(player, route.saves)
                 val spots = saves.spots(player, route.saves, local, eden = eden)
                 return PreparedLaunch(local, spots, route.saves, unprotectedSession = true,
@@ -101,7 +102,7 @@ internal class LaunchSaves(
             return PreparedLaunch(target, emptyList(), route.saves, baseline(player, route.saves, local, emptyList()),
                 unprotectedSession = true, storageRestoreSkipped = storageRestoreSkipped)
         }
-        val eden = (player as? EdenPlayer)?.let { saves.edenSaveAccess(it, route.saves) }
+        val eden = player.takeIf { it.usesSwitchAccounts }?.let { saves.edenSaveAccess(it, route.saves) }
         try {
             protectionGate(route, player, eden)
         } catch (cancelled: CancellationException) { throw cancelled
@@ -126,6 +127,7 @@ internal class LaunchSaves(
         val setup = mutableListOf<String>()
         val edenSession = (eden as? EdenSaveAccess.Ready)?.session()
         val resolvedSpots = saves.spots(player, route.saves, local, forLaunch = true, changed = setup, eden = eden)
+        if (player is HokkaidoPlayer) resolvedSpots.singleOrNull()?.let { saves.checkHokkaido(it, writing = true) }
         // A profile or a content-derived game id can be unresolved. Do not let
         // negotiation acknowledge a save this device cannot place.
         val unresolvedSlots = player.saveDeclarations(route.saves).map { it.slot }.toSet() - resolvedSpots.map { it.slot }.toSet()
@@ -142,13 +144,14 @@ internal class LaunchSaves(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
-                            if (player is EdenPlayer) throw failure
+                            if (player.usesSwitchAccounts) throw failure
                             // Unsupported PSP/GC images still play offline. No destination means
                             // no negotiation, writes or acknowledgement; the unsynced signal stays.
                             false
                         }
                         if (incoming) {
-                            if (player is EdenPlayer) throw UnresolvedSaveNotPlaced(needsEdenUser = (eden as? EdenSaveAccess.Ready)?.profile == EdenProfile.Missing)
+                            if (player is HokkaidoPlayer) throw UnresolvedSaveNotPlaced(detail = saves.unresolvedEdenSpot(player, route.saves).detail)
+                            if (player.usesSwitchAccounts) throw UnresolvedSaveNotPlaced(needsEdenUser = (eden as? EdenSaveAccess.Ready)?.profile == EdenProfile.Missing)
                             throw UnresolvedSaveNotPlaced()
                         }
                     }
@@ -164,7 +167,7 @@ internal class LaunchSaves(
             }
             // No known incoming save: allow first-run setup or unsupported-image offline play.
             // Return discovery can hand over a resolved save without a baseline from this launch.
-            if (resolvedSpots.isEmpty() && (player is EdenPlayer || player is PpssppPlayer || player is DolphinPlayer || player is ExPlusPlayer))
+            if (resolvedSpots.isEmpty() && (player.usesSwitchAccounts || player is PpssppPlayer || player is DolphinPlayer || player is ExPlusPlayer))
                 return PreparedLaunch(local, emptyList(), route.saves, edenSession = edenSession)
         }
         var chosen: Negotiated? = null
@@ -221,11 +224,13 @@ internal class LaunchSaves(
             ?: throw StorageRestoreStop(problem = StorageRestoreProblem.MissingOwner(due))
         if (player.id != due.playerId) throw StorageRestoreStop(problem = StorageRestoreProblem.DifferentPlayer(due))
         val cannotPlace = StorageRestoreProblem.CannotPlace(due)
+        val bridgeAccess = if (player is HokkaidoPlayer) saves.edenSaveAccess(player, owner) else null
         val spots = try {
             if (!player.supportsSaveSync(owner)) throw StorageRestoreStop(problem = cannotPlace)
-            protectionGate(route.copy(saves = owner), player, null)
-            val spots = saves.spots(player, owner, local, forLaunch = true)
+            protectionGate(route.copy(saves = owner), player, bridgeAccess)
+            val spots = saves.spots(player, owner, local, forLaunch = true, eden = bridgeAccess)
             val spot = spots.singleOrNull { it.slot == due.slot } ?: throw StorageRestoreStop(problem = cannotPlace)
+            if (player is HokkaidoPlayer) saves.checkHokkaido(spot, writing = true)
             onSpots(owner, player, spots)
             var placed = false
             val syncingPlayer = saves.playerForPlacement(playerForSaveSpots(player, owner, spots, allowFirmware = false), listOf(spot))
@@ -248,6 +253,8 @@ internal class LaunchSaves(
             spots
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (stop: HokkaidoNotPlaced) {
+            throw stop
         } catch (stop: StorageRestoreStop) {
             throw stop
         } catch (stop: SaveProtectionStop) {
@@ -270,7 +277,8 @@ internal class LaunchSaves(
             }
             plugins.prepareSaves(owner.backendId, owner, firmwarePlayer, local).target
         } else local
-        return PreparedLaunch(firmware, spots, owner, baseline(player, owner, local, spots))
+        return PreparedLaunch(firmware, spots, owner, baseline(player, owner, local, spots),
+            edenSession = (bridgeAccess as? EdenSaveAccess.Ready)?.session())
     }
 
     /** [owner]'s saves for this launch: any outside change handed to it first, then its sync. */
@@ -298,7 +306,7 @@ internal class LaunchSaves(
                 val spot = spots.single()
                 if (player.resolveGame(owner)?.title?.titleId != spot.folders.single().name) throw SaveNotPlaced()
             }
-            if (player is PeanutsRecompPlayer || player is EdenPlayer) {
+            if (player is PeanutsRecompPlayer || player.usesSwitchAccounts) {
                 saves.seedSwitchLayout(plugins.library(libraryId), owner, player, spots)
             }
             val outside = saves.changedSince(libraryId, owner, player, spots, strict = player is PeanutsRecompPlayer || player.sharesSwitchSave(owner, spots))
@@ -323,6 +331,8 @@ internal class LaunchSaves(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (stop: SaveProtectionStop) {
+            throw stop
+        } catch (stop: HokkaidoNotPlaced) {
             throw stop
         } catch (failure: Exception) {
             // With a save folder in play, any failure here would start the game from a save the library does not know.
@@ -369,6 +379,7 @@ internal open class SaveNotPlaced : Exception("save could not be placed")
 /** No compatible destination, before any write; an explicit per-launch opt-out is safe. */
 internal open class UnresolvedSaveNotPlaced(
     val needsEdenUser: Boolean = false,
+    val detail: String? = null,
     val incompatible: Boolean = false,
     val programConflicts: Set<String> = emptySet(),
 ) : SaveNotPlaced()

@@ -358,7 +358,11 @@ internal class DeviceControl(
         releaseDone = null
     }
 
-    /** Tests: returns once the worker has settled everything signalled before this call. */
+    /** Recovery can start before the authorized plugin has answered its first probe. */
+    internal suspend fun awaitFirstState() {
+        confirmed.first { it != null }
+    }
+
     internal suspend fun awaitIdle() {
         // A pass that starts after this read sees everything that happened before the call.
         val before = passes.get()

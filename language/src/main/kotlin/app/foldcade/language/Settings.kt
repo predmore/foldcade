@@ -483,8 +483,12 @@ fun settingsRowCaption(row: Row, model: PickerModel, dateStyle: DateStyle = Date
     is Row.RecompAutoUpdate -> RecompCopy.autoUpdateCaption(model.recompRelease(row.packageName).autoUpdate)
     is Row.EmulatorRelease -> model.emulatorApp(row.packageName)?.let { emulatorActionCaption(it, model.emulatorRelease(row.packageName), dateStyle) }
     is Row.EmulatorAutoUpdate -> RecompCopy.autoUpdateCaption(model.emulatorRelease(row.packageName).autoUpdate)
-    is Row.PlayerSave -> model.playerSaves.firstOrNull { it.playerId == row.playerId && it.playerId == PEANUTS_ID }?.let {
-        if (it.saveSyncing) it.saveSyncScopeCaption ?: it.saveSyncScope else it.saveSyncSteps ?: it.saveSyncScopePending
+    is Row.PlayerSave -> model.playerSaves.firstOrNull { it.playerId == row.playerId }?.let {
+        if (it.playerId == "hokkaido") {
+            if (it.chosen) null else model.hokkaidoSetupMessage()
+        }
+        else if (it.playerId != PEANUTS_ID) null
+        else if (it.saveSyncing) it.saveSyncScopeCaption ?: it.saveSyncScope else it.saveSyncSteps ?: it.saveSyncScopePending
     }
     is Row.SaveSync -> model.playerSaves.firstOrNull { it.playerId == row.playerId }?.let { setting ->
         when {

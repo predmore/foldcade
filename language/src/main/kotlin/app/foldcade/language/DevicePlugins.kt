@@ -77,6 +77,7 @@ enum class DeviceCapability(val id: String) {
     Brightness("brightness"),
     Screens("screens"),
     GameFan("gameFan"),
+    Saves("saves"),
     ;
 
     companion object {
@@ -111,6 +112,7 @@ data class DeviceState(
     val colorSettings: Boolean = false,
     /** Foldcade's: root isn't granted, and Magisk can be opened to grant it. */
     val rootSettings: Boolean = false,
+    val saveRoots: Set<String> = emptySet(),
 ) {
     fun has(capability: DeviceCapability): Boolean = capability in capabilities
 }
@@ -143,6 +145,8 @@ fun parseDeviceState(packageName: String, values: Map<String, Any?>): DeviceStat
     val bottom = level(values["brightnessBottom"])
     val brightness = DeviceCapability.Brightness in listed && top != null && bottom != null
     val screens = DeviceScreens.fromId(values["screens"] as? String)?.takeIf { DeviceCapability.Screens in listed }
+    val roots = (values["saveRoots"] as? Array<*>)?.filterIsInstance<String>()?.toSet()
+        ?.takeIf { DeviceCapability.Saves in listed }.orEmpty()
     val capabilities = listed.filterTo(mutableSetOf()) {
         when (it) {
             DeviceCapability.Fan -> fan != null
@@ -151,6 +155,7 @@ fun parseDeviceState(packageName: String, values: Map<String, Any?>): DeviceStat
             DeviceCapability.Screens -> screens != null
             // A game's tier needs the fan it sets.
             DeviceCapability.GameFan -> fan != null
+            DeviceCapability.Saves -> roots.isNotEmpty()
         }
     }
     return DeviceState(
@@ -158,6 +163,7 @@ fun parseDeviceState(packageName: String, values: Map<String, Any?>): DeviceStat
         device = device,
         root = root,
         capabilities = capabilities,
+        saveRoots = roots,
         fan = fan,
         fanBaseline = fan?.let { FanTier.fromId(values["fanBaseline"] as? String) ?: it },
         fanGame = fan?.let { FanTier.fromId(values["fanGame"] as? String)?.takeIf { tier -> tier != FanTier.Stock } },
@@ -290,7 +296,7 @@ object DeviceCopy {
     /** Settings' category for the device's controls, named for the device. */
     const val thor = "Thor"
     const val controlDevice = "Control this device"
-    const val consent = "It can change the fan, stick lights and screens. Foldcade tells it when a game with its own fan setting starts and stops."
+    const val consent = "It can change the fan, stick lights and screens and link Hokkaido saves. Foldcade tells it when a game with its own fan setting starts and stops."
     const val fan = "Fan"
     const val quiet = "Quiet"
     const val balanced = "Balanced"

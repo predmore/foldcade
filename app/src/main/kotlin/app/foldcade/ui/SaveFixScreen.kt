@@ -59,7 +59,7 @@ private fun SaveFixTop(model: PickerModel, page: SaveFixPage, incident: SaveInci
     val body = TextStyle(color = theme.onBackground, fontFamily = theme.font, fontSize = design.type.dialogBody)
     val muted = body.copy(color = theme.muted)
     Column(Modifier.fillMaxSize().background(theme.background).padding(48.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
-        BasicText(if (incident.isEdenSessionChange) "Check Eden’s user" else saveFixHeading(incident),
+        BasicText(if (incident.isEdenSessionChange) SaveProtectionCopy.checkUser(incident.playerName) else saveFixHeading(incident),
             style = body.copy(fontFamily = theme.displayFont, fontSize = design.type.heroTitle, fontWeight = design.type.strongWeight))
         if (done) {
             saveFixDoneLine(model, page, incident)?.let { BasicText(it, style = body) }

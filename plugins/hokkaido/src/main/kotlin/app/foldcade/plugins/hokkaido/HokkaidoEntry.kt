@@ -12,6 +12,7 @@ import app.foldcade.api.plugin.PlayerIntent
 import app.foldcade.api.plugin.PluginEntry
 import app.foldcade.api.plugin.PluginException
 import app.foldcade.api.plugin.SaveDeclaration
+import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.api.plugin.StartDisplay
 
 /**
@@ -63,17 +64,13 @@ class HokkaidoEntry : PluginEntry {
  * since that would load the game over itself; the shell resumes through Hokkaido's launcher,
  * which is a different activity.
  *
- * Saves aren't synced. Both engines keep them under Hokkaido's own data folder, by title id,
- * but where Banana Native writes, and what it keeps beside a save, is in a prebuilt library
- * whose source isn't in Hokkaido's (src/android/banana/UPSTREAM.txt @ android-0.8.1), and
- * Hokkaido hands it many games by itself. Foldcade can't be certain which folder holds a
- * game's save, so it doesn't guess: this player declares none and the shell shows the game
- * as played on this device only.
+ * Both engines keep committed account saves in the same NAND. Only Foldcade Thor's
+ * authorized bridge can link this player's private data. The shell resolves the live profile.
  *
  * Hokkaido needs the player's own keys and firmware, set up in Hokkaido, before any game starts.
  * Foldcade can't check that, so [firstPlayNote] says it once.
  */
-class HokkaidoPlayer : Player {
+class HokkaidoPlayer : Player, SaveFolderHolder {
     override val id: String = ID
     override val displayName: String = DISPLAY_NAME
     override val platformId: String = PLATFORM_ID
@@ -84,9 +81,21 @@ class HokkaidoPlayer : Player {
     override val occupiesBothDisplays: Boolean = false
     override val requiresImportedGame: Boolean = false
 
-    override fun saveDeclarations(game: Game): List<SaveDeclaration> = emptyList()
+    @Volatile
+    private var saveFolder: String? = null
 
-    override fun supportsSaveSync(game: Game): Boolean = false
+    override fun bindSaveFolder(contentUri: String) {
+        saveFolder = contentUri.takeIf { it == RELEASE_TREE || it == DEBUG_TREE }
+    }
+
+    val linkedTree: String? get() = saveFolder
+
+    override fun hasSaveFolder() = saveFolder != null
+
+    override fun saveDeclarations(game: Game): List<SaveDeclaration> =
+        saveFolder?.let { listOf(SaveDeclaration("savedata", it)) }.orEmpty()
+
+    override fun supportsSaveSync(game: Game): Boolean = hasSaveFolder()
 
     override val firstPlayNote: String = FIRST_PLAY_NOTE
 
@@ -127,6 +136,8 @@ class HokkaidoPlayer : Player {
     }
 
     companion object {
+        const val RELEASE_TREE = "content://app.foldcade.thor.saves/tree/hokkaido"
+        const val DEBUG_TREE = "content://app.foldcade.thor.debug.saves/tree/hokkaido"
         const val ID: String = "hokkaido"
         const val DISPLAY_NAME: String = "Hokkaido"
         const val PLATFORM_ID: String = "nintendo-switch-2"

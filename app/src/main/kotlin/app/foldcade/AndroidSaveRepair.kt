@@ -18,7 +18,6 @@ import app.foldcade.language.SaveConflictSide
 import app.foldcade.language.SaveProtectionCopy
 import app.foldcade.language.blocksLaunch
 import app.foldcade.language.suspectRegression
-import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.retroarch.RetroArchPlayer
 import app.foldcade.plugins.romm.RommRepairNeedsSync
 import app.foldcade.plugins.romm.rommRepairSaves
@@ -41,19 +40,19 @@ internal fun FoldcadeApp.repairWork(incident: SaveIncident): SaveRepairWork? {
     val besideGame = incident.besideGame
     // Hosted cards belong to the provider. A separate data/BIOS grant is never a repair destination.
     if (player is HostedSaveFolder) return null
-    if (!isQuarantine && (incident.kind != IncidentKind.WrongFolder || player is EdenPlayer)) return null
+    if (!isQuarantine && (incident.kind != IncidentKind.WrongFolder || player.usesSwitchAccounts)) return null
     // A write beside the ROM can only be repaired after the in-app instructions and bound-folder pick.
     if (besideGame && incident.repair == RepairState.NotStarted) return null
     val target = subject.targetUri?.let { LaunchTarget.ContentUri(it) } ?: return null
     val slot = player.saveDeclarations(game).singleOrNull()?.slot ?: return null
-    val eden = if (player is EdenPlayer) {
+    val eden = if (player.usesSwitchAccounts) {
         playerSaves.edenRepairTarget(player, game, target, subject.edenContext)?.takeIf { it.spot.slot == slot }
             ?: if (incident.firstLink) throw RepairFoldersUnavailable() else return null
     } else null
     val current = eden?.spot?.folderUri ?: playerSaveFolder(player) ?: return null
     val currentId = storageIdentity(current, packageName)
     // A first-link choice is for the original working folder. Retry when it is available again.
-    if (incident.firstLink && (player is EdenPlayer || player is app.foldcade.plugins.recomp.PeanutsRecompPlayer) &&
+    if (incident.firstLink && (player.usesSwitchAccounts || player is app.foldcade.plugins.recomp.PeanutsRecompPlayer) &&
         incident.bound?.identity != currentId) throw RepairFoldersUnavailable()
     val live = when {
         isQuarantine -> FolderRef(currentId, folderPathLabel(current))
@@ -94,7 +93,7 @@ internal fun FoldcadeApp.repairWork(incident: SaveIncident): SaveRepairWork? {
         override suspend fun versions() = rommRepairSaves(library, game, origin)
 
         private fun spot(folder: String): SaveSpot {
-            if (player is EdenPlayer) {
+            if (player.usesSwitchAccounts) {
                 val current = playerSaves.edenRepairTarget(player, game, target, subject.edenContext)
                 if (current == null || current != eden) {
                     if (incident.firstLink) throw RepairFoldersUnavailable()
@@ -188,7 +187,7 @@ internal fun FoldcadeApp.repairWork(incident: SaveIncident): SaveRepairWork? {
             ServerSaveFlow(playerSaves, plugins, store::saveAwaitsLoad, onHeadPlaced = saveIncidentCopies::headPlaced,
                 awaitLoad = store::setSaveAwaitsLoad).repair(game, player, spots, origin, selection, copies.liveRawHash.takeIf { backedUpLive }) {
                 if (running() || !readCopies(emptySet(), stage = false).sameBytes(copies)) throw RepairGameRunning()
-                if (player !is EdenPlayer && playerSaveFolder(player)?.let { storageIdentity(it, packageName) } != live.identity)
+                if (!player.usesSwitchAccounts && playerSaveFolder(player)?.let { storageIdentity(it, packageName) } != live.identity)
                     throw RepairFoldersUnavailable()
             }
         }

@@ -9,7 +9,6 @@ import app.foldcade.api.plugin.PlayerExtra
 import app.foldcade.api.plugin.PlayerIntent
 import app.foldcade.api.plugin.PluginEntry
 import app.foldcade.api.plugin.PluginException
-import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.api.plugin.StartDisplay
 import java.util.ServiceLoader
 import org.junit.Assert.assertEquals
@@ -191,11 +190,18 @@ class HokkaidoPlayerTest {
         }
     }
 
-    @Test fun savesAreNotSyncedAndNoSlotIsGuessed() {
-        assertFalse((player as Any) is SaveFolderHolder)
+    @Test fun onlyTheTwoBridgeTreesEnableAccountSaves() {
+        player.bindSaveFolder("content://other/tree/hokkaido")
         assertFalse(player.supportsSaveSync(game))
         assertEquals(emptyList<Any>(), player.saveDeclarations(game))
-        assertEquals(null, player.setupSteps(null))
+        for (tree in listOf(HokkaidoPlayer.RELEASE_TREE, HokkaidoPlayer.DEBUG_TREE)) {
+            player.bindSaveFolder(tree)
+            assertTrue(player.supportsSaveSync(game))
+            assertEquals("savedata", player.saveDeclarations(game).single().slot)
+            assertEquals(tree, player.saveDeclarations(game).single().locationUri)
+        }
+        player.bindSaveFolder("")
+        assertFalse(player.hasSaveFolder())
     }
 
     @Test fun theFirstPlayNoteIsPlainAndPromisesNothing() {

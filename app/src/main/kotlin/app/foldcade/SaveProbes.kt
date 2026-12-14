@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Environment
@@ -68,7 +69,7 @@ internal class SaveProbes(
         var aps3eSavePath = Aps3eSavePath.Unreadable.takeIf { aps3eOwnRoot }
         fun readRoot(uri: String): RootReading {
             val label = when (player) {
-                is EdenPlayer -> player.displayName
+                is EdenPlayer, is HokkaidoPlayer -> player.displayName
                 is DuckStationPlayer -> player.hostedFolderTitle
                 else -> runCatching { folderPathLabel(uri) }.getOrDefault(uri)
             }
@@ -106,7 +107,7 @@ internal class SaveProbes(
                         spotFile = spot?.search?.parent
                         listOfNotNull(spot)
                     }
-                    player is EdenPlayer -> edenSpots.orEmpty()
+                    player.usesSwitchAccounts -> edenSpots.orEmpty()
                     player is Aps3ePlayer && aps3eSavePath != Aps3eSavePath.Default -> emptyList()
                     else -> saves.probeSpots(player, game, target, uri)
                 }
@@ -148,7 +149,7 @@ internal class SaveProbes(
             it.playerKey == key && it.blocksLaunch && !it.besideGame && !it.armsX2OutsideCard &&
                 (it.gameIds.isEmpty() || game != null && it.appliesTo(game))
         }.mapNotNull { it.live?.identity }
-        val candidates = if (player is EdenPlayer) emptyList() else
+        val candidates = if (player.usesSwitchAccounts) emptyList() else
             discovered + knownLive + (holder.saveFolderPlaces + probe?.probePlaces.orEmpty()).map { "primary:$it" }
         val outside = armsConfig?.outsideCard()
         val outsideReading = outside?.live?.takeIf { resolved?.packageName == ArmsX2Player.PACKAGES.first() && installed.size == 1 && readSpots }
@@ -243,6 +244,7 @@ internal class SaveProbes(
         return when {
             mismatch != null -> LocationFact.Mismatch(bound, mismatch.live.takeUnless { mismatch.besideGame }, mismatch.evidence,
                 maxOf(mismatch.openedAtMillis, (last as? LocationFact.Verified)?.atMillis ?: 0))
+            player is HokkaidoPlayer && last is LocationFact.Bound -> last.copy(configDetail = HokkaidoCopy.check)
             player is ArmsX2Player && (snapshot.configUnavailable || snapshot.configSavePath != null) ->
                 LocationFact.Bound(bound, (last as? LocationFact.Bound)?.setAtMillis, configUnavailable = snapshot.configUnavailable,
                     cardOutside = snapshot.configSavePath != null)
@@ -312,14 +314,16 @@ internal class SaveProbes(
             }
         }
         if (bound != null) store.incidents().filter { it.playerKey == player.saveFolderId() && it.causeResolved(bound) }.forEach { store.close(it.id) }
-        val verdict = if (player is EdenPlayer && bound?.reachable == true) {
+        val verdict = if (player.usesSwitchAccounts && bound != null && (bound.reachable || player is HokkaidoPlayer)) {
             val key = player.saveFolderId()
-            val access = eden ?: folder(player)?.let { saves.edenSaveAccess(player, it) } ?: EdenSaveAccess.Unknown
-            if (access == EdenSaveAccess.Unknown && store.location(key, bound.root, snapshot.packageName, snapshot.installFirstMillis) is LocationFact.Verified) {
+            val access = if (!bound.reachable) EdenSaveAccess.Unknown
+                else eden ?: folder(player)?.let { saves.edenSaveAccess(player, it) } ?: EdenSaveAccess.Unknown
+            val verdict = edenRootVerdict(bound.root, access, snapshot.packageName, snapshot.atMillis)
+            if (verdict == RootVerdict.NoNews && store.location(key, bound.root, snapshot.packageName, snapshot.installFirstMillis) is LocationFact.Verified) {
                 store.bound(key, bound.root, snapshot.packageName, snapshot.installFirstMillis, snapshot.atMillis)
             }
             (access as? EdenSaveAccess.Ready)?.session()?.let { store.observeEdenContext(key, it, snapshot.atMillis) }
-            edenRootVerdict(bound.root, access, snapshot.packageName, snapshot.atMillis)
+            verdict
         } else judgeRoots(snapshot, location(player, snapshot))
         apply(player, snapshot, verdict, game)
         return verdict
@@ -544,7 +548,7 @@ internal class SaveProbes(
                 reachable = { finder.readable(it) })
             return
         }
-        if (player is EdenPlayer) return // Eden stages only the account frozen for the session.
+        if (player.usesSwitchAccounts) return // Eden stages only the account frozen for the session.
         // DuckStation's alternate card is captured by its observed name, never by a predicted path.
         if (player is DuckStationPlayer) return
         if (target != null) {
@@ -778,10 +782,17 @@ internal fun edenRootVerdict(bound: FolderRef, access: EdenSaveAccess, packageNa
             Evidence(EvidenceKind.Config, "Eden’s configuration names a folder Foldcade can’t access."), at)
     }
     is EdenSaveAccess.Ready -> {
-        val own = java.net.URI(access.dataUri).authority == EdenFolders.authority(packageName)
-        val evidence = if (!access.configured && own) Evidence(EvidenceKind.OwnProvider, "Eden’s own folder")
-            else Evidence(EvidenceKind.Config, "Eden’s configuration names its save folder.")
-        RootVerdict.Uses(bound, evidence, at)
+        if (packageName == HokkaidoPlayer.PACKAGE) {
+            if (access.profile is app.foldcade.plugins.eden.EdenProfile.User && isHokkaidoTree(access.dataUri) &&
+                bound.identity == storageIdentity(access.dataUri) && !access.configured)
+                RootVerdict.Uses(bound, Evidence(EvidenceKind.Config, HokkaidoCopy.verified), at)
+            else RootVerdict.NoNews
+        } else {
+            val own = java.net.URI(access.dataUri).authority == EdenFolders.authority(packageName)
+            val evidence = if (!access.configured && own) Evidence(EvidenceKind.OwnProvider, "Eden’s own folder")
+                else Evidence(EvidenceKind.Config, "Eden’s configuration names its save folder.")
+            RootVerdict.Uses(bound, evidence, at)
+        }
     }
 }
 

@@ -855,10 +855,11 @@ fun storageSaveCannotPlaceDialog(screen: HostScreen, canPlayWithoutSync: Boolean
     index = if (canPlayWithoutSync) 2 else 1,
 )
 
-fun saveNotPlacedDialog(title: String, screen: HostScreen, playAnyway: Boolean = false, needsEdenUser: Boolean = false, incompatible: Boolean = false, programConflicts: Set<String> = emptySet()): DialogState = DialogState(
+fun saveNotPlacedDialog(title: String, screen: HostScreen, playAnyway: Boolean = false, needsEdenUser: Boolean = false, incompatible: Boolean = false, programConflicts: Set<String> = emptySet(), detail: String? = null): DialogState = DialogState(
     kind = if (playAnyway) DialogKind.EdenSaveHold else DialogKind.Ok,
     title = "${Copy.saveNotPlaced} $title",
     body = when {
+        detail != null -> detail
         programConflicts.isNotEmpty() -> SavePickerCopy.programConflict(programConflicts)
         playAnyway && incompatible -> SavePickerCopy.incompatible
         needsEdenUser -> Copy.edenSaveNeedsUser
@@ -2138,6 +2139,7 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
         val setting = model.playerSaves.firstOrNull { it.playerId == row.playerId }
         val chosen = when {
             setting?.incident != null && setting.hostedTitle == null -> saveFolderState(setting.incident)
+            row.playerId == "hokkaido" -> if (setting?.chosen == true) "Linked" else "This device only"
             row.playerId == PEANUTS_ID && setting?.chosen == true && !setting.saveSyncing -> Copy.notSyncing
             // Checked or not, the row names the folder. Only the check beside it says it was proven.
             setting?.chosen == true -> setting.foundIn ?: boundFolderLabel(setting.location) ?: Copy.playerSavesSet

@@ -50,6 +50,8 @@ class FolderUriTest {
     @Test fun aFolderReadsAsItsPathOnPrimaryStorage() {
         assertEquals("saves/Azahar", folderPathLabel(folder))
         assertEquals("saves", folderPathLabel(tree))
+        assertEquals("Hokkaido", folderPathLabel(app.foldcade.plugins.hokkaido.HokkaidoPlayer.RELEASE_TREE))
+        assertEquals("Hokkaido", folderPathLabel(app.foldcade.plugins.hokkaido.HokkaidoPlayer.DEBUG_TREE))
         assertEquals("/", folderPathLabel("content://app.foldcade.storage/tree/primary%3A"))
         assertEquals("1A2B-3C4D:roms", folderPathLabel("content://com.android.externalstorage.documents/tree/1A2B-3C4D%3Aroms"))
     }

@@ -37,6 +37,7 @@ internal fun folderPathLabel(uri: String): String = folderDocumentId(uri).let { 
     else if (URI(uri).authority == "xendroid.compose.fork.DocumentsProvider" && id.trimEnd('/').endsWith("/files/compose")) "Xendroid+"
     else if (URI(uri).authority == app.foldcade.plugins.fractal.FractalPlayer.PROVIDER && id.trimEnd('/') == "root") "Fractal"
     else if (UnleashedRecompPlayer.isGameRoot(uri)) UnleashedRecompPlayer.GAME_FILES
+    else if (isHokkaidoTree(uri)) app.foldcade.plugins.hokkaido.HokkaidoPlayer.DISPLAY_NAME
     else if (id.startsWith("primary:")) id.removePrefix("primary:").ifEmpty { "/" } else id
 }
 

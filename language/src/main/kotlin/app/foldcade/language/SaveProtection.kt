@@ -187,7 +187,7 @@ enum class IncidentKind {
 val SaveIncident.isEdenGrant: Boolean get() = playerKey == "eden" && kind == IncidentKind.WrongFolder &&
     evidence.kind == EvidenceKind.Config && live != null
 
-val SaveIncident.isEdenSessionChange: Boolean get() = playerKey == "eden" && kind == IncidentKind.MaybeNewSave &&
+val SaveIncident.isEdenSessionChange: Boolean get() = (playerKey == "eden" || playerKey == "hokkaido") && kind == IncidentKind.MaybeNewSave &&
     evidence.kind == EvidenceKind.Config
 
 val SaveIncident.hostedCardMismatch: Boolean get() =
@@ -435,14 +435,17 @@ object SaveProtectionCopy {
     const val stepChoose = "Choose which save to play"
 
     fun unchangedLog(name: String) = "$name didn’t use this folder last time you played."
-    const val edenUserChanged = "Eden’s user changed during play."
-    const val edenLocationChanged = "Eden’s save location changed during play."
+    fun userChanged(player: String) = "$player’s user changed during play."
+    fun locationChanged(player: String) = "$player’s save location changed during play."
+    fun checkUser(player: String) = "Check $player’s user"
+    val edenUserChanged = userChanged("Eden")
     fun incidentDetail(incident: SaveIncident): String = with(incident) {
         if (kind == IncidentKind.WrongFolder && live == null && bound != null && evidence.kind == EvidenceKind.FreshLog)
             unchangedLog(playerName) else evidence.detail
     }
     /** Settings › Emulators' Check row, opened: the evidence in words, with one date format. */
     fun checkDetail(location: LocationFact.Verified, name: String, now: Long = System.currentTimeMillis(), style: DateStyle = DateStyle()): String {
+        if (location.evidence.detail == HokkaidoCopy.verified) return HokkaidoCopy.verified
         val whenChecked = saveWhen(location.atMillis, now, style, inSentence = true)
         return when (location.evidence.kind) {
             EvidenceKind.OwnProvider -> "$name’s own folder."
@@ -501,7 +504,7 @@ object SaveProtectionCopy {
         IncidentKind.LostAccess -> "Can’t see ${bound?.label ?: "the save folder"}. Fix it before you play."
         IncidentKind.MaybeWrongFolder -> "May be saving elsewhere. Check before you play."
         IncidentKind.MaybeNewSave -> when {
-            isEdenSessionChange -> "Check Eden’s user, then choose a save."
+            isEdenSessionChange -> "Check $playerName’s user, then choose a save."
             hostedCardMismatch -> cardNotice(live?.label)
             repair is RepairState.WaitingForRomm -> "Keeping both saves. Waiting for RomM."
             else -> "Two saves. Choose which to play."
@@ -549,7 +552,7 @@ object SaveProtectionCopy {
                 "$noHostedCard In DuckStation, open App Settings › Folders › Memory Cards and choose Foldcade."
             else "Check where it saves."
             IncidentKind.MaybeNewSave -> when {
-                isEdenSessionChange -> "${evidence.detail} Check Eden’s user before choosing a save."
+                isEdenSessionChange -> "${evidence.detail} Check $playerName’s user before choosing a save."
                 hostedCardMismatch -> evidence.detail
                 firstLink -> firstLinkBody
                 else -> "Choose which save to play."

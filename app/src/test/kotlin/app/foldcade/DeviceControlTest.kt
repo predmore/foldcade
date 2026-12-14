@@ -120,6 +120,18 @@ class DeviceControlTest {
         main.close()
     }
 
+    @Test fun recoveryCanWaitForTheFirstStateBeforeThePluginIsAttached() = runBlocking {
+        val control = control()
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) { control.awaitFirstState() }
+        plugin.blocking = "state"
+        onMain { control.use(thor) }
+        blocked()
+        assertFalse(waiting.isCompleted)
+        plugin.unblock.countDown()
+        withTimeout(10_000) { waiting.await() }
+        onMain { assertEquals(thor.packageName, control.state?.packageName) }
+    }
+
     @Test fun withoutAPluginNothingWaitsAndNothingIsSent() = runBlocking {
         val control = control()
         assertFalse(control.mustLight(setOf(HostScreen.Bottom)))

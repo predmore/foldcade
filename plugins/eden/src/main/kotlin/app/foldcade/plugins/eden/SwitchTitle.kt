@@ -14,23 +14,41 @@ import javax.crypto.spec.SecretKeySpec
  * Reads and tables are bounded. Ambiguous files have no save spot.
  */
 internal fun switchTitleId(game: GameFileReader, folder: SaveFolderAccess): String? = try {
-    readTitleId(game, folder)
+    readTitleId(game, folder, 1L)
 } catch (_: Exception) {
     null
 }
 
-private fun readTitleId(game: GameFileReader, folder: SaveFolderAccess): String? {
+fun switch2TitleId(game: GameFileReader, folder: SaveFolderAccess): String? = try {
+    readTitleId(game, folder, 4L)
+} catch (_: Exception) {
+    null
+}
+
+private fun readTitleId(game: GameFileReader, folder: SaveFolderAccess, family: Long): String? {
     val name = game.fileName.orEmpty()
     if (name.length > 4096) return null
     val tags = Regex("\\[([0-9a-fA-F]{16})]").findAll(name)
-        .mapNotNull { applicationId(it.groupValues[1]) }.toSet()
+        .mapNotNull { applicationId(it.groupValues[1], family) }.toSet()
     if (tags.isNotEmpty()) return tags.singleOrNull()
     val file = Region(game, 0, Long.MAX_VALUE)
-    val entries = if (file.read(0, 4)?.text() == "PFS0") {
+    val magic = file.read(0, 4)?.text()
+    if (family == 4L) {
+        if (magic == "NUP\u0001") return nupApplication(file)
+        if (magic == "META" && name.equals("main.npdm", true)) {
+            val info = file.read(0x70, 8) ?: return null
+            val offset = info.u32(0)
+            if (offset !in 0x80..MAX_TABLE.toLong() || info.u32(4) < 0x18) return null
+            val aci = file.read(offset, 0x18) ?: return null
+            if (aci.copyOfRange(0, 4).text() != "ACI0") return null
+            return applicationId(aci.u64(0x10) ?: return null, family)
+        }
+    }
+    val entries = if (magic == "PFS0") {
         val pfs = partition(file, false) ?: return null
         val tickets = pfs.mapNotNull { entry ->
             Regex("([0-9a-fA-F]{32})\\.tik", RegexOption.IGNORE_CASE).matchEntire(entry.name)
-                ?.groupValues?.get(1)?.take(16)?.let(::applicationId)
+                ?.groupValues?.get(1)?.take(16)?.let { applicationId(it, family) }
         }.toSet()
         if (tickets.isNotEmpty()) return tickets.singleOrNull()
         pfs
@@ -56,7 +74,7 @@ private fun readTitleId(game: GameFileReader, folder: SaveFolderAccess): String?
         if (header.copyOfRange(0, 4).text() !in setOf("NCA3", "NCA2")) return null
         val type = header[5].toInt() and 0xFF
         if (type !in 0..5) return null
-        type to applicationId(header.u64(0x10) ?: return null)
+        type to applicationId(header.u64(0x10) ?: return null, family)
     }
     val bases = headers.mapNotNull { it.second }.toSet()
     if (bases.size != 1) return null
@@ -64,12 +82,52 @@ private fun readTitleId(game: GameFileReader, folder: SaveFolderAccess): String?
     return headers.firstOrNull { it.first in 0..1 && it.second != null }?.second ?: bases.single()
 }
 
-/** Base, update, DLC and multi-program ids all name the application's save. */
-internal fun applicationId(hex: String): String? = hex.takeIf { it.matches(Regex("[0-9a-fA-F]{16}")) }
-    ?.toLongOrNull(16)?.let(::applicationId)
+/** Banana Native dm/tools/nup.py, SB / TOC / PKG. Hash the TOC in bounded reads before trusting a package. */
+private fun nupApplication(file: Region): String? {
+    val header = file.read(0, 0x80) ?: return null
+    val start = header.u64(8) ?: return null
+    val size = header.u64(16) ?: return null
+    val blob = header.u64(56) ?: return null
+    val total = header.u64(64) ?: return null
+    val count = header.u32(72)
+    if (start < 0x80 || start != (header.u32(4) and 0xffffL) || header.u32(76) != 0L ||
+        count !in 1..4096 || size !in (0x30 + count * 0x40)..(128L * MAX_TABLE) ||
+        blob % 16 != 0L || blob < start + size || blob > total) return null
+    val records = file.read(start, (0x30 + count * 0x40).toInt()) ?: return null
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    digest.update(records)
+    var offset = records.size.toLong()
+    while (offset < size) {
+        val chunk = file.read(start + offset, minOf(size - offset, MAX_TABLE.toLong()).toInt()) ?: return null
+        digest.update(chunk)
+        offset += chunk.size
+    }
+    if (!digest.digest().contentEquals(header.copyOfRange(24, 56)) ||
+        records.copyOfRange(0, 4).text() != "TOC\u0001" || records.u32(4) != count) return null
+    // A "Game + Update" NUP can hold only its update: Banana plays the newest update, else the base
+    // (nup.py default()). Base and updates name one application. Add-ons and reserved kinds never choose.
+    var bases = 0
+    val games = mutableSetOf<String>()
+    for (index in 0 until count.toInt()) {
+        val at = 0x30 + index * 0x40
+        when (records[at + 24].toInt()) {
+            0, 1 -> {
+                if (records[at + 24].toInt() == 0 && ++bases > 1) return null
+                games += applicationId(records.u64(at) ?: return null, 4L) ?: return null
+            }
+            in 2..4 -> Unit
+            else -> return null
+        }
+    }
+    return games.singleOrNull()
+}
 
-private fun applicationId(id: Long): String? {
-    if (id ushr 56 != 1L) return null
+/** Base, update, DLC and multi-program ids all name the application's save. */
+internal fun applicationId(hex: String, family: Long = 1L): String? = hex.takeIf { it.matches(Regex("[0-9a-fA-F]{16}")) }
+    ?.toLongOrNull(16)?.let { applicationId(it, family) }
+
+private fun applicationId(id: Long, family: Long): String? {
+    if (id ushr 56 != family) return null
     val base = (if (id and 0x1000L != 0L) id xor 0x1000L else id) and 0xFFFL.inv()
     return "%016X".format(base)
 }

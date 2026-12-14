@@ -44,7 +44,7 @@ Keep each complete version in the same game folder on RomM. For example, a Switc
 - If a pack fails to download, Foldcade keeps the files that finished. When only DLC is missing, choose **Try again** or **Play without it**. Playing without missing packs turns just those packs off. The game card reminds you how many packs you skipped. Turn them back on in **Y › DLC** to retry the next time you play.
 - Close a running game before starting another version. Resuming continues the version already running. Foldcade remembers your choices on this device and keeps earlier downloads available. To free that space, hold **A** on **Delete downloads** in the game's menu. This removes all downloaded versions and their add-ons for that game.
 
-Use the same emulator if you want to continue a save. Check the game's save compatibility before switching back to an older version. Foldcade doesn't sync [Switch 2 saves](emulators.md#hokkaido-nintendo-switch-2).
+Use the same emulator if you want to continue a save. Check the game's save compatibility before switching back to an older version. On a rooted Thor, [Hokkaido can sync Switch 2 account saves](emulators.md#sync-hokkaido-saves-with-romm) with Foldcade Thor 0.2.0 or later.
 
 ## Save sync
 
