@@ -54,9 +54,18 @@ internal class SavePreparationReadiness(private val bindings: Deferred<Unit>) {
             bindings.await()
             // Stored returns already identify their library and game. Only launches need the catalog join.
             perfMark("save-recovery-start")
-            recover()
-            perfMark("save-recovery-end")
-            recovered.complete(Unit)
+            try {
+                recover()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // A read-back that throws leaves its pending record as it was, for the next start or launch;
+                // it must not stop every game from starting, nor crash Foldcade at each start.
+                android.util.Log.w("Foldcade", "startup save recovery failed", failure)
+            } finally {
+                perfMark("save-recovery-end")
+                recovered.complete(Unit)
+            }
         }
     }
 

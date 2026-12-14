@@ -130,6 +130,20 @@ class LibraryReturnTest {
         assertTrue(retained.sessionEndedAtMillis != null)
     }
 
+    @Test(timeout = 10_000) fun aStartupReadBackThatThrowsKeepsTheRecordAndDoesNotBlockLaunch() = runBlocking {
+        val store = SessionStore(MemoryPrefs())
+        val key = "romm\u000037"
+        val stored = LibraryReturn("romm", game, player).encode()
+        store.setPendingSaveReturn(key, stored)
+        val preparation = SavePreparationReadiness(CompletableDeferred(Unit))
+        // A documents provider or disk failure inside the read-back, not a false result.
+        preparation.startRecovery(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Unconfined)) {
+            error("provider failed")
+        }
+        preparation.await()
+        assertEquals(stored, store.pendingSaveReturn(key))
+    }
+
     @Test
     fun aReturnUsesAFreshLookAndKeepsTheStoredOneWhenThatLookFindsNothing() {
         val docs = object : SaveDocuments {
