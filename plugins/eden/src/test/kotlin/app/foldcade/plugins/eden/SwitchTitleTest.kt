@@ -142,18 +142,20 @@ class SwitchTitleTest {
         assertNull(switch2TitleId(reader(meta, "main.npdm"), folder))
     }
 
-    @Test fun nupChecksTheHashedTocAndSelectsTheSingleBasePackage() {
-        fun nup(vararg kinds: Int): ByteArray {
+    @Test fun nupChecksTheHashedTocAndNamesTheGameFromItsBaseOrUpdates() {
+        val fe = 0x04007EF01F8AE000L
+        val pokopia = 0x0400A3A01EE4C000L
+        fun nup(vararg packages: Pair<Int, Long>): ByteArray {
             val offset = 0xa0
-            val toc = ByteArray(0x30 + kinds.size * 0x40 + 0x20).apply {
+            val toc = ByteArray(0x30 + packages.size * 0x40 + 0x20).apply {
                 "TOC\u0001".toByteArray().copyInto(this)
-                putInt(4, kinds.size)
+                putInt(4, packages.size)
                 putLong(8, 1)
                 putLong(24, size.toLong())
-                for ((index, kind) in kinds.withIndex()) {
+                for ((index, pkg) in packages.withIndex()) {
                     val record = 0x30 + index * 0x40
-                    putLong(record, if (kind == 0) 0x04007EF01F8AE000L else 0x0400A3A01EE4C800L)
-                    this[record + 24] = kind.toByte()
+                    putLong(record, pkg.second)
+                    this[record + 24] = pkg.first.toByte()
                 }
             }
             return ByteArray(offset + toc.size).apply {
@@ -164,14 +166,18 @@ class SwitchTitleTest {
                 java.security.MessageDigest.getInstance("SHA-256").digest(toc).copyInto(this, 24)
                 putLong(56, size.toLong())
                 putLong(64, size.toLong())
-                putInt(72, kinds.size)
+                putInt(72, packages.size)
                 toc.copyInto(this, offset)
             }
         }
-        val image = nup(1, 0, 2)
+        val image = nup(1 to fe + 0x800, 0 to fe, 2 to pokopia + 0x1001)
         assertEquals("04007EF01F8AE000", switch2TitleId(reader(image, "game.nup"), folder))
         assertNull(switchTitleId(reader(image, "game.nup"), folder))
-        for (broken in listOf(nup(0, 0), nup(1), nup(0, 5), image.copyOf(image.size - 1),
+        // Fire Emblem's real "Game + Update" NUP holds one update package with the application id, flags 1.
+        assertEquals("04007EF01F8AE000", switch2TitleId(reader(nup(1 to fe), "game.nup"), folder))
+        assertEquals("04007EF01F8AE000", switch2TitleId(reader(nup(1 to fe + 0x800, 1 to fe + 0x800), "game.nup"), folder))
+        for (broken in listOf(nup(0 to fe, 0 to fe), nup(2 to fe + 0x1001), nup(0 to fe, 1 to pokopia + 0x800),
+                nup(0 to fe, 5 to fe), nup(1 to 0x01007EF01F8AE800L), image.copyOf(image.size - 1),
                 image.copyOf().apply { putLong(16, Long.MAX_VALUE) }, image.copyOf().apply { this[lastIndex] = 1 })) {
             assertNull(switch2TitleId(reader(broken, "game.nup"), folder))
         }

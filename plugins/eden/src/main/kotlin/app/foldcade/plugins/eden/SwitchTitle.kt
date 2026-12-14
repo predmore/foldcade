@@ -104,19 +104,22 @@ private fun nupApplication(file: Region): String? {
     }
     if (!digest.digest().contentEquals(header.copyOfRange(24, 56)) ||
         records.copyOfRange(0, 4).text() != "TOC\u0001" || records.u32(4) != count) return null
-    var base: String? = null
+    // A "Game + Update" NUP can hold only its update: Banana plays the newest update, else the base
+    // (nup.py default()). Base and updates name one application. Add-ons and reserved kinds never choose.
+    var bases = 0
+    val games = mutableSetOf<String>()
     for (index in 0 until count.toInt()) {
         val at = 0x30 + index * 0x40
         when (records[at + 24].toInt()) {
-            0 -> {
-                if (base != null) return null
-                base = applicationId(records.u64(at) ?: return null, 4L) ?: return null
+            0, 1 -> {
+                if (records[at + 24].toInt() == 0 && ++bases > 1) return null
+                games += applicationId(records.u64(at) ?: return null, 4L) ?: return null
             }
-            in 1..4 -> Unit // Updates, add-ons and reserved packages never choose the save.
+            in 2..4 -> Unit
             else -> return null
         }
     }
-    return base
+    return games.singleOrNull()
 }
 
 /** Base, update, DLC and multi-program ids all name the application's save. */
