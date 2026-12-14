@@ -947,11 +947,16 @@ internal class PlayerSaves(
                 bytes != null && name !in current.entries && docs.find(spot.folderUri, documentPath(spot, name)) != null
             }) return Placing.Failed
         val hash = md5Hex(saveZip(wanted))
+        // Eden program folders the zip doesn't name stay on disk. RomM doesn't have them yet, so the mark
+        // is the placed zip's: they still read as local progress and go up with the next sync.
+        val synced = if (account == null && spot.isEdenSave && wanted.any { (name, bytes) -> bytes != null && part(name) !in parts }) {
+            md5Hex(saveZip(incoming.filterKeys { part(it) in parts }))
+        } else hash
         val currentZip = logical.entries.takeIf { it.isNotEmpty() }?.let(::saveZip)
         val currentHash = currentZip?.let(::md5Hex)
         if (currentHash == hash) {
             if (account != null) rememberPrograms(spot, wanted.keys)
-            settle(key, hash)
+            settle(key, synced)
             return Placing.AlreadyThere
         }
         // Folders with no file in them hold no progress, so there is nothing to hand over or keep.
@@ -982,7 +987,7 @@ internal class PlayerSaves(
             undoFolders(key, spot, current)
             return Placing.Failed
         }
-        settle(key, hash)
+        settle(key, synced)
         return Placing.Written
     }
 

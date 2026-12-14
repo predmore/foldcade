@@ -2321,6 +2321,10 @@ class LaunchSavesTest {
             assertTrue(Files.list(backups.resolve(eden.id)).use { files -> files.anyMatch {
                 Files.readAllBytes(it).contentEquals(live)
             } })
+            // The kept program folder isn't on RomM, so it still reads as progress to upload.
+            val pending = saves.changedSince(game.backendId, game, eden, spots).slots.single()
+            val zip = Files.readAllBytes(java.nio.file.Paths.get(java.net.URI(pending.contentUri!!)))
+            assertEquals(setOf("$titleId/progress", "$other/progress"), saveEntries(zip, setOf(titleId, other))!!.filterValues { it != null }.keys)
         }
     }
 
