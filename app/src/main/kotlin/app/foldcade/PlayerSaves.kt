@@ -571,7 +571,6 @@ internal class PlayerSaves(
             val storageTorn = marks.mark(storageTornKey(spot))
             val pending = marks.mark(pendingKey(key))
             when {
-                hash == marks.mark(key) -> null
                 // The last placement wrote its bytes but stopped before it was recorded.
                 hash == pending -> {
                     settle(key, marks.mark(baselineKey(key)) ?: hash)
@@ -584,6 +583,7 @@ internal class PlayerSaves(
                     val capturedUri = if (stageSnapshot || uri == null) stage(key, bytes) else uri
                     ObservedSlot(spot.slot, hash, player.id, capturedUri).also { onChanged?.invoke(spot, it, bytes) }
                 }
+                hash == marks.mark(key) -> null
                 snapshot.matchesTorn(torn) || snapshot.matchesTorn(storageTorn) -> null
                 pending != null && (spot.folders.isNotEmpty() || spot.search != null) -> {
                     // A folder placement is many writes, and one still pending stopped part way, so

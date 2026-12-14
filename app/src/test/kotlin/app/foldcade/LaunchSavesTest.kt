@@ -2485,6 +2485,13 @@ class LaunchSavesTest {
             val zip = Files.readAllBytes(java.nio.file.Paths.get(java.net.URI(observed.contentUri!!)))
             assertEquals(setOf("$sonic/gene_NX"), saveEntries(zip, setOf(titleId, sonic))!!.filterValues { it != null }.keys)
             assertFalse(marks.keys.any { it.startsWith("torn") || it.startsWith("placing") })
+            // Recovery wins even when the corrected split equals the save handed over before.
+            marks[key] = md5Hex(zip)
+            marks["placing:$key"] = oldLayout
+            marks["placing-image:$key"] = saves.settleFingerprint(spots)!!.removeSuffix("|")
+            assertEquals(1, saves.changedSince(game.backendId, game, peanuts, spots).slots.size)
+            assertEquals(oldLayout, marks[key])
+            assertFalse(marks.keys.any { it.startsWith("placing") })
             // An unfinished write is still fenced.
             marks["placing:$key"] = "incomplete"
             marks["placing-image:$key"] = "something else"
