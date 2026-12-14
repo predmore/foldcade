@@ -898,6 +898,7 @@ class PlayerSaveSearchTest {
         assertThrows(HokkaidoNotPlaced::class.java) { saves.readSpot(spot) }
         bridgeStatus = ready
         for (suffix in listOf(".new", ".re", ".restore", ".pend1", ".pend2", ".restore-set", ".old")) {
+            // Program 1 of the same application (…E001): a journal for any of the game's programs blocks it.
             val sibling = committed.dropLast(1) + "1" + suffix
             docs.file(sibling, "journal")
             assertThrows(HokkaidoNotPlaced::class.java) { saves.readSpot(spot) }

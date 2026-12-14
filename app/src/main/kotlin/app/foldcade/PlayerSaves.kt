@@ -1527,6 +1527,8 @@ internal class PlayerSaves(
     private fun hokkaidoPrograms(spot: SaveSpot): Map<SaveFolderPart, SaveChild> = buildMap {
         val programs = spot.folders.map { it.name }
         for ((parent, parts) in spot.folders.groupBy { it.path.removeSuffix("/0").substringBeforeLast('/') }) {
+            // readableChildren throws when a listing fails. Null means a folder on the way is missing,
+            // as on a fresh install, and then no journal sibling can exist either.
             val children = readableChildren(spot.folderUri, parent).orEmpty().associateBy { it.name }
             if (hasHokkaidoJournal(children.keys, programs)) throw HokkaidoNotPlaced(HokkaidoCopy.journal)
             for (part in parts) {
