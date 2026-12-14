@@ -2425,6 +2425,22 @@ class LaunchSavesTest {
         }
     }
 
+    @Test fun edenOwnerMatchesANestedPathOnFirstCapture() {
+        with(SwitchGame("01005EA01C0FC000")) {
+            val spots = saves.spots(peanuts, game, local)
+            val secondary = titleId.dropLast(1) + "1"
+            val nested = "$root/$titleId/system/systemdata"
+            docs.parents(nested, root)
+            docs.files[nested] = "Peanuts".toByteArray()
+            val edenNested = edenFile.replace(titleId, secondary).replace("progress", "system/systemdata")
+            docs.parents(edenNested, edenRoot)
+            docs.files[edenNested] = "Eden".toByteArray()
+            val withEden = PlayerSaves(docs, Marks(marks), backups, handover, edenRoot = { edenRoot })
+            val zip = withEden.readSpot(spots.single())!!.first
+            assertEquals(setOf("$secondary/system/systemdata"), saveEntries(zip, setOf(titleId, secondary))!!.filterValues { it != null }.keys)
+        }
+    }
+
     @Test fun verifiedPeanutsFallbackYieldsToLaterEdenEvidenceEvenAfterPlacement() = runBlocking {
         with(SwitchGame("01005EA01C0FC000")) {
             val spots = saves.spots(peanuts, game, local)
@@ -2450,6 +2466,31 @@ class LaunchSavesTest {
             val corrected = saveZip(mapOf("$secondary/progress" to "new".toByteArray()))
             assertArrayEquals(corrected, withEden.readSpot(spot)!!.first)
             assertEquals(md5Hex(corrected), withEden.changedSince(game.backendId, game, peanuts, spots).slots.single().contentHash)
+        }
+    }
+
+    @Test fun finishedPeanutsWriteWhoseSplitChangedUploadsInsteadOfFencing() {
+        with(SwitchGame("01005EA01C0FC000")) {
+            val spots = saves.spots(peanuts, game, local)
+            val key = PlayerSaves.key(game.backendId, game, peanuts, spots.single())
+            val shared = "$root/$titleId/gene_NX"
+            docs.parents(shared, root)
+            docs.files[shared] = "Peanuts".toByteArray()
+            // An older zip named gene_NX under the application. The write finished; the process died before settling.
+            val oldLayout = md5Hex(saveZip(mapOf("$titleId/gene_NX" to "Peanuts".toByteArray())))
+            marks["placing:$key"] = oldLayout
+            marks["placing-image:$key"] = saves.settleFingerprint(spots)!!.removeSuffix("|")
+            val sonic = titleId.dropLast(1) + "1"
+            val observed = saves.changedSince(game.backendId, game, peanuts, spots).slots.single()
+            val zip = Files.readAllBytes(java.nio.file.Paths.get(java.net.URI(observed.contentUri!!)))
+            assertEquals(setOf("$sonic/gene_NX"), saveEntries(zip, setOf(titleId, sonic))!!.filterValues { it != null }.keys)
+            assertFalse(marks.keys.any { it.startsWith("torn") || it.startsWith("placing") })
+            // An unfinished write is still fenced.
+            marks["placing:$key"] = "incomplete"
+            marks["placing-image:$key"] = "something else"
+            docs.files[shared] = "partial".toByteArray()
+            assertTrue(saves.changedSince(game.backendId, game, peanuts, spots).slots.isEmpty())
+            assertTrue(marks.keys.any { it.startsWith("torn:") })
         }
     }
 

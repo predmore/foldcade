@@ -577,6 +577,13 @@ internal class PlayerSaves(
                     settle(key, marks.mark(baselineKey(key)) ?: hash)
                     null
                 }
+                // A finished Peanuts write whose files now read under other programs: the placed zip
+                // is what's synced, and the corrected split goes up as progress.
+                pending != null && snapshot.physical != null && snapshot.fragment == marks.mark(placingImageKey(key)) -> {
+                    settle(key, pending)
+                    val capturedUri = if (stageSnapshot || uri == null) stage(key, bytes) else uri
+                    ObservedSlot(spot.slot, hash, player.id, capturedUri).also { onChanged?.invoke(spot, it, bytes) }
+                }
                 snapshot.matchesTorn(torn) || snapshot.matchesTorn(storageTorn) -> null
                 pending != null && (spot.folders.isNotEmpty() || spot.search != null) -> {
                     // A folder placement is many writes, and one still pending stopped part way, so
@@ -976,8 +983,12 @@ internal class PlayerSaves(
         if (progress && currentHash !in known(key)) {
             if (account == null || torn == null || torn != md5Hex(saveZip(current.entries))) return Placing.Failed
         }
+        val physical = if (account == null) wanted else mergePrograms(account, wanted) ?: return Placing.Failed
         if (progress && currentZip != null) backup(player, spot.fileName, currentZip)
         val previousLayout = account?.let { marks.mark(layoutKey(spot)) }
+        // Peanuts' next read may file a path under a different program than this zip did. The merged
+        // files on disk still say whether the write finished.
+        if (account != null) marks.setMark(placingImageKey(key), md5Hex(saveZip(physical))) else marks.clearMark(placingImageKey(key))
         marks.setMark(pendingKey(key), hash)
         if (synced != hash) marks.setMark(baselineKey(key), synced) else marks.clearMark(baselineKey(key))
         // Retiring a stray copy alone doesn't put the rest of that program at risk.
@@ -987,7 +998,6 @@ internal class PlayerSaves(
         marks.setMark(placingPartsKey(key), touched.joinToString("\n"))
         if (account != null) rememberPrograms(spot, wanted.keys)
         val placed = try {
-            val physical = if (account == null) wanted else checkNotNull(mergePrograms(account, wanted))
             writeFolders(spot, current, physical)
             if (account == null) folderHash(spot) == hash else {
                 // Verify the merged files directly. Capture may correct an older ZIP's program IDs.
@@ -1544,6 +1554,7 @@ internal class PlayerSaves(
     private fun settle(key: String, hash: String) {
         marks.setMark(key, hash)
         marks.clearMark(pendingKey(key))
+        marks.clearMark(placingImageKey(key))
         marks.clearMark(baselineKey(key))
         marks.clearMark(placingPartsKey(key))
         marks.clearMark(tornKey(key))
@@ -1635,6 +1646,9 @@ internal class PlayerSaves(
         /** The programs (zip roots) a folder placement writes, carried to its torn mark if it fails. */
         private fun placingPartsKey(key: String): String = "placing-parts:$key"
         private fun tornPartsKey(key: String): String = "torn-parts:$key"
+
+        /** The merged files a pending Peanuts placement writes, as the folder will hold them. */
+        private fun placingImageKey(key: String): String = "placing-image:$key"
 
         private fun safeName(name: String): String =
             name.map { if (it.isLetterOrDigit() || it in "._-() ") it else '_' }.joinToString("").ifBlank { "save" }
