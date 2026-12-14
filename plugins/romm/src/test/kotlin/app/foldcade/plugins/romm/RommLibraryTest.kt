@@ -208,6 +208,26 @@ class RommLibraryTest {
         }
     }
 
+    @Test fun anOldFileThatOnlySharesItsNameWithAPlacedFileStays() {
+        val root = Files.createTempDirectory("rom-layout")
+        try {
+            val first = RomFileSummary(11, "A.nsp", 4, category = "game", isTopLevel = true)
+            val listed = rom("3ds", 3).copy(hasSimpleSingleFile = false, files = listOf(first, first.copy(id = 12, fileName = "B.nsp")))
+            val dir = Files.createDirectories(root.resolve("roms/1234"))
+            val target = Files.writeString(Files.createDirectories(dir.resolve("f11")).resolve("A.nsp"), "aaaa")
+            // Another version's pack, in its pre-rescan folder, named like this version's game but other bytes.
+            val pack = Files.writeString(Files.createDirectories(dir.resolve("f2")).resolve("A.nsp"), "pack")
+            val duplicate = Files.writeString(Files.createDirectories(dir.resolve("f1")).resolve("A.nsp"), "aaaa")
+            for (file in listOf(target, pack, duplicate)) assertTrue(RommClient.adoptLocalRom(file, 4, null))
+            RomLayouts(root, listed.id, listed).prune(target, RomBytes("A.nsp", listOf(11), 4))
+            assertTrue(RommClient.isVerifiedRom(pack, 4, null))
+            assertFalse(Files.exists(duplicate))
+            assertTrue(RommClient.isVerifiedRom(target, 4, null))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun aLaunchReplacesALeftoverRestartedDownloadWithTheVerifiedEarlierCopy() {
         val root = Files.createTempDirectory("rom-layout")
         try {

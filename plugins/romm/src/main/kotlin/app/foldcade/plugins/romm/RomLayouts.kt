@@ -90,10 +90,12 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
      */
     fun prune(boot: Path, spec: RomBytes) {
         if (rom == null) return
+        // Each placed file's recorded size and hash: an old copy is a duplicate only with the same bytes, since a
+        // different file (another version's pack, say) can share the name.
         val placed = (listOf(boot) + spec.addOns.map { RommClient.besideRom(boot, it.fileName) })
             .filter { RommClient.isVerifiedRom(it, null, null) }
-            .map { it.fileName.toString() }
-            .toSet()
+            .mapNotNull { file -> markerOf(file)?.let { file.fileName.toString() to it } }
+            .toMap()
         for (folder in others) {
             if (folder == boot.parent) continue
             for (entry in folder.toFile().listFiles().orEmpty()) {
@@ -105,12 +107,12 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
                             Files.deleteIfExists(path)
                         entry.name.endsWith(".verified") && Files.size(path) <= MAX_MARKER_BYTES -> {
                             val name = entry.name.removeSuffix(".verified")
-                            if (name !in placed) continue
+                            val (size, md5) = placed[name] ?: continue
                             val file = folder.resolve(name)
                             if (Files.notExists(file, NOFOLLOW_LINKS)) {
                                 Files.deleteIfExists(path)
                             } else if (Files.isRegularFile(file, NOFOLLOW_LINKS) &&
-                                RommClient.isVerifiedRom(file, null, null, besidePartial = true)) {
+                                RommClient.isVerifiedRom(file, size, md5, besidePartial = true)) {
                                 Files.deleteIfExists(file)
                                 Files.deleteIfExists(path)
                             }
@@ -130,6 +132,22 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
             }
         }
     }
+}
+
+private val MARKER_SIZE = Regex(""""size"\s*:\s*([0-9]+)""")
+private val MARKER_MD5 = Regex(""""md5"\s*:\s*"([0-9A-Fa-f]{32})"""")
+
+/** The size and MD5 a verified marker records for [file], or null when it records no hash. */
+private fun markerOf(file: Path): Pair<Long, String>? = try {
+    val marker = file.side(".verified")
+    if (Files.size(marker) > MAX_MARKER_BYTES) null else {
+        val text = String(Files.readAllBytes(marker), Charsets.UTF_8)
+        val size = MARKER_SIZE.find(text)?.groupValues?.get(1)?.toLongOrNull()
+        val md5 = MARKER_MD5.find(text)?.groupValues?.get(1)
+        if (size != null && md5 != null) size to md5 else null
+    }
+} catch (_: IOException) {
+    null
 }
 
 /** Makes a rename in [dir] survive a power cut. Best effort: not every file system lets a directory be opened. */
