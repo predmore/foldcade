@@ -4,7 +4,9 @@ import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.LaunchTarget
 import app.foldcade.api.plugin.SaveFolderAccess
+import app.foldcade.language.HokkaidoCopy
 import app.foldcade.language.SaveProtectionCopy
+import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import app.foldcade.plugins.eden.EDEN_PACKAGES
 import app.foldcade.plugins.eden.EdenProfile
 import app.foldcade.plugins.eden.readEdenProfile
@@ -53,9 +55,16 @@ internal fun PlayerSaves.edenRepairTarget(player: Player, game: Game, target: La
 }
 
 internal fun planEdenReturn(saves: PlayerSaves, pending: LibraryReturn, player: Player): EdenReturnPlan {
-    val frozen = pending.edenSession ?: return EdenReturnPlan(pending.spots, backupOnly = true)
+    fun unavailable(): EdenReturnPlan {
+        // An offline bridge says nothing about the account. Keep the return in front of the
+        // next placement, without writing a Backup-only decision or rebinding the ledger.
+        if (player is HokkaidoPlayer) throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+        return EdenReturnPlan(pending.spots, backupOnly = true)
+    }
+    val frozen = pending.edenSession ?: return unavailable()
     val access = saves.edenSaveAccess(player, pending.game)
-    val current = (access as? EdenSaveAccess.Ready)?.session() ?: return EdenReturnPlan(pending.spots, backupOnly = true)
+    val current = (access as? EdenSaveAccess.Ready)?.session() ?: return unavailable()
+    if (player is HokkaidoPlayer && current.user == null && frozen.user != null) return unavailable()
     if (frozen.user != null && current.user != frozen.user) {
         return EdenReturnPlan(pending.spots, backupOnly = true, change = SaveProtectionCopy.userChanged(player.displayName))
     }
@@ -65,7 +74,7 @@ internal fun planEdenReturn(saves: PlayerSaves, pending: LibraryReturn, player: 
     val fresh = pending.targetUri?.let { saves.spots(player, pending.game, LaunchTarget.ContentUri(it), eden = access) }.orEmpty()
     val placed = pending.spots.singleOrNull()
     val live = fresh.singleOrNull()
-    if (placed != null && live == null) return EdenReturnPlan(pending.spots, backupOnly = true)
+    if (placed != null && live == null) return unavailable()
     if (placed != null && live != null && placed.folders != live.folders && !saves.onlyNewEdenPrograms(placed, live)) {
         return EdenReturnPlan(listOf(placed, live), backupOnly = true, change = SaveProtectionCopy.locationChanged(player.displayName))
     }

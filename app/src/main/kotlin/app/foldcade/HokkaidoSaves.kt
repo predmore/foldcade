@@ -45,21 +45,27 @@ internal fun hokkaidoStatus(reply: Map<String, Any?>?): HokkaidoStatus = when {
 
 internal class HokkaidoNotPlaced(val detail: String) : SaveNotPlaced()
 
+internal data class HokkaidoActivity(val running: Boolean, val runningTitle: String?, val titleBusy: Boolean)
+
 internal class HokkaidoBridge(private val transport: DeviceTransport, private val linked: () -> String?) {
     fun holds(uri: String) = uri == linked()
 
-    fun check(spot: SaveSpot, writing: Boolean) {
-        if (!holds(spot.folderUri)) throw HokkaidoNotPlaced(HokkaidoCopy.link)
+    fun check(spot: SaveSpot, writing: Boolean): HokkaidoActivity {
+        if (!holds(spot.folderUri)) throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
         val title = spot.folders.firstOrNull()?.name ?: throw HokkaidoNotPlaced(HokkaidoCopy.title)
-        val status = try {
-            hokkaidoStatus(transport.call(URI(spot.folderUri).authority, "saves.status", HokkaidoPlayer.ID, mapOf("title" to title)))
-        } catch (_: Exception) { HokkaidoStatus.Unavailable }
-        when (status) {
+        val reply = try {
+            transport.call(URI(spot.folderUri).authority, "saves.status", HokkaidoPlayer.ID, mapOf("title" to title))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+          catch (_: Exception) { null } ?: throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+        when (hokkaidoStatus(reply)) {
             HokkaidoStatus.Ready -> Unit
             HokkaidoStatus.Busy -> if (writing) throw HokkaidoNotPlaced(HokkaidoCopy.busy)
             HokkaidoStatus.Journal -> throw HokkaidoNotPlaced(HokkaidoCopy.journal)
-            HokkaidoStatus.Unavailable -> throw HokkaidoNotPlaced(HokkaidoCopy.link)
+            HokkaidoStatus.Unavailable -> throw HokkaidoNotPlaced(
+                if (reply["root"] in setOf("denied", "absent") || reply["error"] == "no_root") HokkaidoCopy.root
+                else HokkaidoCopy.unavailable)
         }
+        return HokkaidoActivity(reply["running"] == true, reply["runningTitle"] as? String, reply["titleBusy"] == true)
     }
 }
 
@@ -68,8 +74,8 @@ internal fun isHokkaidoTree(uri: String) = uri == HokkaidoPlayer.RELEASE_TREE ||
 /** Never infer the live NAND from the presence of old save folders. */
 internal fun resolveHokkaidoAccess(uri: String, folder: SaveFolderAccess): EdenSaveAccess {
     if (!isHokkaidoTree(uri)) return EdenSaveAccess.Unknown
-    val config = readEdenStorageConfig(folder) ?: return EdenSaveAccess.Unknown
     val id = "primary:Android/data/${HokkaidoPlayer.PACKAGE}/files/nand"
+    val config = readEdenStorageConfig(folder) ?: return EdenSaveAccess.Unknown
     if (config.nandDirectory?.let(::edenStorageDocumentId) != id ||
         config.saveDirectory?.let { edenStorageDocumentId(it) != id } == true) return EdenSaveAccess.Unknown
     val nand = EdenSaveDirectory(id, uri, "nand")

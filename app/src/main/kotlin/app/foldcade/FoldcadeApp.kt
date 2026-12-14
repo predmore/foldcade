@@ -2924,6 +2924,12 @@ class FoldcadeApp : Application() {
         val tree = linkedHokkaidoTree()
         if (player.linkedTree == tree) return
         player.bindSaveFolder(tree.orEmpty())
+        if (tree != null) scope.launch {
+            // Startup recovery may still be waiting for the first device state. Let it
+            // finish, then retry only records that survived that pass.
+            awaitSavePreparation()
+            withContext(Dispatchers.Main.immediate) { liveHome() }?.resumeLostReturn(hokkaidoOnly = true)
+        }
         shell.refreshPlayerSaves()
         refreshSaveFolderNotes()
         scope.launch { refreshSaveProtection(player) }

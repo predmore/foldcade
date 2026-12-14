@@ -1113,8 +1113,9 @@ internal class PlayerSaves(
     fun unresolvedEdenSpot(player: Player, game: Game): SpotFact.Unresolved {
         val access = edenSaveAccess(player, game)
         if (player is HokkaidoPlayer) return when {
-            !player.hasSaveFolder() -> SpotFact.Unresolved(SpotIssue.PlayerSetup, HokkaidoCopy.link)
-            access !is EdenSaveAccess.Ready -> SpotFact.Unresolved(SpotIssue.PlayerSetup, HokkaidoCopy.location)
+            !player.hasSaveFolder() -> SpotFact.Unresolved(SpotIssue.PlayerSetup, HokkaidoCopy.unavailable)
+            access !is EdenSaveAccess.Ready -> SpotFact.Unresolved(SpotIssue.PlayerSetup, hokkaidoSetupIssue(player))
+            access.profile == EdenProfile.Missing -> SpotFact.Unresolved(SpotIssue.PlayerSetup, HokkaidoCopy.firstRun)
             access.profile !is EdenProfile.User -> SpotFact.Unresolved(SpotIssue.PlayerSetup, HokkaidoCopy.profile)
             else -> SpotFact.Unresolved(SpotIssue.NoTitleId, HokkaidoCopy.title)
         }
@@ -1127,6 +1128,19 @@ internal class PlayerSaves(
                 is EdenProfile.User -> SpotFact.Unresolved(SpotIssue.NoTitleId, "Foldcade couldn’t find this Switch game’s save folder.")
             }
         }
+    }
+
+    private fun hokkaidoSetupIssue(player: HokkaidoPlayer): String {
+        val uri = player.linkedTree?.takeIf { hokkaido?.holds(it) == true } ?: return HokkaidoCopy.unavailable
+        return try {
+            val folder = edenFolderAccess(player, uri)
+            when {
+                app.foldcade.plugins.eden.readEdenStorageConfig(folder) != null -> HokkaidoCopy.location
+                app.foldcade.plugins.eden.readEdenProfile(folder, "nand", 0) == EdenProfile.Missing -> HokkaidoCopy.firstRun
+                else -> HokkaidoCopy.unavailable
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+          catch (_: Exception) { HokkaidoCopy.unavailable }
     }
 
     fun edenSaveAccess(player: Player, folderUri: String): EdenSaveAccess = try {
@@ -1458,7 +1472,7 @@ internal class PlayerSaves(
 
     private fun readFolderContents(spot: SaveSpot, strict: Boolean, limit: Long): Held {
         if (spot.missingFilter) return Held.Unreadable
-        if (isHokkaidoTree(spot.folderUri)) checkHokkaido(spot, writing = false)
+        if (isHokkaidoTree(spot.folderUri)) return readHokkaido(spot, limit)
         val parts = try {
             folderParts(spot, strict)
         } catch (_: Exception) {
@@ -1504,14 +1518,75 @@ internal class PlayerSaves(
     }
 
     fun checkHokkaido(spot: SaveSpot, writing: Boolean) {
-        val bridge = hokkaido ?: throw HokkaidoNotPlaced(HokkaidoCopy.link)
+        val bridge = hokkaido ?: throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
         bridge.check(spot, writing)
-        // Status covers the base title. Check every program, including absent legacy targets.
+        hokkaidoPrograms(spot)
+    }
+
+    // Status covers the base title. Check siblings even when the committed folder is absent.
+    private fun hokkaidoPrograms(spot: SaveSpot): Map<SaveFolderPart, SaveChild> = buildMap {
         val programs = spot.folders.map { it.name }
-        for (parent in spot.folders.map { it.path.removeSuffix("/0").substringBeforeLast('/') }.distinct()) {
-            val children = readableChildren(spot.folderUri, parent).orEmpty()
-            if (hasHokkaidoJournal(children.map { it.name }, programs)) throw HokkaidoNotPlaced(HokkaidoCopy.journal)
+        for ((parent, parts) in spot.folders.groupBy { it.path.removeSuffix("/0").substringBeforeLast('/') }) {
+            val children = readableChildren(spot.folderUri, parent).orEmpty().associateBy { it.name }
+            if (hasHokkaidoJournal(children.keys, programs)) throw HokkaidoNotPlaced(HokkaidoCopy.journal)
+            for (part in parts) {
+                val child = children[part.name] ?: continue
+                if (!child.isFolder) throw HokkaidoNotPlaced(HokkaidoCopy.unreadable)
+                put(part, child)
+            }
         }
+    }
+
+    // SaveChild equality includes size and modification time. Keep the program directories
+    // in the comparison too, but only their contents belong in the ZIP.
+    private fun hokkaidoSnapshot(spot: SaveSpot): Map<String, SaveChild> = buildMap {
+        val pending = ArrayDeque<Pair<String, String>>()
+        for ((part, root) in hokkaidoPrograms(spot)) {
+            put(part.name, root)
+            pending.add(part.name to part.path)
+        }
+        while (pending.isNotEmpty()) {
+            val (name, path) = pending.removeFirst()
+            val children = docs.children(spot.folderUri, path) ?: throw HokkaidoNotPlaced(HokkaidoCopy.unreadable)
+            for (child in children) {
+                val key = "$name/${child.name}"
+                if (savePathParts(child.name)?.size != 1 || put(key, child) != null) throw HokkaidoNotPlaced(HokkaidoCopy.unreadable)
+                if (child.isFolder) pending.add(key to "$path/${child.name}")
+            }
+        }
+    }
+
+    /** Neither engine guarantees a directory-wide atomic commit on shared storage. */
+    private fun readHokkaido(spot: SaveSpot, limit: Long): Held {
+        val bridge = hokkaido ?: throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+        repeat(3) { attempt ->
+            try {
+                val status = bridge.check(spot, writing = false)
+                val before = hokkaidoSnapshot(spot)
+                val entries = sortedMapOf<String, ByteArray?>()
+                val uris = mutableMapOf<String, String>()
+                var remaining = limit
+                for ((path, child) in before) {
+                    if ('/' !in path) continue
+                    val name = if (child.isFolder) "$path/" else path
+                    entries[name] = if (child.isFolder) null else {
+                        val bytes = readSave(child.uri, remaining) ?: throw HokkaidoNotPlaced(HokkaidoCopy.unreadable)
+                        if (child.size != bytes.size.toLong()) throw HokkaidoNotPlaced(HokkaidoCopy.unreadable)
+                        remaining -= bytes.size
+                        bytes
+                    }
+                    uris[name] = child.uri
+                }
+                val after = hokkaidoSnapshot(spot)
+                if (bridge.check(spot, writing = false) == status && before == after) {
+                    return if (entries.isEmpty()) Held.Missing else Held.Found(FolderSave(entries, uris))
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+              catch (failure: Exception) {
+                if (attempt == 2) throw failure as? HokkaidoNotPlaced ?: HokkaidoNotPlaced(HokkaidoCopy.unreadable)
+            }
+        }
+        throw HokkaidoNotPlaced(HokkaidoCopy.unreadable)
     }
 
     /** A snapshot kept until the library has accepted its exact bytes. */
@@ -1955,6 +2030,16 @@ internal fun readSaveStream(input: InputStream, limit: Int): ByteArray? {
     return null
 }
 
+/** A fresh profile can be missing every directory below NAND. Always use the provider's
+ * returned parent ID, including when it differs from the requested display name. */
+internal fun ensureSaveDirectories(
+    root: String, parts: List<String>, find: (String, String) -> String?, mkdir: (String, String) -> String?,
+): String? {
+    var parent = root
+    for (part in parts) parent = find(parent, part) ?: mkdir(parent, part) ?: return null
+    return parent
+}
+
 /** [SaveDocuments] over a [ContentResolver] and the tree grants the user gave. */
 internal class AndroidSaveDocuments(private val resolver: ContentResolver) : SaveDocuments {
     override val firmwareNewOnly = true
@@ -2007,16 +2092,17 @@ internal class AndroidSaveDocuments(private val resolver: ContentResolver) : Sav
         }
     }
 
+    private fun ensureDirectories(tree: Uri, parts: List<String>) = ensureSaveDirectories(
+        folderDocumentId(tree.toString()), parts,
+        find = { parent, name -> child(tree, parent, name, directory = true) },
+        mkdir = { parent, name -> createIn(tree, parent, DocumentsContract.Document.MIME_TYPE_DIR, name) },
+    )
+
     override fun create(folderUri: String, name: String): String? {
         val tree = Uri.parse(folderUri)
         val parts = savePathParts(name) ?: return null
         val created = try {
-            var parent = folderDocumentId(tree.toString())
-            for (part in parts.dropLast(1)) {
-                parent = child(tree, parent, part, directory = true)
-                    ?: createIn(tree, parent, DocumentsContract.Document.MIME_TYPE_DIR, part)
-                    ?: return null
-            }
+            val parent = ensureDirectories(tree, parts.dropLast(1)) ?: return null
             val parentUri = DocumentsContract.buildDocumentUriUsingTree(tree, parent)
             DocumentsContract.createDocument(resolver, parentUri, "application/octet-stream", parts.last())
         } catch (_: Exception) {
@@ -2241,13 +2327,7 @@ internal class AndroidSaveDocuments(private val resolver: ContentResolver) : Sav
         val tree = Uri.parse(folderUri)
         val parts = savePathParts(name) ?: return false
         return try {
-            var parent = folderDocumentId(tree.toString())
-            for (part in parts) {
-                parent = child(tree, parent, part, directory = true)
-                    ?: createIn(tree, parent, DocumentsContract.Document.MIME_TYPE_DIR, part)
-                    ?: return false
-            }
-            true
+            ensureDirectories(tree, parts) != null
         } catch (_: Exception) {
             false
         }

@@ -62,6 +62,7 @@ import app.foldcade.api.plugin.SaveFolderPart
 import app.foldcade.api.plugin.SaveFolderSearch
 import app.foldcade.api.plugin.SaveSyncState
 import app.foldcade.api.plugin.StartDisplay
+import app.foldcade.language.hokkaidoSetupMessage
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import app.foldcade.plugins.recomp.PeanutsRecompPlayer
 import app.foldcade.plugins.recomp.PeanutsTitle
@@ -276,12 +277,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val result = try { pending.await() } finally { if (bridgeResult === pending) bridgeResult = null }
         val data = result?.data
         if (result?.resultCode != Activity.RESULT_OK || data == null ||
-            !acceptsHokkaidoLink(expected, foldcade.offeredHokkaidoTree(), data.dataString, data.flags)) throw HokkaidoNotPlaced(app.foldcade.language.HokkaidoCopy.link)
+            !acceptsHokkaidoLink(expected, foldcade.offeredHokkaidoTree(), data.dataString, data.flags)) throw HokkaidoNotPlaced(app.foldcade.language.HokkaidoCopy.unavailable)
         try {
             contentResolver.takePersistableUriPermission(Uri.parse(expected), LINK_ACCESS)
-        } catch (_: SecurityException) { throw HokkaidoNotPlaced(app.foldcade.language.HokkaidoCopy.link) }
+        } catch (_: SecurityException) { throw HokkaidoNotPlaced(app.foldcade.language.HokkaidoCopy.unavailable) }
         foldcade.refreshHokkaidoBinding()
-        if (foldcade.linkedHokkaidoTree() != expected) throw HokkaidoNotPlaced(app.foldcade.language.HokkaidoCopy.link)
+        if (foldcade.linkedHokkaidoTree() != expected) throw HokkaidoNotPlaced(app.foldcade.language.HokkaidoCopy.unavailable)
     }
 
     internal suspend fun showHokkaidoLink(explicit: Boolean = false) {
@@ -289,7 +290,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             linkHokkaido()
             if (!explicit || foldcade.linkedHokkaidoTree() != null) return
         } catch (_: HokkaidoNotPlaced) { /* Explain a refused link in Settings. */ }
-        foldcade.shell.present(playerNotice(HokkaidoPlayer.DISPLAY_NAME, app.foldcade.language.HokkaidoCopy.local, hostScreen()))
+        val message = foldcade.shell.model.hokkaidoSetupMessage()
+        foldcade.shell.present(playerNotice(HokkaidoPlayer.DISPLAY_NAME, message, hostScreen()))
     }
 
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -1727,7 +1729,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         player, apiGame, local, installedPackages(player.packageNames),
                         ::playerHasAllFilesAccess, foldcade.sharedPaths::target,
                     )
-                    LaunchTrace.span("saves") { prepareSaves(route, player, local, saveSyncDeclinedFor, chosenPackage) }
+                    try {
+                        LaunchTrace.span("saves") { prepareSaves(route, player, local, saveSyncDeclinedFor, chosenPackage) }
+                    } catch (failure: Exception) {
+                        if (failure is CancellationException || failure is SaveNotPlaced || player !is HokkaidoPlayer) throw failure
+                        throw SaveNotPlaced().apply { initCause(failure) }
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (fatal: VirtualMachineError) {
@@ -1736,7 +1743,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     notPlaced = failure
                     null
                 } catch (_: Exception) {
-                    if (player is HokkaidoPlayer) notPlaced = SaveNotPlaced()
                     null
                 }
                 withContext(Dispatchers.Main.immediate) {
@@ -2670,7 +2676,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // A player that still needs its own setup, such as firmware, does not start.
         suspend fun libraryReturn(player: Player, startedAt: Long): LibraryReturn? {
             if (storageRestoreSkipped || unleashedSaveSetup != null) return null
-            if (player is HokkaidoPlayer && !player.hasSaveFolder()) return null
+            if (player is HokkaidoPlayer && edenSession == null && spots.isEmpty()) return null
             if (player is PeanutsRecompPlayer && spots.isEmpty()) return null
             val bypass = !saveSyncForLaunch(player, saveSyncDeclinedFor)
             return LibraryReturn(
@@ -3931,7 +3937,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 foldcade.notePlayerChoiceLaunch(game.id, platform, resolution, apiGame)
             }
             if (game.libraryId != null) {
-                val saves = if (storageRestoreSkipped) null else LibraryReturn(saveOwner.backendId, saveOwner, player, spots, saveReadUri, baseline, !syncing,
+                val noAccount = player is HokkaidoPlayer && edenSession == null && spots.isEmpty()
+                val saves = if (storageRestoreSkipped || noAccount) null else LibraryReturn(saveOwner.backendId, saveOwner, player, spots, saveReadUri, baseline, !syncing,
                     preserveAsBackup = !syncing && foldcade.saveIncidentCopies.beginUnprotected(saveOwner, player),
                     sessionStartedAtMillis = startedAt, edenSession = edenSession,
                     firstLink = if (!syncing) foldcade.saveIncidentCopies.firstLinkSession(saveOwner, player) else null)
@@ -5823,8 +5830,18 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * open, and only once the plugins are loaded: before that no player can be
      * found, and the record would be dropped.
      */
-    private suspend fun resumeLostReturn() {
+    internal suspend fun resumeLostReturn(hokkaidoOnly: Boolean = false) {
+        var checkedBridge = false
         recoverLostReturns(foldcade.store, foldcade.plugins::player) { lost, stored ->
+            if (hokkaidoOnly && lost.player !is HokkaidoPlayer) return@recoverLostReturns null
+            if (lost.player is HokkaidoPlayer && !checkedBridge) {
+                checkedBridge = true
+                withContext(Dispatchers.Main.immediate) {
+                    val control = foldcade.deviceControl
+                    if (control.state == null) kotlinx.coroutines.withTimeoutOrNull(5_000) { control.awaitFirstState() }
+                    foldcade.refreshHokkaidoBinding()
+                }
+            }
             withContext(Dispatchers.Main.immediate) {
                 // Closing a companion resumes its Home too. Close already owns this
                 // persisted return; do not queue a second read behind its save lock.
@@ -6354,6 +6371,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }) { pending ->
             val endedAtMillis = checkNotNull(pending.sessionEndedAtMillis)
             val saves = foldcade.playerSaves
+            // Older builds also recorded launches with neither an account nor a save destination.
+            if (pending.player is HokkaidoPlayer && pending.edenSession == null && pending.spots.isEmpty()) return@reconcilePendingSaveReturn true
             val eden = pending.player.takeIf { it.usesSwitchAccounts }?.let { player -> planEdenReturn(saves, pending, player) }
             if (eden?.backupOnly == true) {
                 foldcade.store.setPendingSaveReturn(pending.storeKey, pending.copy(preserveAsBackup = true).encode())

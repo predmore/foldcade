@@ -740,6 +740,140 @@ class PlayerSaveSearchTest {
         assertEquals("Hokkaido’s user changed during play.", changed.change)
     }
 
+    @Test fun hokkaidoKeepsTheOriginalReturnPendingUntilTheBridgeAndTitleComeBack() = runBlocking {
+        val player = hokkaido()
+        val game = edenRoute(player).saves
+        val access = saves.edenSaveAccess(player, game) as EdenSaveAccess.Ready
+        val spots = saves.spots(player, game, LaunchTarget.ContentUri(ROM))
+        val pending = LibraryReturn("server", game, player, spots, ROM, edenSession = access.session())
+        val store = SessionStore(MemoryPrefs())
+        store.setPendingSaveReturn("server\u0000${game.remoteKey}", pending.encode())
+        val issues = mutableListOf<String?>()
+        suspend fun resume(): Boolean {
+            val restored = decodeLibraryReturn(store.pendingSaveReturn("server\u0000${game.remoteKey}")!!) { player }!!
+            assertFalse(restored.preserveAsBackup)
+            return reconcilePendingSaveReturn(store, restored, { issues += it.detail }) {
+                val plan = planEdenReturn(saves, it, player)
+                assertFalse(plan.backupOnly)
+                assertEquals(spots, plan.spots)
+                val bytes = saves.readSpot(plan.spots.single())!!.first
+                assertEquals("progress", saveEntries(bytes, setOf(switch2))!!["$switch2/000/Global"]!!.decodeToString())
+                true
+            }
+        }
+        docs.file("$committed/000/Global", "progress")
+        player.bindSaveFolder("")
+        assertFalse(resume())
+        player.bindSaveFolder(HokkaidoPlayer.DEBUG_TREE)
+        val config = docs.files.remove("config/config.ini")!!
+        assertFalse(resume())
+        docs.file("config/config.ini", config)
+        val profile = "nand/system/save/8000000000000010/su/avators/profiles.dat"
+        val bytes = docs.files.remove(profile)!!
+        assertFalse(resume())
+        docs.file(profile, bytes)
+        val name = docs.names.remove(ROM)!!
+        assertFalse(resume())
+        docs.names[ROM] = name
+        docs.afterRead = { path -> if (path == "$committed/000/Global") docs.modified[path] = (docs.modified[path] ?: 0) + 1 }
+        assertFalse(resume())
+        assertEquals(5, issues.size)
+        assertTrue(marks.stored.isEmpty())
+        docs.afterRead = {}
+        assertTrue(resume())
+        assertTrue(store.pendingSaveReturns().isEmpty())
+    }
+
+    @Test fun edenStillPreservesTheFrozenSpotAsABackupWhenItsConfigOrTitleIsUnavailable() {
+        val player = eden(1)
+        val game = edenRoute(player).saves
+        val access = saves.edenSaveAccess(player, game) as EdenSaveAccess.Ready
+        val spots = saves.spots(player, game, LaunchTarget.ContentUri(ROM))
+        val pending = LibraryReturn("server", game, player, spots, ROM, edenSession = access.session())
+        docs.names.remove(ROM)
+        assertEquals(EdenReturnPlan(spots, backupOnly = true), planEdenReturn(saves, pending, player))
+        docs.files.remove("config/config.ini")
+        assertEquals(EdenReturnPlan(spots, backupOnly = true), planEdenReturn(saves, pending, player))
+    }
+
+    @Test fun hokkaidoRetriesAnInPlaceCommitAndRejectsAnUnstableTreeOrJournal() {
+        val player = hokkaido()
+        val spot = saves.spots(player, edenRoute(player).saves, LaunchTarget.ContentUri(ROM)).single()
+        val first = "$committed/000/Auto"
+        val second = "$committed/000/Global"
+        docs.file(first, "old")
+        var reads = 0
+        docs.afterRead = { path ->
+            if (path == first && ++reads == 1) {
+                docs.file(first, "new")
+                docs.file(second, "new")
+                docs.modified[first] = 100
+                docs.modified[second] = 100
+            }
+        }
+        val zip = saveEntries(saves.readSpot(spot)!!.first, setOf(switch2))!!
+        assertEquals(2, reads)
+        for (name in listOf("Auto", "Global")) assertEquals("new", zip["$switch2/000/$name"]!!.decodeToString())
+        reads = 0
+        docs.afterRead = { path -> if (path == first) docs.file(second, "x".repeat(++reads + 3)) }
+        assertThrows(HokkaidoNotPlaced::class.java) { saves.readSpot(spot) }
+        assertEquals(3, reads)
+        docs.afterRead = { path -> if (path == first) bridgeStatus = bridgeStatus + ("running" to (bridgeStatus["running"] != true)) }
+        assertThrows(HokkaidoNotPlaced::class.java) { saves.readSpot(spot) }
+        docs.afterRead = { path -> if (path == first) docs.file("$committed.new", "swap") }
+        val failure = assertThrows(HokkaidoNotPlaced::class.java) { saves.readSpot(spot) }
+        assertEquals(app.foldcade.language.HokkaidoCopy.journal, failure.detail)
+        assertTrue(marks.stored.isEmpty())
+    }
+
+    @Test fun restoreCreatesOnlyMissingDirectoriesInParentOrderAndStopsOnRefusal() {
+        val parts = committed.split('/')
+        val made = mutableListOf<String>()
+        fun create(refuse: String?) = ensureSaveDirectories("hokkaido", parts,
+            find = { parent, name -> "hokkaido:nand".takeIf { parent == "hokkaido" && name == "nand" } },
+            mkdir = { parent, name ->
+                assertEquals("hokkaido:" + parts.take(made.size + 1).joinToString("/"), parent)
+                made += name
+                "$parent/$name".takeUnless { name == refuse }
+            })
+        assertEquals("hokkaido:$committed", create(null))
+        assertEquals(parts.drop(1), made)
+        made.clear()
+        assertNull(create("save"))
+        assertEquals(listOf("user", "save"), made)
+    }
+
+    @Test fun hokkaidoRestoresIntoAnEmptyStorageTreeOnlyAfterTheUserExists() = runBlocking {
+        val player = hokkaido()
+        val route = edenRoute(player)
+        val target = LaunchTarget.ContentUri(ROM)
+        docs.files.keys.removeIf { it.startsWith("nand/user/") }
+        docs.folders.removeIf { it.startsWith("nand/user") }
+        val profile = "nand/system/save/8000000000000010/su/avators/profiles.dat"
+        val user = docs.files.remove(profile)!!
+        val bytes = zipOf("$switch2/save" to "progress")
+        docs.library[SERVER] = bytes
+        val library = SaveLibrary().apply {
+            remoteSlot = "savedata"
+            placement = app.foldcade.api.plugin.Placement(target, listOf(PlacedSave("savedata", SERVER, md5Hex(bytes))))
+        }
+        val launch = LaunchSaves(saves, plugins(library)) {}
+        suspend fun expectFirstRun() {
+            val failure = runCatching { launch.prepare(route, player, target) }.exceptionOrNull() as UnresolvedSaveNotPlaced
+            assertEquals(app.foldcade.language.HokkaidoCopy.firstRun, failure.detail)
+            assertTrue(DialogButton.PlayWithoutSyncing in saveNotPlacedDialog("Game", HostScreen.Bottom, true, detail = failure.detail).buttons)
+            assertFalse("nand/user" in docs.folders)
+        }
+        expectFirstRun()
+        val config = docs.files.remove("config/config.ini")!!
+        expectFirstRun()
+        docs.file("config/config.ini", config)
+        docs.file(profile, user)
+        launch.prepare(route, player, target)
+        assertEquals("progress", docs.text("$committed/save"))
+        assertTrue(committed.substringBeforeLast('/') in docs.folders)
+    }
+
     @Test fun hokkaidoGuardsBothStoredSpotsAndNewLaunches() {
         val player = hokkaido()
         val route = edenRoute(player)
@@ -750,6 +884,10 @@ class PlayerSaveSearchTest {
         docs.library[SERVER] = bytes
         val incoming = listOf(PlacedSave("savedata", SERVER, md5Hex(bytes)))
         val ready = bridgeStatus
+        bridgeStatus = ready + ("root" to "denied")
+        assertEquals(app.foldcade.language.HokkaidoCopy.root, assertThrows(HokkaidoNotPlaced::class.java) { saves.readSpot(spot) }.detail)
+        bridgeStatus = emptyMap()
+        assertEquals(app.foldcade.language.HokkaidoCopy.unavailable, assertThrows(HokkaidoNotPlaced::class.java) { saves.readSpot(spot) }.detail)
         fun place() = saves.place("server", route.saves, player, spots, incoming)
         for (flag in listOf("running", "titleBusy")) {
             bridgeStatus = ready + (flag to true)
@@ -888,6 +1026,8 @@ class PlayerSaveSearchTest {
         val files = sortedMapOf<String, ByteArray>()
         val folders = sortedSetOf<String>()
         var beforeWrite: () -> Unit = {}
+        var afterRead: (String) -> Unit = {}
+        val modified = mutableMapOf<String, Long>()
 
         fun dir(path: String) {
             var folder = path
@@ -913,7 +1053,9 @@ class PlayerSaveSearchTest {
             files[name] = ByteArray(0)
             return "$TREE/$name"
         }
-        override fun read(uri: String) = library[uri] ?: files[uri.removePrefix("$TREE/")]
+        override fun read(uri: String) = library[uri] ?: uri.removePrefix("$TREE/").let { path ->
+            files[path]?.also { afterRead(path) }
+        }
         override fun write(uri: String, bytes: ByteArray) {
             beforeWrite()
             files[uri.removePrefix("$TREE/")] = bytes
@@ -947,7 +1089,7 @@ class PlayerSaveSearchTest {
             for ((file, bytes) in files) {
                 val rest = file.removePrefix(prefix)
                 if (!file.startsWith(prefix) || rest.isEmpty() || '/' in rest) continue
-                found[rest] = SaveChild(rest, "$TREE/$file", false, bytes.size.toLong())
+                found[rest] = SaveChild(rest, "$TREE/$file", false, bytes.size.toLong(), modified[file] ?: 0)
             }
             return found.values.toList()
         }
