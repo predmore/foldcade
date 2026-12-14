@@ -1890,7 +1890,7 @@ private fun RommWiring.finishDownload(rom: RomSummary, boot: Path, spec: RomByte
     if (spec.addOns.isNotEmpty() || choices.view(rom.id) != null) pruneRomFolder(boot, spec)
     if (RommClient.canCheckRom(spec.fileIds, spec.expectedSize, spec.md5) &&
         RommClient.isVerifiedRom(boot, spec.expectedSize, comparableMd5(spec))) {
-        RomLayouts(romRoot, rom.id, rom).prune(boot)
+        RomLayouts(romRoot, rom.id, rom).prune(boot, spec)
     }
     if (choices.view(rom.id) != null) choices.resolve(rom)
 }

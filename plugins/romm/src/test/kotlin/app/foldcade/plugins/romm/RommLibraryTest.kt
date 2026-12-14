@@ -147,11 +147,6 @@ class RommLibraryTest {
             val partial = Files.writeString(dir.resolve("Game.nup.partial"), "ga")
             assertNull(adoptCachedRom(root, 66, spec))
             Files.delete(partial)
-            val active = Files.createDirectories(dir.resolve("f297")).resolve("Game.nup.partial")
-            Files.writeString(active, "ga")
-            assertNull(adoptCachedRom(root, 66, spec))
-            assertEquals("ga", Files.readString(active))
-            Files.delete(active)
             Files.delete(dir.resolve("Game.nup.verified"))
             assertNull(adoptCachedRom(root, 66, spec))
             assertTrue(Files.exists(old))
@@ -174,13 +169,66 @@ class RommLibraryTest {
             val resume = Files.writeString(other.resolveSibling("Pack.nsp.partial"), "d")
             Files.createSymbolicLink(dir.resolve("f3"), foreign.parent)
             val layouts = RomLayouts(root, listed.id, listed)
-            layouts.prune(active)
+            layouts.prune(active, RomBytes("Game.nup", listOf(1), 4))
             for (file in listOf(active, other, foreign)) assertTrue(RommClient.isVerifiedRom(file, 4, null))
             assertTrue(Files.exists(resume))
             Files.delete(active)
             assertNull(layouts.earlier(active, 4, null))
         } finally {
             Files.walk(root).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) } }
+        }
+    }
+
+    @Test fun aRescanThatRenumbersVersionsNeverDeletesTheOtherVersion() {
+        val root = Files.createTempDirectory("rom-layout")
+        try {
+            // Both versions were downloaded as ids 1 and 2; RomM's rescan made them 11 and 12.
+            val first = RomFileSummary(11, "A.nsp", 4, category = "game", isTopLevel = true)
+            val second = first.copy(id = 12, fileName = "B.nsp")
+            val listed = rom("3ds", 3).copy(hasSimpleSingleFile = false, files = listOf(first, second))
+            val dir = Files.createDirectories(root.resolve("roms/1234"))
+            val a = Files.writeString(Files.createDirectories(dir.resolve("f1")).resolve("A.nsp"), "aaaa")
+            val b = Files.writeString(Files.createDirectories(dir.resolve("f2")).resolve("B.nsp"), "bbbb")
+            val update = Files.writeString(dir.resolve("f2/B-update.nsp"), "up")
+            for (file in listOf(a, b)) assertTrue(RommClient.adoptLocalRom(file, 4, null))
+            assertTrue(RommClient.adoptLocalRom(update, 2, null))
+            val spec = RomBytes("A.nsp", listOf(11), 4)
+            val layouts = RomLayouts(root, listed.id, listed)
+            val target = dir.resolve("f11/A.nsp")
+            Files.createDirectories(target.parent)
+            layouts.restore(target, spec)
+            layouts.prune(target, spec)
+            assertTrue(RommClient.isVerifiedRom(target, 4, null))
+            assertTrue(RommClient.isVerifiedRom(b, 4, null))
+            assertTrue(RommClient.isVerifiedRom(update, 2, null))
+            // A's old folder is empty now and goes; B's stays with everything in it.
+            assertFalse(Files.exists(dir.resolve("f1")))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun aLaunchReplacesALeftoverRestartedDownloadWithTheVerifiedEarlierCopy() {
+        val root = Files.createTempDirectory("rom-layout")
+        try {
+            val dir = Files.createDirectories(root.resolve("roms/66"))
+            val old = Files.writeString(dir.resolve("Game.nup"), "game")
+            assertTrue(RommClient.adoptLocalRom(old, 4, null))
+            // Before this fix, Play downloaded the game again into the new layout and the user cancelled it.
+            val restarted = Files.createDirectories(dir.resolve("f297")).resolve("Game.nup.partial")
+            Files.writeString(restarted, "ga")
+            Files.writeString(restarted.resolveSibling("Game.nup.partial.validator"), "v1")
+            val spec = RomBytes("Game.nup", listOf(297), 4)
+            val target = dir.resolve("f297/Game.nup")
+            // A listing leaves a partial alone, since a download may still be writing it.
+            assertNull(RomLayouts(root, 66, null).earlier(target, 4, null))
+            assertEquals(target, adoptCachedRom(root, 66, spec)?.first)
+            assertEquals("game", Files.readString(target))
+            assertFalse(Files.exists(restarted))
+            assertFalse(Files.exists(restarted.resolveSibling("Game.nup.partial.validator")))
+            assertFalse(Files.exists(old))
+        } finally {
+            root.toFile().deleteRecursively()
         }
     }
 

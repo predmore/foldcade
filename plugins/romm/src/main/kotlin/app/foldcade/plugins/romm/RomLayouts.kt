@@ -4,10 +4,12 @@ import app.foldcade.romm.RomSummary
 import app.foldcade.romm.RommClient
 import app.foldcade.romm.writeDurably
 import java.io.IOException
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardOpenOption
 
 // A marker contains only a length and MD5. Never read a ROM-sized file as metadata.
 private const val MAX_MARKER_BYTES = 4096L
@@ -33,10 +35,13 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
         }
     }
 
-    /** Listing and background save checks only consult the small markers. */
-    fun earlier(target: Path, size: Long?, md5: String?): Path? {
-        if (size == null || size <= 0 || !Files.notExists(target, NOFOLLOW_LINKS) ||
-            Files.isSymbolicLink(target.parent) || Files.exists(target.side(".partial"), NOFOLLOW_LINKS)) return null
+    /**
+     * Listing and background save checks only consult the small markers. They pass no [underLock], so a
+     * partial at [target], which a download may still be writing, hides the earlier copy until launch.
+     */
+    fun earlier(target: Path, size: Long?, md5: String?, underLock: Boolean = false): Path? {
+        if (size == null || size <= 0 || !Files.notExists(target, NOFOLLOW_LINKS) || Files.isSymbolicLink(target.parent) ||
+            (!underLock && Files.exists(target.side(".partial"), NOFOLLOW_LINKS))) return null
         val name = target.fileName.toString()
         if (name == "rom.json" || name.endsWith(".partial") || name.endsWith(".partial.validator") ||
             name.endsWith(".verified")) return null
@@ -51,13 +56,21 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
         }
     }
 
-    /** Called under the game's file lock. Stage the marker first, so an interrupted
-     * rename leaves the complete file marked on whichever side it reached. */
+    /**
+     * Called under the game's file lock, so no download is writing a partial at the target. Stage the marker
+     * first, so an interrupted rename leaves the complete file marked on whichever side it reached.
+     */
     fun restore(boot: Path, spec: RomBytes) {
         fun move(target: Path, size: Long?, md5: String?) {
-            val source = earlier(target, size, md5) ?: return
+            val source = earlier(target, size, md5, underLock = true) ?: return
+            // A download the old layout made someone start again, then left: the verified bytes replace its
+            // resume state, which would otherwise download them a second time.
+            Files.deleteIfExists(target.side(".partial"))
+            Files.deleteIfExists(target.side(".partial.validator"))
             writeDurably(target.side(".verified"), Files.readAllBytes(source.side(".verified")))
             Files.move(source, target, ATOMIC_MOVE)
+            forceDirectory(target.parent)
+            forceDirectory(source.parent)
             Files.deleteIfExists(source.side(".verified"))
         }
         move(boot, spec.expectedSize, comparableMd5(spec))
@@ -67,16 +80,20 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
     }
 
     /**
-     * Only after a complete launch under the file lock, with a catalog to identify
-     * other versions. Delete only RomM resume files and verified pairs (including
-     * generated playlists) in obsolete layouts. Leave metadata, unmarked files,
-     * links and subdirectories alone. A failed cleanup can wait until next launch.
+     * Only after a complete launch under the file lock, with a catalog. In layouts other than [boot]'s, delete
+     * RomM resume files, and verified copies of this spec's own files ([boot] and its add-ons, by name) that are
+     * already verified at their place beside [boot]: true duplicates. Any other verified file stays, since after
+     * a rescan renumbers file ids another version's download sits in a folder named after its old id, and
+     * nothing here can tell it from an obsolete one. A marker whose file is gone goes when its name is one of
+     * this spec's, and an old `f…` folder left empty goes too. Metadata, unmarked files, links and
+     * subdirectories stay. A failed cleanup can wait until the next launch.
      */
-    fun prune(boot: Path) {
+    fun prune(boot: Path, spec: RomBytes) {
         if (rom == null) return
-        // An opted-out pack can still belong to the game, including a name
-        // prefixed by its id to avoid a collision with the old boot file.
-        val packs = rom.files.filter { it.category == "dlc" }
+        val placed = (listOf(boot) + spec.addOns.map { RommClient.besideRom(boot, it.fileName) })
+            .filter { RommClient.isVerifiedRom(it, null, null) }
+            .map { it.fileName.toString() }
+            .toSet()
         for (folder in others) {
             if (folder == boot.parent) continue
             for (entry in folder.toFile().listFiles().orEmpty()) {
@@ -88,9 +105,11 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
                             Files.deleteIfExists(path)
                         entry.name.endsWith(".verified") && Files.size(path) <= MAX_MARKER_BYTES -> {
                             val name = entry.name.removeSuffix(".verified")
-                            if (name == "rom.json" || packs.any { name == it.fileName || name == "${it.id}-${it.fileName}" }) continue
+                            if (name !in placed) continue
                             val file = folder.resolve(name)
-                            if (Files.isRegularFile(file, NOFOLLOW_LINKS) &&
+                            if (Files.notExists(file, NOFOLLOW_LINKS)) {
+                                Files.deleteIfExists(path)
+                            } else if (Files.isRegularFile(file, NOFOLLOW_LINKS) &&
                                 RommClient.isVerifiedRom(file, null, null, besidePartial = true)) {
                                 Files.deleteIfExists(file)
                                 Files.deleteIfExists(path)
@@ -101,6 +120,25 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
                     // A removable drive may have gone away.
                 }
             }
+            if (folder != dir) {
+                try {
+                    // Only an empty folder: delete refuses one that still holds anything.
+                    Files.deleteIfExists(folder)
+                } catch (_: IOException) {
+                    Unit
+                }
+            }
         }
+    }
+}
+
+/** Makes a rename in [dir] survive a power cut. Best effort: not every file system lets a directory be opened. */
+private fun forceDirectory(dir: Path) {
+    try {
+        FileChannel.open(dir, StandardOpenOption.READ).use { it.force(true) }
+    } catch (_: IOException) {
+        Unit
+    } catch (_: UnsupportedOperationException) {
+        Unit
     }
 }
