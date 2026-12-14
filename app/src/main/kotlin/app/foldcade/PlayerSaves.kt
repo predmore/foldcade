@@ -582,6 +582,7 @@ internal class PlayerSaves(
                     // A folder placement is many writes, and one still pending stopped part way, so
                     // these files are half the old save and half the new. Later changes are progress.
                     marks.setMark(tornKey(key), snapshot.fragment)
+                    carryTornParts(key)
                     marks.clearMark(pendingKey(key))
                     marks.clearMark(baselineKey(key))
                     null
@@ -955,9 +956,12 @@ internal class PlayerSaves(
         } else hash
         val currentZip = logical.entries.takeIf { it.isNotEmpty() }?.let(::saveZip)
         val currentHash = currentZip?.let(::md5Hex)
-        // A torn fragment must never be kept and then uploaded as progress.
-        if (synced != hash && marks.mark(tornKey(key)).let { it != null && (it == currentHash || it == md5Hex(saveZip(current.entries))) }) {
-            return Placing.Failed
+        // A torn program folder must never be kept and then uploaded as progress. Programs the torn
+        // placement never touched can stay; unknown torn programs (an older build's mark) can't.
+        val kept = wanted.filter { (name, bytes) -> bytes != null && part(name) !in parts }.keys.map(::part).toSet()
+        if (kept.isNotEmpty() && marks.mark(tornKey(key)).let { it != null && (it == currentHash || it == md5Hex(saveZip(current.entries))) }) {
+            val tornParts = marks.mark(tornPartsKey(key))?.split('\n')?.toSet()
+            if (tornParts == null || kept.any { it in tornParts }) return Placing.Failed
         }
         if (currentHash == hash) {
             if (account != null) rememberPrograms(spot, wanted.keys)
@@ -974,6 +978,10 @@ internal class PlayerSaves(
         val previousLayout = account?.let { marks.mark(layoutKey(spot)) }
         marks.setMark(pendingKey(key), hash)
         if (synced != hash) marks.setMark(baselineKey(key), synced) else marks.clearMark(baselineKey(key))
+        val touched = (current.entries.keys + wanted.keys).filter { name ->
+            (name in current.entries) != (name in wanted) || !bytesEqual(current.entries[name], wanted[name])
+        }.map(::part).toSet()
+        marks.setMark(placingPartsKey(key), touched.joinToString("\n"))
         if (account != null) rememberPrograms(spot, wanted.keys)
         val placed = try {
             val physical = if (account == null) wanted else checkNotNull(mergePrograms(account, wanted))
@@ -1030,6 +1038,7 @@ internal class PlayerSaves(
         }
         if (undone) {
             marks.clearMark(pendingKey(key))
+            marks.clearMark(placingPartsKey(key))
             return
         }
         val left = try {
@@ -1039,6 +1048,7 @@ internal class PlayerSaves(
         }
         if (left != null) {
             marks.setMark(tornKey(key), left)
+            carryTornParts(key)
             // What is left is recorded, so a change after this is progress.
             marks.clearMark(pendingKey(key))
         }
@@ -1233,6 +1243,7 @@ internal class PlayerSaves(
         val key = key(game.backendId, game, player, spot)
         val hash = readSnapshot(spot, strict = true)?.fragment
         if (hash == null) marks.clearMark(tornKey(key)) else marks.setMark(tornKey(key), hash)
+        marks.clearMark(tornPartsKey(key))
     }
 
     internal fun backUpStorageSave(game: Game, player: Player, spot: SaveSpot, due: StorageRestoreDue) {
@@ -1254,6 +1265,7 @@ internal class PlayerSaves(
         marks.clearMark(pendingKey(key))
         if (!keepTorn) {
             marks.clearMark(tornKey(key))
+            marks.clearMark(tornPartsKey(key))
             marks.clearMark(storageTornKey(spot))
         }
     }
@@ -1530,8 +1542,18 @@ internal class PlayerSaves(
         marks.setMark(key, hash)
         marks.clearMark(pendingKey(key))
         marks.clearMark(baselineKey(key))
+        marks.clearMark(placingPartsKey(key))
         marks.clearMark(tornKey(key))
+        marks.clearMark(tornPartsKey(key))
     }
+
+    /** The programs a torn placement was writing, so the others may stay beside it. */
+    private fun carryTornParts(key: String) {
+        marks.mark(placingPartsKey(key))?.let { marks.setMark(tornPartsKey(key), it) } ?: marks.clearMark(tornPartsKey(key))
+        marks.clearMark(placingPartsKey(key))
+    }
+
+    private fun bytesEqual(a: ByteArray?, b: ByteArray?) = if (a == null || b == null) a == b else a.contentEquals(b)
 
     /**
      * After a failed write: puts [previous] back, or removes a file the write
@@ -1558,7 +1580,10 @@ internal class PlayerSaves(
         } catch (_: Exception) {
             null
         }
-        if (left != null) marks.setMark(tornKey(key), md5Hex(left))
+        if (left != null) {
+            marks.setMark(tornKey(key), md5Hex(left))
+            marks.clearMark(tornPartsKey(key))
+        }
     }
 
     /**
@@ -1603,6 +1628,10 @@ internal class PlayerSaves(
 
         /** What a placement still pending should settle to, when program folders it kept aren't on RomM yet. */
         private fun baselineKey(key: String): String = "placing-baseline:$key"
+
+        /** The programs (zip roots) a folder placement writes, carried to its torn mark if it fails. */
+        private fun placingPartsKey(key: String): String = "placing-parts:$key"
+        private fun tornPartsKey(key: String): String = "torn-parts:$key"
 
         private fun safeName(name: String): String =
             name.map { if (it.isLetterOrDigit() || it in "._-() ") it else '_' }.joinToString("").ifBlank { "save" }

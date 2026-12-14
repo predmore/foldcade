@@ -2345,14 +2345,22 @@ class LaunchSavesTest {
             val key = marks.entries.single { it.value == md5Hex(live) && ':' !in it.key }.key
             val partial = saveZip(mapOf("$other/progress" to "next".toByteArray()))
 
-            // A torn tree is known, but its folders are never kept beside a partial placement.
+            // A torn tree is known, but a torn program folder is never kept beside a partial placement.
             marks["torn:$key"] = md5Hex(live)
+            marks["torn-parts:$key"] = titleId
             assertFalse(place(partial))
             assertEquals("live", docs.files.getValue(sibling).decodeToString())
-            marks.remove("torn:$key")
+            // An older build's torn mark doesn't say which programs it touched.
+            marks.remove("torn-parts:$key")
+            assertFalse(place(partial))
+            // When only the incoming program was torn, the untouched one stays and the retry goes through.
+            marks["torn-parts:$key"] = other
+            assertTrue(place(partial))
+            assertEquals("next", docs.files.getValue(sibling).decodeToString())
+            assertEquals("guess", docs.files.getValue(edenFile).decodeToString())
+            assertFalse(marks.keys.any { it.startsWith("torn") })
 
             // The process dies after writing, before settling: recovery keeps the kept folder unsynced.
-            assertTrue(place(partial))
             val combined = saves.readSpot(spots.single())!!.first
             marks[key] = md5Hex(live)
             marks["placing:$key"] = md5Hex(combined)
