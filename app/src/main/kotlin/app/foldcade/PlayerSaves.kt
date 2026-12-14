@@ -574,7 +574,7 @@ internal class PlayerSaves(
                 hash == marks.mark(key) -> null
                 // The last placement wrote its bytes but stopped before it was recorded.
                 hash == pending -> {
-                    settle(key, hash)
+                    settle(key, marks.mark(baselineKey(key)) ?: hash)
                     null
                 }
                 snapshot.matchesTorn(torn) || snapshot.matchesTorn(storageTorn) -> null
@@ -583,6 +583,7 @@ internal class PlayerSaves(
                     // these files are half the old save and half the new. Later changes are progress.
                     marks.setMark(tornKey(key), snapshot.fragment)
                     marks.clearMark(pendingKey(key))
+                    marks.clearMark(baselineKey(key))
                     null
                 }
                 else -> {
@@ -950,10 +951,14 @@ internal class PlayerSaves(
         // Eden program folders the zip doesn't name stay on disk. RomM doesn't have them yet, so the mark
         // is the placed zip's: they still read as local progress and go up with the next sync.
         val synced = if (account == null && spot.isEdenSave && wanted.any { (name, bytes) -> bytes != null && part(name) !in parts }) {
-            md5Hex(saveZip(incoming.filterKeys { part(it) in parts }))
+            md5Hex(saveZip(incoming))
         } else hash
         val currentZip = logical.entries.takeIf { it.isNotEmpty() }?.let(::saveZip)
         val currentHash = currentZip?.let(::md5Hex)
+        // A torn fragment must never be kept and then uploaded as progress.
+        if (synced != hash && marks.mark(tornKey(key)).let { it != null && (it == currentHash || it == md5Hex(saveZip(current.entries))) }) {
+            return Placing.Failed
+        }
         if (currentHash == hash) {
             if (account != null) rememberPrograms(spot, wanted.keys)
             settle(key, synced)
@@ -968,6 +973,7 @@ internal class PlayerSaves(
         if (progress && currentZip != null) backup(player, spot.fileName, currentZip)
         val previousLayout = account?.let { marks.mark(layoutKey(spot)) }
         marks.setMark(pendingKey(key), hash)
+        if (synced != hash) marks.setMark(baselineKey(key), synced) else marks.clearMark(baselineKey(key))
         if (account != null) rememberPrograms(spot, wanted.keys)
         val placed = try {
             val physical = if (account == null) wanted else checkNotNull(mergePrograms(account, wanted))
@@ -1523,6 +1529,7 @@ internal class PlayerSaves(
     private fun settle(key: String, hash: String) {
         marks.setMark(key, hash)
         marks.clearMark(pendingKey(key))
+        marks.clearMark(baselineKey(key))
         marks.clearMark(tornKey(key))
     }
 
@@ -1593,6 +1600,9 @@ internal class PlayerSaves(
         private fun pendingKey(key: String): String = "placing:$key"
 
         private fun tornKey(key: String): String = "torn:$key"
+
+        /** What a placement still pending should settle to, when program folders it kept aren't on RomM yet. */
+        private fun baselineKey(key: String): String = "placing-baseline:$key"
 
         private fun safeName(name: String): String =
             name.map { if (it.isLetterOrDigit() || it in "._-() ") it else '_' }.joinToString("").ifBlank { "save" }

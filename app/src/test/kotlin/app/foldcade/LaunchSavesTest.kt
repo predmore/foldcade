@@ -2328,6 +2328,41 @@ class LaunchSavesTest {
         }
     }
 
+    @Test fun partialEdenPlacementNeverKeepsATornFragmentAndRecoversItsBaseline() {
+        with(SwitchGame()) {
+            val other = titleId.dropLast(1) + "1"
+            val sibling = edenFile.replace(titleId, other)
+            docs.parents(sibling, edenRoot)
+            val spots = saves.spots(eden, game, local)
+            fun place(zip: ByteArray): Boolean {
+                romm.archiveToPlace = zip
+                return saves.place(game.backendId, game, eden, spots, listOf(PlacedSave("savedata", "lib://switch-test", md5Hex(zip))))
+            }
+            assertTrue(place(archive("guess")))
+            docs.files[sibling] = "live".toByteArray()
+            val live = saves.readSpot(spots.single())!!.first
+            saves.noteHandedOver(game.backendId, game, eden, spots, saves.changedSince(game.backendId, game, eden, spots))
+            val key = marks.entries.single { it.value == md5Hex(live) && ':' !in it.key }.key
+            val partial = saveZip(mapOf("$other/progress" to "next".toByteArray()))
+
+            // A torn tree is known, but its folders are never kept beside a partial placement.
+            marks["torn:$key"] = md5Hex(live)
+            assertFalse(place(partial))
+            assertEquals("live", docs.files.getValue(sibling).decodeToString())
+            marks.remove("torn:$key")
+
+            // The process dies after writing, before settling: recovery keeps the kept folder unsynced.
+            assertTrue(place(partial))
+            val combined = saves.readSpot(spots.single())!!.first
+            marks[key] = md5Hex(live)
+            marks["placing:$key"] = md5Hex(combined)
+            marks["placing-baseline:$key"] = md5Hex(partial)
+            assertTrue(saves.changedSince(game.backendId, game, eden, spots).slots.isEmpty())
+            assertEquals(md5Hex(partial), marks[key])
+            assertEquals(1, saves.changedSince(game.backendId, game, eden, spots).slots.size)
+        }
+    }
+
     @Test fun unseededPeanutsReturnNeverConsultsEdenOrFreezesAGuess() {
         with(SwitchGame()) {
             val spots = saves.spots(peanuts, game, local)
