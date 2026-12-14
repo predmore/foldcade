@@ -95,7 +95,7 @@ internal class SaveIncidentCopies(
         // Other clients can package the same files differently. Compare with the ZIP Foldcade
         // would have recorded on placement, but only from a verified, unchanged cache.
         val ownBaseline = mark != null && (mark == held?.contentHash || synced != null &&
-            saveEntries(synced, spot.folders.map { it.name }.toSet())?.let { md5Hex(saveZip(it)) } == mark)
+            saves.incomingFolderEntries(spot, synced)?.let { md5Hex(saveZip(it)) } == mark)
         val listed = try { (versions ?: ::rommVersions)(owner, origin) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
@@ -506,7 +506,7 @@ internal fun firstLinkDiffers(hash: String, slot: String, versions: List<app.fol
 
 internal fun Player.sharesSwitchSave(game: Game, spots: List<SaveSpot>) =
     game.backendId == ROMM_LIBRARY_ID && (this is PeanutsRecompPlayer || this is EdenPlayer &&
-        spots.singleOrNull()?.folders?.singleOrNull()?.name?.let(PeanutsCatalog::hasTitleId) == true)
+        spots.singleOrNull()?.folders?.firstOrNull()?.name?.let(PeanutsCatalog::hasTitleId) == true)
 
 private fun Player.firstLinkFolderIdentity(uri: String) =
     storageIdentity(if (this is PeanutsRecompPlayer) peanutsFolderKey(uri) else uri)

@@ -66,7 +66,7 @@ internal fun planEdenReturn(saves: PlayerSaves, pending: LibraryReturn, player: 
     val placed = pending.spots.singleOrNull()
     val live = fresh.singleOrNull()
     if (placed != null && live == null) return EdenReturnPlan(pending.spots, backupOnly = true)
-    if (placed != null && live != null && placed.folders != live.folders) {
+    if (placed != null && live != null && placed.folders != live.folders && !saves.onlyNewEdenPrograms(placed, live)) {
         return EdenReturnPlan(listOf(placed, live), backupOnly = true, change = SaveProtectionCopy.edenLocationChanged)
     }
     return EdenReturnPlan(fresh, backupOnly = pending.unprotectedSession || pending.preserveAsBackup, context = current)

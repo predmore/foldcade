@@ -219,13 +219,35 @@ class PlayerSaveSearchTest {
         val secondPath = edenPath(2)
         assertFalse(secondPath in docs.folders)
         val destination = saves.spots(player, GAME, LaunchTarget.ContentUri(ROM), forLaunch = true)
-        assertEquals(secondPath, destination.single().folders.single().path)
+        assertEquals(secondPath, destination.single().folders.first().path)
         val placed = PlacedSave("savedata", SERVER, md5Hex(zip))
         assertTrue(saves.place("romm", GAME, player, destination, listOf(placed)))
         assertEquals("first device", docs.text("$secondPath/systemdata"))
         assertEquals("first device", docs.text("$firstPath/systemdata"))
         assertTrue(secondPath in docs.folders)
         assertTrue(saves.changedSince("romm", GAME, player, destination).slots.isEmpty())
+    }
+
+    @Test
+    fun edenMovesOnlyTheSelectedUsersProgramsIncludingNewRestoreTargets() {
+        val player = eden(1)
+        val program = TITLE.dropLast(1) + "F"
+        val unrelated = TITLE.dropLast(2) + "10"
+        val first = edenPath(1)
+        docs.file("$first/system/systemdata", "menu")
+        docs.file("${first.dropLast(1)}F/gene_NX", "progress")
+        docs.file("${first.dropLast(2)}10/other", "unrelated")
+        val source = saves.spots(player, GAME, LaunchTarget.ContentUri(ROM)).single()
+        val zip = saves.readSpot(source, strict = true)!!.first
+        assertEquals(setOf(TITLE, program), saveZipRoots(zip))
+        eden(2)
+        val destination = saves.spots(player, GAME, LaunchTarget.ContentUri(ROM))
+        docs.library[SERVER] = zip
+        assertTrue(saves.place("romm", GAME, player, destination, listOf(PlacedSave("savedata", SERVER, md5Hex(zip)))))
+        assertEquals("menu", docs.text("${edenPath(2)}/system/systemdata"))
+        assertEquals("progress", docs.text("${edenPath(2).dropLast(1)}F/gene_NX"))
+        assertFalse(saves.canPlaceSave(destination, "savedata", zipOf("$unrelated/other" to "wrong game")))
+        assertTrue(saves.changedSince("romm", GAME, player, destination, strict = true).slots.isEmpty())
     }
 
     @Test
@@ -434,7 +456,7 @@ class PlayerSaveSearchTest {
         val plan = planEdenReturn(saves, pending, player)
         assertTrue(plan.backupOnly)
         assertEquals(app.foldcade.language.SaveProtectionCopy.edenUserChanged, plan.change)
-        assertEquals(edenPath(1), plan.spots.single().folders.single().path)
+        assertEquals(edenPath(1), plan.spots.single().folders.first().path)
 
         val state = SaveProtectionStore(backups.resolve("protection"))
         val copies = SaveIncidentCopies(saves, plugins, state)
@@ -626,7 +648,7 @@ class PlayerSaveSearchTest {
         val access = saves.edenSaveAccess(player, game) as EdenSaveAccess.Ready
         val key = access.session()!!.repairKey()!!
         val repair = saves.edenRepairTarget(player, game, target, key)!!
-        assertEquals(accountPath, repair.spot.folders.single().path)
+        assertEquals(accountPath, repair.spot.folders.first().path)
         assertEquals(access.session(), repair.session)
         assertNull(saves.edenRepairTarget(player, game, target, null))
 

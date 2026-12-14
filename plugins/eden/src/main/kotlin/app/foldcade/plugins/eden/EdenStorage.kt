@@ -88,13 +88,23 @@ fun readEdenProfile(nand: SaveFolderAccess, prefix: String, index: Int?): EdenPr
     return (users.getOrNull(index) ?: users.firstOrNull())?.let(EdenProfile::User) ?: EdenProfile.Unreadable
 }
 
-/** Match SaveDataFactory::GetFullPath. Both layouts use the same title folder in RomM's ZIP. */
-fun edenAccountSave(game: GameFileReader, data: SaveFolderAccess, save: SaveFolderAccess, prefix: String, profile: EdenProfile.User): SaveFolderPart? {
-    val title = switchTitleId(game, data) ?: return null
-    val account = below(prefix, "user/save/account/${profile.uuid}/$title")
-    if (save.list(account)?.any { it.name == "0" && it.isFolder } == true) return SaveFolderPart(title, "$account/0")
+/** The low nibble selects a program. Updates, DLC and other applications are never save roots. */
+fun switchProgramIds(application: String): List<String> =
+    "0123456789ABCDEF".map { application.dropLast(1) + it }
+
+fun edenAccountSaves(game: GameFileReader, data: SaveFolderAccess, save: SaveFolderAccess, prefix: String, profile: EdenProfile.User) =
+    switchTitleId(game, data)?.let { edenProgramSaves(it, save, prefix, profile) }
+
+/** Match SaveDataFactory::GetFullPath independently for each program, including absent restore targets. */
+fun edenProgramSaves(application: String, save: SaveFolderAccess, prefix: String, profile: EdenProfile.User): List<SaveFolderPart> {
+    val account = below(prefix, "user/save/account/${profile.uuid}")
+    val modern = save.list(account).orEmpty().filter { it.isFolder }.map { it.name }.toSet()
     val legacyUuid = profile.uuid.chunked(2).asReversed().joinToString("").uppercase(Locale.ROOT)
-    return SaveFolderPart(title, below(prefix, "user/save/0000000000000000/$legacyUuid/$title"))
+    val legacy = below(prefix, "user/save/0000000000000000/$legacyUuid")
+    return switchProgramIds(application).map { title ->
+        val useAccount = title in modern && save.list("$account/$title")?.any { it.name == "0" && it.isFolder } == true
+        SaveFolderPart(title, if (useAccount) "$account/$title/0" else "$legacy/$title")
+    }
 }
 
 private fun below(prefix: String, path: String): String = if (prefix.isEmpty()) path else "$prefix/$path"

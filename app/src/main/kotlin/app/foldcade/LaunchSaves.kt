@@ -186,9 +186,9 @@ internal class LaunchSaves(
         }
         val (owner, spots, placement) = chosen ?: negotiate(route, route.saves, player, local, setup, resolvedSpots, edenSession)
         try {
-            // EX names batteries from the ROM filename. A rename can leave an
-            // older bundle with no compatible destination; preserve it and ask.
-            if (player is ExPlusPlayer && saves.hasIncompatibleSave(spots, placement.savesToPlace)) {
+            // An EX rename or conflicting Switch program files can leave a valid ZIP with
+            // no compatible destination. Preserve it and offer the per-launch opt-out.
+            if ((player is ExPlusPlayer || player is PeanutsRecompPlayer) && saves.hasIncompatibleSave(spots, placement.savesToPlace)) {
                 onSpots(owner, player, emptyList())
                 throw UnresolvedSaveNotPlaced(incompatible = true)
             }
@@ -293,8 +293,11 @@ internal class LaunchSaves(
         val available = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { firmwareAvailable(player, owner, local) }
         val syncingPlayer = playerForSaveSpots(player, owner, spots, allowFirmware = available)
         try {
-            if (player is PeanutsRecompPlayer && spots.isNotEmpty() &&
-                player.resolveGame(owner)?.title?.titleId != spots.single().folders.single().name) throw SaveNotPlaced()
+            if (player is PeanutsRecompPlayer && spots.isNotEmpty()) {
+                val spot = spots.single()
+                if (player.resolveGame(owner)?.title?.titleId != spot.folders.single().name) throw SaveNotPlaced()
+                saves.seedPeanutsLayout(plugins.library(libraryId), owner, spot)
+            }
             val outside = saves.changedSince(libraryId, owner, player, spots, strict = player is PeanutsRecompPlayer || player.sharesSwitchSave(owner, spots))
             // Before anything is preserved, handed over or negotiated: both copies must still be as they were.
             when (val link = firstLink(route, owner, player, local, spots, outside, edenSession)) {
