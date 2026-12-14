@@ -4592,6 +4592,13 @@ class ShellController(
         return routeSameGame(tileId, copies, pressed, ::libraryRank)
     }
 
+    /** The cached catalog may have folded a folder tile into a new shared tile during startup. */
+    internal fun preparedLaunchRoute(route: GameRoute): GameRoute {
+        // Save selection and repair can deliberately choose a different server from the tile default.
+        if (route.servers.isNotEmpty() || route.saves.availability != Availability.LocalOnly || route.saves != route.play) return route
+        return launchRoute(tileOf(route.tileId), pressed = route.play)?.takeIf { it.servers.isNotEmpty() } ?: route
+    }
+
     /** A shelf tile carries an id, but its library entry knows whether the copy lives on RomM. */
     internal fun shelfLaunchRoute(tileId: String, shelfCopy: Game): GameRoute {
         val tile = tileOf(tileId)

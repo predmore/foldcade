@@ -204,5 +204,13 @@ class LaunchWorkTest {
         val savePrep = source.substringAfter("private fun waitForSavePreparation(").substringBefore("\n    private fun ")
         assertTrue(savePrep.substringBefore("return true").contains("beginLaunch("))
         assertFalse(savePrep.contains("keepGoing"))
+        assertTrue(savePrep.contains("if (foldcade.savePreparationReady) return false"))
+        assertTrue(savePrep.substringBefore("then()").contains("foldcade.awaitSavePreparation()"))
+        for (entry in listOf("launchGame", "playBackendGame", "launchBackendGame", "launchAndroid", "launchStandIn")) {
+            val body = source.substringAfter("private fun $entry(").substringBefore("\n    private fun ")
+            assertTrue(entry, body.contains("waitForSavePreparation"))
+        }
+        val picker = source.substringAfter("private fun changeServerSave(").substringBefore("foldcade.saveFlow.withLock")
+        assertTrue(picker.contains("foldcade.awaitSavePreparation()"))
     }
 }

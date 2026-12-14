@@ -31,8 +31,12 @@ import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.ZipFile
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -69,6 +73,75 @@ class LibraryReturnTest {
         override val requiresImportedGame = false
         override fun saveDeclarations(game: Game) = emptyList<SaveDeclaration>()
         override fun launchIntent(request: LaunchRequest): PlayerIntent = error("unused")
+    }
+
+    @Test(timeout = 10_000) fun startupLaunchWaitsForThePreviousProcessReadBack() = runBlocking {
+        val prefs = MemoryPrefs()
+        val key = "romm\u000037"
+        val pending = LibraryReturn("romm", game, player, sessionStartedAtMillis = 123L)
+        SessionStore(prefs).setPendingSaveReturn(key, pending.encode())
+        val store = SessionStore(prefs)
+        val bindings = CompletableDeferred<Unit>()
+        val preparation = SavePreparationReadiness(bindings)
+        val cached = preparation.beginReport()
+        val reading = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val launch = async {
+            preparation.await()
+            assertTrue(store.pendingSaveReturns().isEmpty())
+        }
+        preparation.startRecovery(this) {
+            recoverLostReturns(store, { player }) { lost, stored ->
+                assertEquals(pending.encode(), stored)
+                launch {
+                    reconcilePendingSaveReturn(store, lost, { error("unexpected spot failure") }) {
+                        assertEquals(123L, it.sessionStartedAtMillis)
+                        reading.complete(Unit)
+                        finish.await()
+                        true
+                    }
+                }
+            }
+        }
+        bindings.complete(Unit)
+        reading.await()
+        cached.complete(Unit)
+        yield()
+        assertFalse(preparation.ready)
+        assertFalse(launch.isCompleted)
+        finish.complete(Unit)
+        launch.await()
+    }
+
+    @Test(timeout = 10_000) fun failedStartupReadBackLeavesTheRecordWithoutBlockingLaunch() = runBlocking {
+        val store = SessionStore(MemoryPrefs())
+        val key = "romm\u000037"
+        store.setPendingSaveReturn(key, LibraryReturn("romm", game, player).encode())
+        val preparation = SavePreparationReadiness(CompletableDeferred(Unit))
+        preparation.startRecovery(this) {
+            recoverLostReturns(store, { player }) { lost, _ ->
+                launch {
+                    reconcilePendingSaveReturn(store, lost, { error("unexpected spot failure") }) { false }
+                }
+            }
+        }
+        preparation.await()
+        val retained = checkNotNull(decodeLibraryReturn(checkNotNull(store.pendingSaveReturn(key))) { player })
+        assertTrue(retained.sessionEndedAtMillis != null)
+    }
+
+    @Test(timeout = 10_000) fun aStartupReadBackThatThrowsKeepsTheRecordAndDoesNotBlockLaunch() = runBlocking {
+        val store = SessionStore(MemoryPrefs())
+        val key = "romm\u000037"
+        val stored = LibraryReturn("romm", game, player).encode()
+        store.setPendingSaveReturn(key, stored)
+        val preparation = SavePreparationReadiness(CompletableDeferred(Unit))
+        // A documents provider or disk failure inside the read-back, not a false result.
+        preparation.startRecovery(kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Unconfined)) {
+            error("provider failed")
+        }
+        preparation.await()
+        assertEquals(stored, store.pendingSaveReturn(key))
     }
 
     @Test

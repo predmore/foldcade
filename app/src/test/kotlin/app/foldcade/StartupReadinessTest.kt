@@ -13,6 +13,77 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StartupReadinessTest {
+    @Test(timeout = 10_000) fun startupFailureBeforeCatalogSchedulingReleasesLaunches() = runBlocking {
+        val bindings = CompletableDeferred<Unit>()
+        val preparation = SavePreparationReadiness(bindings).also { it.startRecovery(this) {} }
+        prepareStartup(bindings, onFailure = {}) { error("plugin load failed") }
+        preparation.await()
+        assertTrue(preparation.ready)
+    }
+
+    @Test(timeout = 10_000) fun laterCatalogRefreshesOnlyHoldStorage() = runBlocking {
+        val bindings = CompletableDeferred<Unit>()
+        val preparation = SavePreparationReadiness(bindings).also { it.startRecovery(this) {} }
+        val obsolete = preparation.beginReport()
+        bindings.complete(Unit)
+        yield()
+        assertTrue(preparation.recoveryDone)
+        val startup = preparation.beginReport()
+        obsolete.complete(Unit)
+        assertFalse(preparation.ready)
+        startup.complete(Unit)
+        preparation.await()
+        val reconnect = preparation.beginReport()
+        assertTrue(preparation.ready)
+        preparation.await()
+        val storage = async { preparation.awaitStorage() }
+        yield()
+        assertFalse(storage.isCompleted)
+        reconnect.complete(Unit)
+        storage.await()
+    }
+
+    @Test(timeout = 10_000)
+    fun launchWaitsForBindingsLibrariesAndRecoveryButNotHomeReceipts() = runBlocking {
+        val folders = CompletableDeferred<Unit>()
+        val publishing = CompletableDeferred<Unit>()
+        val published = CompletableDeferred<Unit>()
+        val launchReady = CompletableDeferred<Unit>()
+        val receipts = CompletableDeferred<Unit>()
+        val fullStartup = async {
+            prepareStartupSaves(folders, launchReady, receipts,
+                prepareLibraries = { publishing.complete(Unit); published.await() },
+                refreshHealth = { check(launchReady.isCompleted) },
+            )
+        }
+        val preparation = SavePreparationReadiness(launchReady)
+        val launch = async { preparation.await() }
+        yield()
+        assertFalse(publishing.isCompleted)
+        assertFalse(launch.isCompleted)
+        folders.complete(Unit)
+        publishing.await()
+        assertFalse(launch.isCompleted)
+        published.complete(Unit)
+        yield()
+        assertTrue(launchReady.isCompleted)
+        // No Home yet. Storage can proceed, but launch needs the first Home's recovery.
+        preparation.awaitStorage()
+        assertFalse(launch.isCompleted)
+        val recovered = CompletableDeferred<Unit>()
+        preparation.startRecovery(this) { recovered.await() }
+        preparation.startRecovery(this) { error("second Home duplicated recovery") }
+        yield()
+        assertFalse(launch.isCompleted)
+        assertFalse(preparation.ready)
+        recovered.complete(Unit)
+        launch.await()
+        assertTrue(preparation.ready)
+        assertFalse(fullStartup.isCompleted)
+        receipts.complete(Unit)
+        fullStartup.await()
+    }
+
     @Test
     fun aFailedPreparationReleasesWaitingLaunchesAndLaterSyncsNormally() = runBlocking {
         val entries = CompletableDeferred<Unit>()
