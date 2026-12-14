@@ -528,6 +528,8 @@ object SavePickerCopy {
     const val returnHome = "Return to Home before choosing a save."
     const val installFirst = "Install an emulator to play this save."
     const val unsupported = "This emulator can’t load saves through Foldcade."
+    fun programConflict(paths: Set<String>) =
+        "This save exists under two programs. Peanuts can’t combine the different copies of ${paths.joinToString(limit = 4)}."
     const val incompatible = "This save doesn’t match this game. Check the file name or choose another save."
     private fun fallbackSource(save: SavePickerSave): String =
         named(save.source, save) ?: named(save.emulator, save) ?: unknown

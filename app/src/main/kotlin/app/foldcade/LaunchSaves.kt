@@ -188,9 +188,10 @@ internal class LaunchSaves(
         try {
             // An EX rename or conflicting Switch program files can leave a valid ZIP with
             // no compatible destination. Preserve it and offer the per-launch opt-out.
-            if ((player is ExPlusPlayer || player is PeanutsRecompPlayer) && saves.hasIncompatibleSave(spots, placement.savesToPlace)) {
+            val conflicts = linkedSetOf<String>()
+            if ((player is ExPlusPlayer || player is PeanutsRecompPlayer) && saves.hasIncompatibleSave(spots, placement.savesToPlace, conflicts)) {
                 onSpots(owner, player, emptyList())
-                throw UnresolvedSaveNotPlaced(incompatible = true)
+                throw UnresolvedSaveNotPlaced(incompatible = true, programConflicts = conflicts)
             }
             val written = mutableListOf<String>()
             val placed = saves.place(owner.backendId, owner, player, spots, placement.savesToPlace, written)
@@ -296,7 +297,9 @@ internal class LaunchSaves(
             if (player is PeanutsRecompPlayer && spots.isNotEmpty()) {
                 val spot = spots.single()
                 if (player.resolveGame(owner)?.title?.titleId != spot.folders.single().name) throw SaveNotPlaced()
-                saves.seedPeanutsLayout(plugins.library(libraryId), owner, spot)
+            }
+            if (player is PeanutsRecompPlayer || player is EdenPlayer) {
+                saves.seedSwitchLayout(plugins.library(libraryId), owner, player, spots)
             }
             val outside = saves.changedSince(libraryId, owner, player, spots, strict = player is PeanutsRecompPlayer || player.sharesSwitchSave(owner, spots))
             // Before anything is preserved, handed over or negotiated: both copies must still be as they were.
@@ -364,7 +367,11 @@ internal class PreparedLaunch(
 internal open class SaveNotPlaced : Exception("save could not be placed")
 
 /** No compatible destination, before any write; an explicit per-launch opt-out is safe. */
-internal open class UnresolvedSaveNotPlaced(val needsEdenUser: Boolean = false, val incompatible: Boolean = false) : SaveNotPlaced()
+internal open class UnresolvedSaveNotPlaced(
+    val needsEdenUser: Boolean = false,
+    val incompatible: Boolean = false,
+    val programConflicts: Set<String> = emptySet(),
+) : SaveNotPlaced()
 
 internal sealed interface StorageRestoreProblem {
     data object Unavailable : StorageRestoreProblem

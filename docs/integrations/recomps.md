@@ -40,9 +40,11 @@ After reinstalling Peanuts, sync turns back on once a game writes a new save.
 
 Only the first Peanuts user’s account save syncs with [Eden’s selected profile](emulators.md#eden-nintendo-switch). Additional users, device saves and per-game folder overrides stay separate. Foldcade can’t read Peanuts’ current folder setting. If progress is missing, check both apps’ folders and the game’s override before playing further.
 
-Some Switch games, including **SONIC X SHADOW GENERATIONS**, run several programs. Eden keeps their saves in separate folders. Peanuts uses one folder for the whole game. If two programs use the same file path for different data, Foldcade stops before copying anything into Peanuts. You can play without syncing for that launch.
+Some Switch games, including **SONIC X SHADOW GENERATIONS**, run several programs. Eden keeps their saves in separate folders. Peanuts uses one folder for the whole game. If two programs use the same file path for different data, Foldcade names the conflicting paths and stops before copying anything into Peanuts. You can play without syncing for that launch.
 
-When sending progress back, Foldcade uses the program folders from the last save it synced or placed. For new files it checks your selected Eden profile. If it can’t identify one program, it uses the main game’s folder. Eden may miss that progress, including files from older Peanuts uploads. Keep both copies until you’ve checked progress in each program.
+When sending progress back, Foldcade uses the program folders from the last save it synced or placed. For new files it uses known game rules first. For example, `gene_NX` goes to Sonic Generations even if you haven’t played it in Eden yet. When Foldcade knows the game has multiple programs and has a previous save layout, it can also check the selected Eden profile. Otherwise it uses the account folder.
+
+Older saves may put a file in the main folder where Eden can’t find it. If Eden writes a different copy under one other program and the main copy still matches what Foldcade placed, Foldcade syncs the new copy. Keep both saves until you’ve checked progress in each program.
 
 ## How the game reaches the port
 

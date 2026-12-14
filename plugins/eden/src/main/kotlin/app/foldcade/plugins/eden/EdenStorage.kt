@@ -90,7 +90,13 @@ fun readEdenProfile(nand: SaveFolderAccess, prefix: String, index: Int?): EdenPr
 
 /** The low nibble selects a program. Updates, DLC and other applications are never save roots. */
 fun switchProgramIds(application: String): List<String> =
-    "0123456789ABCDEF".map { application.dropLast(1) + it }
+    if (application.endsWith('0')) "0123456789ABCDEF".map { application.dropLast(1) + it } else listOf(application)
+
+private val programOwners = mapOf(
+    "01005EA01C0FC000" to mapOf("gene_NX" to "01005EA01C0FC001"),
+)
+
+fun switchProgramOwner(application: String, path: String): String? = programOwners[application]?.get(path)
 
 fun edenAccountSaves(game: GameFileReader, data: SaveFolderAccess, save: SaveFolderAccess, prefix: String, profile: EdenProfile.User) =
     switchTitleId(game, data)?.let { edenProgramSaves(it, save, prefix, profile) }

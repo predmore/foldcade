@@ -16,6 +16,7 @@ internal fun serverSaveFailure(error: Throwable): String {
             is StorageSavePickNotPlaced -> return if (cause.incompatible) SavePickerCopy.incompatible else SavePickerCopy.unreadable
             is SaveNeedsDownload -> return SavePickerCopy.downloadFirst
             is SwitchReturnPending -> return cause.recovery
+            is UnresolvedSaveNotPlaced -> return if (cause.programConflicts.isNotEmpty()) SavePickerCopy.programConflict(cause.programConflicts) else SavePickerCopy.unreadable
             is SaveNotPlaced -> return SavePickerCopy.unreadable
             is RommUnavailable, is RommUnauthenticated, is RommUnauthorized, is PluginException.NotAuthenticated -> return SavePickerCopy.unavailable
         }
