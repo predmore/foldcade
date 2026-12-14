@@ -2453,6 +2453,26 @@ class LaunchSavesTest {
         }
     }
 
+    @Test fun edenPlacementRetiresAnOlderBuildsSonicCopyUnderTheWrongProgram() = runBlocking {
+        with(SwitchGame("01005EA01C0FC000")) {
+            val sonic = titleId.dropLast(1) + "1"
+            val stray = edenFile.replace("progress", "gene_NX")
+            val sonicFile = edenFile.replace(titleId, sonic).replace("progress", "gene_NX")
+            docs.files[edenFile] = "Shadow".toByteArray()
+            docs.files[stray] = "old Peanuts".toByteArray()
+            docs.parents(sonicFile, edenRoot)
+            val spots = saves.spots(eden, game, local)
+            saves.noteHandedOver(game.backendId, game, eden, spots, saves.changedSince(game.backendId, game, eden, spots))
+            // Only program C001 arrives, so program C000's folder is otherwise kept as it is.
+            val zip = saveZip(mapOf("$sonic/gene_NX" to "Peanuts".toByteArray()))
+            romm.archiveToPlace = zip
+            assertTrue(saves.place(game.backendId, game, eden, spots, listOf(PlacedSave("savedata", "lib://switch-test", md5Hex(zip)))))
+            assertEquals("Peanuts", docs.files.getValue(sonicFile).decodeToString())
+            assertFalse(stray in docs.files)
+            assertEquals("Shadow", docs.files.getValue(edenFile).decodeToString())
+        }
+    }
+
     @Test fun edenCanCreateAnotherProgramsAccountDuringPlay() {
         with(SwitchGame("01005EA01C0FC000")) {
             val access = saves.edenSaveAccess(eden, game) as EdenSaveAccess.Ready

@@ -922,6 +922,14 @@ internal class PlayerSaves(
         val wanted = sortedMapOf<String, ByteArray?>()
         if (account == null) logical.entries.filterKeys { part(it) !in parts }.let(wanted::putAll)
         incoming.filterKeys { part(it) in parts }.let(wanted::putAll)
+        // An older build left a known program's file under another program (Sonic's gene_NX under C000).
+        // Eden never reads that copy, so the owner's incoming copy replaces it. The backup below keeps it.
+        if (account == null) wanted.keys.filter { name ->
+            val program = partOf(name)
+            val path = name.substringAfter('/', "")
+            val owner = if (program.length == 16 && path.isNotEmpty()) switchProgramOwner(program.dropLast(1) + "0", path) else null
+            owner != null && owner != program && "$owner/$path" in incoming
+        }.forEach { wanted.remove(it) }
         // A filtered-out file may own an incoming name. Never replace another game's save.
         if (spot.filter != null && incoming.any { (name, bytes) ->
                 bytes != null && name !in current.entries && docs.find(spot.folderUri, documentPath(spot, name)) != null
