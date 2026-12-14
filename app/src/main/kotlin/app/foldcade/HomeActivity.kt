@@ -2776,7 +2776,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val path = (handed as? LaunchTarget.SharedFile)?.path
             val downloads = foldcade.peanutsDownloads()?.takeIf { builds != null && path?.startsWith("$it/") == true }
             val folder = path?.substringBeforeLast('/')?.recompStorageLabel()
-            entry.guidance().copy(
+            entry.guidance(portName = title).copy(
                 rom = peanutsHomeGuide(profile.name, profile.updates, downloads != null, folder, files?.firmware, failed,
                     setUp = !builds.isNullOrEmpty(), savesFolder = savesFolder),
                 saveWarning = PEANUTS_KEYS_WARNING.takeIf { files?.checkKeys == true },
@@ -2785,7 +2785,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         } else if (isPeanuts) {
             // The player just chose Play without syncing. Only a folder Peanuts hasn't used yet needs telling.
             saveNotice?.takeIf { profile != null && (saveSetup != null || (player as? PeanutsRecompPlayer)?.hasSaveFolder() != true) }
-                ?.let { entry.guidance().copy(rom = "", saves = it, saveWarning = null) }
+                ?.let { entry.guidance(portName = title).copy(rom = "", saves = it, saveWarning = null) }
         } else if (entry.romFolder == null || entry.romRating == RecompRomRating.PICKER) {
             val guide = recompPickerGuidance(player, rom)
             if (player is UnleashedRecompPlayer && player.hasSaveFolder()) {

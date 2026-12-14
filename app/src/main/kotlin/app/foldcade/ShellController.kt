@@ -2654,7 +2654,11 @@ class ShellController(
         installed.any { it.packageName == packageName && appKind(it) == HomeKind.AndroidGame }
 
     /** Usage outside Foldcade counts as play only for games, including apps the player filed as games. */
-    fun usageGameIds(): List<String> = installed.filter { appKind(it) == HomeKind.AndroidGame }.map { androidHomeId(it.packageName) }
+    fun usageGameIds(): List<String> = installed.filter {
+        // Peanuts hosts many games. Its package usage would count every library launch twice.
+        // Opening its Android tile still records a session under the app's own name.
+        it.packageName != peanutsEntry.packageId && appKind(it) == HomeKind.AndroidGame
+    }.map { androidHomeId(it.packageName) }
 
     /**
      * [gameId]'s title in a catalog that has it now, or null for a game that is gone: its file
