@@ -228,6 +228,42 @@ class RommLibraryTest {
         }
     }
 
+    @Test fun twoOldCopiesWithTheSameNameAndSizeButNoHashAreAmbiguousAndNeitherIsTaken() {
+        val root = Files.createTempDirectory("rom-layout")
+        try {
+            val dir = Files.createDirectories(root.resolve("roms/66"))
+            val first = Files.writeString(Files.createDirectories(dir.resolve("f1")).resolve("Game.zip"), "aaaa")
+            val second = Files.writeString(Files.createDirectories(dir.resolve("f2")).resolve("Game.zip"), "bbbb")
+            for (file in listOf(first, second)) assertTrue(RommClient.adoptLocalRom(file, 4, null))
+            // An archive's RomM hash isn't the file's, so only the name and size can match.
+            val spec = RomBytes("Game.zip", listOf(297), 4, md5 = "0".repeat(32))
+            assertNull(adoptCachedRom(root, 66, spec))
+            assertTrue(RommClient.isVerifiedRom(first, 4, null))
+            assertTrue(RommClient.isVerifiedRom(second, 4, null))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun aHashlessAddOnComesFromTheGamesOwnOldFolderFirst() {
+        val root = Files.createTempDirectory("rom-layout")
+        try {
+            val dir = Files.createDirectories(root.resolve("roms/66"))
+            val boot = Files.writeString(Files.createDirectories(dir.resolve("f1")).resolve("Game.nup"), "game")
+            val own = Files.writeString(dir.resolve("f1/Update.zip"), "own")
+            val other = Files.writeString(Files.createDirectories(dir.resolve("f2")).resolve("Update.zip"), "oth")
+            assertTrue(RommClient.adoptLocalRom(boot, 4, null))
+            assertTrue(RommClient.adoptLocalRom(own, 3, null))
+            assertTrue(RommClient.adoptLocalRom(other, 3, null))
+            val spec = RomBytes("Game.nup", listOf(297), 4, addOns = listOf(AddOn(303, "Update.zip", 3, "0".repeat(32))))
+            assertEquals(dir.resolve("f297/Game.nup"), adoptCachedRom(root, 66, spec)?.first)
+            assertEquals("own", Files.readString(dir.resolve("f297/Update.zip")))
+            assertEquals("oth", Files.readString(other))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun aLaunchReplacesALeftoverRestartedDownloadWithTheVerifiedEarlierCopy() {
         val root = Files.createTempDirectory("rom-layout")
         try {

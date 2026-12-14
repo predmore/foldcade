@@ -38,22 +38,28 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
     /**
      * Listing and background save checks only consult the small markers. They pass no [underLock], so a
      * partial at [target], which a download may still be writing, hides the earlier copy until launch.
+     *
+     * With no comparable [md5] (RomM often publishes none, and an archive's isn't the file's), a name and a
+     * size are all that match, so two candidates are ambiguous and neither is taken: the game downloads
+     * instead of maybe opening another version's file. [from] limits the search to one folder.
      */
-    fun earlier(target: Path, size: Long?, md5: String?, underLock: Boolean = false): Path? {
+    fun earlier(target: Path, size: Long?, md5: String?, underLock: Boolean = false, from: Path? = null): Path? {
         if (size == null || size <= 0 || !Files.notExists(target, NOFOLLOW_LINKS) || Files.isSymbolicLink(target.parent) ||
             (!underLock && Files.exists(target.side(".partial"), NOFOLLOW_LINKS))) return null
         val name = target.fileName.toString()
         if (name == "rom.json" || name.endsWith(".partial") || name.endsWith(".partial.validator") ||
             name.endsWith(".verified")) return null
-        return others.asSequence().filter { it != target.parent }.map { it.resolve(name) }.firstOrNull {
-            try {
-                Files.isRegularFile(it, NOFOLLOW_LINKS) && Files.isRegularFile(it.side(".verified"), NOFOLLOW_LINKS) &&
-                    Files.size(it.side(".verified")) <= MAX_MARKER_BYTES && RommClient.isVerifiedRom(it, size, md5)
-            } catch (_: IOException) {
-                // A launch may have just moved this file while the library was listing it.
-                false
-            }
-        }
+        val matches = others.asSequence().filter { it != target.parent && (from == null || it == from) }
+            .map { it.resolve(name) }.filter {
+                try {
+                    Files.isRegularFile(it, NOFOLLOW_LINKS) && Files.isRegularFile(it.side(".verified"), NOFOLLOW_LINKS) &&
+                        Files.size(it.side(".verified")) <= MAX_MARKER_BYTES && RommClient.isVerifiedRom(it, size, md5)
+                } catch (_: IOException) {
+                    // A launch may have just moved this file while the library was listing it.
+                    false
+                }
+            }.take(2).toList()
+        return if (md5 == null && matches.size > 1) null else matches.firstOrNull()
     }
 
     /**
@@ -61,8 +67,12 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
      * first, so an interrupted rename leaves the complete file marked on whichever side it reached.
      */
     fun restore(boot: Path, spec: RomBytes) {
-        fun move(target: Path, size: Long?, md5: String?) {
-            val source = earlier(target, size, md5, underLock = true) ?: return
+        var bootFolder: Path? = null
+        fun move(target: Path, size: Long?, md5: String?): Path? {
+            // An add-on with no hash comes first from the folder the game file came from; elsewhere only when
+            // exactly one old folder has a match (see earlier).
+            val near = bootFolder?.takeIf { md5 == null && target != boot }?.let { earlier(target, size, md5, underLock = true, from = it) }
+            val source = near ?: earlier(target, size, md5, underLock = true) ?: return null
             // A download the old layout made someone start again, then left: the verified bytes replace its
             // resume state, which would otherwise download them a second time.
             Files.deleteIfExists(target.side(".partial"))
@@ -72,8 +82,9 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
             forceDirectory(target.parent)
             forceDirectory(source.parent)
             Files.deleteIfExists(source.side(".verified"))
+            return source.parent
         }
-        move(boot, spec.expectedSize, comparableMd5(spec))
+        bootFolder = move(boot, spec.expectedSize, comparableMd5(spec))
         for (file in spec.addOns) {
             move(RommClient.besideRom(boot, file.fileName), file.size, comparableFileMd5(file.fileName, file.md5))
         }

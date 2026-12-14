@@ -2105,7 +2105,6 @@ class FoldcadeApp : Application() {
             shell.protectionRoutes().mapNotNull { route -> shell.savePlayer(route)?.let { route to it } }
         }
         val seen = mutableSetOf<Pair<String, String>>()
-        val cached = receiptSpots.keys.associateBy { it.backendId to it.remoteKey }
         for ((route, player) in routes) for (game in (listOf(route.saves) + route.servers).distinct()) {
             if (libraryId != null && game.backendId != libraryId || !seen.add(game.backendId to game.remoteKey)) continue
             saveFlow.withLock {
@@ -2113,7 +2112,9 @@ class FoldcadeApp : Application() {
                 // receipt is newer, so this pass leaves the game alone rather than replace it with the old player's.
                 val current = withContext(Dispatchers.Main.immediate) { shell.savePlayer(route) }
                 if (current?.id != player.id) return@withLock
-                val prior = if (receiptSpots.containsKey(game)) game else cached[game.backendId to game.remoteKey] ?: game
+                // Read under the lock: a launch or return between games updates the map under it.
+                val prior = if (receiptSpots.containsKey(game)) game
+                    else receiptSpots.keys.firstOrNull { it.backendId == game.backendId && it.remoteKey == game.remoteKey } ?: game
                 refreshHomeSaveReceipt(route, player, game, prior)
             }
         }
