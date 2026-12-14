@@ -99,7 +99,7 @@ class HokkaidoPlayerTest {
 
     @Test fun aPathThatCannotRoundTripKeepsTheContentGrant() {
         val content = player.launchIntent(LaunchRequest(game, LaunchTarget.ContentUri(uri), HokkaidoPlayer.PACKAGE))
-        for (path in listOf("relative.nsp", "/games/a%20b.nsp", "/games/a#b.nsp", "/games/a?b.nsp")) {
+        for (path in listOf("relative.nsp", "/games/a%20b.nsp", "/games/a#b.nsp", "/games/a?b.nsp", "/games/A: B.nsp")) {
             val shared = LaunchTarget.SharedFile(path, uri)
             assertEquals(path, content, player.launchIntent(LaunchRequest(game, shared, HokkaidoPlayer.PACKAGE)))
         }

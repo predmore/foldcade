@@ -210,7 +210,7 @@ A game folder is named for its folder. Put each game folder in its own folder in
 
 Without All files access, Hokkaido can’t read the folder and refuses the game, sometimes with a message about keys or encryption. If a game folder won’t start, check this first.
 
-Hokkaido can choose Banana Native automatically. You can also choose the engine in Hokkaido’s settings for each game. With All files access, Foldcade can pass a game’s path straight to Hokkaido. If the file has no shared path or the path contains `%`, `#` or `?`, Foldcade sends a content link instead. Banana Native may be unable to open that link.
+Hokkaido can choose Banana Native automatically. You can also choose the engine in Hokkaido’s settings for each game. With All files access, Foldcade can pass a game’s path straight to Hokkaido. If the file has no shared path or the path contains `%`, `#`, `?` or `:`, Foldcade sends a content link instead. Banana Native may be unable to open that link.
 
 Foldcade doesn’t sync Switch 2 saves. They stay in Hokkaido on this device, and the game’s **Saves** page says so. Hokkaido hands many games to its Banana Native engine, and Foldcade can’t be certain where that engine keeps a game’s save, so it doesn’t guess.
 

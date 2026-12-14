@@ -5122,7 +5122,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     /** Hold a file or folder start once while Hokkaido lacks All files access. Main thread. */
     private fun gameFolderHeld(player: Player, target: LaunchTarget?, generation: Int, returnTo: String, retry: () -> Unit): Boolean {
         if (player !is HokkaidoPlayer || target !is LaunchTarget.ContentUri) return false
-        if (!launchCurrent(generation) || foldcade.store.gameFolderNoteSeen(player.id)) return false
+        if (!launchCurrent(generation) || foldcade.store.allFilesNoteDeclined(player.id)) return false
         if (!packageInstalled(HokkaidoPlayer.PACKAGE) || playerHasAllFilesAccess(HokkaidoPlayer.PACKAGE)) return false
         val shown = foldcade.shell.present(gameFolderAccessDialog(player.displayName, hostScreen()))
         if (shown) firstPlayHold = FirstPlayHold(player.id, generation, returnTo, retry)
@@ -5134,7 +5134,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         firstPlayHold = null
         when (button) {
             DialogButton.PlayAnyway -> {
-                foldcade.store.setGameFolderNoteSeen(hold.playerId)
+                foldcade.store.setAllFilesNoteDeclined(hold.playerId)
                 if (launchCurrent(hold.generation)) hold.retry()
             }
             DialogButton.AllowFiles -> {

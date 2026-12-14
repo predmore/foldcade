@@ -112,7 +112,7 @@ class HokkaidoPlayer : Player {
             emptyList()
         }
         val path = shared?.path?.takeIf { path ->
-            extras.isEmpty() && path.startsWith('/') && path.none { it == '%' || it == '#' || it == '?' }
+            extras.isEmpty() && path.startsWith('/') && path.none { it in PATH_UNSAFE }
         }
         return PlayerIntent(
             packageName = request.resolvedPackage,
@@ -131,6 +131,12 @@ class HokkaidoPlayer : Player {
         const val DISPLAY_NAME: String = "Hokkaido"
         const val PLATFORM_ID: String = "nintendo-switch-2"
         const val PACKAGE: String = "dev.lichii.android"
+
+        /**
+         * Characters a scheme-less path can't carry through `Uri.parse`: `%` is decoded by `Uri.getPath`,
+         * `#` and `?` end the path, and any `:` is read as the end of a scheme, so Banana Native would get no path.
+         */
+        private const val PATH_UNSAFE: String = "%#?:"
 
         const val EMULATION_ACTIVITY: String = "org.yuzu.yuzu_emu.activities.EmulationActivity"
         const val ACTION_VIEW: String = "android.intent.action.VIEW"
