@@ -81,6 +81,143 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RommLibraryTest {
+    @Test fun aRescanFindsTheVerifiedGameBeforeLaunchAndMovesItWithoutDownloading() = runBlocking {
+        val ops = ScriptedOps()
+        val listed = rom("3ds", 3).copy(
+            id = 66, hasSimpleSingleFile = false, hasNestedSingleFile = true,
+            files = listOf(RomFileSummary(297, "Game.nup", 9)),
+        )
+        ops.onPlatforms = { listOf(platform(3, "3ds")) }
+        ops.onRoms = { page(listed) }
+        ops.onDownload = { _, _, _, _, _, _ -> error("The verified game is already on disk") }
+        val harness = harness(ops)
+        val root = harness.wiring.romRoot
+        try {
+            val dir = Files.createDirectories(root.resolve("roms/66"))
+            val old = Files.writeString(dir.resolve("Game.nup"), "hello-rom")
+            assertTrue(RommClient.adoptLocalRom(old, 9, null))
+            val marker = Files.readString(dir.resolve("Game.nup.verified"))
+            writeRomSpec(root, 66, RomBytes("Game.nup", emptyList(), 9))
+            val stale = Files.createDirectories(dir.resolve("f297-303"))
+            val partial = Files.writeString(stale.resolve("Game.nup.partial"), "hello")
+            val validator = Files.writeString(stale.resolve("Game.nup.partial.validator"), "v1")
+            val unrelated = Files.writeString(stale.resolve("notes"), "keep")
+            val disabled = Files.writeString(Files.createDirectories(dir.resolve("disabled")).resolve("42"), "keep")
+            assertTrue(RommClient.adoptLocalRom(disabled, 4, null))
+
+            val game = harness.library.listGames("3ds", GameQuery()).games.single()
+            assertEquals(Availability.Cached, game.availability)
+            assertEquals(old, verifiedRom(root, 66, listed.bytes()))
+            assertTrue(Files.exists(partial))
+            val launch = harness.library.ensureLocal(game) as LaunchTarget.ContentUri
+            val target = dir.resolve("f297/Game.nup")
+            assertEquals(target, harness.wiring.contentUris.pathFor(launch.uri))
+            assertEquals("hello-rom", Files.readString(target))
+            assertEquals(marker, Files.readString(dir.resolve("f297/Game.nup.verified")))
+            assertEquals(listed.bytes(), readRomSpec(root, 66))
+            assertEquals(Availability.Cached, cacheAvailability(root, listed, verifyBytes = false))
+            for (file in listOf(old, dir.resolve("Game.nup.verified"), partial, validator)) assertFalse(Files.exists(file))
+            assertTrue(Files.exists(unrelated))
+            assertTrue(Files.exists(disabled))
+
+            // An earlier client already downloaded the game a second time.
+            Files.writeString(old, "hello-rom")
+            assertTrue(RommClient.adoptLocalRom(old, 9, null))
+            harness.library.ensureLocal(game)
+            assertFalse(Files.exists(old))
+            assertFalse(Files.exists(dir.resolve("Game.nup.verified")))
+            assertTrue(RommClient.isVerifiedRom(target, 9, null))
+        } finally {
+            harness.wiring.cacheRoot.toFile().deleteRecursively()
+            harness.wiring.dataRoot.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun aDifferentSizeHashOrRomAndUnfinishedDownloadsCannotSupplyAMissingFile() {
+        val root = Files.createTempDirectory("rom-layout")
+        try {
+            val dir = Files.createDirectories(root.resolve("roms/66"))
+            val old = Files.writeString(dir.resolve("Game.nup"), "game")
+            assertTrue(RommClient.adoptLocalRom(old, 4, null))
+            val spec = RomBytes("Game.nup", listOf(297), 4)
+            assertNull(adoptCachedRom(root, 67, spec))
+            assertNull(adoptCachedRom(root, 66, spec.copy(expectedSize = 5)))
+            assertNull(adoptCachedRom(root, 66, spec.copy(expectedSize = null)))
+            assertNull(adoptCachedRom(root, 66, spec.copy(md5 = "0".repeat(32))))
+            val partial = Files.writeString(dir.resolve("Game.nup.partial"), "ga")
+            assertNull(adoptCachedRom(root, 66, spec))
+            Files.delete(partial)
+            val active = Files.createDirectories(dir.resolve("f297")).resolve("Game.nup.partial")
+            Files.writeString(active, "ga")
+            assertNull(adoptCachedRom(root, 66, spec))
+            assertEquals("ga", Files.readString(active))
+            Files.delete(active)
+            Files.delete(dir.resolve("Game.nup.verified"))
+            assertNull(adoptCachedRom(root, 66, spec))
+            assertTrue(Files.exists(old))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun cleanupRespectsOtherVersionsAndDoesNotFollowLinksToAnotherGame() {
+        val root = Files.createTempDirectory("rom-layout")
+        try {
+            val first = RomFileSummary(1, "Game.nup", 4, category = "game", isTopLevel = true)
+            val second = first.copy(id = 2, fileName = "Other.nup")
+            val listed = rom("3ds", 3).copy(hasSimpleSingleFile = false, files = listOf(first, second))
+            val dir = Files.createDirectories(root.resolve("roms/1234"))
+            val active = Files.writeString(Files.createDirectories(dir.resolve("f1")).resolve("Game.nup"), "game")
+            val other = Files.writeString(Files.createDirectories(dir.resolve("f2")).resolve("Other.nup"), "next")
+            val foreign = Files.writeString(Files.createDirectories(root.resolve("roms/1235")).resolve("Game.nup"), "game")
+            for (file in listOf(active, other, foreign)) assertTrue(RommClient.adoptLocalRom(file, 4, null))
+            val resume = Files.writeString(other.resolveSibling("Pack.nsp.partial"), "d")
+            Files.createSymbolicLink(dir.resolve("f3"), foreign.parent)
+            val layouts = RomLayouts(root, listed.id, listed)
+            layouts.prune(active)
+            for (file in listOf(active, other, foreign)) assertTrue(RommClient.isVerifiedRom(file, 4, null))
+            assertTrue(Files.exists(resume))
+            Files.delete(active)
+            assertNull(layouts.earlier(active, 4, null))
+        } finally {
+            Files.walk(root).use { paths -> paths.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) } }
+        }
+    }
+
+    @Test fun liveListingChecksLargeFilesByMarkerEvenWhenTheServerPublishesAHash() {
+        val root = Files.createTempDirectory("rom-layout")
+        try {
+            val size = 2L * 1024 * 1024
+            val hash = "0".repeat(32)
+            val listed = rom("3ds", 3).copy(files = listOf(RomFileSummary(7, "game.cci", size, md5Hash = hash)))
+            val dir = Files.createDirectories(root.resolve("roms/1234"))
+            Files.write(dir.resolve("game.cci"), ByteArray(size.toInt()))
+            // Deliberately different from the hash of the bytes on disk.
+            Files.writeString(dir.resolve("game.cci.verified"), """{"size":$size,"md5":"$hash"}""")
+            assertEquals(Availability.Cached, cacheAvailability(root, listed))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test fun aGameAndAnArchivedExtraCanComeFromSeparateOldFolders() {
+        val root = Files.createTempDirectory("rom-layout")
+        try {
+            val dir = Files.createDirectories(root.resolve("roms/66"))
+            val boot = Files.writeString(Files.createDirectories(dir.resolve("f1")).resolve("Game.nup"), "game")
+            val extra = Files.writeString(Files.createDirectories(dir.resolve("f2")).resolve("Extra.zip"), "zip")
+            assertTrue(RommClient.adoptLocalRom(boot, 4, null))
+            assertTrue(RommClient.adoptLocalRom(extra, 3, null))
+            val spec = RomBytes("Game.nup", listOf(297), 4, addOns = listOf(AddOn(303, "Extra.zip", 3, "0".repeat(32))))
+            assertEquals(dir.resolve("f297/Game.nup"), adoptCachedRom(root, 66, spec)?.first)
+            assertTrue(RommClient.isVerifiedRom(dir.resolve("f297/Extra.zip"), 3, null))
+            assertFalse(Files.exists(boot))
+            assertFalse(Files.exists(extra))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
     @Test fun versionChoiceDownloadsOneGameWithItsEnabledAddOnsAndSurvivesOffline() = runBlocking {
         val cache = Files.createTempDirectory("romm-versions")
         val data = Files.createTempDirectory("romm-choices")
@@ -1270,10 +1407,14 @@ class RommLibraryTest {
         ops.onDownload = { _, _, _, _, _, _ -> started.complete(Unit); CompletableDeferred<Path>().await() }
         val harness = harness(ops)
         val game = harness.library.listGames("3ds", GameQuery()).games.single()
+        val dir = Files.createDirectories(harness.wiring.romRoot.resolve("roms/1234/f297-303"))
+        val partial = Files.writeString(dir.resolve("mario.cci.partial"), "pending")
         val download = launch { harness.library.ensureLocal(game) }
         try {
             withTimeout(2_000) { started.await() }
             assertNull(withTimeout(2_000) { cachedRommSaveTarget(harness.library, game) })
+            assertEquals(Availability.RemoteOnly, cacheAvailability(harness.wiring.romRoot, rom("3ds", 3)))
+            assertEquals("pending", Files.readString(partial))
             assertTrue(download.isActive)
             download.cancelAndJoin()
             assertNull(withTimeout(2_000) { cachedRommSaveTarget(harness.library, game) })

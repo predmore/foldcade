@@ -128,9 +128,11 @@ internal class RommFileChoices(private val root: Path, private val downloads: Pa
         } catch (_: IOException) { null }
         val previous = readRomSpec(downloads, rom.id)
         val available = rom.verifiedExtras(downloads, games, previous)
+        val layouts = RomLayouts(downloads, rom.id, rom)
         val versions = games.map { file ->
             val path = RommClient.romCacheFile(downloads, rom.id, file.fileName, listOf(file.id))
-            val verified = RommClient.isVerifiedRom(path, file.fileSizeBytes, file.downloadHash())
+            val verified = RommClient.isVerifiedRom(path, file.fileSizeBytes, file.downloadHash()) ||
+                layouts.earlier(path, file.fileSizeBytes, file.downloadHash()) != null
             val row = file.row(false, verified)
             if (games.size == 1) return@map row
             val extras = rom.folderBytes(file).addOns.filterNot { it.category == "dlc" && it.id in disabled }
@@ -284,6 +286,7 @@ internal fun RomSummary.verifiedExtras(
 ): Map<Long, Path> {
     if (games.isEmpty()) return emptyMap()
     val available = mutableMapOf<Long, Path>()
+    val layouts = RomLayouts(root, id, this)
     for (game in games) {
         val boot = RommClient.romCacheFile(root, id, game.fileName, listOf(game.id))
         for (file in folderBytes(game).addOns) {
@@ -294,6 +297,7 @@ internal fun RomSummary.verifiedExtras(
                 val stored = file.disabledPath(boot)
                 if (file.verifiedAt(stored)) available[file.id] = stored
             }
+            if (file.id !in available) layouts.earlier(active, file.size, file.md5)?.let { available[file.id] = it }
         }
     }
     // A rescan can remove the version we last opened while keeping its packs. Its download
