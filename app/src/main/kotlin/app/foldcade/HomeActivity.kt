@@ -145,6 +145,7 @@ import java.time.Duration
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -1048,6 +1049,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             besideFixPickerId = restored.besideFixId
         }
         foldcade.homeCreated(this)
+        // Either Home can supply the process-wide pass, even if it never reaches onResume.
+        foldcade.startSaveRecovery { resumeLostReturn() }
         folderGuide?.let(foldcade.shell::showFolderGuide)
         // The process may have died behind Android's picker or an emulator. A live one still has the page.
         savedInstanceState?.getString(STATE_SAVE_SETUP)?.let { focus ->
@@ -1230,7 +1233,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 withContext(Dispatchers.Main.immediate) { refreshSaveConflict() }
             }
         } else {
-            resumeLostReturn()
+            if (foldcade.startupRecoveryDone && libraryReturn == null && foldcade.externalPlay.sessionId == null) {
+                foldcade.scope.launch {
+                    foldcade.awaitPlugins()
+                    resumeLostReturn()
+                }
+            }
             if (!foldcade.suppressSaveConflict) refreshSaveConflict()
         }
         foldcade.resumeSaveRepairs()
@@ -1572,7 +1580,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         LaunchTrace.mark("waits for startup save preparation")
         val generation = beginLaunch(subject)
         foldcade.launchWork.job = foldcade.scope.launch {
-            foldcade.awaitPlugins()
+            foldcade.awaitSavePreparation()
             withContext(Dispatchers.Main.immediate) {
                 if (!launchCurrent(generation)) return@withContext
                 foldcade.launchWork.job = null
@@ -2091,6 +2099,13 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         appLaunchToast = Toast.makeText(context, message, Toast.LENGTH_LONG).also(Toast::show)
     }
 
+    // Android games and stand-ins also occupy externalPlay, which would suppress lost-return recovery.
+    private fun launchAndroid(game: ShelfGame) {
+        if (waitForSavePreparation(game.id) { launchAndroid(game) }) return
+        if (launchChosenApp(game.id, game.title, game.platformId) { launchInstalled(game) }) return
+        launchInstalled(game)
+    }
+
     private fun launchInstalled(game: ShelfGame) =
         afterLit(startPanels(game.occupiesBothDisplays), game.id) { launchInstalledNow(game) }
 
@@ -2196,11 +2211,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // A hint tile starts nothing: a launch still working keeps going.
         val game = foldcade.shell.focusedGame()?.takeUnless { it.emptyShelfHint } ?: return foldcade.launchWork.keepGoing()
         if (foldcade.launchWork.pending(game.id)) return
-        if (game.androidPackage != null) {
-            if (launchChosenApp(game.id, game.title, game.platformId) { launchInstalled(game) }) return
-            launchInstalled(game)
-            return
-        }
+        if (game.androidPackage != null) return launchAndroid(game)
         val index = Shelf.games.indexOfFirst { it.id == game.id }
         if (index >= 0) {
             launchGame(index)
@@ -2260,7 +2271,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private fun playBackendGame(title: String, platformId: String?, route: GameRoute) {
         if (foldcade.launchWork.pending(route.tileId)) return
         if (waitForSavePreparation(route.tileId) {
-            val preparedRoute = foldcade.shell.launchRoute(route.tileId, pressed = route.play) ?: route
+            val preparedRoute = foldcade.shell.preparedLaunchRoute(route)
             playBackendGame(title, platformId, preparedRoute)
         }) return
         val launchDefault = { launchBackendGame(title, platformId, route) }
@@ -2333,7 +2344,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     ) {
         if (foldcade.launchWork.pending(route.tileId)) return
         if (waitForSavePreparation {
-            val preparedRoute = foldcade.shell.launchRoute(route.tileId, pressed = route.play) ?: route
+            val preparedRoute = foldcade.shell.preparedLaunchRoute(route)
             launchBackendGame(title, platformId, preparedRoute, fresh, saveSyncDeclinedFor, retryStorageRestore)
         }) return
         foldcade.noteSaveLaunch(route)
@@ -3753,8 +3764,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         return true
     }
 
-    private fun launchStandIn(game: ShelfGame) =
+    private fun launchStandIn(game: ShelfGame) {
+        if (waitForSavePreparation(game.id) { launchStandIn(game) }) return
         afterLit(startPanels(game.occupiesBothDisplays), game.id) { launchStandInNow(game) }
+    }
 
     private fun launchStandInNow(game: ShelfGame) {
         foldcade.music.onExternalLaunch()
@@ -5759,23 +5772,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * open, and only once the plugins are loaded: before that no player can be
      * found, and the record would be dropped.
      */
-    private fun resumeLostReturn() {
-        if (libraryReturn != null || foldcade.externalPlay.sessionId != null) return
-        foldcade.scope.launch {
-            foldcade.awaitPlugins()
-            for (stored in foldcade.store.pendingSaveReturns()) {
-                val lost = decodeLibraryReturn(stored) { id -> foldcade.plugins.player(id) }
-                if (lost == null) {
-                    // The player is gone or the record is unreadable. Its next launch still hands the save over.
-                    storedReturnKey(stored)?.let { foldcade.store.setPendingSaveReturn(it, null) }
-                    continue
-                }
-                withContext(Dispatchers.Main.immediate) {
-                    // Closing a companion resumes its Home too. Close already owns this
-                    // persisted return; do not queue a second read behind its save lock.
-                    if (libraryReturn == null && foldcade.externalPlay.sessionId == null &&
-                        lost.player.packageNames.none { it in foldcade.closingPlayers }) reconcile(lost, recovered = stored)
-                }
+    private suspend fun resumeLostReturn() {
+        recoverLostReturns(foldcade.store, foldcade.plugins::player) { lost, stored ->
+            withContext(Dispatchers.Main.immediate) {
+                // Closing a companion resumes its Home too. Close already owns this
+                // persisted return; do not queue a second read behind its save lock.
+                if (libraryReturn == null && foldcade.externalPlay.sessionId == null &&
+                    lost.player.packageNames.none { it in foldcade.closingPlayers }) reconcile(lost, recovered = stored)
+                else null
             }
         }
     }
@@ -6078,6 +6082,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             var storagePickFailed = false
             var failure = app.foldcade.language.SavePickerCopy.failed
             try {
+                // Picking a save can replace the working copy before launching it.
+                foldcade.awaitSavePreparation()
                 foldcade.saveFlow.withLock {
                     if (installedPlayer != null) finishSwitchReturn(request.route, installedPlayer)
                     val eden = (installedPlayer as? EdenPlayer)?.let { player ->
@@ -6260,12 +6266,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     /** Reads back what the player wrote and gives it to the library. */
     /** [recovered] is the stored record a lost return was read from. It is read back only if the record is still on disk. */
-    private fun reconcile(pending: LibraryReturn, recovered: String? = null) {
+    private fun reconcile(pending: LibraryReturn, recovered: String? = null): Job {
         val returned = pending.copy(sessionEndedAtMillis = pending.sessionEndedAtMillis ?: System.currentTimeMillis())
         pending.player.packageNames.firstNotNullOfOrNull { name -> foldcade.runningGames.forPackage(name)?.takeIf { it.saves == pending } }?.let {
             foldcade.runningGames.note(it.copy(saves = returned))
         }
-        foldcade.scope.launch {
+        return foldcade.scope.launch {
             foldcade.saveFlow.withLock {
                 LaunchTrace.mark("return read-back holds save flow ${pending.game.remoteKey}")
                 // A return read, or a new launch's record, can have replaced it while this waited for the lock.
@@ -6578,6 +6584,21 @@ internal suspend fun finishPendingSwitchSave(player: Player, previous: LibraryRe
     if (player !is PeanutsRecompPlayer && previous.player !is PeanutsRecompPlayer) return
     if (read(previous)) return
     throw SwitchReturnPending(previous.player)
+}
+
+/** Wait for the read-backs themselves, including time queued behind the save lock. */
+internal suspend fun recoverLostReturns(
+    store: SessionStore, player: (String) -> Player?, reconcile: suspend (LibraryReturn, String) -> Job?,
+) {
+    store.pendingSaveReturns().mapNotNull { stored ->
+        val lost = decodeLibraryReturn(stored, player)
+        if (lost == null) {
+            // The player is gone or the record is unreadable. Its next launch still hands the save over.
+            storedReturnKey(stored)?.let { store.setPendingSaveReturn(it, null) }
+            return@mapNotNull null
+        }
+        reconcile(lost, stored)
+    }.joinAll()
 }
 
 /** Keep the pending record until the return completes. An unresolvable spot must also clear the all-clear on Home. */

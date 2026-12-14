@@ -11,7 +11,12 @@ import app.foldcade.language.homeGameId
 import app.foldcade.language.platformFolderId
 import app.foldcade.language.sameGameId
 import app.foldcade.language.sameKey
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -25,6 +30,73 @@ class SameGameHomeTest {
     private val local = homeGameId("local-folder", RF4_URI)
     private val server = homeGameId("romm", "31")
     private val tile = sameGameId(sameKey("nintendo-3ds", RF4_FILE)!!)
+
+    @Test fun preparedLaunchKeepsTheSaveOwnerChosenByThePickerOrRepair() {
+        val shell = shell()
+        listFolder(shell)
+        listServer(shell)
+        val route = checkNotNull(shell.launchRoute(shell.tileOf(local)))
+        val chosen = route.saves.copy(remoteKey = "another")
+        val picked = route.copy(saves = chosen, servers = listOf(chosen))
+        assertEquals(picked, shell.preparedLaunchRoute(picked))
+        val repair = picked.copy(servers = emptyList())
+        assertEquals(repair, shell.preparedLaunchRoute(repair))
+    }
+
+    @Test(timeout = 10_000) fun startupLaunchJoinsTheCachedServerBeforeReceiptsOrLiveSyncFinish() = runBlocking {
+        // First join, then a restart with the persisted tile aliases.
+        repeat(2) {
+            val shell = shell()
+            listFolder(shell)
+            val pressed = checkNotNull(shell.launchRoute(shell.tileOf(local)))
+            assertTrue(pressed.servers.isEmpty())
+            val bindings = CompletableDeferred<Unit>()
+            val publish = CompletableDeferred<Unit>()
+            val receipts = CompletableDeferred<Unit>()
+            val live = CompletableDeferred<Unit>()
+            val preparation = SavePreparationReadiness(bindings).also { it.startRecovery(this) {} }
+            val early = async {
+                preparation.await()
+                shell.preparedLaunchRoute(pressed)
+            }
+            yield()
+            assertFalse(early.isCompleted)
+            val startup = launch {
+                prepareStartupSaves(CompletableDeferred(Unit), bindings, receipts, prepareLibraries = {
+                    val cached = preparation.beginReport()
+                    launch {
+                        bindings.await()
+                        publish.await()
+                        listServer(shell)
+                        cached.complete(Unit)
+                        live.await()
+                    }
+                }, refreshHealth = {})
+            }
+            bindings.await()
+            assertFalse(preparation.ready)
+            val shelf = async {
+                preparation.await()
+                shell.shelfLaunchRoute(pressed.tileId, pressed.play)
+            }
+            yield()
+            assertFalse(early.isCompleted)
+            assertFalse(shelf.isCompleted)
+            publish.complete(Unit)
+            for (route in listOf(early.await(), shelf.await())) {
+                assertEquals(tile, route.tileId)
+                assertEquals("local-folder", route.play.backendId)
+                assertEquals("romm", route.saves.backendId)
+                assertEquals(listOf(route.saves), route.servers)
+            }
+            assertTrue(preparation.ready)
+            assertFalse(receipts.isCompleted)
+            assertFalse(live.isCompleted)
+            receipts.complete(Unit)
+            live.complete(Unit)
+            startup.join()
+        }
+    }
 
     @Test
     fun aFolderGameAndItsServerCopyAreOneTileEitherWay() {

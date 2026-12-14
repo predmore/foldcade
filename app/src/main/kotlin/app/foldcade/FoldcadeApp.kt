@@ -159,17 +159,20 @@ class FoldcadeApp : Application() {
     internal var pendingSetupAction = app.foldcade.language.RestoreAction.Restore
     internal var restoreNoticeShown = false
 
-    /** Waits for startup save preparation as well as plugin entries. A player must not launch before it. */
+    /** Includes Home's initial health, protection and receipt pass. */
     internal suspend fun awaitPlugins() = pluginsReady.await()
 
+    internal fun startSaveRecovery(recover: suspend () -> Unit) = savePreparation.startRecovery(scope, recover)
+
+    internal val startupRecoveryDone: Boolean get() = savePreparation.recoveryDone
+
     /** Storage can verify download ownership before the save preparation finishes. */
-    internal suspend fun awaitStorageRomm() = rommReady.await()
+    internal suspend fun awaitStorageRomm() = launchReady.await()
 
     /** Match local copies once RomM's saved catalog has joined Home's games. */
-    internal suspend fun awaitStorageRommCatalog() {
-        awaitStorageRomm()
-        awaitCurrentReport { synchronized(rommTicket) { rommCatalogReport } }
-    }
+    internal suspend fun awaitStorageRommCatalog() = savePreparation.awaitStorage()
+
+    internal suspend fun awaitSavePreparation() = savePreparation.await()
 
     /** Local rows need the published folder catalog and its file sets. */
     internal suspend fun awaitStorageFolders() {
@@ -178,7 +181,7 @@ class FoldcadeApp : Application() {
     }
 
     /** The grid can publish before this; every player launch still waits for save preparation. */
-    internal val savePreparationReady: Boolean get() = pluginsReady.isCompleted && !pluginsReady.isCancelled
+    internal val savePreparationReady: Boolean get() = savePreparation.ready
 
     /** One save flow at a time: a launch's placement, or a return's read-back. */
     internal val saveFlow = ObservableMutex()
@@ -1115,11 +1118,11 @@ class FoldcadeApp : Application() {
     }
     private val credentialGate = Mutex()
     private val pluginLoad = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    /** Launches wait for save discovery, health, cores and the download migration. */
+    /** Full startup, including the initial save health pass. */
     private val pluginsReady = CompletableDeferred<Unit>()
     private val saveFoldersReady = CompletableDeferred<Unit>()
-    /** RomM needs save bindings and migrated downloads, but not unrelated shelves. */
-    private val rommReady = CompletableDeferred<Unit>()
+    /** Players, save bindings, cores, migrated downloads and RomM publication. */
+    private val launchReady = CompletableDeferred<Unit>()
     private val shelfPinsReady = CompletableDeferred<Unit>()
     private val startupFoldersScheduled = CompletableDeferred<Unit>()
 
@@ -1128,7 +1131,7 @@ class FoldcadeApp : Application() {
     private val libraryTicket = AtomicInteger()
     private val rommTicket = AtomicInteger()
     private var rommRefreshJob: Job? = null
-    private var rommCatalogReport: Job? = null
+    private val savePreparation = SavePreparationReadiness(launchReady)
     private var libraryRetry: () -> Job = { reloadFolder() }
     private lateinit var rommPublish: RommPublish
 
@@ -1681,7 +1684,7 @@ class FoldcadeApp : Application() {
             reloadInstalledApps()
         }
         pluginLoad.launch {
-            prepareStartup(playersLoaded, rommReady, pluginsReady,
+            prepareStartup(playersLoaded, launchReady, pluginsReady,
                 onFailure = { Log.w("Foldcade", "Plugin preparation failed", it) },
             ) {
                 try {
@@ -1710,16 +1713,19 @@ class FoldcadeApp : Application() {
                 } finally {
                     startupFoldersScheduled.complete(Unit)
                 }
-                perfMark("save-prepare-start")
-                saveFoldersReady.await()
-                readRetroArchCores()
-                moveRommDownloadsToSharedStorage()
-                publishRomm()
-                syncRomm()
-                rommReady.complete(Unit)
-                refreshUnsyncedSaves()
-                initialSaveRefresh.await()
-                perfMark("save-prepare-end")
+                prepareStartupSaves(saveFoldersReady, launchReady, initialSaveRefresh,
+                    prepareLibraries = {
+                        readRetroArchCores()
+                        perfMark("save-cores-read")
+                        moveRommDownloadsToSharedStorage()
+                        perfMark("save-downloads-moved")
+                        publishRomm()
+                        perfMark("save-romm-published")
+                        syncRomm()
+                        perfMark("save-romm-sync-scheduled")
+                    },
+                    refreshHealth = { refreshUnsyncedSaves() },
+                )
                 pluginsReady.complete(Unit)
             }
             try {
@@ -2322,7 +2328,11 @@ class FoldcadeApp : Application() {
                 },
                 probe = { (picked, known) -> refreshLocation(picked, known) },
                 publish = { publishSaveProtection(it, replace = true) },
-                receipts = { refreshHomeSaveReceipts() },
+                receipts = {
+                    perfMark("save-receipts-start")
+                    refreshHomeSaveReceipts()
+                    perfMark("save-receipts-end")
+                },
             )
         }
     }
@@ -2514,6 +2524,7 @@ class FoldcadeApp : Application() {
         val notes = try {
             withContext(Dispatchers.IO) {
                 if (!saveFoldersRestored) {
+                    perfMark("save-folders-start")
                     restorePlayerSaveFolders()
                     saveFoldersRestored = true
                 } else if (discover) {
@@ -2528,7 +2539,9 @@ class FoldcadeApp : Application() {
             saveFoldersReady.completeExceptionally(failure)
             throw failure
         }
+        perfMark("save-notes-read")
         refreshSaveProtection()
+        perfMark("save-protection-end")
         refreshEdenSetting()
         shell.setThorSetups(notes.thor)
         shell.setSaveSync(notes.sync, notes.setup)
@@ -3987,13 +4000,12 @@ class FoldcadeApp : Application() {
 
     fun syncRomm(): Job {
         synchronized(rommTicket) {
-            val ticket = rommTicket.incrementAndGet()
             val readAt = shell.deviceMark()
+            val report = savePreparation.beginReport()
+            val ticket = rommTicket.incrementAndGet()
             rommRefreshJob?.cancel()
-            val report = CompletableDeferred<Unit>()
-            rommCatalogReport = report
             return pluginLoad.launch {
-                rommReady.await()
+                launchReady.await()
                 if (ticket != rommTicket.get()) return@launch
                 configureSavedRomm()
                 val libraryId = RommCredentials.PLUGIN_ID
@@ -4026,7 +4038,7 @@ class FoldcadeApp : Application() {
                             }
                         },
                     ) {
-                        // The cached callback has answered. Storage need not wait for the live server.
+                        // The cached callback has answered. Launch and Storage need not wait for the live server.
                         report.complete(Unit)
                         val listed = when (val loaded = loadPlatforms(
                             plugins,
