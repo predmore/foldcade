@@ -240,6 +240,7 @@ class FoldcadeApp : Application() {
             edenReadsAllowed = ::edenSaveReadsAllowed,
             sharedStorageAuthority = packageName + SharedStorageProvider.AUTHORITY_SUFFIX,
             storageRestorePending = store::storageSaveRestorePending,
+            edenRoot = { playerSaveFolder(EdenPlayer()) },
             peanutsInstall = { verifiedPeanuts()?.firstInstallTime },
         ) { uri -> ContentGameFile(contentResolver, uri) }
     }

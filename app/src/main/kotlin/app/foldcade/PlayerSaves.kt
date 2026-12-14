@@ -11,6 +11,7 @@ import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.GameFileReader
 import app.foldcade.api.plugin.HostedSaveFolder
 import app.foldcade.api.plugin.LaunchTarget
+import app.foldcade.api.plugin.LibraryBackend
 import app.foldcade.api.plugin.ObservedSaves
 import app.foldcade.api.plugin.ObservedSlot
 import app.foldcade.api.plugin.PlacedSave
@@ -35,12 +36,17 @@ import app.foldcade.plugins.fractal.FractalPlayer
 import app.foldcade.plugins.xendroid.XendroidPlayer
 import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.eden.EdenProfile
-import app.foldcade.plugins.eden.edenAccountSave
+import app.foldcade.plugins.eden.edenAccountSaves
+import app.foldcade.plugins.eden.edenProgramSaves
+import app.foldcade.plugins.eden.switchProgramIds
+import app.foldcade.plugins.eden.switchProgramOwner
+import kotlinx.serialization.json.Json
 import app.foldcade.plugins.explus.ExPlusPlayer
 import app.foldcade.plugins.melonds.MelonDsPlayer
 import app.foldcade.plugins.recomp.PeanutsCatalog
 import app.foldcade.plugins.recomp.PeanutsRecompPlayer
 import app.foldcade.plugins.recomp.UnleashedRecompPlayer
+import app.foldcade.plugins.romm.rommSyncedSave
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.FileInputStream
@@ -81,8 +87,12 @@ internal data class SaveSpot(
 
 /** Check the actual destination before allowing a library to make this save its head. */
 internal fun PlayerSaves.playerForPlacement(player: Player, spots: List<SaveSpot>): Player = object : Player by player {
-    override fun canPlaceSave(slot: String, bytes: ByteArray): Boolean =
-        player.canPlaceSave(slot, bytes) && this@playerForPlacement.canPlaceSave(spots, slot, bytes)
+    override fun canPlaceSave(slot: String, bytes: ByteArray): Boolean {
+        val conflicts = linkedSetOf<String>()
+        val accepted = player.canPlaceSave(slot, bytes) && this@playerForPlacement.canPlaceSave(spots, slot, bytes, conflicts)
+        if (conflicts.isNotEmpty()) throw UnresolvedSaveNotPlaced(incompatible = true, programConflicts = conflicts)
+        return accepted
+    }
 }
 
 internal data class StagedSaveCopy(val game: Game, val playerKey: String, val playerId: String, val slot: ObservedSlot, val origin: String?)
@@ -271,6 +281,7 @@ internal class PlayerSaves(
     private val edenReadsAllowed: () -> Boolean = { true },
     private val sharedStorageAuthority: String? = null,
     private val storageRestorePending: (Game) -> Boolean = { false },
+    private val edenRoot: () -> String? = { null },
     private val peanutsInstall: () -> Long? = { 0L },
     private val gameFile: (String) -> GameFileReader = { _ -> UnreadableGameFile },
 ) {
@@ -490,12 +501,12 @@ internal class PlayerSaves(
         if (player is EdenPlayer) {
             val ready = (eden ?: edenSaveAccess(player, game)) as? EdenSaveAccess.Ready ?: return emptyList()
             val profile = ready.profile as? EdenProfile.User ?: return emptyList()
-            val part = try {
-                edenAccountSave(namedReader, edenFolderAccess(player, ready.dataUri), edenFolderAccess(player, ready.save.uri), ready.save.prefix, profile)
+            val parts = try {
+                edenAccountSaves(namedReader, edenFolderAccess(player, ready.dataUri), edenFolderAccess(player, ready.save.uri), ready.save.prefix, profile)
             } catch (cancelled: CancellationException) { throw cancelled }
               catch (_: Exception) { return emptyList() }
             val zipName = romName.substringBeforeLast('.').ifEmpty { romName } + ".zip"
-            return part?.let { listOf(SaveSpot(EdenPlayer.SLOT, ready.save.uri, zipName, listOf(it))) }.orEmpty()
+            return parts?.let { listOf(SaveSpot(EdenPlayer.SLOT, ready.save.uri, zipName, it)) }.orEmpty()
         }
         return player.saveDeclarations(game).mapNotNull { declaration ->
             val folder = declaration.locationUri ?: return@mapNotNull null
@@ -552,24 +563,38 @@ internal class PlayerSaves(
         // A process can die after removing one file, before it can mark that fragment torn.
         if (storageRestorePending(game)) return ObservedSaves(emptyList())
         val changed = spots.mapNotNull { spot ->
-            val (bytes, uri) = readSpot(spot, strict) ?: return@mapNotNull null
-            val hash = md5Hex(bytes)
+            val snapshot = readSnapshot(spot, strict) ?: return@mapNotNull null
+            val (bytes, uri) = snapshot
+            val hash = snapshot.hash
             val key = key(libraryId, game, player, spot)
-            when (hash) {
-                marks.mark(key) -> null
+            val torn = marks.mark(tornKey(key))
+            val storageTorn = marks.mark(storageTornKey(spot))
+            val pending = marks.mark(pendingKey(key))
+            when {
                 // The last placement wrote its bytes but stopped before it was recorded.
-                marks.mark(pendingKey(key)) -> {
-                    settle(key, hash)
+                hash == pending -> {
+                    settle(key, marks.mark(baselineKey(key)) ?: hash)
                     null
                 }
-                marks.mark(tornKey(key)), marks.mark(storageTornKey(spot)) -> null
-                else -> if ((spot.folders.isNotEmpty() || spot.search != null) && marks.mark(pendingKey(key)) != null) {
+                // A finished Peanuts write whose files now read under other programs: the placed zip
+                // is what's synced, and the corrected split goes up as progress.
+                pending != null && snapshot.physical != null && snapshot.fragment == marks.mark(placingImageKey(key)) -> {
+                    settle(key, pending)
+                    val capturedUri = if (stageSnapshot || uri == null) stage(key, bytes) else uri
+                    ObservedSlot(spot.slot, hash, player.id, capturedUri).also { onChanged?.invoke(spot, it, bytes) }
+                }
+                hash == marks.mark(key) -> null
+                snapshot.matchesTorn(torn) || snapshot.matchesTorn(storageTorn) -> null
+                pending != null && (spot.folders.isNotEmpty() || spot.search != null) -> {
                     // A folder placement is many writes, and one still pending stopped part way, so
                     // these files are half the old save and half the new. Later changes are progress.
+                    marks.setMark(tornKey(key), snapshot.fragment)
+                    carryTornParts(key, snapshot.fragment)
                     marks.clearMark(pendingKey(key))
-                    marks.setMark(tornKey(key), hash)
+                    marks.clearMark(baselineKey(key))
                     null
-                } else {
+                }
+                else -> {
                     val capturedUri = if (stageSnapshot || uri == null) stage(key, bytes) else uri
                     ObservedSlot(spot.slot, hash, player.id, capturedUri).also { onChanged?.invoke(spot, it, bytes) }
                 }
@@ -585,7 +610,11 @@ internal class PlayerSaves(
     fun settleFingerprint(spots: List<SaveSpot>): String? = buildString {
         for (spot in spots) {
             val hash = try {
-                readSpot(spot)?.first?.let(::md5Hex) ?: "-"
+                // Settling compares physical bytes only. No program attribution or Eden calls.
+                if (spot.peanutsAccountId() != null) {
+                    val held = readFolders(spot, strict = true, limit = Long.MAX_VALUE, physical = true)
+                    (held as? Held.Found)?.save?.entries?.let { md5Hex(saveZip(it)) } ?: "-"
+                } else readSpot(spot)?.first?.let(::md5Hex) ?: "-"
             } catch (_: Exception) {
                 return null
             }
@@ -607,8 +636,19 @@ internal class PlayerSaves(
         for (slot in observed.slots) {
             val spot = spots.firstOrNull { it.slot == slot.slot } ?: continue
             val key = key(libraryId, game, player, spot)
+            val staged = handover.resolve("$key.zip")
+            val account = spot.peanutsAccountId()
+            val hadLayout = account != null && marks.mark(layoutKey(spot)) != null
+            if (account != null && (hadLayout || spot.hasMultiplePrograms(account)) && Files.isRegularFile(staged)) {
+                val bytes = Files.readAllBytes(staged)
+                if (md5Hex(bytes) == slot.contentHash) incomingFolderEntries(spot, bytes)?.let {
+                    if (hadLayout || it.keys.any { name -> partOf(name) != account }) {
+                        rememberPrograms(spot, it.keys)
+                    }
+                }
+            }
             settle(key, slot.contentHash)
-            Files.deleteIfExists(handover.resolve("$key.zip"))
+            Files.deleteIfExists(staged)
         }
     }
 
@@ -641,12 +681,13 @@ internal class PlayerSaves(
             val key = key(libraryId, game, player, spot)
             val bytes = docs.read(save.contentUri) ?: return false
             if (md5Hex(bytes) != save.contentHash) return false
+            val eden = spot.peanutsAccountId()?.let { programMatches(spot, it) }.orEmpty()
             val outcome = synchronized(SaveFileLock) {
                 when {
                     player.id == PEANUTS_PLAYER -> {
                         val id = spot.peanutsAccountId() ?: return false
                         val lock = docs.lockPeanuts(spot.folderUri, id) ?: return false
-                        lock.use { placeFolders(key, player, spot, bytes) }
+                        lock.use { placeFolders(key, player, spot, bytes, eden) }
                     }
                     spot.folders.isEmpty() && spot.search == null -> placeFile(key, player, spot, bytes)
                     else -> placeFolders(key, player, spot, bytes)
@@ -853,20 +894,20 @@ internal class PlayerSaves(
     }
 
     /** Pure format check before a server save becomes this player's slot head. */
-    fun canPlaceSave(spots: List<SaveSpot>, slot: String, bytes: ByteArray): Boolean {
+    fun canPlaceSave(spots: List<SaveSpot>, slot: String, bytes: ByteArray, conflicts: MutableSet<String>? = null): Boolean {
         val spot = spots.singleOrNull { it.slot == slot } ?: return false
         if (spot.missingFilter) return false
-        return if (spot.folders.isNotEmpty() || spot.search != null) incomingFolderEntries(spot, bytes) != null else true
+        return if (spot.folders.isNotEmpty() || spot.search != null) incomingFolderEntries(spot, bytes, conflicts) != null else true
     }
 
     /** Verified bytes with no compatible mapping can offer a per-launch opt-out before any write. */
-    fun hasIncompatibleSave(spots: List<SaveSpot>, placed: List<PlacedSave>): Boolean = placed.any { save ->
+    fun hasIncompatibleSave(spots: List<SaveSpot>, placed: List<PlacedSave>, conflicts: MutableSet<String>? = null): Boolean = placed.any { save ->
         if (spots.none { it.slot == save.slot }) return@any false
         val bytes = docs.read(save.contentUri) ?: return@any false
-        md5Hex(bytes) == save.contentHash && !canPlaceSave(spots, save.slot, bytes)
+        md5Hex(bytes) == save.contentHash && !canPlaceSave(spots, save.slot, bytes, conflicts)
     }
 
-    private fun incomingFolderEntries(spot: SaveSpot, zip: ByteArray): java.util.SortedMap<String, ByteArray?>? {
+    internal fun incomingFolderEntries(spot: SaveSpot, zip: ByteArray, conflicts: MutableSet<String>? = null): java.util.SortedMap<String, ByteArray?>? {
         val allowed = spot.search?.let { search ->
             val roots = saveZipRoots(zip) ?: return null
             if (savePathParts(search.parent) == null || roots.isEmpty() ||
@@ -875,8 +916,10 @@ internal class PlayerSaves(
                 return null
             }
             roots
-        } ?: spot.folders.map { it.name }.toSet()
+        } ?: spot.peanutsAccountId()?.let { switchProgramIds(it).toSet() } ?: spot.folders.map { it.name }.toSet()
         val incoming = saveEntries(zip, allowed) ?: return null
+        val account = spot.peanutsAccountId()
+        if (account != null && mergePrograms(account, incoming, conflicts) == null) return null
         if (spot.filter?.let { filter -> incoming.any { (name, bytes) ->
                 bytes != null && !filter.accepts(name, bytes.copyOf(minOf(bytes.size, filter.headerSize)))
             } } == true) return null
@@ -886,45 +929,92 @@ internal class PlayerSaves(
     }
 
     /** Makes each folder in [zip] match it; other folders stay. Hashes the whole spot. */
-    private fun placeFolders(key: String, player: Player, spot: SaveSpot, zip: ByteArray): Placing {
+    private fun placeFolders(key: String, player: Player, spot: SaveSpot, zip: ByteArray, eden: Map<String, String> = emptyMap()): Placing {
         val incoming = incomingFolderEntries(spot, zip) ?: return Placing.Failed
         val current = when (val held = readFoldersUnderLock(spot)) {
             Held.Unreadable -> return Placing.Failed
             Held.Missing -> FolderSave.EMPTY
             is Held.Found -> held.save
         }
+        val account = spot.peanutsAccountId()
+        val logical = if (account == null) current else splitPrograms(programLayout(spot), account, current, eden)
         fun part(name: String) = if (spot.folders.singleOrNull()?.name == "") "" else partOf(name)
         val parts = incoming.filterValues { it != null }.keys.map(::part).toSet()
         val wanted = sortedMapOf<String, ByteArray?>()
-        current.entries.filterKeys { part(it) !in parts }.let(wanted::putAll)
+        if (account == null) logical.entries.filterKeys { part(it) !in parts }.let(wanted::putAll)
         incoming.filterKeys { part(it) in parts }.let(wanted::putAll)
+        // An older build left a known program's file under another program (Sonic's gene_NX under C000).
+        // Eden never reads that copy, so the owner's incoming copy replaces it. The backup below keeps it.
+        val retired = if (account != null) emptyList() else wanted.keys.filter { name ->
+            val program = partOf(name)
+            val path = name.substringAfter('/', "")
+            val owner = if (program.length == 16 && path.isNotEmpty()) switchProgramOwner(program.dropLast(1) + "0", path) else null
+            owner != null && owner != program && "$owner/$path" in incoming
+        }
+        retired.forEach { wanted.remove(it) }
         // A filtered-out file may own an incoming name. Never replace another game's save.
         if (spot.filter != null && incoming.any { (name, bytes) ->
                 bytes != null && name !in current.entries && docs.find(spot.folderUri, documentPath(spot, name)) != null
             }) return Placing.Failed
         val hash = md5Hex(saveZip(wanted))
-        val currentZip = current.entries.takeIf { it.isNotEmpty() }?.let(::saveZip)
+        // Eden program folders the zip doesn't name stay on disk. RomM doesn't have them yet, so the mark
+        // is the placed zip's: they still read as local progress and go up with the next sync.
+        val synced = if (account == null && spot.isEdenSave && wanted.any { (name, bytes) -> bytes != null && part(name) !in parts }) {
+            md5Hex(saveZip(incoming))
+        } else hash
+        val currentZip = logical.entries.takeIf { it.isNotEmpty() }?.let(::saveZip)
         val currentHash = currentZip?.let(::md5Hex)
+        // A torn program folder must never be kept and then uploaded as progress. Programs the torn
+        // placement never touched can stay; unknown torn programs (an older build's mark) can't.
+        val torn = marks.mark(tornKey(key))
+        if (synced != hash && torn != null && (torn == currentHash || torn == md5Hex(saveZip(current.entries)))) {
+            val kept = wanted.filter { (name, bytes) -> bytes != null && part(name) !in parts }.keys.map(::part).toSet()
+            // The parts record counts only when it was written for this torn mark.
+            val tornParts = marks.mark(tornPartsKey(key))?.split('\n')?.takeIf { it.first() == torn }?.drop(1)?.toSet()
+            if (tornParts == null || kept.any { it in tornParts }) return Placing.Failed
+        }
         if (currentHash == hash) {
-            settle(key, hash)
+            if (account != null) rememberPrograms(spot, wanted.keys)
+            settle(key, synced)
             return Placing.AlreadyThere
         }
         // Folders with no file in them hold no progress, so there is nothing to hand over or keep.
         val progress = current.entries.values.any { it != null }
-        if (progress && currentHash !in known(key)) return Placing.Failed
+        if (progress && currentHash !in known(key)) {
+            if (account == null || torn == null || torn != md5Hex(saveZip(current.entries))) return Placing.Failed
+        }
+        val physical = if (account == null) wanted else mergePrograms(account, wanted) ?: return Placing.Failed
         if (progress && currentZip != null) backup(player, spot.fileName, currentZip)
+        val previousLayout = account?.let { marks.mark(layoutKey(spot)) }
+        // Peanuts' next read may file a path under a different program than this zip did. The merged
+        // files on disk still say whether the write finished.
+        if (account != null) marks.setMark(placingImageKey(key), md5Hex(saveZip(physical))) else marks.clearMark(placingImageKey(key))
         marks.setMark(pendingKey(key), hash)
+        if (synced != hash) marks.setMark(baselineKey(key), synced) else marks.clearMark(baselineKey(key))
+        // Retiring a stray copy alone doesn't put the rest of that program at risk.
+        val touched = (current.entries.keys + wanted.keys).filter { name ->
+            name !in retired && ((name in current.entries) != (name in wanted) || !bytesEqual(current.entries[name], wanted[name]))
+        }.map(::part).toSet()
+        marks.setMark(placingPartsKey(key), touched.joinToString("\n"))
+        if (account != null) rememberPrograms(spot, wanted.keys)
         val placed = try {
-            writeFolders(spot, current, wanted)
-            folderHash(spot) == hash
+            writeFolders(spot, current, physical)
+            if (account == null) folderHash(spot) == hash else {
+                // Verify the merged files directly. Capture may correct an older ZIP's program IDs.
+                val readBack = (readFoldersUnderLock(spot) as? Held.Found)?.save?.entries ?: error("missing save")
+                readBack.keys == physical.keys && physical.all { (name, bytes) -> bytes.contentEquals(readBack[name]) }
+            }
         } catch (_: Exception) {
             false
         }
         if (!placed) {
+            if (account != null) {
+                if (previousLayout == null) marks.clearMark(layoutKey(spot)) else marks.setMark(layoutKey(spot), previousLayout)
+            }
             undoFolders(key, spot, current)
             return Placing.Failed
         }
-        settle(key, hash)
+        settle(key, synced)
         return Placing.Written
     }
 
@@ -961,6 +1051,7 @@ internal class PlayerSaves(
         }
         if (undone) {
             marks.clearMark(pendingKey(key))
+            marks.clearMark(placingPartsKey(key))
             return
         }
         val left = try {
@@ -970,6 +1061,7 @@ internal class PlayerSaves(
         }
         if (left != null) {
             marks.setMark(tornKey(key), left)
+            carryTornParts(key, left)
             // What is left is recorded, so a change after this is progress.
             marks.clearMark(pendingKey(key))
         }
@@ -1080,7 +1172,18 @@ internal class PlayerSaves(
 
     /** The bytes [spot] holds and the document they are in, or null when it holds none or cannot be read. */
     internal fun readSpot(spot: SaveSpot, strict: Boolean = false, limit: Long = Long.MAX_VALUE,
-        batteryProgressOnly: Boolean = false): Pair<ByteArray, String?>? {
+        batteryProgressOnly: Boolean = false): Pair<ByteArray, String?>? =
+        readSnapshot(spot, strict, limit, batteryProgressOnly)?.let { it.bytes to it.uri }
+
+    // Keep the locked physical snapshot for torn checks. A change in ownership alone is not a write.
+    private data class Snapshot(val bytes: ByteArray, val uri: String?, val physical: FolderSave? = null) {
+        val hash by lazy { md5Hex(bytes) }
+        val fragment by lazy { physical?.let { md5Hex(saveZip(it.entries)) } ?: hash }
+        fun matchesTorn(mark: String?) = mark != null && (mark == hash || mark == fragment)
+    }
+
+    private fun readSnapshot(spot: SaveSpot, strict: Boolean, limit: Long = Long.MAX_VALUE,
+        batteryProgressOnly: Boolean = false): Snapshot? {
         if (strict) readableChildren(spot.folderUri, "")
         if (spot.folders.isNotEmpty() || spot.search != null) {
             val folders = readFolders(spot, strict, limit)
@@ -1092,7 +1195,7 @@ internal class PlayerSaves(
             } else held.save.entries
             // Folders with no file are no save, and a zip of them could never be placed.
             if (entries.values.none { it != null }) return null
-            return saveZip(entries) to null
+            return Snapshot(saveZip(entries), null, held.physical)
         }
         if (strict) {
             val parent = spot.fileName.substringBeforeLast('/', "")
@@ -1100,10 +1203,10 @@ internal class PlayerSaves(
             val listed = readableChildren(spot.folderUri, parent) ?: return null
             val file = listed.firstOrNull { it.name == name } ?: return null
             if (file.isFolder) throw SaveNotPlaced()
-            return (readSave(file.uri, limit) ?: throw SaveNotPlaced()) to file.uri
+            return Snapshot(readSave(file.uri, limit) ?: throw SaveNotPlaced(), file.uri)
         }
         val uri = docs.find(spot.folderUri, spot.fileName) ?: return null
-        return (readSave(uri, limit) ?: return null) to uri
+        return Snapshot(readSave(uri, limit) ?: return null, uri)
     }
 
     /** The same payload a receipt hashes, with the exact documents that contributed bytes. */
@@ -1151,21 +1254,22 @@ internal class PlayerSaves(
     /** The portion left by a failed removal cannot be handed over as emulator progress. */
     internal fun noteStorageTorn(game: Game, player: Player, spot: SaveSpot) {
         val key = key(game.backendId, game, player, spot)
-        val hash = readSpot(spot, strict = true)?.first?.let(::md5Hex)
+        val hash = readSnapshot(spot, strict = true)?.fragment
         if (hash == null) marks.clearMark(tornKey(key)) else marks.setMark(tornKey(key), hash)
+        marks.clearMark(tornPartsKey(key))
     }
 
     internal fun backUpStorageSave(game: Game, player: Player, spot: SaveSpot, due: StorageRestoreDue) {
-        val bytes = readSpot(spot, strict = true)?.first ?: return
-        backup(player, "${spot.slot}-${spot.fileName}", bytes)
-        val hash = md5Hex(bytes)
+        val snapshot = readSnapshot(spot, strict = true) ?: return
+        backup(player, "${spot.slot}-${spot.fileName}", snapshot.bytes)
         val current = key(game.backendId, game, player, spot)
         val library = RommCredentials.PLUGIN_ID
         val original = homeGameKey(due.ownerId)?.takeIf { homeGameId(library, it) == due.ownerId }
             ?.let { key(library, it, due.playerId, due.slot, markedFileName(due.playerId, spot)) }
         // Keep an identified fragment fenced if this working file later gets a new RomM owner.
-        if (marks.mark(tornKey(current)) == hash || original?.let { marks.mark(tornKey(it)) } == hash)
-            marks.setMark(storageTornKey(spot), hash)
+        if (snapshot.matchesTorn(marks.mark(tornKey(current))) || snapshot.matchesTorn(original?.let { marks.mark(tornKey(it)) })) {
+            marks.setMark(storageTornKey(spot), snapshot.fragment)
+        }
     }
 
     internal fun clearStorageSaveMarks(game: Game, player: Player, spot: SaveSpot, keepTorn: Boolean = false) {
@@ -1174,6 +1278,7 @@ internal class PlayerSaves(
         marks.clearMark(pendingKey(key))
         if (!keepTorn) {
             marks.clearMark(tornKey(key))
+            marks.clearMark(tornPartsKey(key))
             marks.clearMark(storageTornKey(spot))
         }
     }
@@ -1204,19 +1309,112 @@ internal class PlayerSaves(
         slot == PeanutsRecompPlayer.SLOT && it.name == it.path && PeanutsCatalog.hasTitleId(it.name)
     }?.name
 
-    private fun readFolders(spot: SaveSpot, strict: Boolean, limit: Long): Held {
-        val id = spot.peanutsAccountId() ?: return readFolderContents(spot, strict, limit)
+    // The physical account outlives a process and can be reached by either kind of grant.
+    private fun layoutKey(spot: SaveSpot) = "programs:" + sha256(markedFileName(PEANUTS_PLAYER, spot) + "\u0000" + spot.peanutsAccountId())
+
+    /** Before the first placement here (including upgrades), use only a verified local RomM copy. */
+    suspend fun seedSwitchLayout(library: LibraryBackend?, game: Game, player: Player, spots: List<SaveSpot>) {
+        val spot = spots.singleOrNull() ?: return
+        seedSwitchLayout(player, spot) { rommSyncedSave(library, game, spot.slot, SAVE_ZIP_LIMIT) }
+    }
+
+    internal suspend fun seedSwitchLayout(player: Player, spot: SaveSpot, synced: suspend () -> ByteArray?) {
+        if (player !is PeanutsRecompPlayer || spot.peanutsAccountId() == null || marks.mark(layoutKey(spot)) != null) return
+        val zip = synced() ?: return
+        incomingFolderEntries(spot, zip)?.let { rememberPrograms(spot, it.keys) }
+    }
+
+    private fun rememberPrograms(spot: SaveSpot, paths: Collection<String>) {
+        marks.setMark(layoutKey(spot), Json.encodeToString(paths.toList()))
+    }
+
+    private fun programLayout(spot: SaveSpot): List<String> =
+        marks.mark(layoutKey(spot))?.let { Json.decodeFromString<List<String>>(it) }.orEmpty()
+
+    // An earlier Eden read can reveal a sibling missing from the catalog. Cache only that
+    // fact, never a profile's path assignments. A verified ZIP supplies it after restart.
+    private val edenMultiProgram = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    private fun SaveSpot.hasMultiplePrograms(account: String): Boolean =
+        account in edenMultiProgram || switchProgramIds(account).drop(1).any(PeanutsCatalog::hasTitleId) ||
+            programLayout(this).any { partOf(it) != account }
+
+    // Storage operations can already hold the global lock. Use only local evidence in that case.
+    private fun programMatches(spot: SaveSpot, account: String): Map<String, String> =
+        if (!Thread.holdsLock(SaveFileLock) && spot.hasMultiplePrograms(account)) edenOwners(account) else emptyMap()
+
+    private fun splitPrograms(
+        layout: List<String>,
+        account: String,
+        physical: FolderSave,
+        eden: Map<String, String>,
+    ): FolderSave {
+        // A lone application entry is indistinguishable from a Peanuts fallback, even in a
+        // verified ZIP. Keep explicit secondary and shared owners, including in older layouts.
+        val owners = layout.groupBy({ it.substringAfter('/') }, { partOf(it) })
+            .filterValues { it.singleOrNull() != account }
+        val entries = sortedMapOf<String, ByteArray?>()
+        val uris = mutableMapOf<String, String>()
+        for ((name, bytes) in physical.entries) {
+            val path = name.substringAfter('/')
+            val programs = switchProgramOwner(account, path)?.let { listOf(it) } ?: owners[path] ?: listOf(eden[path] ?: account)
+            for (program in programs) {
+                val target = "$program/$path"
+                entries[target] = bytes
+                uris[target] = physical.uris.getValue(name)
+                // A new file can belong to a different program than its existing parent.
+                var parent = path.removeSuffix("/").substringBeforeLast('/', "")
+                while (parent.isNotEmpty()) {
+                    val directory = "$program/$parent/"
+                    entries[directory] = null
+                    physical.uris["$account/$parent/"]?.let { uris[directory] = it }
+                    parent = parent.substringBeforeLast('/', "")
+                }
+            }
+        }
+        return FolderSave(entries, uris)
+    }
+
+    /** Only names from the selected Eden profile, never its bytes. Ambiguous paths have no owner. */
+    private fun edenOwners(account: String): Map<String, String> = try {
+        readEdenOwners(account)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        emptyMap()
+    }
+
+    private fun readEdenOwners(account: String): Map<String, String> {
+        val root = edenRoot() ?: return emptyMap()
+        val player = EdenPlayer()
+        val ready = edenSaveAccess(player, root) as? EdenSaveAccess.Ready ?: return emptyMap()
+        val user = ready.profile as? EdenProfile.User ?: return emptyMap()
+        val save = ready.save
+        val programs = edenProgramSaves(account, edenFolderAccess(player, save.uri), save.prefix, user)
+        return existingPrograms(save.uri, programs).flatMap { part ->
+            val listed = docs.list(save.uri, part.path) ?: return emptyMap()
+            listed.map { it.path + (if (it.isFolder) "/" else "") to part.name }
+        }.groupBy({ it.first }, { it.second }).mapNotNull { (path, ids) -> ids.singleOrNull()?.let { path to it } }.toMap()
+    }
+
+    private fun readFolders(spot: SaveSpot, strict: Boolean, limit: Long, physical: Boolean = false): Held {
+        val id = spot.peanutsAccountId()
+        if (id == null) return readFolderContents(spot, strict || spot.isEdenSave, limit)
+        val eden = if (physical) emptyMap() else programMatches(spot, id)
         // Serialize local readers and writers too. Closing a second descriptor for the same
         // file can release a process's POSIX lock while the first reader is still using it.
-        return synchronized(SaveFileLock) {
+        val (held, layout) = synchronized(SaveFileLock) {
             val lock = docs.lockPeanuts(spot.folderUri, id) ?: throw SaveNotPlaced()
-            lock.use { readFoldersUnderLock(spot, limit) }
+            val held = lock.use { readFoldersUnderLock(spot, limit) }
+            if (physical || held !is Held.Found || !spot.hasMultiplePrograms(id)) return held
+            held to programLayout(spot)
         }
+        return Held.Found(splitPrograms(layout, id, held.save, eden), held.save)
     }
 
     // Placement already holds the lock through verification and rollback. Never reopen it there.
     private fun readFoldersUnderLock(spot: SaveSpot, limit: Long = Long.MAX_VALUE): Held {
-        val account = spot.peanutsAccountId() ?: return readFolderContents(spot, strict = false, limit)
+        val account = spot.peanutsAccountId() ?: return readFolderContents(spot, strict = spot.isEdenSave, limit)
         val access = peanutsFolder(spot.folderUri)
         fun checkAccount() {
             if (!PeanutsRecompPlayer.accountReady(account, access)) throw SaveNotPlaced()
@@ -1257,6 +1455,10 @@ internal class PlayerSaves(
         } catch (_: Exception) {
             return Held.Unreadable
         }
+        if (spot.isEdenSave) {
+            val application = spot.folders.first().name
+            if (entries.keys.any { partOf(it) != application }) edenMultiProgram.add(application)
+        }
         return if (entries.isEmpty()) Held.Missing else Held.Found(FolderSave(entries, uris))
     }
 
@@ -1280,6 +1482,7 @@ internal class PlayerSaves(
 
     /** The folders [spot] moves. A search takes the matching children of its parent. */
     private fun folderParts(spot: SaveSpot, strict: Boolean = false): List<SaveFolderPart>? {
+        if (spot.isEdenSave) return existingPrograms(spot.folderUri, spot.folders)
         val search = spot.search ?: return spot.folders
         if (savePathParts(search.parent) == null) return null
         val children = (if (strict) readableChildren(spot.folderUri, search.parent) else docs.children(spot.folderUri, search.parent)) ?: return emptyList()
@@ -1287,6 +1490,35 @@ internal class PlayerSaves(
             if (!child.isFolder || savePathParts(child.name)?.size != 1) return@mapNotNull null
             if (!saveFolderNameMatches(child.name, search.nameContains)) return@mapNotNull null
             SaveFolderPart(child.name, "${search.parent}/${child.name}")
+        }
+    }
+
+    private val SaveSpot.isEdenSave: Boolean
+        get() = slot == EdenPlayer.SLOT && folders.size == 16 && folders.map { it.name } == switchProgramIds(folders.first().name)
+
+    /** A program first played during this session may have created its account/…/0 directory. */
+    fun onlyNewEdenPrograms(placed: SaveSpot, live: SaveSpot): Boolean {
+        if (!live.isEdenSave || placed.folders.isEmpty()) return false
+        // Eden creates account/<id>/0 the first time a program saves. Only an absent legacy directory may move there.
+        fun same(before: SaveFolderPart, after: SaveFolderPart) = before == after ||
+            (before.name == after.name && before.path.endsWith("/${before.name}") && after.path.endsWith("/${before.name}/0") &&
+                readableChildren(placed.folderUri, before.path) == null)
+        if (!same(placed.folders.first(), live.folders.first())) return false
+        if (placed.folders.size == 1) return true // A return recorded before multi-program support.
+        if (!placed.isEdenSave) return false
+        return placed.folders.zip(live.folders).all { (before, after) -> same(before, after) }
+    }
+
+    // List the legacy user directory once instead of walking the provider for each absent program.
+    private fun existingPrograms(root: String, programs: List<SaveFolderPart>): List<SaveFolderPart> {
+        val legacy = programs.firstOrNull { it.path.endsWith("/${it.name}") } ?: return programs
+        val parent = legacy.path.substringBeforeLast('/')
+        val children = readableChildren(root, parent).orEmpty().associateBy { it.name }
+        return programs.filter { part ->
+            if (!part.path.startsWith("$parent/")) return@filter true
+            val child = children[part.name] ?: return@filter false
+            if (!child.isFolder) throw SaveNotPlaced()
+            true
         }
     }
 
@@ -1308,7 +1540,7 @@ internal class PlayerSaves(
 
         data object Unreadable : Held
 
-        class Found(val save: FolderSave) : Held
+        class Found(val save: FolderSave, val physical: FolderSave? = null) : Held
     }
 
     /** A spot's folders: zip entries and the document each is. */
@@ -1322,8 +1554,20 @@ internal class PlayerSaves(
     private fun settle(key: String, hash: String) {
         marks.setMark(key, hash)
         marks.clearMark(pendingKey(key))
+        marks.clearMark(placingImageKey(key))
+        marks.clearMark(baselineKey(key))
+        marks.clearMark(placingPartsKey(key))
         marks.clearMark(tornKey(key))
+        marks.clearMark(tornPartsKey(key))
     }
+
+    /** The programs a torn placement was writing, tied to its [torn] hash, so the others may stay beside it. */
+    private fun carryTornParts(key: String, torn: String) {
+        marks.mark(placingPartsKey(key))?.let { marks.setMark(tornPartsKey(key), "$torn\n$it") } ?: marks.clearMark(tornPartsKey(key))
+        marks.clearMark(placingPartsKey(key))
+    }
+
+    private fun bytesEqual(a: ByteArray?, b: ByteArray?) = if (a == null || b == null) a == b else a.contentEquals(b)
 
     /**
      * After a failed write: puts [previous] back, or removes a file the write
@@ -1350,7 +1594,10 @@ internal class PlayerSaves(
         } catch (_: Exception) {
             null
         }
-        if (left != null) marks.setMark(tornKey(key), md5Hex(left))
+        if (left != null) {
+            marks.setMark(tornKey(key), md5Hex(left))
+            marks.clearMark(tornPartsKey(key))
+        }
     }
 
     /**
@@ -1392,6 +1639,16 @@ internal class PlayerSaves(
         private fun pendingKey(key: String): String = "placing:$key"
 
         private fun tornKey(key: String): String = "torn:$key"
+
+        /** What a placement still pending should settle to, when program folders it kept aren't on RomM yet. */
+        private fun baselineKey(key: String): String = "placing-baseline:$key"
+
+        /** The programs (zip roots) a folder placement writes, carried to its torn mark if it fails. */
+        private fun placingPartsKey(key: String): String = "placing-parts:$key"
+        private fun tornPartsKey(key: String): String = "torn-parts:$key"
+
+        /** The merged files a pending Peanuts placement writes, as the folder will hold them. */
+        private fun placingImageKey(key: String): String = "placing-image:$key"
 
         private fun safeName(name: String): String =
             name.map { if (it.isLetterOrDigit() || it in "._-() ") it else '_' }.joinToString("").ifBlank { "save" }
@@ -1445,6 +1702,22 @@ private fun validFolders(folders: List<SaveFolderPart>): Boolean =
         folders.map { it.name }.distinct().size == folders.size &&
         folders.all { (savePathParts(it.name)?.size == 1 || (folders.size == 1 && it.name.isEmpty())) &&
             (savePathParts(it.path) != null || (folders.size == 1 && it.name.isEmpty() && it.path.isEmpty())) }
+
+/** Peanuts maps every program to one DM_SAVE. A file cannot also be a directory. */
+private fun mergePrograms(account: String, entries: Map<String, ByteArray?>, conflicts: MutableSet<String>? = null): SortedMap<String, ByteArray?>? {
+    val merged = sortedMapOf<String, ByteArray?>()
+    var compatible = true
+    for ((name, bytes) in entries) {
+        val target = "$account/${name.substringAfter('/')}"
+        if ((target in merged && !merged[target].contentEquals(bytes)) ||
+            (if (bytes == null) target.removeSuffix("/") in merged else "$target/" in merged)) {
+            compatible = false
+            conflicts?.add(target.substringAfter('/').removeSuffix("/"))
+        }
+        merged[target] = bytes
+    }
+    return merged.takeIf { compatible }
+}
 
 /** The part an entry of a save zip is in: its first folder. */
 private fun partOf(name: String): String = name.substringBefore('/')

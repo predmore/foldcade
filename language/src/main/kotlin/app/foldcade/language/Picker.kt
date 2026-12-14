@@ -857,10 +857,11 @@ fun storageSaveCannotPlaceDialog(screen: HostScreen, canPlayWithoutSync: Boolean
     index = if (canPlayWithoutSync) 2 else 1,
 )
 
-fun saveNotPlacedDialog(title: String, screen: HostScreen, playAnyway: Boolean = false, needsEdenUser: Boolean = false, incompatible: Boolean = false): DialogState = DialogState(
+fun saveNotPlacedDialog(title: String, screen: HostScreen, playAnyway: Boolean = false, needsEdenUser: Boolean = false, incompatible: Boolean = false, programConflicts: Set<String> = emptySet()): DialogState = DialogState(
     kind = if (playAnyway) DialogKind.EdenSaveHold else DialogKind.Ok,
     title = "${Copy.saveNotPlaced} $title",
     body = when {
+        programConflicts.isNotEmpty() -> SavePickerCopy.programConflict(programConflicts)
         playAnyway && incompatible -> SavePickerCopy.incompatible
         needsEdenUser -> Copy.edenSaveNeedsUser
         playAnyway -> Copy.saveUnresolved

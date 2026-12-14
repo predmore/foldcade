@@ -146,13 +146,13 @@ class EdenPlayerTest {
         val profile = EdenProfile.User("51f78681a52439047d5dc1fb74d9260d")
         val legacy = "nand/user/save/0000000000000000/0D26D974FBC15D7D043924A58186F751/$TITLE"
         val modern = "nand/user/save/account/${profile.uuid}/$TITLE/0"
-        assertEquals(SaveFolderPart(TITLE, legacy), edenAccountSave(reader, folder, folder, "nand", profile))
+        assertEquals(SaveFolderPart(TITLE, legacy), edenAccountSaves(reader, folder, folder, "nand", profile)!!.first())
         folder.directories.add(modern.substringBeforeLast('/'))
-        assertEquals(SaveFolderPart(TITLE, legacy), edenAccountSave(reader, folder, folder, "nand", profile))
+        assertEquals(SaveFolderPart(TITLE, legacy), edenAccountSaves(reader, folder, folder, "nand", profile)!!.first())
         folder.directories.add(modern)
-        assertEquals(SaveFolderPart(TITLE, modern), edenAccountSave(reader, folder, folder, "nand", profile))
+        assertEquals(SaveFolderPart(TITLE, modern), edenAccountSaves(reader, folder, folder, "nand", profile)!!.first())
         folder.directories.add(legacy)
-        assertEquals(SaveFolderPart(TITLE, modern), edenAccountSave(reader, folder, folder, "nand", profile))
+        assertEquals(SaveFolderPart(TITLE, modern), edenAccountSaves(reader, folder, folder, "nand", profile)!!.first())
     }
 
     private fun Folder.config(text: String) {

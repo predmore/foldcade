@@ -82,6 +82,7 @@ internal class ServerSaveFlow(
         // A filename alone cannot give repair a launch target. Refuse before any server promotion.
         val shared = player?.sharesSwitchSave(owner, spots) == true
         if (due == null && player != null && spots.isNotEmpty() && (!remote || shared)) {
+            if (shared) saves.seedSwitchLayout(plugins.library(library), owner, player, spots)
             val observed = saves.changedSince(library, owner, player, spots, strict = true)
             if (remote && observed.slots.isNotEmpty()) throw SaveNeedsDownload()
             // Sync and Play in Y › Saves can reach reconcile without going through launch preparation.

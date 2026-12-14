@@ -2171,7 +2171,8 @@ class LaunchSavesTest {
         val profile = app.foldcade.plugins.eden.EdenProfile.User("01" + "00".repeat(15))
         val access = EdenSaveAccess.Ready(nand.uri, nand, nand, profile, configured = false)
         val edenSpot = saves.spots(eden, game, local, eden = access).single()
-        val edenFile = "${nand.uri}/${edenSpot.folders.single().path}/systemdata"
+        val edenFile = "${nand.uri}/${edenSpot.folders.first().path}/systemdata"
+        docs.parents(edenFile, nand.uri)
         val sharedFile = "$root/$id/systemdata"
         docs.files[edenFile] = "Eden progress".toByteArray()
         val seed = saves.changedSince(game.backendId, game, eden, listOf(edenSpot))
@@ -2272,11 +2273,7 @@ class LaunchSavesTest {
             docs.files["$edenRoot/config/config.ini"] = "[System]".toByteArray()
             docs.files[profile] = ByteArray(0x650).apply { this[0x10] = 1 }
             for (path in listOf(profile, edenFile, "$edenRoot/config/config.ini", peanutFile)) {
-                var dir = path.substringBeforeLast('/')
-                while (dir != root && dir != edenRoot) {
-                    docs.folders += dir
-                    dir = dir.substringBeforeLast('/')
-                }
+                docs.parents(path, if (path == peanutFile) root else edenRoot)
             }
             romm.held = listOf(EdenPlayer.SLOT)
             romm.placementSlot = EdenPlayer.SLOT
@@ -2292,6 +2289,466 @@ class LaunchSavesTest {
             val failure = runCatching { firstLinkLaunch(copies).prepare(route, player, local) }.exceptionOrNull()
             assertTrue("Expected a save choice, got $failure", failure is SaveProtectionStop)
             return (failure as SaveProtectionStop).incident
+        }
+    }
+
+    @Test fun sonicNewFileUsesItsProgramEvenBeforeEdenRuns() {
+        with(SwitchGame("01005EA01C0FC000")) {
+            docs.files["$root/$titleId/gene_NX"] = byteArrayOf(1)
+            assertEquals(setOf("01005EA01C0FC001"), saveZipRoots(saves.readSpot(saves.spots(peanuts, game, local).single())!!.first))
+        }
+    }
+
+    @Test fun edenKeepsBothProgramsAndBacksUpTheWholeTreeBeforeReplacement() {
+        with(SwitchGame()) {
+            val other = titleId.dropLast(1) + "1"
+            val sibling = edenFile.replace(titleId, other)
+            docs.parents(sibling, edenRoot)
+            val spots = saves.spots(eden, game, local)
+            fun place(zip: ByteArray) {
+                romm.archiveToPlace = zip
+                assertTrue(saves.place(game.backendId, game, eden, spots, listOf(PlacedSave("savedata", "lib://switch-test", md5Hex(zip)))))
+            }
+            place(archive("guess"))
+            docs.files[sibling] = "live".toByteArray()
+            val live = saves.readSpot(spots.single())!!.first
+            assertArrayEquals(saveZip(mapOf("$titleId/progress" to "guess".toByteArray(), "$other/progress" to "live".toByteArray())), live)
+            assertFalse(saves.canPlaceSave(saves.spots(peanuts, game, local), EdenPlayer.SLOT, live))
+            saves.noteHandedOver(game.backendId, game, eden, spots, saves.changedSince(game.backendId, game, eden, spots))
+            place(saveZip(mapOf("$other/progress" to "next".toByteArray())))
+            assertEquals("next", docs.files.getValue(sibling).decodeToString())
+            assertEquals("guess", docs.files.getValue(edenFile).decodeToString())
+            assertTrue(Files.list(backups.resolve(eden.id)).use { files -> files.anyMatch {
+                Files.readAllBytes(it).contentEquals(live)
+            } })
+            // The kept program folder isn't on RomM, so it still reads as progress to upload.
+            val pending = saves.changedSince(game.backendId, game, eden, spots).slots.single()
+            val zip = Files.readAllBytes(java.nio.file.Paths.get(java.net.URI(pending.contentUri!!)))
+            assertEquals(setOf("$titleId/progress", "$other/progress"), saveEntries(zip, setOf(titleId, other))!!.filterValues { it != null }.keys)
+        }
+    }
+
+    @Test fun partialEdenPlacementNeverKeepsATornFragmentAndRecoversItsBaseline() {
+        with(SwitchGame()) {
+            val other = titleId.dropLast(1) + "1"
+            val sibling = edenFile.replace(titleId, other)
+            docs.parents(sibling, edenRoot)
+            val spots = saves.spots(eden, game, local)
+            fun place(zip: ByteArray): Boolean {
+                romm.archiveToPlace = zip
+                return saves.place(game.backendId, game, eden, spots, listOf(PlacedSave("savedata", "lib://switch-test", md5Hex(zip))))
+            }
+            assertTrue(place(archive("guess")))
+            docs.files[sibling] = "live".toByteArray()
+            val live = saves.readSpot(spots.single())!!.first
+            saves.noteHandedOver(game.backendId, game, eden, spots, saves.changedSince(game.backendId, game, eden, spots))
+            val key = marks.entries.single { it.value == md5Hex(live) && ':' !in it.key }.key
+            val partial = saveZip(mapOf("$other/progress" to "next".toByteArray()))
+
+            // A torn tree is known, but a torn program folder is never kept beside a partial placement.
+            marks["torn:$key"] = md5Hex(live)
+            marks["torn-parts:$key"] = "${md5Hex(live)}\n$titleId"
+            assertFalse(place(partial))
+            assertEquals("live", docs.files.getValue(sibling).decodeToString())
+            // An older build's torn mark doesn't say which programs it touched.
+            marks.remove("torn-parts:$key")
+            assertFalse(place(partial))
+            // A parts record written for another torn mark doesn't count.
+            marks["torn-parts:$key"] = "stale\n$other"
+            assertFalse(place(partial))
+            // When only the incoming program was torn, the untouched one stays and the retry goes through.
+            marks["torn-parts:$key"] = "${md5Hex(live)}\n$other"
+            assertTrue(place(partial))
+            assertEquals("next", docs.files.getValue(sibling).decodeToString())
+            assertEquals("guess", docs.files.getValue(edenFile).decodeToString())
+            assertFalse(marks.keys.any { it.startsWith("torn") })
+
+            // The process dies after writing, before settling: recovery keeps the kept folder unsynced.
+            val combined = saves.readSpot(spots.single())!!.first
+            marks[key] = md5Hex(live)
+            marks["placing:$key"] = md5Hex(combined)
+            marks["placing-baseline:$key"] = md5Hex(partial)
+            assertTrue(saves.changedSince(game.backendId, game, eden, spots).slots.isEmpty())
+            assertEquals(md5Hex(partial), marks[key])
+            assertEquals(1, saves.changedSince(game.backendId, game, eden, spots).slots.size)
+        }
+    }
+
+    @Test fun unseededPeanutsReturnNeverConsultsEdenOrFreezesAGuess() {
+        with(SwitchGame()) {
+            val spots = saves.spots(peanuts, game, local)
+            docs.files[peanutFile] = "MainFile".toByteArray()
+            var queries = 0
+            val restarted = PlayerSaves(docs, Marks(marks), backups, handover, edenRoot = { queries++; edenRoot })
+            val observed = restarted.changedSince(game.backendId, game, peanuts, spots)
+            restarted.noteHandedOver(game.backendId, game, peanuts, spots, observed)
+            assertEquals(0, queries)
+            assertFalse(marks.keys.any { it.startsWith("programs:") })
+        }
+    }
+
+    @Test fun edenReadRevealsAnUncataloguedSiblingBeforeFirstPeanutsCapture() {
+        with(SwitchGame()) {
+            val secondary = titleId.dropLast(1) + "1"
+            val path = edenFile.replace(titleId, secondary)
+            docs.parents(path, edenRoot)
+            docs.files[path] = "old".toByteArray()
+            docs.files[peanutFile] = "new".toByteArray()
+            val withEden = PlayerSaves(docs, Marks(marks), backups, handover, edenRoot = { edenRoot })
+            val edenSpot = saves.spots(eden, game, local).single()
+            val peanutSpot = saves.spots(peanuts, game, local).single()
+            assertEquals(setOf(secondary), saveZipRoots(withEden.readSpot(edenSpot)!!.first))
+            assertArrayEquals(saveZip(mapOf("$secondary/progress" to "new".toByteArray())), withEden.readSpot(peanutSpot)!!.first)
+        }
+    }
+
+    @Test fun firstPeanutsCaptureUsesUniqueEdenOwnerAndKeepsItAcrossLaunches() {
+        with(SwitchGame("01005EA01C0FC000")) {
+            val secondary = titleId.dropLast(1) + "1"
+            val path = edenFile.replace(titleId, secondary)
+            docs.parents(path, edenRoot)
+            docs.files[path] = "old".toByteArray()
+            docs.files[peanutFile] = "new".toByteArray()
+            val spots = saves.spots(peanuts, game, local)
+            val withEden = PlayerSaves(docs, Marks(marks), backups, handover, edenRoot = {
+                assertFalse(Thread.holdsLock(SaveFileLock))
+                assertFalse(docs.peanutsLocked)
+                edenRoot
+            })
+            val expected = saveZip(mapOf("$secondary/progress" to "new".toByteArray()))
+            val observed = withEden.changedSince(game.backendId, game, peanuts, spots)
+            assertEquals(md5Hex(expected), observed.slots.single().contentHash)
+            withEden.noteHandedOver(game.backendId, game, peanuts, spots, observed)
+            val offline = PlayerSaves(docs, Marks(marks), backups, handover)
+            assertArrayEquals(expected, offline.readSpot(spots.single())!!.first)
+            assertTrue(offline.changedSince(game.backendId, game, peanuts, spots).slots.isEmpty())
+        }
+    }
+
+    @Test fun edenOwnerMatchesANestedPathOnFirstCapture() {
+        with(SwitchGame("01005EA01C0FC000")) {
+            val spots = saves.spots(peanuts, game, local)
+            val secondary = titleId.dropLast(1) + "1"
+            val nested = "$root/$titleId/system/systemdata"
+            docs.parents(nested, root)
+            docs.files[nested] = "Peanuts".toByteArray()
+            val edenNested = edenFile.replace(titleId, secondary).replace("progress", "system/systemdata")
+            docs.parents(edenNested, edenRoot)
+            docs.files[edenNested] = "Eden".toByteArray()
+            val withEden = PlayerSaves(docs, Marks(marks), backups, handover, edenRoot = { edenRoot })
+            val zip = withEden.readSpot(spots.single())!!.first
+            assertEquals(setOf("$secondary/system/systemdata"), saveEntries(zip, setOf(titleId, secondary))!!.filterValues { it != null }.keys)
+        }
+    }
+
+    @Test fun verifiedPeanutsFallbackYieldsToLaterEdenEvidenceEvenAfterPlacement() = runBlocking {
+        with(SwitchGame("01005EA01C0FC000")) {
+            val spots = saves.spots(peanuts, game, local)
+            val spot = spots.single()
+            docs.files[peanutFile] = "new".toByteArray()
+            val observed = saves.changedSince(game.backendId, game, peanuts, spots)
+            val fallback = archive("new")
+            assertEquals(md5Hex(fallback), observed.slots.single().contentHash)
+            saves.noteHandedOver(game.backendId, game, peanuts, spots, observed)
+            saves.seedSwitchLayout(peanuts, spot) { fallback }
+            val withEden = PlayerSaves(docs, Marks(marks), backups, handover, edenRoot = {
+                assertFalse(Thread.holdsLock(SaveFileLock))
+                assertFalse(docs.peanutsLocked)
+                edenRoot
+            })
+            docs.files["head"] = fallback
+            val head = PlacedSave(spot.slot, "head", md5Hex(fallback))
+            assertTrue(withEden.place(game.backendId, game, peanuts, spots, listOf(head)))
+            val secondary = titleId.dropLast(1) + "1"
+            val path = edenFile.replace(titleId, secondary)
+            docs.parents(path, edenRoot)
+            docs.files[path] = "old".toByteArray()
+            val corrected = saveZip(mapOf("$secondary/progress" to "new".toByteArray()))
+            assertArrayEquals(corrected, withEden.readSpot(spot)!!.first)
+            assertEquals(md5Hex(corrected), withEden.changedSince(game.backendId, game, peanuts, spots).slots.single().contentHash)
+        }
+    }
+
+    @Test fun finishedPeanutsWriteWhoseSplitChangedUploadsInsteadOfFencing() {
+        with(SwitchGame("01005EA01C0FC000")) {
+            val spots = saves.spots(peanuts, game, local)
+            val key = PlayerSaves.key(game.backendId, game, peanuts, spots.single())
+            val shared = "$root/$titleId/gene_NX"
+            docs.parents(shared, root)
+            docs.files[shared] = "Peanuts".toByteArray()
+            // An older zip named gene_NX under the application. The write finished; the process died before settling.
+            val oldLayout = md5Hex(saveZip(mapOf("$titleId/gene_NX" to "Peanuts".toByteArray())))
+            marks["placing:$key"] = oldLayout
+            marks["placing-image:$key"] = saves.settleFingerprint(spots)!!.removeSuffix("|")
+            val sonic = titleId.dropLast(1) + "1"
+            val observed = saves.changedSince(game.backendId, game, peanuts, spots).slots.single()
+            val zip = Files.readAllBytes(java.nio.file.Paths.get(java.net.URI(observed.contentUri!!)))
+            assertEquals(setOf("$sonic/gene_NX"), saveEntries(zip, setOf(titleId, sonic))!!.filterValues { it != null }.keys)
+            assertFalse(marks.keys.any { it.startsWith("torn") || it.startsWith("placing") })
+            // Recovery wins even when the corrected split equals the save handed over before.
+            marks[key] = md5Hex(zip)
+            marks["placing:$key"] = oldLayout
+            marks["placing-image:$key"] = saves.settleFingerprint(spots)!!.removeSuffix("|")
+            assertEquals(1, saves.changedSince(game.backendId, game, peanuts, spots).slots.size)
+            assertEquals(oldLayout, marks[key])
+            assertFalse(marks.keys.any { it.startsWith("placing") })
+            // An unfinished write is still fenced.
+            marks["placing:$key"] = "incomplete"
+            marks["placing-image:$key"] = "something else"
+            docs.files[shared] = "partial".toByteArray()
+            assertTrue(saves.changedSince(game.backendId, game, peanuts, spots).slots.isEmpty())
+            assertTrue(marks.keys.any { it.startsWith("torn:") })
+        }
+    }
+
+    @Test fun newlyAvailableEdenOwnerDoesNotTurnATornPeanutsSaveIntoProgress() {
+        with(SwitchGame("01005EA01C0FC000")) {
+            val spots = saves.spots(peanuts, game, local)
+            val key = PlayerSaves.key(game.backendId, game, peanuts, spots.single())
+            marks["placing:$key"] = "incomplete"
+            docs.files[peanutFile] = "partial".toByteArray()
+            assertTrue(saves.changedSince(game.backendId, game, peanuts, spots).slots.isEmpty())
+            val path = edenFile.replace(titleId, titleId.dropLast(1) + "1")
+            docs.parents(path, edenRoot)
+            docs.files[path] = "old".toByteArray()
+            val withEden = PlayerSaves(docs, Marks(marks), backups, handover, edenRoot = { edenRoot })
+            assertTrue(withEden.changedSince(game.backendId, game, peanuts, spots).slots.isEmpty())
+            docs.files[peanutFile] = "real progress".toByteArray()
+            assertEquals(1, withEden.changedSince(game.backendId, game, peanuts, spots).slots.size)
+        }
+    }
+
+    @Test fun sonicHintCorrectsVerifiedOldLayoutOnReturn() = runBlocking {
+        with(SwitchGame("01005EA01C0FC000")) {
+            val spots = saves.spots(peanuts, game, local)
+            val old = saveZip(mapOf("$titleId/gene_NX" to "MainFile".toByteArray()))
+            docs.files["$root/$titleId/gene_NX"] = "MainFile".toByteArray()
+            saves.seedSwitchLayout(peanuts, spots.single()) { old }
+            val regression = SaveRegression(saves, store, { _, _, _ -> null })
+            val returned = regression.capture(game.backendId, game, peanuts, spots).second!!
+            assertArrayEquals(saveZip(mapOf("01005EA01C0FC001/gene_NX" to "MainFile".toByteArray())), returned.bytes)
+        }
+    }
+
+    @Test fun peanutsCanPlaceAnOldSonicSaveBeforeCorrectingItsOwnerOnCapture() = runBlocking {
+        with(SwitchGame("01005EA01C0FC000")) {
+            romm.archiveToPlace = saveZip(mapOf("$titleId/gene_NX" to "MainFile".toByteArray()))
+            val spot = prepareFiles(route, peanuts).spots.single()
+            assertArrayEquals(saveZip(mapOf("01005EA01C0FC001/gene_NX" to "MainFile".toByteArray())), saves.readSpot(spot)!!.first)
+        }
+    }
+
+    @Test fun singleProgramNewFilesNeverStartEden() = runBlocking {
+        with(SwitchGame()) {
+            val spots = prepareFiles(route, peanuts).spots
+            docs.files["$root/$titleId/new"] = byteArrayOf(1)
+            val restarted = PlayerSaves(docs, Marks(marks), backups, handover, edenRoot = { throw AssertionError("Eden started") })
+            assertArrayEquals(saveZip(sortedMapOf("$titleId/new" to byteArrayOf(1), "$titleId/progress" to "current".toByteArray())),
+                restarted.readSpot(spots.single())!!.first)
+        }
+    }
+
+    @Test fun optionalEdenLookupCannotBreakPeanutsOrRunDuringSettling() = runBlocking {
+        with(SwitchGame("01005EA01C0FC000")) {
+            val spots = prepareFiles(route, peanuts).spots
+            docs.files["$root/$titleId/new"] = byteArrayOf(1)
+            var queries = 0
+            val restarted = PlayerSaves(docs, Marks(marks), backups, handover, edenRoot = { queries++; error("offline") })
+            assertTrue(restarted.settleFingerprint(spots) != null)
+            assertEquals(0, queries)
+            assertEquals(1, restarted.changedSince(game.backendId, game, peanuts, spots).slots.size)
+            assertEquals(1, queries)
+            val cancelled = PlayerSaves(docs, Marks(marks), backups, handover, edenRoot = { throw kotlinx.coroutines.CancellationException() })
+            assertTrue(runCatching { cancelled.changedSince(game.backendId, game, peanuts, spots) }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        }
+    }
+
+    @Test fun sameNamedPeanutsZipsCannotShareOwners() = runBlocking {
+        with(SwitchGame("01005EA01C0FC000")) {
+            romm.archiveToPlace = saveZip(mapOf("01005EA01C0FC001/progress" to byteArrayOf(1)))
+            val spot = prepareFiles(route, peanuts).spots.single()
+            val other = "0100000000010000"
+            val second = spot.copy(folders = listOf(spot.folders.single().copy(name = other, path = other)))
+            docs.files["$root/$other/progress"] = byteArrayOf(2)
+            docs.parents("$root/$other/progress", root)
+            assertEquals(setOf(other), saveZipRoots(saves.readSpot(second)!!.first))
+        }
+    }
+
+    @Test fun programAccountDoesNotAcceptSiblingSaves() {
+        with(SwitchGame("01005EA01C0FC001")) {
+            val spot = saves.spots(peanuts, game, local).single()
+            assertFalse(saves.canPlaceSave(listOf(spot), spot.slot, saveZip(mapOf("01005EA01C0FC000/file" to byteArrayOf(1)))))
+            assertEquals(listOf(titleId), app.foldcade.plugins.eden.switchProgramIds(titleId))
+        }
+    }
+
+    @Test fun preUpgradeReturnStillUsesTheSameEdenFolder() {
+        with(SwitchGame()) {
+            val access = saves.edenSaveAccess(eden, game) as EdenSaveAccess.Ready
+            val spot = saves.spots(eden, game, local).single()
+            val old = spot.copy(folders = spot.folders.take(1))
+            val pending = LibraryReturn(game.backendId, game, eden, listOf(old), local.uri, edenSession = access.session())
+            assertFalse(planEdenReturn(saves, pending, eden).backupOnly)
+        }
+    }
+
+    @Test fun peanutsPlacementRecordsOwnersBeforeFirstWrite() = runBlocking {
+        with(SwitchGame("01005EA01C0FC000")) {
+            romm.archiveToPlace = saveZip(mapOf("01005EA01C0FC001/progress" to byteArrayOf(1)))
+            docs.beforeWrite = {
+                assertTrue(marks.keys.any { it.startsWith("placing:") })
+                assertTrue(marks.any { it.key.startsWith("programs:") && "01005EA01C0FC001/progress" in it.value })
+            }
+            prepareFiles(route, peanuts)
+            Unit
+        }
+    }
+
+    @Test fun sonicProgressRoundTripsAcrossProgramsAndSurvivesAPeanutsRestart() = runBlocking {
+        with(SwitchGame("01005EA01C0FC000")) {
+            val sonic = titleId.dropLast(1) + "1"
+            val sonicFile = edenFile.replace(titleId, sonic).replace("progress", "gene_NX")
+            docs.parents(sonicFile, edenRoot)
+            docs.files[edenFile] = "Shadow".toByteArray()
+            docs.files[sonicFile] = "Sonic".toByteArray()
+            val spots = saves.spots(eden, game, local)
+            val seed = saves.changedSince(game.backendId, game, eden, spots, strict = true)
+            saves.noteHandedOver(game.backendId, game, eden, spots, seed)
+            romm.archiveToPlace = saves.readSpot(spots.single())!!.first
+            assertEquals(setOf(titleId, sonic), saveZipRoots(romm.archiveToPlace!!))
+            val launched = prepareFiles(route, peanuts)
+            val shared = "$root/$titleId/gene_NX"
+            assertEquals("Sonic", docs.files.getValue(shared).decodeToString())
+            assertEquals("Shadow", docs.files.getValue(peanutFile).decodeToString())
+            val restarted = PlayerSaves(docs, Marks(marks), backups, handover)
+            assertTrue(restarted.changedSince(game.backendId, game, peanuts, launched.spots).slots.isEmpty())
+            docs.files[shared] = "next level".toByteArray()
+            val returned = restarted.changedSince(game.backendId, game, peanuts, launched.spots)
+            val zip = Files.readAllBytes(java.nio.file.Paths.get(java.net.URI(returned.slots.single().contentUri!!)))
+            assertEquals("next level", saveEntries(zip, setOf(titleId, sonic))!!.getValue("$sonic/gene_NX")!!.decodeToString())
+            romm.archiveToPlace = zip
+            assertTrue(saves.place(game.backendId, game, eden, spots, listOf(PlacedSave("savedata", "lib://switch-test", md5Hex(zip)))))
+            assertEquals("next level", docs.files.getValue(sonicFile).decodeToString())
+            assertFalse(edenFile.replace("progress", "gene_NX") in docs.files)
+        }
+    }
+
+    @Test fun edenPlacementRetiresAnOlderBuildsSonicCopyUnderTheWrongProgram() = runBlocking {
+        with(SwitchGame("01005EA01C0FC000")) {
+            val sonic = titleId.dropLast(1) + "1"
+            val stray = edenFile.replace("progress", "gene_NX")
+            val sonicFile = edenFile.replace(titleId, sonic).replace("progress", "gene_NX")
+            docs.files[edenFile] = "Shadow".toByteArray()
+            docs.files[stray] = "old Peanuts".toByteArray()
+            docs.parents(sonicFile, edenRoot)
+            val spots = saves.spots(eden, game, local)
+            saves.noteHandedOver(game.backendId, game, eden, spots, saves.changedSince(game.backendId, game, eden, spots))
+            // Only program C001 arrives, so program C000's folder is otherwise kept as it is.
+            val zip = saveZip(mapOf("$sonic/gene_NX" to "Peanuts".toByteArray()))
+            romm.archiveToPlace = zip
+            assertTrue(saves.place(game.backendId, game, eden, spots, listOf(PlacedSave("savedata", "lib://switch-test", md5Hex(zip)))))
+            assertEquals("Peanuts", docs.files.getValue(sonicFile).decodeToString())
+            assertFalse(stray in docs.files)
+            assertEquals("Shadow", docs.files.getValue(edenFile).decodeToString())
+        }
+    }
+
+    @Test fun edenCanCreateTheApplicationsOwnAccountDuringPlay() {
+        with(SwitchGame("01005EA01C0FC000")) {
+            // No save yet: the application program resolves to Eden's legacy directory at launch.
+            val account = "$edenRoot/nand/user/save/account/$uuid/$titleId"
+            docs.folders.removeAll { it == account || it.startsWith("$account/") }
+            val access = saves.edenSaveAccess(eden, game) as EdenSaveAccess.Ready
+            val pending = LibraryReturn(game.backendId, game, eden, saves.spots(eden, game, local), local.uri, edenSession = access.session())
+            assertFalse(pending.spots.single().folders.first().path.endsWith("/0"))
+            docs.parents(edenFile, edenRoot)
+            docs.files[edenFile] = "first save".toByteArray()
+            val plan = planEdenReturn(saves, pending, eden)
+            assertFalse(plan.backupOnly)
+            assertTrue(plan.spots.single().folders.first().path.endsWith("/$titleId/0"))
+        }
+    }
+
+    @Test fun edenCanCreateAnotherProgramsAccountDuringPlay() {
+        with(SwitchGame("01005EA01C0FC000")) {
+            val access = saves.edenSaveAccess(eden, game) as EdenSaveAccess.Ready
+            val pending = LibraryReturn(game.backendId, game, eden, saves.spots(eden, game, local), local.uri, edenSession = access.session())
+            val sonic = titleId.dropLast(1) + "1"
+            val sonicFile = edenFile.replace(titleId, sonic).replace("progress", "gene_NX")
+            docs.parents(sonicFile, edenRoot)
+            docs.files[sonicFile] = "first level".toByteArray()
+            val plan = planEdenReturn(saves, pending, eden)
+            assertFalse(plan.backupOnly)
+            assertEquals(setOf(sonic), saveZipRoots(saves.readSpot(plan.spots.single())!!.first))
+        }
+    }
+
+    @Test fun newlyDiscoveredEdenProgramAgainstANewerPeanutsHeadAsksBeforeEitherChanges() = runBlocking {
+        with(SwitchGame("01005EA01C0FC000")) {
+            val sonic = titleId.dropLast(1) + "1"
+            docs.files[edenFile] = "Shadow".toByteArray()
+            val spots = saves.spots(eden, game, local)
+            saves.noteHandedOver(game.backendId, game, eden, spots, saves.changedSince(game.backendId, game, eden, spots))
+            val sonicFile = edenFile.replace(titleId, sonic).replace("progress", "gene_NX")
+            docs.parents(sonicFile, edenRoot)
+            docs.files[sonicFile] = "Eden progress".toByteArray()
+            val head = saveZip(mapOf("$titleId/gene_NX" to "Peanuts".toByteArray(), "$titleId/progress" to "Shadow".toByteArray()))
+            romm.archiveToPlace = head
+            romm.heldHash = md5Hex(head)
+            val incident = stop(eden, firstLinkCopies(store) { listOf(version().copy(hash = rommSaveHash(head)!!)) })
+            assertTrue(incident.firstLink)
+            assertEquals(rommSaveHash(saveZip(mapOf("$titleId/progress" to "Shadow".toByteArray(), "$sonic/gene_NX" to "Eden progress".toByteArray()))), incident.quarantinedHash)
+            assertEquals("Eden progress", docs.files.getValue(sonicFile).decodeToString())
+            assertTrue(romm.calls.isEmpty())
+            assertArrayEquals(head, romm.archiveToPlace)
+        }
+    }
+
+    @Test fun peanutsRejectsConflictingPathsBeforeWritingAndPreservesIdenticalOwners() = runBlocking {
+        with(SwitchGame("01005EA01C0FC000")) {
+            val sonic = titleId.dropLast(1) + "1"
+            fun bundle(other: String) = saveZip(mapOf("$titleId/progress" to "same".toByteArray(), "$sonic/progress" to other.toByteArray()))
+            romm.archiveToPlace = bundle("different")
+            val failure = runCatching { prepareFiles(route, peanuts) }.exceptionOrNull()
+            assertTrue(failure is UnresolvedSaveNotPlaced && failure.incompatible)
+            assertFalse(peanutFile in docs.files)
+            val conflict = failure as UnresolvedSaveNotPlaced
+            val message = serverSaveFailure(conflict)
+            assertTrue("two different copies of progress" in message)
+            val dialog = app.foldcade.language.saveNotPlacedDialog("Sonic", app.foldcade.language.HostScreen.Bottom,
+                playAnyway = true, incompatible = conflict.incompatible, programConflicts = conflict.programConflicts)
+            assertEquals(message, dialog.body)
+            val spot = saves.spots(peanuts, game, local).single()
+            val choice = runCatching { saves.playerForPlacement(peanuts, listOf(spot)).canPlaceSave(spot.slot, bundle("different")) }
+            assertEquals(message, serverSaveFailure(choice.exceptionOrNull()!!))
+            romm.archiveToPlace = bundle("same")
+            val placed = prepareFiles(route, peanuts)
+            docs.files[peanutFile] = "changed".toByteArray()
+            val zip = saves.readSpot(placed.spots.single())!!.first
+            val entries = saveEntries(zip, setOf(titleId, sonic))!!
+            assertEquals("changed", entries.getValue("$titleId/progress")!!.decodeToString())
+            assertEquals("changed", entries.getValue("$sonic/progress")!!.decodeToString())
+        }
+    }
+
+    @Test fun peanutsUsesEdenForNewPathsThenFallsBackToTheApplication() = runBlocking {
+        with(SwitchGame("01005EA01C0FC000")) {
+            val sonic = titleId.dropLast(1) + "1"
+            val sonicFile = edenFile.replace(titleId, sonic).replace("progress", "gene_NX")
+            docs.parents(sonicFile, edenRoot)
+            docs.files[sonicFile] = "Eden".toByteArray()
+            docs.files[sonicFile.replace("gene_NX", "extra")] = byteArrayOf(3)
+            // Both programs have progress, so Eden cannot assign it uniquely.
+            docs.files[edenFile] = "current".toByteArray()
+            docs.files[sonicFile.replace("gene_NX", "progress")] = "other".toByteArray()
+            val placed = prepareFiles(route, peanuts)
+            docs.files["$root/$titleId/gene_NX"] = "new".toByteArray()
+            docs.files["$root/$titleId/unknown"] = "unknown".toByteArray()
+            docs.files["$root/$titleId/extra"] = byteArrayOf(2)
+            val withEden = PlayerSaves(docs, Marks(marks), backups, handover, edenRoot = { edenRoot })
+            val zip = withEden.readSpot(placed.spots.single())!!.first
+            assertEquals(setOf("$titleId/progress", "$sonic/gene_NX", "$sonic/extra", "$titleId/unknown"), saveEntries(zip, setOf(titleId, sonic))!!.keys)
         }
     }
 
@@ -2938,6 +3395,13 @@ class LaunchSavesTest {
         val files = HashMap<String, ByteArray>()
         val folders = HashSet<String>()
         val denied = HashSet<String>()
+        fun parents(file: String, root: String) {
+            var parent = file.substringBeforeLast('/')
+            while (parent != root) {
+                folders += parent
+                parent = parent.substringBeforeLast('/')
+            }
+        }
         var peanutsBusy = false
         var peanutsLocked = false
         var requireLockFor: String? = null
@@ -2983,7 +3447,9 @@ class LaunchSavesTest {
             return target
         }
         override fun delete(uri: String): Boolean = files.remove(uri) != null
+        var beforeWrite: () -> Unit = {}
         override fun write(uri: String, bytes: ByteArray) {
+            beforeWrite()
             if (failWrites) throw java.io.IOException("provider refused write")
             files[uri] = bytes
         }
