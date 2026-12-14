@@ -130,6 +130,21 @@ fun duckedSoundSlot(meaning: Meaning): String? = when (meaning) {
 }
 
 /**
+ * Whether [meaning]'s UI sound dips the loop: it has a [duckedSoundSlot], the theme has that
+ * sound, and the stream the sound plays on can be heard. Silent or vibrate mode, or that
+ * stream's volume at zero, leaves the cue silent, and a dip with nothing over it sounds like
+ * the music faltering.
+ */
+fun themeSoundDucksLoop(
+    meaning: Meaning,
+    themeHasSound: (slot: String) -> Boolean,
+    cueAudible: () -> Boolean,
+): Boolean {
+    val slot = duckedSoundSlot(meaning) ?: return false
+    return themeHasSound(slot) && cueAudible()
+}
+
+/**
  * A UI-sound duck. A late callback from an older duck cannot turn it back on,
  * and [clear] drops it when the player is released.
  */
