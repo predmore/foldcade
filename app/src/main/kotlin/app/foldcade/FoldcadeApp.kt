@@ -182,6 +182,7 @@ class FoldcadeApp : Application() {
 
     /** One save flow at a time: a launch's placement, or a return's read-back. */
     internal val saveFlow = ObservableMutex()
+    private val protectionSweep = SaveProtectionSweep(saveFlow)
 
     /**
      * Save deletes waiting out their undo window, by Saves page and save. App-wide, as both screens'
@@ -2095,42 +2096,49 @@ class FoldcadeApp : Application() {
         withContext(Dispatchers.Main.immediate) { shell.setSaveDestination(game, destination) }
     }
 
-    /** Resolve only Home games with held saves, using current bindings and local ROMs. Caller holds saveFlow. */
+    /** Resolve only Home games with held saves, using current bindings and local ROMs. Let a launch through between games. */
     private suspend fun refreshHomeSaveReceipts(libraryId: String? = null) = withContext(Dispatchers.IO) {
         val routes = withContext(Dispatchers.Main.immediate) {
             shell.protectionRoutes().mapNotNull { route -> shell.savePlayer(route)?.let { route to it } }
         }
         val seen = mutableSetOf<Pair<String, String>>()
-        val cached = receiptSpots.entries.associateBy { it.key.backendId to it.key.remoteKey }
+        val cached = receiptSpots.keys.associateBy { it.backendId to it.remoteKey }
         for ((route, player) in routes) for (game in (listOf(route.saves) + route.servers).distinct()) {
             if (libraryId != null && game.backendId != libraryId || !seen.add(game.backendId to game.remoteKey)) continue
-            val backend = plugins.library(game.backendId) ?: continue
-            val previous = cached[game.backendId to game.remoteKey]
-            var target: LaunchTarget? = null
-            suspend fun local(): LaunchTarget? = target ?: (app.foldcade.plugins.romm.cachedRommSaveTarget(backend, game)
-                ?: if (route.play.backendId == LocalFolderBackend.ID) plugins.ensureLocal(route.play.backendId, route.play) else null)
-                .also { target = it }
-            val spots = try {
-                resolveReceiptSpots(playerSaves, backend, game, player, cached = previous?.value?.takeIf { it.first.id == player.id }?.second) { local() }
-            } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
-            if (spots == null) {
-                if (previous == null) continue // No held save or prior receipt: no per-game Main hop or state write.
-                receiptSpots.remove(previous.key)
-                withContext(Dispatchers.Main.immediate) { shell.setSaveDestination(game, app.foldcade.language.OffDeviceFact.Unknown) }
-                continue
+            saveFlow.withLock {
+                val prior = if (receiptSpots.containsKey(game)) game else cached[game.backendId to game.remoteKey] ?: game
+                refreshHomeSaveReceipt(route, player, game, prior)
             }
-            val reachable = spots.isNotEmpty() && player.saveDeclarations(game).all { declaration -> spots.any { it.slot == declaration.slot } }
-            // Keep the reason a launch or return found. A bare unreachable reads as an unreadable game ID.
-            val issue = if (reachable) RefreshSpot.Reason(null) else try {
-                if (player is EdenPlayer) RefreshSpot.Reason(playerSaves.unresolvedEdenSpot(player, game))
-                else local()?.let { target -> refreshSpotIssue(player, game, target) } ?: RefreshSpot.Reason(null)
-            } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { RefreshSpot.Reason(null) }
-            receiptReachability(reachable, issue)?.let { note ->
-                withContext(Dispatchers.Main.immediate) { shell.noteSaveReachable(game, player.id, reachable, note.spot, keepKnownSpot = true) }
-            }
-            // Its caller holds the save flow; a receipt can wait on RomM's sync of the game, so it reads later.
-            refreshSaveReceiptSoon(game, player, spots)
         }
+    }
+
+    private suspend fun refreshHomeSaveReceipt(route: GameRoute, player: Player, game: Game, prior: Game) {
+        val backend = plugins.library(game.backendId) ?: return
+        val previous = receiptSpots[prior]
+        var target: LaunchTarget? = null
+        suspend fun local(): LaunchTarget? = target ?: (app.foldcade.plugins.romm.cachedRommSaveTarget(backend, game)
+            ?: if (route.play.backendId == LocalFolderBackend.ID) plugins.ensureLocal(route.play.backendId, route.play) else null)
+            .also { target = it }
+        val spots = try {
+            resolveReceiptSpots(playerSaves, backend, game, player, cached = previous?.takeIf { it.first.id == player.id }?.second) { local() }
+        } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
+        if (spots == null) {
+            if (previous == null) return // No held save or prior receipt: no per-game Main hop or state write.
+            receiptSpots.remove(prior, previous)
+            withContext(Dispatchers.Main.immediate) { shell.setSaveDestination(game, app.foldcade.language.OffDeviceFact.Unknown) }
+            return
+        }
+        val reachable = spots.isNotEmpty() && player.saveDeclarations(game).all { declaration -> spots.any { it.slot == declaration.slot } }
+        // Keep the reason a launch or return found. A bare unreachable reads as an unreadable game ID.
+        val issue = if (reachable) RefreshSpot.Reason(null) else try {
+            if (player is EdenPlayer) RefreshSpot.Reason(playerSaves.unresolvedEdenSpot(player, game))
+            else local()?.let { target -> refreshSpotIssue(player, game, target) } ?: RefreshSpot.Reason(null)
+        } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { RefreshSpot.Reason(null) }
+        receiptReachability(reachable, issue)?.let { note ->
+            withContext(Dispatchers.Main.immediate) { shell.noteSaveReachable(game, player.id, reachable, note.spot, keepKnownSpot = true) }
+        }
+        // Its caller holds the save flow; a receipt can wait on RomM's sync of the game, so it reads later.
+        refreshSaveReceiptSoon(game, player, spots)
     }
 
     /** Why a game Home refreshed has no save place. */
@@ -2274,30 +2282,45 @@ class FoldcadeApp : Application() {
         .filterValues { it.first.saveFolderId() == player.saveFolderId() }.mapValues { it.value.second }
 
     internal suspend fun refreshSaveProtection(player: Player? = null, flowHeld: Boolean = false, hasKnownSave: Boolean = false) {
-        if (!flowHeld) {
-            saveFlow.withLock { refreshSaveProtection(player, flowHeld = true, hasKnownSave = hasKnownSave) }
+        if (player != null) {
+            if (!flowHeld) return saveFlow.withLock { refreshSaveProtection(player, flowHeld = true, hasKnownSave = hasKnownSave) }
+            val location = withContext(Dispatchers.IO) {
+                if (player is SaveFolderHolder && player.packageNames.any(::packageInstalled)) refreshLocation(player, hasKnownSave) else null
+            }
+            publishSaveProtection(location?.let { mapOf(player.saveFolderId() to it) }.orEmpty(), replace = false)
             return
         }
-        val routes = if (player != null) emptyList() else withContext(Dispatchers.Main.immediate) {
-            shell.protectionRoutes().mapNotNull { route -> shell.savePlayer(route)?.let { it.saveFolderId() to route.saves } }
+        check(!flowHeld)
+        withContext(Dispatchers.IO) {
+            protectionSweep.refresh(
+                players = {
+                    val routes = withContext(Dispatchers.Main.immediate) {
+                        shell.protectionRoutes().mapNotNull { route -> shell.savePlayer(route)?.let { it.saveFolderId() to route.saves } }
+                    }
+                    // A library may hash held files to report its slots. Yield the flow between games too.
+                    val known = mutableSetOf<String>()
+                    for ((key, game) in routes) {
+                        if (key in known || hasKnownSave) continue
+                        val held = saveFlow.withLock {
+                            try { plugins.saves(game.backendId, game).slots.isNotEmpty() }
+                            catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { false }
+                        }
+                        if (held) known.add(key)
+                    }
+                    plugins.playerIds().mapNotNull(plugins::player)
+                        .filter { it is SaveFolderHolder && it.packageNames.any(::packageInstalled) }.distinctBy { it.saveFolderId() }
+                        .associate { it.saveFolderId() to (it to (hasKnownSave || it.saveFolderId() in known)) }
+                },
+                probe = { (picked, known) -> refreshLocation(picked, known) },
+                publish = { publishSaveProtection(it, replace = true) },
+                receipts = { refreshHomeSaveReceipts() },
+            )
         }
-        val known = withContext(Dispatchers.IO) { routes.mapNotNull { (key, game) ->
-            try { key.takeIf { plugins.saves(game.backendId, game).slots.isNotEmpty() } }
-            catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
-        }.toSet() }
-        val locations = withContext(Dispatchers.IO) {
-            (player?.let(::listOf) ?: plugins.playerIds().mapNotNull(plugins::player))
-                .filter { it is SaveFolderHolder && it.packageNames.any(::packageInstalled) }.distinctBy { it.saveFolderId() }
-                .mapNotNull { picked ->
-                    val location = try { saveProbes.refresh(picked, hasKnownSave || picked.saveFolderId() in known) }
-                        catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
-                    location?.let { picked.saveFolderId() to it }
-                }.toMap()
-        }
-        publishSaveProtection(locations, replace = player == null)
-        // Home refreshes invalidate receipts after play outside Foldcade. Gates only check their player.
-        if (player == null) refreshHomeSaveReceipts()
     }
+
+    private fun refreshLocation(player: Player, known: Boolean) =
+        try { saveProbes.refresh(player, known) }
+        catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
 
     internal suspend fun publishSaveGate(player: Player, reading: app.foldcade.language.ProbeSnapshot?) {
         val locations = reading?.let { mapOf(player.saveFolderId() to saveProbes.location(player, it)) }.orEmpty()
@@ -2306,6 +2329,7 @@ class FoldcadeApp : Application() {
 
     private suspend fun publishSaveProtection(locations: Map<String, app.foldcade.language.LocationFact>, replace: Boolean) = withContext(Dispatchers.Main.immediate) {
         val incidents = saveProtection.incidents()
+        if (!replace) protectionSweep.published(locations)
         shell.setSaveProtection(locations, incidents, replace, saveProbes.duckStationConfigReadable)
         saveIncidentNotices.update(incidents)
         publishNotices()
@@ -2624,7 +2648,7 @@ class FoldcadeApp : Application() {
                     }
                     unsyncedSaveKeys[id] = keys
                     shell.setUnsyncedSaves(id, keys)
-                    withContext(Dispatchers.IO) { saveFlow.withLock { refreshHomeSaveReceipts(id) } }
+                    refreshHomeSaveReceipts(id)
                     updateWaitingSaveNotices()
                 }
             }
