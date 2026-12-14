@@ -126,6 +126,55 @@ class PlayUsageTest {
         assertEquals(listOf("android:com.example.game"), shell.usageGameIds())
     }
 
+    @Test fun recompPlayersOfLibraryGamesTakeNoUsageLikeEmulators() {
+        val shell = ShellController(SessionStore(MemoryPrefs()), app.foldcade.host.PluginHost(
+            kotlinx.coroutines.Dispatchers.Unconfined, app.foldcade.api.plugin.MemoryCredentialStore()))
+        val recomp = "io.github.zelda64recomp"
+        shell.setInstalledApps(listOf(
+            app.foldcade.language.LaunchableApp("com.example.game", "Game", true),
+            app.foldcade.language.LaunchableApp(recomp, "Zelda 64 Recompiled", true),
+        ), setOf(recomp))
+        assertEquals(listOf("android:com.example.game"), shell.usageGameIds())
+    }
+
+    @Test fun peanutsUsageDoesNotTurnALibraryLaunchIntoASecondAndroidGame() {
+        val shell = ShellController(SessionStore(MemoryPrefs()), app.foldcade.host.PluginHost(
+            kotlinx.coroutines.Dispatchers.Unconfined, app.foldcade.api.plugin.MemoryCredentialStore()))
+        val pkg = peanutsEntry.packageId
+        val androidTile = "android:$pkg"
+        val sonic = "lib:romm:64"
+        shell.setInstalledApps(listOf(app.foldcade.language.LaunchableApp(pkg, "Peanuts Native", true)), setOf(pkg))
+        assertTrue(shell.isAndroidGame(pkg))
+
+        var now = 1_000_000L
+        val plays = PlaySessions.open(File(Files.createTempDirectory("play-peanuts").toFile(), "events.log"), PlayClock { now })
+        plays.packageOf = { playTimePackage(it) { null } }
+        plays.usageGames = shell::usageGameIds
+        val direct = plays.start(androidTile, "Peanuts Native")
+        now += 30_000L
+        plays.signal(direct, PlaySignal.End)
+        val lastDirect = plays.lastPlayedMillis(androidTile)
+        now += 60_000L
+        val session = plays.start(sonic, "SONIC X SHADOW GENERATIONS")
+        val samples = listOf(
+            UsageSample(pkg, UsageMove.Resumed, 1_000_000L),
+            UsageSample(pkg, UsageMove.Paused, 1_030_000L),
+            UsageSample(pkg, UsageMove.Resumed, now),
+            UsageSample(pkg, UsageMove.Paused, now + 5_000L),
+            UsageSample(pkg, UsageMove.Resumed, now + 5_000L),
+        )
+        now += 120_000L
+        plays.applyUsage(true, samples, now)
+        assertEquals(lastDirect, plays.lastPlayedMillis(androidTile))
+        assertEquals(30_000L, plays.shown(androidTile).activeMillis)
+        plays.signal(session, PlaySignal.End)
+        plays.applyUsage(true, samples + UsageSample(pkg, UsageMove.Paused, now), now)
+        assertEquals(120_000L, plays.shown(sonic).activeMillis)
+        assertEquals(30_000L, plays.shown(androidTile).activeMillis)
+        assertEquals(listOf(androidTile, sonic), plays.spans().map { it.gameId })
+        assertEquals(150_000L, plays.spans().sumOf { it.endMillis - it.startMillis })
+    }
+
     @Test fun gamePageTotalAndWeekIncludeUsageWhileNonGamePagesKeepLaunchTime() {
         var now = 10_000_000L
         val plays = PlaySessions.open(File(Files.createTempDirectory("play-page-total").toFile(), "events.log"), PlayClock { now })

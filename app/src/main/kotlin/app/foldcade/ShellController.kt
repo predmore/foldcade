@@ -2654,7 +2654,11 @@ class ShellController(
         installed.any { it.packageName == packageName && appKind(it) == HomeKind.AndroidGame }
 
     /** Usage outside Foldcade counts as play only for games, including apps the player filed as games. */
-    fun usageGameIds(): List<String> = installed.filter { appKind(it) == HomeKind.AndroidGame }.map { androidHomeId(it.packageName) }
+    fun usageGameIds(): List<String> = installed.filter {
+        // A recomp that plays library games would count each library launch twice, as emulators would.
+        // Opening its own Android tile still records a session under the app's name.
+        it.packageName !in playerPackages && appKind(it) == HomeKind.AndroidGame
+    }.map { androidHomeId(it.packageName) }
 
     /**
      * [gameId]'s title in a catalog that has it now, or null for a game that is gone: its file
