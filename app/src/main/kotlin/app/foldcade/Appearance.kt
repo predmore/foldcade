@@ -325,12 +325,7 @@ class ThemeSounds(private val context: Context, internal val layers: List<Map<St
         if (pool != null) return
         val made = SoundPool.Builder()
             .setMaxStreams(3)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build(),
-            )
+            .setAudioAttributes(ATTRIBUTES)
             .build()
         made.setOnLoadCompleteListener { _, id, status -> if (status == 0) synchronized(this) { ready += id } }
         pool = made
@@ -361,5 +356,13 @@ class ThemeSounds(private val context: Context, internal val layers: List<Map<St
         warm()
         val id = ids[clip]?.takeIf { it in ready } ?: return false
         return (pool?.play(id, volume, volume, 1, 0, 1f) ?: 0) != 0
+    }
+
+    companion object {
+        /** UI sonification, so the cues follow the system sound volume and go quiet in silent or vibrate mode. */
+        val ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
     }
 }

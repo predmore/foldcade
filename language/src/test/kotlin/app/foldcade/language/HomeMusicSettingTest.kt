@@ -126,6 +126,20 @@ class HomeMusicSettingTest {
     }
 
     @Test
+    fun onlyAHeardCueDipsTheLoop() {
+        val all: (String) -> Boolean = { true }
+        assertTrue(themeSoundDucksLoop(Meaning.Activate, all) { true })
+        assertTrue(themeSoundDucksLoop(Meaning.Back, all) { true })
+        // Silent or vibrate mode mutes the cue, so the loop holds its level.
+        assertFalse(themeSoundDucksLoop(Meaning.Activate, all) { false })
+        assertFalse(themeSoundDucksLoop(Meaning.Back, all) { false })
+        assertFalse(themeSoundDucksLoop(Meaning.Activate, { it != "activate" }) { true })
+        var asked = false
+        assertFalse(themeSoundDucksLoop(Meaning.MoveDown, all) { asked = true; true })
+        assertFalse("a move never reads the stream", asked)
+    }
+
+    @Test
     fun themeBackgroundMusicIsOptional() {
         assertEquals(DEFAULT_BACKGROUND_MUSIC, backgroundMusicFromThemeJson(null))
         assertEquals(DEFAULT_BACKGROUND_MUSIC, backgroundMusicFromThemeJson("""{"name":"Example"}"""))

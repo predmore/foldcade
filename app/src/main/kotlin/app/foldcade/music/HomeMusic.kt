@@ -24,6 +24,7 @@ import androidx.annotation.OptIn
 import androidx.media3.exoplayer.ExoPlayer
 import app.foldcade.Displays
 import app.foldcade.SessionStore
+import app.foldcade.ThemeSounds
 import app.foldcade.Panel
 import app.foldcade.language.DuckLatch
 import app.foldcade.language.HomeMusicSetting
@@ -31,7 +32,6 @@ import app.foldcade.language.Meaning
 import app.foldcade.language.Motion
 import app.foldcade.language.MusicTrack
 import app.foldcade.language.defaultMusicTrack
-import app.foldcade.language.duckedSoundSlot
 import app.foldcade.language.fadeInOnFocusReturn
 import app.foldcade.language.homeMusicMayStart
 import app.foldcade.language.homeOnEveryScreen
@@ -40,6 +40,7 @@ import app.foldcade.language.offeredMusicTracks
 import app.foldcade.language.packagedHomeMusicFile
 import app.foldcade.language.playbackLevel
 import app.foldcade.language.selectedMusicTrack
+import app.foldcade.language.themeSoundDucksLoop
 import java.io.File
 import java.util.Locale
 
@@ -177,7 +178,8 @@ class HomeMusic(
     }
 
     /**
-     * Duck only for a [duckedSoundSlot] key, and only when this theme has that sound.
+     * Duck only for an A or B key whose sound this theme has, and only while the stream
+     * the theme's cues play on is heard (see [themeSoundDucksLoop]).
      * Moves are not among them, so the loop does not dip on every d-pad press.
      */
     fun duckForThemeSound(meaning: Meaning) {
@@ -185,8 +187,7 @@ class HomeMusic(
             handler.post { duckForThemeSound(meaning) }
             return
         }
-        val slot = duckedSoundSlot(meaning) ?: return
-        if (!themeHasSound(slot)) return
+        if (!themeSoundDucksLoop(meaning, themeHasSound, ::themeCuesAudible)) return
         val existing = player ?: return
         if (!existing.isPlaying) return
         val generation = duck.begin()
@@ -464,6 +465,12 @@ class HomeMusic(
         HomeMusicSetting(store.musicEnabled(), store.musicVolume(), store.musicTrackId())
 
     private fun targetLevel(): Float = playbackLevel(current(), duck.active, mediaMuted = false)
+
+    /** Ringer silent or vibrate mutes this stream as well as its volume reaching zero. */
+    private fun themeCuesAudible(): Boolean {
+        val stream = ThemeSounds.ATTRIBUTES.volumeControlStream
+        return !audio.isStreamMute(stream) && audio.getStreamVolume(stream) > 0
+    }
 
     private fun mediaMuted(): Boolean {
         if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) <= 0) return true
