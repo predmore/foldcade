@@ -20,8 +20,8 @@ sealed interface LaunchTarget {
 
     /**
      * A game file at an absolute [path] in shared storage, for a player that
-     * opens files by path, see [Player.opensByPath]. [uri] is the same file as
-     * the content URI the backend returned. The shell builds this; a backend
+     * opens files by path, see [Player.opensByPath] and [Player.prefersSharedFile].
+     * [uri] is the original content URI for the same file. The shell builds this; a backend
      * returns [ContentUri]. Added in API minor 9.
      */
     data class SharedFile(

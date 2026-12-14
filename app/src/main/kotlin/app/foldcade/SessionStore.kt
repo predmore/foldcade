@@ -539,7 +539,7 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         prefs.edit().putBoolean(FIRST_PLAY_NOTE_PREFIX + playerId, true).apply()
     }
 
-    /** The player's note before its first game folder was answered with Play or Allow, see [app.foldcade.language.gameFolderAccessDialog]. */
+    /** The player declined the All files access offer, see [app.foldcade.language.gameFolderAccessDialog]. */
     fun gameFolderNoteSeen(playerId: String): Boolean = prefs.getBoolean(GAME_FOLDER_NOTE_PREFIX + playerId, false)
 
     fun setGameFolderNoteSeen(playerId: String) {

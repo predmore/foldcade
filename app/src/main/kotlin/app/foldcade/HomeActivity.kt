@@ -1673,7 +1673,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 val prepared = try {
                     val local = LaunchTrace.span("ensureLocal") { foldcade.plugins.ensureLocal(libraryId, apiGame) }
                     withContext(Dispatchers.Main.immediate) { foldcade.shell.noteOnDevice(libraryId, remoteKey) }
-                    val chosenPackage = saveProbePackage(player, apiGame, local, installedPackages(player.packageNames), foldcade.sharedPaths::target)
+                    val chosenPackage = saveProbePackage(
+                        player, apiGame, local, installedPackages(player.packageNames),
+                        ::playerHasAllFilesAccess, foldcade.sharedPaths::target,
+                    )
                     LaunchTrace.span("saves") { prepareSaves(route, player, local, saveSyncDeclinedFor, chosenPackage) }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -1820,6 +1823,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 componentResolves = { intent ->
                     packageManager.resolveActivity(intent.toAndroidIntent(), 0) != null
                 },
+                hasAllFilesAccess = ::playerHasAllFilesAccess,
                 sharedFile = foldcade.sharedPaths::target,
             )
         } catch (cancelled: CancellationException) {
@@ -2537,13 +2541,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
         }
         val plan = planLaunch(players, local, installedPackage)
-        // A player that opens games by path gets the file's path in shared storage.
-        val opensByPath = plan is GameLaunch.Installed && plan.player.opensByPath
-        val target = if (opensByPath && local is LaunchTarget.ContentUri) {
-            foldcade.sharedPaths.target(local.uri) ?: run {
+        val target = if (plan is GameLaunch.Installed && local is LaunchTarget.ContentUri) {
+            plan.player.fileTarget(local, plan.packageName, ::playerHasAllFilesAccess, foldcade.sharedPaths::target) ?: run {
                 withContext(Dispatchers.Main.immediate) {
                     if (launchCurrent(generation)) {
-                        foldcade.shell.showDialog(noSharedPathDialog((plan as GameLaunch.Installed).player.displayName, hostScreen()))
+                        foldcade.shell.showDialog(noSharedPathDialog(plan.player.displayName, hostScreen()))
                     }
                 }
                 return
@@ -2566,7 +2568,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     saves = {
                         try {
                             LaunchTrace.span("saves") { prepareSaves(route, plan.player, local, saveSyncDeclinedFor,
-                                saveProbePackage(plan.player, game, target, setOf(plan.packageName), foldcade.sharedPaths::target),
+                                saveProbePackage(
+                                    plan.player, game, target, setOf(plan.packageName),
+                                    ::playerHasAllFilesAccess, foldcade.sharedPaths::target,
+                                ),
                                 retryStorageRestore = retryStorageRestore) }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -5100,11 +5105,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         firstPlayHold = null
         when (button) {
             DialogButton.Play, DialogButton.PlayAnyway -> {
-                firstPlayNoteSeen(hold.playerId)
+                foldcade.store.setFirstPlayNoteSeen(hold.playerId)
                 if (launchCurrent(hold.generation)) hold.retry()
             }
             DialogButton.OpenPlayer -> {
-                // Only this note: the game-folder note, with its button for Android's page, still comes at the first folder.
                 foldcade.store.setFirstPlayNoteSeen(hold.playerId)
                 cancelLaunches()
                 // Back from the player, Home returns to the game that asked.
@@ -5115,25 +5119,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
-    /**
-     * The first-play note says what the game-folder note says, so Play anyway on it settles both, and
-     * the held start, a file's or a folder's, isn't stopped twice. Open leaves the game-folder note for
-     * the first folder, where its button opens Android's page. Players who answered the first-play note
-     * before it said so never had it settled, and see the game-folder note at their first folder.
-     */
-    private fun firstPlayNoteSeen(playerId: String) {
-        foldcade.store.setFirstPlayNoteSeen(playerId)
-        foldcade.store.setGameFolderNoteSeen(playerId)
-    }
-
-    /**
-     * Before [player]'s first game folder from Foldcade ([target] is a folder's start), once, the note that
-     * it reads one only with its own All files access, which Foldcade can't check. Holds the start like
-     * [firstPlayHeld], whose note comes first and says the same. Main thread.
-     */
+    /** Hold a file or folder start once while Hokkaido lacks All files access. Main thread. */
     private fun gameFolderHeld(player: Player, target: LaunchTarget?, generation: Int, returnTo: String, retry: () -> Unit): Boolean {
-        if (player !is HokkaidoPlayer || !player.opensGameFolder(target)) return false
+        if (player !is HokkaidoPlayer || target !is LaunchTarget.ContentUri) return false
         if (!launchCurrent(generation) || foldcade.store.gameFolderNoteSeen(player.id)) return false
+        if (!packageInstalled(HokkaidoPlayer.PACKAGE) || playerHasAllFilesAccess(HokkaidoPlayer.PACKAGE)) return false
         val shown = foldcade.shell.present(gameFolderAccessDialog(player.displayName, hostScreen()))
         if (shown) firstPlayHold = FirstPlayHold(player.id, generation, returnTo, retry)
         return shown
@@ -5148,7 +5138,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 if (launchCurrent(hold.generation)) hold.retry()
             }
             DialogButton.AllowFiles -> {
-                foldcade.store.setGameFolderNoteSeen(hold.playerId)
                 // The player comes back from Android's page and presses Play again.
                 cancelLaunches()
                 // The other screen says how to answer the page, as for Foldcade's own access.

@@ -1,5 +1,6 @@
 package app.foldcade
 
+import android.app.AppOpsManager
 import app.foldcade.api.plugin.Availability
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.LaunchFlag
@@ -17,6 +18,7 @@ import app.foldcade.plugins.emulators.EmulatorsEntry
 import app.foldcade.plugins.gamenative.GameNativeLibrary
 import app.foldcade.plugins.gamenative.GameNativePlayer
 import app.foldcade.plugins.gamenative.MAIN_ACTIVITY
+import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import app.foldcade.plugins.melonds.EMULATOR_ACTIVITY
 import app.foldcade.plugins.melonds.MelonDsPlayer
 import app.foldcade.plugins.moonlight.SHORTCUT_TRAMPOLINE
@@ -37,6 +39,30 @@ class PlayerLaunchTest {
         label = "3DS",
     )
     private val uri = LaunchTarget.ContentUri("content://games/title.cci")
+
+    @Test fun optionalPathsNeedBothAccessAndAMapping() {
+        val player = HokkaidoPlayer()
+        val link = LaunchTarget.ContentUri("content://games/game.nup")
+        val file = LaunchTarget.SharedFile("/storage/emulated/0/Game + Update.nup", link.uri)
+        for (allowed in listOf(true, false)) for (mapped in listOf(true, false)) {
+            val plan = planPlayerLaunch(
+                player, game, link, player.packageNames.toSet(), false, false,
+                hasAllFilesAccess = { it == HokkaidoPlayer.PACKAGE && allowed },
+                sharedFile = { uri -> file.takeIf { mapped && uri == link.uri } },
+            ) as PlayerLaunch.Ready
+            assertEquals(if (allowed && mapped) file.path else link.uri, plan.intent.dataUri)
+            assertEquals(!(allowed && mapped), plan.intent.grantReadUri)
+        }
+    }
+
+    @Test fun onlyDefaultAllFilesModeUsesThePermission() {
+        assertTrue(allFilesAllowed(AppOpsManager.MODE_ALLOWED) { error("unexpected permission check") })
+        assertTrue(allFilesAllowed(AppOpsManager.MODE_DEFAULT) { true })
+        assertFalse(allFilesAllowed(AppOpsManager.MODE_DEFAULT) { false })
+        for (mode in listOf(null, AppOpsManager.MODE_IGNORED, AppOpsManager.MODE_ERRORED, AppOpsManager.MODE_FOREGROUND)) {
+            assertFalse(allFilesAllowed(mode) { true })
+        }
+    }
 
     @Test fun theSaveProbeUsesThePackageChosenByTheLaunchIntent() {
         val original = AzaharPlayer()

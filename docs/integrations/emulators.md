@@ -196,7 +196,7 @@ Foldcade installs Hokkaido’s release APK from GitHub, checks it against the ch
 Hokkaido needs your own keys, firmware and games, dumped from your own console. Foldcade doesn’t provide them, and doesn’t add keys or firmware to Hokkaido as it does for Eden. Before your first Switch 2 game, Foldcade reminds you once:
 
 1. Open Hokkaido and add your keys and firmware. Dump them from your own console. Foldcade doesn’t provide them.
-2. To play a game folder, give Hokkaido All files access in Android’s settings.
+2. Give Hokkaido All files access in Android’s settings. Game folders and games set to Banana Native need it.
 3. If games look wrong, try another GPU driver in Hokkaido’s settings.
 
 Put Switch 2 games in a Switch 2 folder, such as `switch2` or `Switch 2`. A Switch 2 `.nsp` or `.xci` file looks like a Switch one, and Foldcade can’t tell them apart without your console’s keys, so the folder decides. Anywhere else, these files are Switch games and open in Eden. Hokkaido is offered only for Switch 2 games, and Eden only for Switch games.
@@ -210,7 +210,7 @@ A game folder is named for its folder. Put each game folder in its own folder in
 
 Without All files access, Hokkaido can’t read the folder and refuses the game, sometimes with a message about keys or encryption. If a game folder won’t start, check this first.
 
-Hokkaido runs each game on one of its two engines, which you choose in Hokkaido’s settings for that game. Foldcade doesn’t choose.
+Hokkaido can choose Banana Native automatically. You can also choose the engine in Hokkaido’s settings for each game. With All files access, Foldcade can pass a game’s path straight to Hokkaido. If the file has no shared path or the path contains `%`, `#` or `?`, Foldcade sends a content link instead. Banana Native may be unable to open that link.
 
 Foldcade doesn’t sync Switch 2 saves. They stay in Hokkaido on this device, and the game’s **Saves** page says so. Hokkaido hands many games to its Banana Native engine, and Foldcade can’t be certain where that engine keeps a game’s save, so it doesn’t guess.
 
