@@ -3650,7 +3650,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         route: GameRoute, player: Player, local: LaunchTarget, declinedFor: String?, resolvedPackage: String?,
         retryStorageRestore: Boolean = false,
     ): PreparedLaunch {
-        if (player is HokkaidoPlayer) linkHokkaido()
+        if (player is HokkaidoPlayer) {
+            // A link that is refused or can't start leaves Hokkaido unbound, which plays with its
+            // saves on this device, as it does without Foldcade Thor. Only a bound folder blocks.
+            try { linkHokkaido() } catch (refused: HokkaidoNotPlaced) { if (player.hasSaveFolder()) throw refused }
+        }
         // The last game's read-back holds the save flow; this launch's saves wait for it.
         if (foldcade.saveFlow.isLocked) foldcade.launchProgress.step(LaunchStep.FinishingLastSave)
         return foldcade.saveFlow.withLock {
