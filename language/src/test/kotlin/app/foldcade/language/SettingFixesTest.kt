@@ -25,12 +25,38 @@ class SettingFixesTest {
         val (opened, effect) = reduce(focused, Meaning.Activate)
         assertEquals(Effect.ShowSaveSetting(pkg), effect)
         assertEquals(SettingsInner.Emulator(player.playerId), opened.settings!!.inner)
+        assertEquals(player, opened.openSettingPlayer(pkg))
         assertEquals(Effect.ShowSaveSetting(pkg), reduce(opened, Meaning.Activate).second)
         assertFalse(Row.SaveSetting(pkg) in emulatorShelf(base.copy(device = null)).single().rows)
         assertNull(device.settingFix("com.explusalpha.GbcEmu.fake"))
         assertNull(device?.copy(settingFixes = emptySet()).settingFix(pkg))
         assertTrue(base.automaticLaunchMode(pkg))
         assertFalse(base.copy(fixStatuses = mapOf(pkg to FixStatus(FixState.Wrong, FixPhase.Restored, false))).automaticLaunchMode(pkg))
+    }
+
+    @Test fun backDismissesTheWarningWithoutChoosingNotNow() {
+        val warning = SettingFixCopy.launchWarning("Dolphin", SettingFix.Dolphin, HostScreen.Top, "launch")
+        val model = PickerModel(count = 2, rowsPerPage = 2, dialog = warning)
+        fun answer(meaning: Meaning) = (reduce(model, meaning).second as Effect.DialogChoice).button
+        assertEquals(DialogButton.Dismiss, answer(Meaning.Back))
+        assertEquals(DialogButton.NotNow, answer(Meaning.Activate))
+        assertEquals(listOf(DialogButton.ApplyFix, DialogButton.NotNow), warning.buttons)
+    }
+
+    @Test fun sharedPackageUsesTheOpenPlayersLabelOnEverySavePage() {
+        val pkg = SettingFix.Dolphin.packages.single()
+        val gc = player.copy(playerId = "gc", label = "GameCube", packages = listOf(pkg))
+        val wii = gc.copy(playerId = "wii", label = "Wii")
+        val base = PickerModel(count = 2, rowsPerPage = 2, playerSaves = listOf(gc, wii))
+        val setup = base.copy(saveSetup = SaveSetupPage(focus = wii.playerId))
+        val repair = base.copy(saveFix = SaveFixPage("incident", HostScreen.Top, null, playerId = wii.playerId))
+        val picker = base.copy(savePicker = SavePickerState(SavePickerTarget("game", "romm", "1", wii.playerId),
+            "Game", wii.label, SaveStatus.Unconfirmed(UnconfirmedWhy.FolderNotChecked)))
+        for (page in listOf(setup, repair, picker)) {
+            assertEquals(wii, page.openSettingPlayer(pkg))
+            assertNull(page.openSettingPlayer("other"))
+        }
+        assertNull(base.openSettingPlayer(pkg))
     }
 
     @Test fun launchChecksOnlyUnsettledPackages() {
@@ -66,5 +92,68 @@ class SettingFixesTest {
             assertEquals(DialogButton.NotNow, ask.buttons[ask.index])
             assertEquals(ask.index, ask.safeIndex)
         }
+    }
+
+    @Test fun onlyKnownInstalledContainersOfferSetupAndDecliningLastsOneInstall() {
+        for (container in SettingFix.entries.filter { it.container }) {
+            val app = container.packages.first()
+            val status = FixStatus(FixState.Wrong, FixPhase.None, false, stranded = true)
+            val model = PickerModel(count = 1, rowsPerPage = 1, device = device?.copy(settingFixes = setOf(container.id)),
+                fixStatuses = mapOf(app to status), playerSaves = listOf(player.copy(packages = listOf(app))))
+            assertTrue(Row.SaveSetting(app) in emulatorShelf(model).single().rows)
+            assertEquals(app, model.setupPackage(app, container))
+            assertNull(model.copy(device = device).setupPackage(app, container))
+            assertNull(model.copy(device = null).setupPackage(app, container))
+            assertNull(model.copy(fixStatuses = mapOf(app to status.copy(busy = true))).setupPackage(app, container))
+            val dialog = SettingFixCopy.dialog(app, "Emulator", container, status, HostScreen.Top)
+            assertTrue(dialog.body.startsWith("Games in Emulator will stop seeing any progress ${container.oldSlot}."))
+            assertTrue(dialog.body.contains("Restore original in Settings brings it back."))
+            val later = SettingFixCopy.launchOffer("Emulator", container, HostScreen.Top)
+            assertEquals(listOf(DialogButton.SetUpSaves, DialogButton.PlayWithoutSyncing), later.buttons)
+            assertEquals(BACK_CLOSES, later.safeIndex)
+            assertTrue(later.body.contains(container.option))
+            assertEquals(listOf(DialogButton.ApplyFix, DialogButton.NotNow), dialog.buttons)
+            assertEquals(DialogButton.NotNow, dialog.buttons[dialog.index])
+            assertTrue(container.declinedFor(101, 101))
+            assertFalse(container.declinedFor(102, 101))
+        }
+    }
+
+    @Test fun aRightSettingDoesNotGiveAnUnfinishedPageAGreenCheck() {
+        val base = PickerModel(count = 1, rowsPerPage = 1, device = device,
+            fixStatuses = mapOf(pkg to FixStatus(FixState.Right, FixPhase.Kept, false)))
+        fun healthy(entry: PlayerSaveSetting) = (rowControl(Row.SaveSetting(pkg),
+            base.copy(playerSaves = listOf(entry))) as RowControl.Value).healthy
+        assertFalse(healthy(player.copy(saveSyncSteps = "Choose a folder")))
+        assertTrue(healthy(player.copy(location = LocationFact.Verified(FolderRef("root", "Saves"), Evidence(EvidenceKind.Config, "folder"), 1))))
+    }
+
+    @Test fun manualGuidanceSurvivesUnrelatedFoldersOverridesAndUnknowns() {
+        val dolphin = SettingFix.Dolphin
+        val app = dolphin.packages.single()
+        fun model(state: FixState) = PickerModel(count = 1, rowsPerPage = 1,
+            device = device?.copy(settingFixes = setOf(dolphin.id)),
+            fixStatuses = mapOf(app to FixStatus(state, FixPhase.None, false)))
+        val manual = SaveStatus.NotSyncing(spot = SpotIssue.CardNotFolder, detail = Copy.dolphinFolderCard)
+        val shadow = model(FixState.Shadowed).settingGuidance(manual, app, null) as SaveStatus.NotSyncing
+        assertTrue(shadow.detail!!.startsWith("A game has its own setting"))
+        assertTrue(shadow.detail!!.contains(Copy.dolphinFolderCard))
+        assertNull(shadow.settingPackage)
+        assertEquals(manual, model(FixState.Unknown).settingGuidance(manual, app, null))
+        val setup = model(FixState.Wrong).settingGuidance(manual, app, null) as SaveStatus.NotSyncing
+        assertEquals(app, setup.settingPackage)
+        assertEquals(dolphin.option, setup.detail)
+        assertNull(SettingFixes.forCause(SaveProtectionCopy.dolphinCustomCardSteps))
+        assertNull(SettingFixes.forCause("Choose a folder card for Slot 1"))
+        assertEquals(SettingFix.Arms, SettingFixes.forCause("ARMSX2 may save this game to SLUS-12345.ps2"))
+        val incident = SaveIncident("problem", IncidentKind.WrongFolder, "melonds", "melonDS", emptyList(),
+            null, null, Evidence(EvidenceKind.Config, "test"), 0)
+        assertNull(SettingFixes.forCause(incident))
+        val page = SaveFixPage(incident.id, HostScreen.Top, null, settingPackage = SettingFix.Melon.packages.first())
+        assertEquals("Foldcade can change this in melonDS for you:\n${SettingFix.Melon.option}",
+            saveFixCard(incident.copy(besideGame = true), page).body)
+        assertEquals(SettingFix.Melon, SettingFixes.forCause(incident.copy(besideGame = true)))
+        assertEquals(SettingFix.Retro, SettingFixes.forCause(incident.copy(playerKey = "retroarch")))
+        assertNull(SettingFixes.forCause(incident.copy(playerKey = "retroarch", kind = IncidentKind.LostAccess)))
     }
 }

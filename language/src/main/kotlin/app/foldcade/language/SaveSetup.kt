@@ -82,7 +82,7 @@ sealed interface SetupStep {
     data class Cores(override val done: Boolean) : SetupStep
 
     /** Done in the emulator. [steps] is the emulator's own how-to. */
-    data class InApp(val playerId: String, val kind: InAppStep, val steps: String?, override val done: Boolean) : SetupStep
+    data class InApp(val playerId: String, val kind: InAppStep, val steps: String?, override val done: Boolean, val fixPackage: String? = null) : SetupStep
 
     /** Android's all-files access, so Foldcade finds save folders itself. Optional. */
     data class AllFiles(override val done: Boolean) : SetupStep
@@ -137,6 +137,9 @@ private fun SetupTile.needsYou(page: SaveSetupPage): Boolean = setupStatus(this,
 fun setupSteps(entry: EmulatorShelfEntry, model: PickerModel): List<SetupStep> {
     val incident = model.playerSaves.firstOrNull { it.playerId == entry.key }?.incident
     if (incident != null) return listOf(SetupStep.Fix(incident.id))
+    val pkg = entry.rows.filterIsInstance<Row.SaveSetting>().firstOrNull()?.pkg
+    val fix = model.device.settingFix(pkg)
+    val setup = model.setupPackage(pkg, fix)
     return entry.rows.mapNotNull { row ->
     val done = !rowNeedsYou(row, model)
     val setting = { id: String -> model.playerSaves.firstOrNull { it.playerId == id } }
@@ -148,7 +151,9 @@ fun setupSteps(entry: EmulatorShelfEntry, model: PickerModel): List<SetupStep> {
         }
         is Row.HostedSaves -> SetupStep.InApp(row.playerId, InAppStep.HostedFolder, setting(row.playerId)?.hostedSteps, done)
         // A player that names its own saves row has no memory card to switch: its steps are its setup.
-        is Row.SaveSync -> SetupStep.InApp(row.playerId,
+        is Row.SaveSetting -> if (setup != null && fix?.container == true)
+            SetupStep.InApp(entry.key, InAppStep.Setup, fix.option, false, setup) else null
+        is Row.SaveSync -> if (setup != null && SettingFixes.forCause(setting(row.playerId)?.saveSyncSteps) == fix) null else SetupStep.InApp(row.playerId,
             if (setting(row.playerId)?.saveSyncLabel != null) InAppStep.Setup else InAppStep.MemoryCard, setting(row.playerId)?.saveSyncSteps, done)
         is Row.PlayerSetup -> SetupStep.InApp(row.playerId, InAppStep.Setup, setting(row.playerId)?.setupSteps, done)
         Row.RetroArchCores -> SetupStep.Cores(done)
@@ -334,7 +339,7 @@ private fun stepEffect(step: SetupStep): Effect = when (step) {
     is SetupStep.Folder -> Effect.ChoosePlayerSave(step.playerId)
     is SetupStep.EdenFolder -> Effect.ShowEdenFolder
     is SetupStep.Cores -> Effect.ShowRetroArchCores
-    is SetupStep.InApp -> Effect.OpenPlayer(step.playerId)
+    is SetupStep.InApp -> step.fixPackage?.let { Effect.ShowSaveSetting(it) } ?: Effect.OpenPlayer(step.playerId)
     is SetupStep.AllFiles -> Effect.OpenAllFilesAccess
 }
 
@@ -596,6 +601,6 @@ object SaveSetupCopy {
         // One verb for every trip through Android's picker, as its own last button says.
         is SetupStep.Folder -> allow
         is SetupStep.EdenFolder, is SetupStep.Cores, is SetupStep.AllFiles -> allow
-        is SetupStep.InApp -> open(tile.label)
+        is SetupStep.InApp -> if (step.fixPackage != null) Copy.setUp else open(tile.label)
     }
 }

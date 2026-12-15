@@ -156,6 +156,8 @@ internal class DeviceControl(
     private val main: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val worker: CoroutineDispatcher = Executors.newSingleThreadExecutor { Thread(it, "FoldcadeDevice").apply { isDaemon = true } }.asCoroutineDispatcher(),
     private val lightTimeoutMs: Long = LIGHT_TIMEOUT_MS,
+    private val slotChanged: (String) -> Unit = {},
+    private val probeTimeoutMs: Long = 1_500L,
     private val settingTimeoutMs: Long = APP_TIMEOUT_MS,
     private val installTimeoutMs: Long = 240_000L, // Three minutes for pm install, plus copying and verification.
     private val releaseTimeoutMs: Long = RELEASE_TIMEOUT_MS,
@@ -259,30 +261,47 @@ internal class DeviceControl(
         }
     }
 
-    suspend fun setting(pkg: String, request: FixRequest, closeIdle: Boolean = false): FixResult {
+    private val probeWorker = Executors.newSingleThreadExecutor {
+        Thread(it, "FoldcadeCardProbe").apply { isDaemon = true }
+    }.asCoroutineDispatcher()
+    private val probing = ConcurrentHashMap.newKeySet<String>()
+
+    suspend fun setting(pkg: String, request: FixRequest, closeIdle: Boolean = false, hostClear: suspend () -> Boolean = { false }): FixResult {
         val gen = generation
         val plugin = target ?: return FixResult()
         val fix = confirmed.value.settingFix(pkg) ?: return FixResult()
         fun authorized() = gen == generation && releasing == null && confirmed.value.settingFix(pkg) == fix
         if (!authorized()) return FixResult()
-        // Include queue time and the status read. Leave a quarter of the budget for a write.
-        val writeDeadline = TimeSource.Monotonic.markNow() + settingTimeoutMs.milliseconds * 3 / 4
-        // A timeout and the worker race to claim this gate. Once claimed by a write, even a
-        // late reply must reach the launcher before play: closeIdle can still stop the emulator.
-        val gate = AtomicBoolean(true)
-        val job = scope.async(worker) {
-            SettingFixClient(fix, pkg) { method, id, extras ->
-                if (!isActive || !authorized()) null
-                else if (method != "settings.status" &&
-                    (writeDeadline.hasPassedNow() || !gate.compareAndSet(true, false))) null
-                else call(gen, plugin, method, id, extras)?.takeIf { authorized() }
-            }.run(request, closeIdle)
-        }
-        return try {
-            withTimeoutOrNull(settingTimeoutMs) { job.await() }
-                ?: if (gate.compareAndSet(true, false)) FixResult() else job.await()
-        } finally {
-            job.cancel()
+        // Each plugin call owns its queue budget. A slow SAF listing cannot consume the write window.
+        return SettingFixClient(fix, pkg) { method, id, extras ->
+            val read = method == "settings.status"
+            val deadline = TimeSource.Monotonic.markNow() + settingTimeoutMs.milliseconds * 3 / 4
+            val gate = AtomicBoolean(true)
+            val job = scope.async(worker) {
+                if (!isActive || !authorized() || deadline.hasPassedNow()) null
+                else if (!read && !gate.compareAndSet(true, false)) null
+                else call(gen, plugin, method, id, extras)?.also {
+                    if (!read && fix.container && it.ok && it.values["phase"] != "kept") slotChanged(pkg)
+                }?.takeIf { authorized() &&
+                    !(read && request == FixRequest.Launch && deadline.hasPassedNow()) }
+            }
+            try {
+                // Once claimed, a closeIdle write must finish before play, even after timeout.
+                withTimeoutOrNull(settingTimeoutMs) { job.await() }
+                    ?: if (gate.compareAndSet(true, false)) null else job.await()
+            } finally {
+                job.cancel()
+            }
+        }.run(request, closeIdle) {
+            // SAF may block past cancellation. Only await the read here, never let it issue a write.
+            if (!probing.add(pkg)) return@run false
+            val probe = scope.async(probeWorker) { hostClear() }
+            probe.invokeOnCompletion { probing.remove(pkg) }
+            try {
+                withTimeoutOrNull(probeTimeoutMs) { probe.await() } == true && authorized()
+            } finally {
+                probe.cancel()
+            }
         }
     }
 

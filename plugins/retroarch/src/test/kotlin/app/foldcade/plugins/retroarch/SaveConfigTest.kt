@@ -27,6 +27,12 @@ class SaveConfigTest {
     private fun proves(path: String) = RetroArchSavePath(path, SignalStrength.Proves)
     private fun cfg(text: String) = RetroArchConfigFile.Read(text.trimIndent())
 
+    @Test fun besideRomSavesCannotBeLinkedAsTheActiveFolder() {
+        val beside = global.replace("savefiles_in_content_dir = \"false\"", "savefiles_in_content_dir = true")
+        assertEquals(saveDir, retroArchSaveDirectory(global)?.path)
+        assertEquals(RetroArchSaveDirectory(null), retroArchSaveDirectory(beside))
+    }
+
     @Test fun globalCoreContentDirectoryAndGameOverridesStackInOrder() {
         val coreFile = "$overrideDir/mGBA.cfg" to cfg("""
             savefile_directory = "/sdcard/Core Saves"

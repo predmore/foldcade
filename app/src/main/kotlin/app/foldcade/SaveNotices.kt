@@ -8,6 +8,14 @@ import app.foldcade.language.Copy
 import app.foldcade.language.FoldNotice
 import app.foldcade.language.SettingsCategory
 
+/** No copy was captured, so don't promise a later upload. */
+internal fun slotUnavailableNotice(game: Game) = FoldNotice(
+    id = "foldcade:save-slot:${game.backendId}:${game.remoteKey}",
+    title = Copy.offlineSaveTitle,
+    body = "${game.label} · ${Copy.savesNotSynced}",
+    postedMillis = System.currentTimeMillis(),
+)
+
 /**
  * What R1 says after a game's saves were handed back. Only the outcomes worth
  * knowing about: both copies kept, or a save waiting for the server. One notice
