@@ -9,6 +9,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RunningGamesTest {
+    @Test fun anExitDuringStopDoesNotCountAsAReplacement() {
+        val asked = game("a", "player", 1)
+        assertFalse(asked.replacedBy(null))
+        assertFalse(asked.replacedBy(asked))
+        assertTrue(asked.replacedBy(game("b", "player", 1)))
+        assertTrue(asked.replacedBy(game("a", "player", 2)))
+        assertTrue(CloseResult.Superseded.readBack)
+        assertFalse(CloseResult.Superseded.canRestart)
+    }
+
     @Test fun aClearedGameStillReturnsSavesWhenDolphinCannotStop() {
         assertTrue(CloseResult.RestartBlocked.readBack)
         assertFalse(CloseResult.RestartBlocked.canRestart)

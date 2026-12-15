@@ -92,7 +92,11 @@ internal enum class CloseResult(val readBack: Boolean, val canRestart: Boolean) 
     Explained(false, false),
     Closed(true, true),
     RestartBlocked(true, false),
+    Superseded(true, false),
 }
+
+internal fun RunningGame.replacedBy(latest: RunningGame?): Boolean =
+    latest != null && (latest.startedAtMillis != startedAtMillis || latest.tileId != tileId)
 
 internal data class GameCompanion(val packageName: String, val title: String, val panel: Panel)
 

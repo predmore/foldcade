@@ -3557,9 +3557,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         val ready = policy != ClosePolicy.GameCubeCard || finishGameCubeClose(running)
                         // A bridge call can suspend while Home changes on either panel.
                         val latest = foldcade.runningGames.forPackage(running.packageName)
-                        if (latest?.startedAtMillis != asked.startedAtMillis) return@withContext CloseResult.RestartBlocked
+                        // Process exit can remove the run during stop. Only a replacement owns the tile now.
+                        if (running.replacedBy(latest)) return@withContext CloseResult.Superseded
                         for (app in asked.companions) {
-                            if (app !in latest.companions) continue
+                            if (app !in latest?.companions.orEmpty()) continue
                             val appDisplay = if (app.panel == Panel.Top) assignment.topDisplayId else assignment.bottomDisplayId
                             if (appDisplay != null && clearBehindHome(app.packageName, appDisplay)) {
                                 val appId = "android:${app.packageName}"
@@ -3586,7 +3587,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             Log.i("Foldcade", "game-close read-back finished=$returned ${running.packageName}")
                         }
                         finished = result.canRestart
-                        if (!finished && ticket != null && policy == ClosePolicy.GameCubeCard) {
+                        if (result == CloseResult.RestartBlocked && ticket != null) {
                             withContext(Dispatchers.Main.immediate) {
                                 if (shellVisible && launchCurrent(ticket)) foldcade.shell.present(app.foldcade.language.dolphinClosePendingDialog(hostScreen()))
                             }
