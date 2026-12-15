@@ -24,6 +24,15 @@ internal class AndroidSaveFolderFinder(private val context: Context) {
         { path -> File(Environment.getExternalStorageDirectory(), path).isDirectory },
     )
 
+    fun activeLocation(player: Player, pkg: String, grants: List<SaveFolderGrant>): ActiveSaveLocation? {
+        val app = context.applicationContext as? FoldcadeApp ?: return null
+        if (pkg !in app.deviceControl.state?.savePackages.orEmpty()) return null
+        return activeSaveLocation(player, pkg, app.linkedAppData(), grants.firstOrNull { it.bridge },
+            playerHolds = { playerHolds(player, it) }) { uri ->
+            documents.readBounded(uri, 1024 * 1024)
+        }
+    }
+
     fun grants(holders: List<SaveFolderHolder>): List<SaveFolderGrant> = resolver.persistedUriPermissions.filter {
         DocumentsContract.isTreeUri(it.uri) && (it.uri.authority !in setOf(RELEASE_SAVES, DEBUG_SAVES) ||
             isHokkaidoTree(it.uri.toString()) && (context.applicationContext as? FoldcadeApp)?.linkedHokkaidoTree() == it.uri.toString())

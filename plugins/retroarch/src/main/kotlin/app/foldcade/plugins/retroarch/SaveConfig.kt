@@ -106,3 +106,17 @@ private fun String?.asConfigBool(default: Boolean): Boolean? = when (this) {
     "false", "0" -> false
     else -> null
 }
+
+/** A known layout without a shared <core>/<game>.srm directory needs the per-game probe. */
+data class RetroArchSaveDirectory(val path: String?)
+
+/** An incomplete or ambiguous config gives no answer while RetroArch rewrites it on exit. */
+fun retroArchSaveDirectory(text: String): RetroArchSaveDirectory? {
+    val settings = parseSaveConfig(text) ?: return null
+    val directory = settings["savefile_directory"] ?: return null
+    val beside = settings["savefiles_in_content_dir"].asConfigBool(false) ?: return null
+    val sortContent = settings["sort_savefiles_by_content_enable"].asConfigBool(false) ?: return null
+    val sortCore = settings["sort_savefiles_enable"].asConfigBool(true) ?: return null
+    if (beside || sortContent || !sortCore || directory == "default") return RetroArchSaveDirectory(null)
+    return RetroArchSaveDirectory(absoluteRetroArchPath(directory) ?: return null)
+}

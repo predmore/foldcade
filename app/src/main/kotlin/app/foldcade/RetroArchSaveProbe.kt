@@ -29,6 +29,7 @@ internal class RetroArchSaveFiles(
     private val rommMedia: Path?,
 ) {
     private data class Tree(val uri: String, val path: String, val restricted: Boolean)
+    private val configBridge = grants.firstOrNull { it.read && it.serves("$DATA_ID/$playerPackage/files/retroarch.cfg") }
     private val trees = grants.filter { it.read }.mapNotNull { grant ->
         val path = pathOf(grant.uri) ?: return@mapNotNull null
         Tree(grant.uri, path, grant.allFiles || URI(grant.uri).authority == SharedPaths.EXTERNAL_STORAGE_AUTHORITY)
@@ -48,7 +49,7 @@ internal class RetroArchSaveFiles(
         }
     }.getOrNull()
 
-    fun hasConfigGrant(): Boolean = covering(RetroArchPlayer.configPath(playerPackage)).any()
+    fun hasConfigGrant(): Boolean = configBridge != null || covering(RetroArchPlayer.configPath(playerPackage)).any()
 
     fun savePath(player: RetroArchPlayer, target: LaunchTarget.SharedFile, boundUri: String): ConfigSavePath {
         val relative = docs.displayName(target.uri)?.let { player.saveFileName(RetroArchPlayer.SAVE_SLOT, it) }
@@ -61,7 +62,10 @@ internal class RetroArchSaveFiles(
 
     fun config(path: String): RetroArchConfigFile {
         if (foreignAppDirectory(path)) return RetroArchConfigFile.Unreadable
-        return when (val read = read(path, CONFIG_LIMIT)) {
+        val bridgeBytes = if (path == RetroArchPlayer.configPath(playerPackage)) configBridge?.let {
+            readDocument { docs.readBounded(folderDocumentUri(it.uri, "$DATA_ID/$playerPackage/files/retroarch.cfg"), CONFIG_LIMIT) }
+        } else null
+        return when (val read = bridgeBytes?.let(FileReading::Bytes) ?: read(path, CONFIG_LIMIT)) {
             is FileReading.Bytes -> try {
                 RetroArchConfigFile.Read(Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(read.bytes)).toString())
             } catch (_: java.nio.charset.CharacterCodingException) { RetroArchConfigFile.Unreadable }

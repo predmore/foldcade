@@ -65,13 +65,15 @@ If an emulator closes within a minute of the start, on its own or after you dism
 
 Open **Settings › Emulators › Set up saves** when available. Each emulator may need its own folder. Open **Y › Saves** on a game to see whether its setup needs attention. [How RomM save sync works](romm.md#save-sync)
 
-On Android 17, the folder picker blocks folders under `Android/data`. If your emulator keeps its data or saves there, move that folder to shared storage in the emulator first, then choose the same folder in Foldcade. Your emulator’s steps are below. Some emulators offer their own entry in the folder picker. If your emulator keeps saves in a shared folder, choose that same folder in Foldcade.
+On a rooted AYN Thor, give [Foldcade Thor](../thor.md) **0.8.0** or later root access and turn on **Control this device**. Foldcade follows the folder set in Azahar, melonDS, PPSSPP, the .emu apps, ARMSX2 and RetroArch. A folder you chose yourself in Foldcade stays selected. For shared folders, allow Foldcade access to all files.
+
+If you need to choose a folder manually, some emulators have their own entry in the picker. Android 17 blocks ordinary picks under `Android/data`. If the picker blocks your folder, move it to shared storage in the emulator first, then choose the same folder in Foldcade.
 
 [Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Fractal](#fractal-wii-u) · [Eden](#eden-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [Swap2-Native](#swap2-native-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube)
 
 ### Azahar: Nintendo 3DS
 
-In **Settings › Emulators › Azahar**, choose **Save folder** and select Azahar’s user folder. It contains `sdmc`, `nand`, and `config`. If you change this folder in Azahar, choose the new one in Foldcade too. Use decrypted `.cci` for save sync. For a `.3ds` file, check **Y › Saves** to see if Foldcade can match it to a save. Compressed `.zcci` games keep their saves on the device.
+Choose a user folder in Azahar. It contains `sdmc`, `nand`, and `config`. Without automatic linking, select it in **Settings › Emulators › Azahar › Save folder** and update it there if you move it. Use decrypted `.cci` for save sync. For a `.3ds` file, check **Y › Saves** to see if Foldcade can match it to a save. Compressed `.zcci` games keep their saves on the device.
 
 #### Thor setup
 
@@ -79,7 +81,7 @@ Azahar uses both Thor screens. For Azahar 2126.2, **Settings › Emulators › A
 
 ### melonDS: Nintendo DS and DSi
 
-Set up the two screens in melonDS. For RomM saves, choose the same save folder in melonDS and in **Settings › Emulators › melonDS** in Foldcade. In melonDS, turn off **Save next to ROM file**. Use the same game filename on each Thor.
+Set up the two screens in melonDS. For RomM saves, turn off **Save next to ROM file** and choose a save folder in melonDS. Without automatic linking, choose that folder in Foldcade under **Settings › Emulators › melonDS**. Use the same game filename on each Thor.
 
 ### DuckStation: PlayStation
 
@@ -103,9 +105,9 @@ Progress on a shared card or a card with a different name stays there. To load a
 
 ### ARMSX2: PlayStation 2
 
-Finish ARMSX2’s own setup once and use your own PlayStation 2 BIOS. With Foldcade Thor 0.4.0 or later, the default save folder links automatically. Otherwise, in **Settings › Emulators › ARMSX2**, choose the data folder for your installed build.
+Finish ARMSX2’s own setup once and use your own PlayStation 2 BIOS. Foldcade Thor 0.8.0 or later follows the **App Data Folder** you set in ARMSX2. Versions 0.4.0 through 0.7.x link only the default folder. For manual setup, choose your build’s data folder in **Settings › Emulators › ARMSX2**.
 
-If Android blocks that folder, open ARMSX2’s **☰ › Setup / Change Folders › App Data Folder** and choose the shared folder that will hold its data. Keep a copy of your existing cards before switching. Once ARMSX2 uses the shared folder, select that same folder in Foldcade.
+If Android blocks a manual pick, open ARMSX2’s **☰ › Setup / Change Folders › App Data Folder** and choose the shared folder that will hold its data. Keep a copy of your existing cards before switching. Once ARMSX2 uses the shared folder, select that same folder in Foldcade.
 
 #### Memory cards
 
@@ -250,7 +252,7 @@ Foldcade doesn’t sync Swap2-Native saves. They stay in Swap2-Native on this de
 
 ### PPSSPP: PSP
 
-PPSSPP chooses its own save folder, and Foldcade can’t change it. Set up the **Memory Stick Folder** in PPSSPP first. In Foldcade, open **Settings › Emulators › PPSSPP** and choose the same PSP folder. It contains `SAVEDATA` and `SYSTEM`. ISO, CSO v1, and PBP games can sync supported in-game saves. Use **Fix it** if Foldcade finds the save in a different readable folder.
+PPSSPP chooses its own save folder, and Foldcade can’t change it. Set up the **Memory Stick Folder** in PPSSPP first. Without automatic linking, open **Settings › Emulators › PPSSPP** in Foldcade and choose the same PSP folder. It contains `SAVEDATA` and `SYSTEM`. ISO, CSO v1, and PBP games can sync supported in-game saves. Use **Fix it** if Foldcade finds the save in a different readable folder.
 
 ### Dolphin: GameCube
 
@@ -260,7 +262,7 @@ Sync covers the in-game saves in that Slot A folder. Wii, RVZ, and shared memory
 
 ### Other emulators
 
-GBA.emu, GBC.emu, NES.emu, Snes9x EX+, and MD.emu can sync supported in-game saves. Choose the same shared save folder in the emulator and Foldcade. In the emulator, use **Options › File Paths › Saves › Select Folder**. Foldcade Thor sets Launch Mode for you on first play. Without it, set **Options › System › Launch Mode** to **Main Slot (No State)**.
+GBA.emu, GBC.emu, NES.emu, Snes9x EX+, and MD.emu can sync supported in-game saves. In the emulator, use **Options › File Paths › Saves › Select Folder**. Without automatic linking, choose the same shared folder in Foldcade. Foldcade Thor sets Launch Mode for you on first play. Without it, set **Options › System › Launch Mode** to **Main Slot (No State)**.
 
 To undo the change, go to **Settings › Emulators**, choose the emulator, then **RomM saves setup › Restore original**. If you change Launch Mode yourself, Foldcade leaves it alone.
 
