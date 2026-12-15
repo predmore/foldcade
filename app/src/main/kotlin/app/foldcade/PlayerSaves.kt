@@ -347,13 +347,15 @@ internal class PlayerSaves(
         return resolveSpots(player, game, romName, { header }, gameFile(uri), forLaunch, changed, eden, uri)
     }
 
-    /** An absent, unlinked or unreadable card cannot establish that Flycast unloaded it. */
-    fun flycastCardClosed(spots: List<SaveSpot>): Boolean {
-        val card = spots.singleOrNull()?.takeIf { it.slot == FlycastPlayer.SLOT } ?: return false
+    /** Only a bound VMU needs verification. A failed check of that card must block teardown. */
+    fun flycastCardBusy(spots: List<SaveSpot>): Boolean {
+        val card = spots.firstOrNull { it.slot == FlycastPlayer.SLOT } ?: return false
         return try {
-            checkBridge(card, writing = false)?.open == false
-        } catch (_: SaveNotPlaced) {
-            false
+            checkBridge(card, writing = false)?.open == true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            true
         }
     }
 

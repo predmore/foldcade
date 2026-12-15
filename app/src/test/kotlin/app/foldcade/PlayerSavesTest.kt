@@ -459,11 +459,14 @@ class PlayerSavesTest {
         val card = ByteArray(FlycastPlayer.CARD_SIZE) { 1 }
         docs.library["incoming"] = card
         val placed = listOf(PlacedSave(FlycastPlayer.SLOT, "incoming", md5Hex(card)))
-        assertFalse(flow.flycastCardClosed(emptyList()))
-        assertFalse(saves.flycastCardClosed(spots))
-        assertTrue(flow.flycastCardClosed(spots))
+        assertFalse(flow.flycastCardBusy(emptyList()))
+        assertFalse(flow.flycastCardBusy(listOf(spots.single().copy(folderUri = "content://local/card"))))
+        assertTrue(saves.flycastCardBusy(spots))
+        val denied = SaveBridge(DeviceTransport { _, _, _, _ -> null }) { throw SecurityException() }
+        assertTrue(PlayerSaves(documents, marks, backups, backups.resolve("handover"), bridge = denied).flycastCardBusy(spots))
+        assertFalse(flow.flycastCardBusy(spots))
         open = true
-        assertFalse(flow.flycastCardClosed(spots))
+        assertTrue(flow.flycastCardBusy(spots))
         org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) { flow.place("romm", game, player, spots, placed) }
         assertEquals(0, docs.writes)
         open = false

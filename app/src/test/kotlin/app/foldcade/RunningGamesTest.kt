@@ -9,6 +9,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RunningGamesTest {
+    @Test fun aClearedGameStillReturnsSavesWhenDolphinCannotStop() {
+        assertTrue(CloseResult.RestartBlocked.readBack)
+        assertFalse(CloseResult.RestartBlocked.canRestart)
+        assertTrue(CloseResult.Closed.canRestart)
+        for (result in listOf(CloseResult.Failed, CloseResult.Explained)) {
+            assertFalse(result.readBack)
+            assertFalse(result.canRestart)
+        }
+    }
+
+    @Test fun onlyDeviceTaskClearsExtendReadBackForShutdownWrites() {
+        assertEquals(RETURN_SETTLE_POLL_MS, null.readBackQuietMillis())
+        assertEquals(RETURN_SETTLE_POLL_MS, ClosePolicy.StopProcess.readBackQuietMillis())
+        assertEquals(BACKGROUND_WRITE_MS, ClosePolicy.ClearTask.readBackQuietMillis())
+        assertEquals(BACKGROUND_WRITE_MS, ClosePolicy.GameCubeCard.readBackQuietMillis())
+    }
+
     @Test
     fun azaharTracksOnlyItsGameActivityInBothDistributions() {
         val game = app.foldcade.plugins.azahar.EMULATION_ACTIVITY

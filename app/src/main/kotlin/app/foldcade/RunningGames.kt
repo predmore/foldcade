@@ -83,6 +83,17 @@ internal fun Player.closePolicy(): ClosePolicy = when (this) {
 
 internal const val BACKGROUND_WRITE_MS = 3_000L
 
+internal fun ClosePolicy?.readBackQuietMillis(): Long =
+    if (this == null || this == ClosePolicy.StopProcess) RETURN_SETTLE_POLL_MS else BACKGROUND_WRITE_MS
+
+/** Once Android cleared the game, the optional Dolphin stop only gates relaunch. */
+internal enum class CloseResult(val readBack: Boolean, val canRestart: Boolean) {
+    Failed(false, false),
+    Explained(false, false),
+    Closed(true, true),
+    RestartBlocked(true, false),
+}
+
 internal data class GameCompanion(val packageName: String, val title: String, val panel: Panel)
 
 /** One game per player package: a player holds one game, so a new start there replaces the last. */

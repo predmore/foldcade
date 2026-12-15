@@ -238,6 +238,7 @@ enum class DialogButton {
     UseAsHome,
     NotNow,
     ContinueGrant,
+    Resume,
     Allow,
     Ok,
     Storage,
@@ -328,6 +329,7 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.ChangeApp -> "Change app"
     DialogButton.NotNow -> Copy.notNow
     DialogButton.ContinueGrant -> Copy.continueGrant
+    DialogButton.Resume -> Copy.hintResume
     DialogButton.Allow -> Copy.allowUsage
     DialogButton.Ok -> Copy.ok
     DialogButton.Storage -> StorageCopy.title
@@ -638,16 +640,22 @@ fun closeBothPanelDialog(screen: HostScreen, running: String? = null): DialogSta
 )
 
 fun dolphinClosePendingDialog(screen: HostScreen): DialogState = playerNotice(
-    "Couldn’t close Dolphin",
-    "Give Dolphin time to finish saving. Then try again.",
+    "Dolphin is still saving",
+    "Wait a few seconds, then try again.",
     screen,
 )
 
-fun quitFlycastDialog(screen: HostScreen): DialogState = playerNotice(
-    "Quit in Flycast",
-    "To finish saving, close the game from Flycast’s menu. Then come back to Foldcade.",
-    screen,
+fun quitFlycastDialog(screen: HostScreen): DialogState = DialogState(
+    kind = DialogKind.ResumeGame,
+    title = "Close the game in Flycast",
+    body = "Flycast finishes saving your memory card when the game closes. Press Back to open Flycast’s menu, choose Close Game, then press Home.",
+    buttons = listOf(DialogButton.Resume, DialogButton.NotNow),
+    index = 0,
+    safeIndex = 1,
+    screen = screen,
 )
+
+fun closeFailure(name: String) = "Couldn’t close $name"
 
 /** Closing loses what was not saved, so it opens on Not now, and Back keeps the game too. */
 fun closeGameDialog(screen: HostScreen, companions: List<String> = emptyList(), game: String? = null): DialogState = DialogState(

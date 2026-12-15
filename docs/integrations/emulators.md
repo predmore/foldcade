@@ -57,7 +57,11 @@ Press **A** on a game still running to return to it. **Y › Restart** starts a 
 
 With [Foldcade Thor](../thor.md) 0.3.0 or later on a rooted Thor, Foldcade checks for closed players when you return Home. Save in the game before **Y › Close** or **Restart**. Unsaved progress is lost. The plugin also handles All files access for the players below.
 
-Close and Restart give the emulator time to finish saving. This can take a few seconds in Dolphin and melonDS. If Foldcade says **Couldn’t close Dolphin**, wait a moment and try again. Restart reads back your save before launching the game again. If Foldcade says **Quit in Flycast**, go back to Flycast and choose **Close Game** in its menu. Opening the menu alone keeps the VMU in use. Then return to Foldcade and check **Y › Saves**. For N64 games on external storage, quit from the emulator’s menu too.
+Close and Restart give the emulator time to finish saving. This can take a few seconds in Dolphin and melonDS. Restart reads back your save before launching the game again.
+
+If Foldcade says **Dolphin is still saving**, wait a few seconds and try again.
+
+For Dreamcast, see [Flycast](#flycast-dreamcast). For N64 games on external storage, quit from the emulator’s menu.
 
 If Android closes an emulator such as Azahar in the background to free memory, Foldcade can still show **Resume**. Android doesn’t tell Foldcade. Press **A** anyway: Foldcade starts the game again through the save check, so your saved progress is safe.
 
@@ -292,7 +296,9 @@ With Foldcade Thor 0.10.0 or later, Foldcade sets up the VMU for you before you 
 
 To set it up yourself in Flycast, turn on **Per Game VMU A1**, turn off **Use Physical VMU Storage** and **Auto Load State**, and keep the default VMU folder.
 
-Close the game from Flycast’s menu before returning to Foldcade. Opening the menu alone leaves the card in use. Check **Y › Saves** for the game’s status. Other disc formats, shared cards and other VMU slots stay on the device. Without the save bridge, Flycast keeps its own saves.
+If Foldcade says **Close the game in Flycast**, choose **Resume**, open Flycast’s menu and choose **Close Game**. Opening the menu alone keeps the memory card in use. Then press Home and check **Y › Saves**.
+
+Other disc formats, shared cards and other VMU slots stay on the device. Without the save bridge, Flycast keeps its own saves.
 
 ### Other emulators
 
