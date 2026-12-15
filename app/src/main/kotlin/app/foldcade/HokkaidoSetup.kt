@@ -50,7 +50,7 @@ internal class HokkaidoSetup(
                 val missing = HokkaidoFile.entries.filter { request(it, null) == HokkaidoResult.NEEDED }
                 if (missing.isEmpty()) return@withLock
                 val refused = refusedFirmware()
-                fun key(file: FirmwareSummary) = "$server\t${file.id}\t${file.fileSizeBytes}"
+                fun key(file: FirmwareSummary) = refusedFirmwareKey(server, file)
                 fun RommSwitchFirmware.available() = files.filterNot { key(it) in refused }
                 val (primary, fallback) = withTimeoutOrNull(5.seconds) {
                     val first = switch2()?.takeIf { it.origin == server && !it.failed }?.available()
