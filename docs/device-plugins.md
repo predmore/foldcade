@@ -108,9 +108,9 @@ Foldcade Thor 0.7.0 adds five fixes that switch save locations. A per-game overr
 | `retroarch.saveSorting` | Saves under the configured save directory and in content folders |
 | `armsx2.perGameCardOff` | Serial cards in the configured memory card folder |
 
-For the four host checks, only a clear result permits `hostChecked=true` on automatic apply. Dolphin and EX omit that flag. If the plugin reports `stranded=true` or the host cannot rule out existing saves, Foldcade asks before switching. **Not now** skips automatic setup for that install. Only an explicit **Set up** can pass `again=true` to switch anyway. No saves move.
+For the four host checks, only a clear result permits `hostChecked=true` on automatic apply. Dolphin and EX omit that flag. The host scan has its own time limit. A timeout or no local library coverage for melonDS or RetroArch counts as uncertain. If the plugin reports `stranded=true` or the host cannot rule out existing saves, Foldcade asks before switching for a RomM game. Without a RomM destination, the choice stays in Settings. **Not now** skips automatic setup for that install. Only an explicit **Set up** can pass `again=true` to switch anyway. No saves move.
 
-All flags default to false. Writes require the emulator to have exited. With `closeIdle=true` the plugin can stop a cached process only if there is no activity, including a paused game. Foldcade omits permission to close idle processes for a tracked session. A `busy` or failed call leaves play and manual guidance available. Only an explicit close confirmation in Settings can use `app.stop` to finish setup or restore.
+All flags default to false. Writes require the emulator to have exited. With `closeIdle=true` the plugin can stop a cached process only if there is no activity, including a paused game. Foldcade omits permission to close idle processes for a tracked session. A `busy` or failed call leaves play and manual guidance available. Only an explicit close confirmation can use `app.stop` to finish setup or restore.
 
 ### Save bridge
 

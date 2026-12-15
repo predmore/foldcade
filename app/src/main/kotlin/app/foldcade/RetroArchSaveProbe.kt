@@ -53,7 +53,7 @@ internal class RetroArchSaveFiles(
     fun noOldSaves(path: String): Boolean {
         if (foreignAppDirectory(path)) return false
         val (tree, relative) = covering(path).firstOrNull() ?: return false
-        return docs.noSavesIn(tree.uri, relative, ".srm")
+        return docs.noSavesIn(tree.uri, relative)
     }
 
     fun hasConfigGrant(): Boolean = configBridge != null || covering(RetroArchPlayer.configPath(playerPackage)).any()

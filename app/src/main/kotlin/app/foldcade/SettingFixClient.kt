@@ -1,6 +1,9 @@
 package app.foldcade
 
 import app.foldcade.language.DeviceReply
+import app.foldcade.language.DialogState
+import app.foldcade.language.HostScreen
+import app.foldcade.language.SettingFixCopy
 import app.foldcade.language.FixPhase
 import app.foldcade.language.FixState
 import app.foldcade.language.FixStatus
@@ -8,9 +11,17 @@ import app.foldcade.language.SettingFix
 
 internal enum class FixRequest { Status, Launch, Apply, Again, Restore }
 
-internal data class FixResult(val status: FixStatus? = null, val appliedNow: Boolean = false, val busy: Boolean = false, val ask: Boolean = false)
+internal data class FixResult(val status: FixStatus? = null, val appliedNow: Boolean = false, val busy: Boolean = false, val ask: Boolean = false) {
+    fun askBeforePlay(onServer: Boolean) = onServer && ask
 
-/** Run one operation on the device worker. Only the plugin owns the per-install journal. */
+    fun confirmationReply(pkg: String, name: String, screen: HostScreen, canClose: Boolean): DialogState? = when {
+        busy && canClose -> SettingFixCopy.busy(pkg, name, false, screen, again = true)
+        status?.right != true -> SettingFixCopy.failed(name, screen)
+        else -> null
+    }
+}
+
+/** Each send runs on the device worker. Only the plugin owns the per-install journal. */
 internal class SettingFixClient(
     private val fix: SettingFix,
     private val pkg: String,

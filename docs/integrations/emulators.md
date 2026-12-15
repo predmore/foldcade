@@ -85,7 +85,7 @@ Azahar uses both Thor screens. For Azahar 2126.2, **Settings › Emulators › A
 
 With Foldcade Thor 0.7.0 or later on a rooted Thor, Foldcade turns off **Save next to ROM file** for you.
 
-Set up the two screens in melonDS. For RomM saves, turn off **Save next to ROM file** and choose a save folder in melonDS. Without automatic linking, choose that folder in Foldcade under **Settings › Emulators › melonDS**. Use the same game filename on each Thor.
+Set up the two screens and choose a save folder in melonDS. For manual setup, turn off **Save next to ROM file**. Without automatic linking, choose that folder in Foldcade under **Settings › Emulators › melonDS**. Use the same game filename on each Thor.
 
 ### DuckStation: PlayStation
 

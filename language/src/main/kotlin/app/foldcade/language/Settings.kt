@@ -896,7 +896,8 @@ private fun emulatorRowHealthy(row: Row, model: PickerModel): Boolean {
         is Row.PlayerSave -> setting(row.playerId)?.let { it.chosen && it.incident == null && it.folderHealthy } == true
         is Row.HostedSaves -> setting(row.playerId)?.let { it.hostedInUse && it.incident == null && it.location is LocationFact.Verified } == true
         is Row.SaveSync -> setting(row.playerId)?.let { it.saveSyncing && it.incident == null && it.location is LocationFact.Verified } == true
-        is Row.SaveSetting -> model.fixStatuses[row.pkg]?.right == true
+        is Row.SaveSetting -> model.fixStatuses[row.pkg]?.right == true &&
+            emulatorShelf(model).firstOrNull { row in it.rows }?.rows?.none { it !is Row.SaveSetting && rowNeedsYou(it, model) } == true
         is Row.ThorSetup -> setting(row.playerId)?.thorSetup?.status == ThorSetupStatus.Applied
         Row.RetroArchCores -> model.retroArch?.cores != null
         Row.EdenFolder -> model.eden?.fromRomm == true

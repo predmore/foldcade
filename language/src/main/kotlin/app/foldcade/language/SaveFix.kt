@@ -217,7 +217,7 @@ fun saveFixCard(incident: SaveIncident, page: SaveFixPage): SaveFixCard {
             SettingFix.Retro -> "Check that Directory › Save Files points to the folder Foldcade watches."
             else -> null
         }
-        if (fix != null) return SaveFixCard(fix.option, listOfNotNull(remaining, page.note).joinToString(" ").ifEmpty { null })
+        if (fix != null) return SaveFixCard("Foldcade can change this in ${incident.playerName} for you:\n${fix.option}", listOfNotNull(remaining, page.note).joinToString(" ").ifEmpty { null })
     }
     if (incident.isEdenSessionChange) return SaveFixCard(
         if (page.hasRommDestination) "Check the user in ${incident.playerName}’s Profile Manager, then choose a save in Y › Saves."

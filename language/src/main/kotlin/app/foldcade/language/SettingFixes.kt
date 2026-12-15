@@ -17,7 +17,7 @@ enum class SettingFix(val id: String, val packages: Set<String>, val option: Str
 
     val container get() = oldSlot != null
     fun declinedFor(install: Long, declined: Long) = container && install == declined
-    fun warning(name: String) = "$name will use a different save slot for RomM. Your local progress stays $oldSlot. Set up now?"
+    fun warning(name: String) = "Games in $name will stop seeing any progress $oldSlot. It stays there, and Restore original in Settings brings it back. Set up for RomM saves?"
 }
 
 fun DeviceState?.settingFix(pkg: String?): SettingFix? {
@@ -85,6 +85,10 @@ object SettingFixCopy {
             listOf(action, if (status.restore) DialogButton.Ok else DialogButton.NotNow),
             if (status.first && !fix.container) 0 else 1, 1, screen, subject = pkg)
     }
+
+    fun launchOffer(name: String, fix: SettingFix, screen: HostScreen) =
+        saveSyncDialog(name, "${fix.warning(name)}\n\n${fix.option}", screen, beforeLaunch = true)
+            .copy(index = 1)
 
     fun confirmRestore(pkg: String, name: String, screen: HostScreen) = DialogState(
         DialogKind.SettingFix, ThorSetupCopy.restore,

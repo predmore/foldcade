@@ -80,12 +80,26 @@ class SettingFixesTest {
             assertNull(model.copy(device = null).setupPackage(app, container))
             assertNull(model.copy(fixStatuses = mapOf(app to status.copy(busy = true))).setupPackage(app, container))
             val dialog = SettingFixCopy.dialog(app, "Emulator", container, status, HostScreen.Top)
-            assertTrue(dialog.body.contains(container.oldSlot!!))
+            assertTrue(dialog.body.startsWith("Games in Emulator will stop seeing any progress ${container.oldSlot}."))
+            assertTrue(dialog.body.contains("Restore original in Settings brings it back."))
+            val later = SettingFixCopy.launchOffer("Emulator", container, HostScreen.Top)
+            assertEquals(listOf(DialogButton.SetUpSaves, DialogButton.PlayWithoutSyncing), later.buttons)
+            assertEquals(BACK_CLOSES, later.safeIndex)
+            assertTrue(later.body.contains(container.option))
             assertEquals(listOf(DialogButton.ApplyFix, DialogButton.NotNow), dialog.buttons)
             assertEquals(DialogButton.NotNow, dialog.buttons[dialog.index])
             assertTrue(container.declinedFor(101, 101))
             assertFalse(container.declinedFor(102, 101))
         }
+    }
+
+    @Test fun aRightSettingDoesNotGiveAnUnfinishedPageAGreenCheck() {
+        val base = PickerModel(count = 1, rowsPerPage = 1, device = device,
+            fixStatuses = mapOf(pkg to FixStatus(FixState.Right, FixPhase.Kept, false)))
+        fun healthy(entry: PlayerSaveSetting) = (rowControl(Row.SaveSetting(pkg),
+            base.copy(playerSaves = listOf(entry))) as RowControl.Value).healthy
+        assertFalse(healthy(player.copy(saveSyncSteps = "Choose a folder")))
+        assertTrue(healthy(player.copy(location = LocationFact.Verified(FolderRef("root", "Saves"), Evidence(EvidenceKind.Config, "folder"), 1))))
     }
 
     @Test fun manualGuidanceSurvivesUnrelatedFoldersOverridesAndUnknowns() {
@@ -109,6 +123,9 @@ class SettingFixesTest {
         val incident = SaveIncident("problem", IncidentKind.WrongFolder, "melonds", "melonDS", emptyList(),
             null, null, Evidence(EvidenceKind.Config, "test"), 0)
         assertNull(SettingFixes.forCause(incident))
+        val page = SaveFixPage(incident.id, HostScreen.Top, null, settingPackage = SettingFix.Melon.packages.first())
+        assertEquals("Foldcade can change this in melonDS for you:\n${SettingFix.Melon.option}",
+            saveFixCard(incident.copy(besideGame = true), page).body)
         assertEquals(SettingFix.Melon, SettingFixes.forCause(incident.copy(besideGame = true)))
         assertEquals(SettingFix.Retro, SettingFixes.forCause(incident.copy(playerKey = "retroarch")))
         assertNull(SettingFixes.forCause(incident.copy(playerKey = "retroarch", kind = IncidentKind.LostAccess)))

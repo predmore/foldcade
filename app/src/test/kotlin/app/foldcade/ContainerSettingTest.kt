@@ -1,6 +1,9 @@
 package app.foldcade
 
 import app.foldcade.language.DeviceReply
+import app.foldcade.language.DialogButton
+import app.foldcade.language.HostScreen
+import app.foldcade.language.SettingFixCopy
 import app.foldcade.language.FixState
 import app.foldcade.language.SettingFix
 import kotlinx.coroutines.runBlocking
@@ -50,6 +53,23 @@ class ContainerSettingTest {
         }
     }
 
+    @Test fun noDestinationLeavesConfirmationInSettingsAndABusyReplyRequiresAnotherTap() {
+        val fix = SettingFix.Melon
+        val ask = launch(fix, clear = false)
+        assertFalse(ask.askBeforePlay(onServer = false))
+        assertTrue(ask.askBeforePlay(onServer = true))
+        assertTrue(writes.isEmpty())
+        fun reply(result: FixResult, close: Boolean = true) =
+            result.confirmationReply(fix.packages.first(), "melonDS", HostScreen.Top, close)
+        val busy = FixResult(busy = true)
+        val dialog = reply(busy)!!
+        assertEquals(DialogButton.NotNow, dialog.buttons[dialog.index])
+        assertEquals(DialogButton.CloseReapplyFix, dialog.buttons.first())
+        assertEquals(SettingFixCopy.failed("melonDS", HostScreen.Top), reply(busy, false))
+        assertEquals(reply(busy, false), reply(FixResult()))
+        assertNull(reply(launch(fix, request = FixRequest.Again)))
+    }
+
     @Test fun noProbesForKeptRestoredChangedOrUncertainSettings() {
         val fix = SettingFix.Melon
         for (phase in listOf("kept", "applied", "restored"))
@@ -66,12 +86,13 @@ class ContainerSettingTest {
         val root = Files.createTempDirectory("romm")
         try {
             val folder = Files.createDirectories(root.resolve("servers/games/ds"))
-            assertTrue(noDownloadedSaves(root, ".sav"))
+            assertTrue(noDownloadedSaves(root, ContentSaves.Melon))
             Files.createFile(folder.resolve("Game.SAV"))
-            assertFalse(noDownloadedSaves(root, ".sav"))
-            assertTrue(noDownloadedSaves(root, ".srm"))
+            assertFalse(noDownloadedSaves(root, ContentSaves.Melon))
+            assertFalse(noDownloadedSaves(root, ContentSaves.Retro))
+            Files.delete(folder.resolve("Game.SAV"))
             Files.createSymbolicLink(folder.resolve("link"), root.resolve("absent"))
-            assertFalse(noDownloadedSaves(root, ".srm"))
+            assertFalse(noDownloadedSaves(root, ContentSaves.Retro))
         } finally { root.toFile().deleteRecursively() }
     }
 }

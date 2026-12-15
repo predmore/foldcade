@@ -5,6 +5,8 @@ import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.api.plugin.SaveSyncState
 import app.foldcade.language.DialogButton
+import app.foldcade.language.SettingFix
+import app.foldcade.language.SettingFixes
 import app.foldcade.plugins.recomp.PeanutsRecompPlayer
 
 /** The opt-out applies to every adapter; LaunchSaves still prepares firmware separately. */
@@ -54,11 +56,15 @@ internal fun saveLaunchOffer(
     onServer: Boolean,
     declinedFor: String? = null,
     sync: SaveSyncState? = null,
+    asked: SettingFix? = null,
 ): SaveLaunchOffer? = when {
     player is app.foldcade.plugins.hokkaido.HokkaidoPlayer -> null
     !onServer || declinedFor == player.id || player is PeanutsRecompPlayer -> null
-    player is HostedSaveFolder && player.hostedSetup?.hostedFolderInUse() == false -> SaveLaunchOffer.Setup(player.hostedFolderSteps)
+    player is HostedSaveFolder && player.hostedSetup?.hostedFolderInUse() == false -> SaveLaunchOffer.Setup(player.hostedFolderSteps).unlessAsked(asked)
     player is SaveFolderHolder && player !is HostedSaveFolder && !player.hasSaveFolder() -> SaveLaunchOffer.Folder
-    sync is SaveSyncState.NeedsSetup -> SaveLaunchOffer.Setup(sync.steps)
+    sync is SaveSyncState.NeedsSetup -> SaveLaunchOffer.Setup(sync.steps).unlessAsked(asked)
     else -> null
 }
+
+private fun SaveLaunchOffer.Setup.unlessAsked(asked: SettingFix?) =
+    takeUnless { asked != null && SettingFixes.forCause(steps) == asked }

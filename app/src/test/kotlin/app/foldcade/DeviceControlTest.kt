@@ -142,6 +142,22 @@ class DeviceControlTest {
         return control(settingMs = 400).also { it.started() }
     }
 
+    @Test fun slowClearProbeGetsAFreshWriteWindowAndStalledProbeAsks() = runBlocking {
+        plugin.capabilities = arrayOf("settings")
+        plugin.fixes = arrayOf("melonds.saveNotBesideRom")
+        val device = control(settingMs = 400).also { it.started() }
+        val pkg = "me.magnum.melonds"
+        assertTrue(device.setting(pkg, FixRequest.Launch) { delay(550); true }.appliedNow)
+        val stalled = async { device.setting(pkg, FixRequest.Launch) {
+            plugin.unblock.await(8, TimeUnit.SECONDS)
+            true
+        } }
+        assertTrue(withTimeout(3500) { stalled.await() }.ask)
+        assertTrue(device.setting(pkg, FixRequest.Status).status!!.first)
+        plugin.unblock.countDown()
+        assertEquals(1, plugin.calls.count { it.startsWith("settings.apply") })
+    }
+
     @Test fun timedOutReadCannotApplyAfterLaunch() = runBlocking {
         val device = settingsDevice("settings.status")
         val pkg = "com.explusalpha.GbcEmu"
