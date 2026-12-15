@@ -246,12 +246,22 @@ class SettingFixesTest {
             FixStatus(FixState.Shadowed, FixPhase.None, false)))
         assertEquals(listOf(SettingFix.HokkaidoUpdates),
             emulatorAppPageRows(pkg, chosen).filterIsInstance<Row.SaveSetting>().map { it.launchFix })
+        // A deleted driver is never shown as Turnip. After Foldcade puts the setting back, the row reads Restored.
+        val removed = FixStatus(FixState.Removed, FixPhase.Applied, true)
+        assertFalse(removed.restore)
+        assertEquals("", LaunchFixCopy.value(SettingFix.HokkaidoDriver, removed))
+        assertEquals(listOf(SettingFix.HokkaidoUpdates), emulatorAppPageRows(pkg, model.copy(fixStatuses =
+            model.fixStatuses + (SettingFix.HokkaidoDriver.id to removed))).filterIsInstance<Row.SaveSetting>().map { it.launchFix })
+        val restored = FixStatus(FixState.Wrong, FixPhase.Restored, false)
+        assertEquals("Restored", LaunchFixCopy.value(SettingFix.HokkaidoDriver, restored))
+        assertEquals("Foldcade put back Hokkaido’s original setting and won’t change it again.",
+            LaunchFixCopy.dialog(pkg, "Hokkaido", SettingFix.HokkaidoDriver, restored, HostScreen.Top).body)
         val dialog = LaunchFixCopy.dialog(pkg, "Hokkaido", SettingFix.HokkaidoDriver, applied, HostScreen.Top)
         assertEquals("Hokkaido’s graphics driver", dialog.title)
-        assertEquals("Foldcade set Hokkaido to Turnip, a graphics driver that keeps Switch 2 games from crashing on the Thor.",
+        assertEquals("Foldcade set Hokkaido to Turnip, a graphics driver Switch 2 games need on the Thor.",
             dialog.body)
         assertEquals("launch:hokkaido.gpuDriver/dev.lichii.android", dialog.subject)
-        assertEquals("Put Hokkaido back on its original driver? Switch 2 games may crash. Foldcade won’t change it again.",
+        assertEquals("Put Hokkaido back on the Thor’s own driver? Switch 2 games may crash. Foldcade won’t change it again.",
             LaunchFixCopy.confirm(pkg, "Hokkaido", SettingFix.HokkaidoDriver, HostScreen.Top).body)
         assertNull(LaunchFixCopy.parse("launch:hokkaido.gpuDriver/dev.eden.eden_emulator"))
         assertNull(LaunchFixCopy.parse("launch:melonds.saveNotBesideRom/me.magnum.melonds"))

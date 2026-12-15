@@ -33,6 +33,29 @@ internal object GpuDriverCatalog {
     fun forPackage(packageName: String): PinnedDriver? = hokkaidoTurnip.takeIf { it.packageName == packageName }
 }
 
+/** What a driver setting's status asks for before a launch. */
+internal enum class DriverStep {
+    /** Nothing to do: the player's choice, a restore, or a state Foldcade can't judge. */
+    None,
+    /** Foldcade's driver is already selectable: record or set the setting. */
+    Launch,
+    /** Download and place Foldcade's driver, then set the setting. */
+    Place,
+    /** The player deleted the driver Foldcade set. Put the setting back, and never place it again. */
+    Restore;
+
+    companion object {
+        fun of(status: app.foldcade.language.FixStatus): DriverStep = when {
+            status.state == app.foldcade.language.FixState.Removed ->
+                if (status.phase == app.foldcade.language.FixPhase.Applied && status.canRestore) Restore else None
+            !status.first -> None
+            status.right -> Launch
+            status.state == app.foldcade.language.FixState.Wrong -> Place
+            else -> None
+        }
+    }
+}
+
 /** Keeps one verified copy per pinned driver. A copy that no longer matches is discarded and fetched again. */
 internal class GpuDriverDownload(
     private val directory: () -> File,

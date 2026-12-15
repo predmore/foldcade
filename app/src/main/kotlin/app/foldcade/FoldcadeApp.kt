@@ -5,7 +5,6 @@ import app.foldcade.plugins.emulators.FlycastPlayer
 import android.os.Bundle
 import android.app.Activity
 import app.foldcade.language.AboutCopy
-import app.foldcade.language.FixState
 import app.foldcade.language.launchFixes
 import app.foldcade.language.SettingFix
 import app.foldcade.language.deviceHas
@@ -988,25 +987,29 @@ class FoldcadeApp : Application() {
     private val gpuDriverDownload by lazy { GpuDriverDownload({ File(noBackupFilesDir, "gpu-drivers") }) }
 
     /**
-     * Puts Foldcade's pinned driver in place for the setting to name, only while the setting is the untouched
-     * default and no other driver is in the emulator's folder (the plugin checks both). Only for the emulator's
-     * own release build, whose settings and folders are the ones checked. False when there is nothing to set.
+     * What the driver setting needs before a launch, or null for nothing.
+     * - Launch: Foldcade's pinned driver is in place for the setting to name. Only while the setting is the
+     *   untouched default and the player has never had another driver (the plugin checks and remembers both),
+     *   and only for the emulator's own release build, whose settings and folders are the ones checked.
+     * - Restore: the player deleted the driver Foldcade set. That's their choice, so the setting goes back to
+     *   what it was (the plugin only changes Foldcade's exact value) and the driver is never placed again.
      */
-    private suspend fun prepareDriver(pkg: String): Boolean {
-        val driver = GpuDriverCatalog.forPackage(pkg) ?: return false
-        if (!withContext(Dispatchers.IO) { apkPluginCatalogs[pkg]?.installedFromCatalog() == true }) return false
-        val status = deviceControl.setting(pkg, FixRequest.Status, launchFix = SettingFix.HokkaidoDriver).status ?: return false
-        if (!status.first) return false
-        if (status.right) return true
-        if (status.state != FixState.Wrong) return false
+    private suspend fun driverRequest(pkg: String): FixRequest? {
+        val driver = GpuDriverCatalog.forPackage(pkg) ?: return null
+        val status = deviceControl.setting(pkg, FixRequest.Status, launchFix = SettingFix.HokkaidoDriver).status ?: return null
+        val step = DriverStep.of(status)
+        if (step == DriverStep.None) return null
+        if (step == DriverStep.Restore) return FixRequest.Restore
+        if (!withContext(Dispatchers.IO) { apkPluginCatalogs[pkg]?.installedFromCatalog() == true }) return null
+        if (step == DriverStep.Launch) return FixRequest.Launch
         val file = try {
             gpuDriverDownload.verified(driver)
         } catch (failure: Exception) {
             if (failure is kotlinx.coroutines.CancellationException) throw failure
             Log.w("Foldcade", "Driver download failed", failure)
-            return false
+            return null
         }
-        return deviceControl.installDriver(pkg, driver, file)
+        return FixRequest.Launch.takeIf { deviceControl.installDriver(pkg, driver, file) }
     }
 
     private suspend fun prepareLaunchSetting(pkg: String, fix: SettingFix, restoreOnly: Boolean) {
@@ -1015,8 +1018,8 @@ class FoldcadeApp : Application() {
             FixRequest.Launch
         } else if (fix == SettingFix.HokkaidoDriver) {
             // Not tied to updates: turning them off leaves the driver as it is.
-            if (restoreOnly || !prepareDriver(pkg)) return
-            FixRequest.Launch
+            if (restoreOnly) return
+            driverRequest(pkg) ?: return
         } else withContext(Dispatchers.IO) {
             // A link-out entry (Eden today) is never installed or updated by Foldcade, so nothing was set to restore.
             if (apkPluginCatalogs[pkg]?.verifiedApp == null) return@withContext null

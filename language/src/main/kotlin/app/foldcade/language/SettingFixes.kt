@@ -58,7 +58,8 @@ fun PickerModel.openSettingPlayer(pkg: String, rowId: (String) -> String = { it 
 }
 
 enum class FixPhase { None, Kept, Applied, Restored, Failed }
-enum class FixState { Right, Wrong, Missing, Shadowed, Unknown }
+/** [Removed]: the setting still names a driver Foldcade placed, but the player deleted the file. */
+enum class FixState { Right, Wrong, Missing, Shadowed, Unknown, Removed }
 
 data class FixStatus(val state: FixState, val phase: FixPhase, val canRestore: Boolean, val busy: Boolean = false,
     val stranded: Boolean = false, val detail: String? = null,
@@ -219,7 +220,7 @@ object LaunchFixCopy {
         }, screen)
         val body = when {
             fix == SettingFix.HokkaidoDriver ->
-                "Foldcade set $name to Turnip, a graphics driver that keeps Switch 2 games from crashing on the Thor."
+                "Foldcade set $name to Turnip, a graphics driver Switch 2 games need on the Thor."
             fix.updates() -> "$name won’t check for its own updates while Foldcade updates it automatically."
             else -> "Foldcade answered $name’s usage statistics question with No."
         }
@@ -230,7 +231,7 @@ object LaunchFixCopy {
     fun confirm(pkg: String, name: String, fix: SettingFix, screen: HostScreen) = DialogState(
         DialogKind.SettingFix, ThorSetupCopy.restore, when {
             fix == SettingFix.HokkaidoDriver ->
-                "Put $name back on its original driver? Switch 2 games may crash. Foldcade won’t change it again."
+                "Put $name back on the Thor’s own driver? Switch 2 games may crash. Foldcade won’t change it again."
             fix.updates() -> "Turn $name’s update checks back on? Foldcade won’t turn them off again."
             else -> "Let $name ask about usage statistics again? Foldcade won’t answer it for you."
         },
