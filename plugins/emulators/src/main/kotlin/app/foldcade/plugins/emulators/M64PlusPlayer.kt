@@ -20,12 +20,15 @@ class M64PlusPlayer internal constructor(emulator: Emulator) : EmulatorPlayer(em
         }
     }
 
+    val packageName = packageNames.single()
+
     @Volatile var location: M64Location? = null
         private set
     @Volatile var offered = false
         private set
 
     fun bind(next: M64Location?, available: Boolean): Boolean {
+        require(next == null || next.pkg == packageName)
         if (location == next && offered == available) return false
         location = next
         offered = available

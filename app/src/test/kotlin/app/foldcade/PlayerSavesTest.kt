@@ -282,10 +282,14 @@ class PlayerSavesTest {
         }) { it == internal || it == folderDocumentUri(treeUri(DEBUG_SAVES, APP_DATA_ID), "appdata:$pkg/files") }
         val files = folderDocumentUri(treeUri(DEBUG_SAVES, APP_DATA_ID), "appdata:$pkg/files")
         var stranded: String? = null
+        var privateMissing = false
+        var unreadable: String? = null
         val documents = object : SaveDocuments by docs {
-            override fun children(folderUri: String, path: String): List<SaveChild> {
+            override fun children(folderUri: String, path: String): List<SaveChild>? {
+                if (folderUri == unreadable) return null
                 if (folderUri == files) {
-                    val relative = stranded ?: return emptyList()
+                    if (privateMissing) return emptyList()
+                    val relative = stranded ?: return if (path.isEmpty()) listOf(SaveChild("GameData", "", true, 0)) else emptyList()
                     val child = relative.removePrefix(if (path.isEmpty()) "" else "$path/")
                     return listOf(SaveChild(child.substringBefore('/'), "", '/' in child, 0))
                 }
@@ -297,7 +301,14 @@ class PlayerSavesTest {
         val flow = PlayerSaves(documents, marks, backups, backups.resolve("handover"), bridge = bridge, gameFile = { reader },
             m64Name = { _, rom -> rom.header }, m64Route = { player.location?.let { it to "app.foldcade.thor.debug" } })
         for ((folder, ext) in listOf(internal to "eep", external to "sra")) {
-            player.bind(M64Location(pkg, folder, "", true, false), true)
+            player.bind(M64Location(pkg, folder, "GameData/", false, false), true)
+            assertTrue(flow.spots(player, game, target).isEmpty())
+            unreadable = folder
+            org.junit.Assert.assertThrows(SaveNotPlaced::class.java) { flow.spots(player, game, target) }
+            unreadable = null
+            player.bind(player.location!!.copy(prefix = ""), true)
+            assertEquals(4, flow.spots(player, game, target).size)
+            player.bind(player.location!!.copy(flat = true), true)
             val spots = flow.spots(player, game, target)
             val spot = spots.single { it.slot == "m64-$ext" }
             val bytes = ByteArray(if (ext == "eep") 2048 else 32768) { 1 }
@@ -308,6 +319,13 @@ class PlayerSavesTest {
             assertNull(docs.bytes(folder, spot.fileName))
             busy = false
             if (folder == external) {
+                privateMissing = true
+                org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) { flow.place("romm", game, player, spots, placed) }
+                assertNull(docs.bytes(folder, spot.fileName))
+                privateMissing = false
+                unreadable = files
+                org.junit.Assert.assertThrows(SaveNotPlaced::class.java) { flow.place("romm", game, player, spots, placed) }
+                unreadable = null
                 stranded = "GameData/GAME.sra"
                 val blocked = org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) {
                     flow.place("romm", game, player, spots, placed)
@@ -334,9 +352,18 @@ class PlayerSavesTest {
                 stranded = "GameData/Title/SramData/GAME.sra"
                 val nested = spot.copy(fileName = "GameData/Title/SramData/GAME.sra")
                 org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) { flow.checkBridge(nested, writing = false) }
-                flow.checkBridge(nested.copy(fileName = "GameData/Other/SramData/GAME.sra"), writing = true)
+                org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) {
+                    flow.checkBridge(nested.copy(fileName = "GameData/Other/SramData/GAME.sra"), writing = true)
+                }
+                flow.checkBridge(nested.copy(fileName = "GameData/Title/SramData/Other.sra"), writing = true)
                 player.bind(player.location!!.copy(flat = true, prefix = ""), true)
                 stranded = null
+                privateMissing = true
+                org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) { flow.changedSince("romm", game, player, spots) }
+                privateMissing = false
+                unreadable = files
+                org.junit.Assert.assertThrows(SaveNotPlaced::class.java) { flow.changedSince("romm", game, player, spots) }
+                unreadable = null
                 unknown = true
                 org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) { flow.readSpot(spot) }
                 unknown = false

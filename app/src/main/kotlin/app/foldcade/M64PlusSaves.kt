@@ -29,7 +29,7 @@ internal fun m64Storage(pkg: String, legacyAe: Boolean, xml: ByteArray, playerHo
 
 internal fun FoldcadeApp.m64Location(player: M64PlusPlayer, pkg: String): M64Location? {
     val tree = linkedAppData() ?: return null
-    if (pkg !in deviceControl.state?.savePackages.orEmpty() || pkg != player.packageNames.firstOrNull(::playerPackageInstalled)) return null
+    if (pkg !in deviceControl.state?.savePackages.orEmpty() || pkg != player.packageName || !playerPackageInstalled(pkg)) return null
     val legacy = pkg == M64PlusPlayer.AE && packageManager.getPackageInfo(pkg, 0).longVersionCode == 246L
     val android = AndroidSaveFolderFinder(this)
     val preferences = folderDocumentUri(tree, "$APP_DATA_ID$pkg/shared_prefs/${pkg}_preferences.xml")
@@ -41,7 +41,7 @@ internal fun FoldcadeApp.m64Location(player: M64PlusPlayer, pkg: String): M64Loc
             android.grants(emptyList()).filter { it.allFiles || URI(it.uri).authority == SharedPaths.EXTERNAL_STORAGE_AUTHORITY }
         }
     val finder = android.finder(player, grants)
-    // On a new install GameData does not exist until the first export or restore.
+    // Flat saves can use the parent before GameData exists. Nested saves need a readable game listing.
     val parent = finder.reachable(id.substringBeforeLast('/'))?.takeIf(android::isDirectory)
     val root = parent ?: finder.reachable(id)?.takeIf(android::isDirectory) ?: return null
     return M64Location(pkg, root, if (parent == null) "" else "GameData/", flat, legacy)

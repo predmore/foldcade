@@ -563,7 +563,7 @@ internal class PlayerSaves(
             if (m64Route(location.pkg)?.first != location) return emptyList()
             val rom = m64Identity(romUri ?: return emptyList(), namedReader) ?: return emptyList()
             val name = m64Name(location.pkg, rom) ?: return emptyList()
-            return location.spots(rom, name) { path -> readableChildren(location.uri, path).orEmpty() }
+            return location.spots(rom, name) { path -> readableChildren(location.uri, path) }
         }
         return player.saveDeclarations(game).mapNotNull { declaration ->
             val folder = declaration.locationUri ?: return@mapNotNull null
@@ -1629,7 +1629,8 @@ internal class PlayerSaves(
                 val files = folderDocumentUri(treeUri("$plugin.saves", APP_DATA_ID), "$APP_DATA_ID$pkg/files")
                 if (!bridge.holds(files)) throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
                 val path = "GameData/" + spot.fileName.removePrefix(location.prefix)
-                if (readableChildren(files, path.substringBeforeLast('/'))?.any { it.name == path.substringAfterLast('/') } == true) {
+                val privateFiles = readableChildren(files, path.substringBeforeLast('/'))
+                if (privateFiles == null || privateFiles.any { it.name == path.substringAfterLast('/') }) {
                     val emulator = if (pkg == M64PlusPlayer.AE) "Mupen64Plus AE" else "M64Plus FZ"
                     throw HokkaidoNotPlaced("Open the game in $emulator and exit it from its menu to finish saving.")
                 }

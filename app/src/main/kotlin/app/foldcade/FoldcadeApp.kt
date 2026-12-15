@@ -2511,7 +2511,7 @@ class FoldcadeApp : Application() {
     }
 
     private suspend fun bindM64(player: M64PlusPlayer) = withContext(Dispatchers.IO) {
-        val pkg = player.packageNames.firstOrNull(::packageInstalled)
+        val pkg = player.packageName.takeIf(::packageInstalled)
         val offered = pkg != null && pkg in deviceControl.state?.savePackages.orEmpty() && linkedAppData() != null
         val next = pkg?.takeIf { offered }?.let { runCatching { m64Location(player, it) }.getOrNull() }
         withContext(Dispatchers.Main.immediate) {

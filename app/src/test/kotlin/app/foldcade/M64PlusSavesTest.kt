@@ -114,9 +114,28 @@ class M64PlusSavesTest {
         assertFalse(M64PlusPlayer.validSize("m64-mpk", 0))
     }
 
+    @Test fun installedEditionsKeepSeparateBindingsAndSettings() {
+        val players = EmulatorsEntry().players.filterIsInstance<M64PlusPlayer>()
+        val game = Game("romm", "1", "n64", Availability.Cached, "Test")
+        for (player in players) {
+            val pkg = player.packageName
+            val uri = treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, "primary:$pkg")
+            player.bind(M64Location(pkg, uri, "GameData/", false, false), true)
+        }
+        assertEquals(players.size, players.distinctBy { it.id }.size)
+        for (player in players) {
+            val pkg = player.packageName
+            val location = player.location!!
+            assertEquals(pkg, location.pkg)
+            assertTrue(location.label().endsWith("$pkg/GameData"))
+            assertEquals(setOf(location.uri), player.saveDeclarations(game).map { it.locationUri }.toSet())
+            assertThrows(IllegalArgumentException::class.java) { player.bind(players.first { it != player }.location, true) }
+        }
+    }
+
     @Test fun fourIndependentSlotsFollowFlatAndFallbackLayoutsOnlyWhileLinked() {
         val players = EmulatorsEntry().players.filterIsInstance<M64PlusPlayer>()
-        assertEquals(2, players.size)
+        assertEquals(listOf("$fz.pro", fz, "$fz.amazon", ae), players.map { it.packageNames.single() })
         val game = Game("romm", "1", "n64", Availability.Cached, "Test")
         val id = identity(rom)!!
         for (player in players) {

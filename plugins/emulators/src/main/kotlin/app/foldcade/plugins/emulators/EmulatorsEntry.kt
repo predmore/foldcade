@@ -37,7 +37,7 @@ class EmulatorsEntry : PluginEntry {
         emulator.platformIds.map { platformId ->
             when (emulator.id) {
                 "flycast" -> FlycastPlayer(emulator)
-                "m64plus-fz", "mupen64plus-ae" -> M64PlusPlayer(emulator)
+                "m64plus-fz-pro", "m64plus-fz", "m64plus-fz-amazon", "mupen64plus-ae" -> M64PlusPlayer(emulator)
                 else -> EmulatorPlayer(emulator, platformId)
             }
         }
