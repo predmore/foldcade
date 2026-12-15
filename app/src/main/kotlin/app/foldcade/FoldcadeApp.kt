@@ -2490,7 +2490,7 @@ class FoldcadeApp : Application() {
             val newlyFound = mutableListOf<Pair<String, String>>()
             var firstFound: String? = null
             for (player in players) {
-                if (only != null && only.id != player.id) continue
+                if (only != null && only.saveFolderId() != player.saveFolderId()) continue
                 if (player is HokkaidoPlayer) continue // No SAF picker or discovered folder can prove this binding.
                 if (player is PeanutsRecompPlayer) {
                     refreshPeanuts(player)
@@ -3022,10 +3022,11 @@ class FoldcadeApp : Application() {
         if (linking || attemptedLink == key || launchWork.active ||
             Panel.entries.any { store.session.externalOn(it) != null }) return
         val home = liveHome()?.takeIf { it.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) } ?: return
-        attemptedLink = key
         linking = true
         scope.launch(Dispatchers.Main.immediate) {
-            try { home.linkSaveTrees() } finally { linking = false }
+            try {
+                if (home.linkSaveTrees() && dataGrant() == null) attemptedLink = key
+            } finally { linking = false }
         }
     }
 

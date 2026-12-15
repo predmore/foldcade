@@ -29,6 +29,19 @@ class ArmsX2SaveProbeTest {
     private val game = Game("server", "first", player.platformId, Availability.Cached, "Test disc")
     private val boundRead = RootReading(bound, true, emptyList(), null, true, true, null, spotFile = "memcards/Disposable.ps2")
 
+    @Test fun returnUsesAnotherSafGrantOnlyForTheSameCardFolder() {
+        val saves = shelf(CardDocuments())
+        val id = "primary:Android/data/com.armsx2/files"
+        val old = treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, id)
+        val current = folderDocumentUri(treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, "primary:Android/data"), id)
+        player.bindSaveFolder(current)
+        val spot = SaveSpot(player.saveDeclarations(game).single().slot, old, "mcd001.ps2")
+        val pending = LibraryReturn(game.backendId, game, player, spots = listOf(spot))
+        assertEquals(current, returnSpots(saves, pending).single().folderUri)
+        player.bindSaveFolder(outsideUri)
+        assertEquals(old, returnSpots(saves, pending).single().folderUri)
+    }
+
     @Test fun configAndAnUnchangedMirrorGiveNoPreLaunchOrSessionVerdict() {
         val signals = listOf(SignalReading("PCSX2-Android.ini", outside.identity, 199L, false, false),
             SignalReading("armsx2-settings.json", null, 3L, false, false))

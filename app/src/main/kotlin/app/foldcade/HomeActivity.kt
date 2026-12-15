@@ -256,11 +256,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (foldcade.linkedHokkaidoTree() == null) foldcade.offeredHokkaidoTree()?.let { put(HokkaidoPlayer.ID, it) }
     }
 
-    internal suspend fun linkSaveTrees() {
-        if (bridgeResult != null || isFinishing || isDestroyed) return
+    /** Suppress repeat prompts after a delivered answer, but allow a retry if linking was interrupted. */
+    internal suspend fun linkSaveTrees(): Boolean {
+        if (bridgeResult != null || isFinishing || isDestroyed) return false
         val expected = missingTrees()
-        if (DATA_ROOT !in expected) return
-        val pkg = foldcade.deviceControl.pluginPackage ?: return
+        if (DATA_ROOT !in expected) return false
+        val pkg = foldcade.deviceControl.pluginPackage ?: return false
         val pending = CompletableDeferred<ActivityResult?>()
         bridgeResult = pending
         val result = try {
@@ -268,19 +269,22 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 .putExtra("roots", expected.keys.toTypedArray()))
             pending.await()
         } catch (cancelled: CancellationException) { throw cancelled }
-          catch (_: RuntimeException) { return }
+          catch (_: RuntimeException) { return false }
           finally { bridgeResult = null }
-        val data = result?.data ?: return
-        val clip = data.clipData ?: return
+        if (result == null) return false
+        val data = result.data ?: return true
+        val clip = data.clipData ?: return true
         if (result.resultCode != Activity.RESULT_OK || clip.itemCount != expected.size ||
             !acceptsSaveLink(expected.values.toList(), missingTrees().values.toList(), data.dataString,
-                List(clip.itemCount) { clip.getItemAt(it).uri?.toString() }, data.flags)) return
+                List(clip.itemCount) { clip.getItemAt(it).uri?.toString() }, data.flags)) return true
+        var persisted = true
         for (tree in expected.values) {
             try { contentResolver.takePersistableUriPermission(Uri.parse(tree), LINK_ACCESS) }
-            catch (_: SecurityException) { continue }
+            catch (_: SecurityException) { persisted = false }
         }
         foldcade.refreshHokkaidoBinding()
         foldcade.refreshSaveBridge()
+        return persisted
     }
 
     /** No folder picker. Re-check consent, the exact tree, and the durable grant after the activity returns. */
@@ -296,7 +300,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val pkg = control.pluginPackage ?: return@withContext
         if (bridgeResult != null) {
             bridgeResult?.await()
-            if (foldcade.linkedHokkaidoTree() != null) return@withContext
+            if (foldcade.linkedHokkaidoTree() != null || isFinishing || isDestroyed) return@withContext
         }
         val pending = CompletableDeferred<ActivityResult?>().also {
             bridgeResult = it
@@ -6936,7 +6940,7 @@ internal fun returnSpots(saves: PlayerSaves, pending: LibraryReturn): List<SaveS
         if (!isDataBridge(spot.folderUri) && !spot.folderUri.startsWith("content://${SharedPaths.EXTERNAL_STORAGE_AUTHORITY}/") &&
             !pending.player.checksProviderSaveRoot) return@map spot
         val current = pending.player.saveDeclarations(pending.game).firstOrNull { it.slot == spot.slot }?.locationUri
-        if (current != null && current != spot.folderUri && (isDataBridge(current) || isDataBridge(spot.folderUri)) &&
+        if (current != null && current != spot.folderUri &&
             saveLocation(pending.player, current) == saveLocation(pending.player, spot.folderUri)) spot.copy(folderUri = current)
         else spot
     }
