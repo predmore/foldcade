@@ -87,7 +87,9 @@ Use DuckStation’s current Android build from its own [Android testing releases
 
 #### BIOS and memory cards
 
-Use your own PlayStation BIOS. Import it in DuckStation or let Foldcade look in your [BIOS folder](local-games.md#bios) or RomM firmware after you grant DuckStation’s data folder.
+Use your own PlayStation BIOS. Import it in DuckStation or let Foldcade look in your [BIOS folder](local-games.md#bios) or RomM firmware once DuckStation’s data folder is linked. Foldcade Thor 0.4.0 or later can link it automatically. On other devices, grant access to the folder.
+
+To sync memory cards, follow these steps even if Foldcade Thor linked your data folder.
 
 1. In DuckStation, open **App Settings** and turn on **Show Advanced Settings** in the three-dot menu.
 2. Open **Folders › Memory Cards › Choose New Location**.

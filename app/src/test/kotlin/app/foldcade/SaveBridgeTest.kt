@@ -46,7 +46,8 @@ class SaveBridgeTest {
         assertFalse(acceptsSaveLink(expected, expected, tree, expected.drop(1), LINK_FLAGS))
         assertFalse(acceptsSaveLink(expected, expected.take(1), tree, expected, LINK_FLAGS))
         assertFalse(acceptsSaveLink(expected, expected, uri, expected, LINK_FLAGS))
-        for (bit in listOf(1, 2, 64, 128, 256))
+        assertTrue(acceptsSaveLink(expected, expected, tree, expected, LINK_FLAGS or 256))
+        for (bit in listOf(1, 2, 64, 128))
             assertFalse(acceptsSaveLink(expected, expected, tree, expected, LINK_FLAGS xor bit))
     }
 
@@ -86,15 +87,48 @@ class SaveBridgeTest {
     @Test fun keepWorkingChoicesAndOnlyHealTheSameLocation() {
         val finder = finder(grant)
         val choice = SavedSaveFolder(own, false)
-        assertEquals(SaveBinding(choice, own), finder.binding(player, player, choice, uri, { true }, { true }, true))
-        val other = SavedSaveFolder(treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, "primary:Games"), true)
-        assertEquals(SaveBinding(other, null), finder.binding(player, player, other, uri, { false }, { false }, true))
-        assertEquals(SaveBinding(SavedSaveFolder(uri, true), uri), finder.binding(player, player, choice, uri, { false }, { false }, true))
-        assertEquals(SaveBinding(choice, uri), finder.binding(player, player, choice, uri, { true }, { false }, true))
-        assertEquals(SaveBinding(choice, uri), finder.binding(player, player, choice, uri, { false }, { false }, false))
+        assertEquals(SaveBinding(choice, own), finder.binding(player, player, choice, { uri }, { true }, { true }, true))
+        val other = SavedSaveFolder(treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, "primary:Games"), false)
+        assertEquals(SaveBinding(other, null), finder.binding(player, player, other, { uri }, { false }, { false }, true))
+        assertEquals(SaveBinding(SavedSaveFolder(uri, true), uri), finder.binding(player, player, choice, { uri }, { false }, { false }, true))
+        assertEquals(SaveBinding(choice, uri), finder.binding(player, player, choice, { uri }, { true }, { false }, true))
+        assertEquals(SaveBinding(choice, uri), finder.binding(player, player, choice, { uri }, { false }, { false }, false))
         val saved = SavedSaveFolder(uri, true)
         assertEquals(SaveBinding(saved, folderDocumentUri(own, folderTreeId(own))),
-            finder(provider).binding(player, player, saved, null, { false }, { false }, false))
+            finder(provider).binding(player, player, saved, { null }, { false }, { false }, false))
+    }
+
+    @Test fun rediscoverOnlyStaleAutomaticFoldersDuringDiscovery() {
+        val arms = app.foldcade.plugins.armsx2.ArmsX2Player()
+        val stable = SavedSaveFolder(folderDocumentUri(tree, bridgePlace(arms, "com.armsx2")), true)
+        val nightly = folderDocumentUri(tree, bridgePlace(arms, "com.armsx2.nightly"))
+        val finder = SaveFolderFinder(listOf(grant.copy(bridgePackages = setOf("com.armsx2.nightly"))),
+            { it == nightly }, { listOf("memcards") }, { false }, { false })
+        val chosen = stable.copy(found = false)
+        assertEquals(SaveBinding(chosen, null), finder.binding(arms, arms, chosen, { error("chosen") }, { false }, { false }, true))
+        assertEquals(SaveBinding(stable, null), finder.binding(arms, arms, stable, { error("use time") }, { false }, { false }, false))
+        assertEquals(SaveBinding(stable, stable.uri), finder.binding(arms, arms, stable, { error("working") }, { true }, { true }, true))
+        assertEquals(SaveBinding(null, null), finder.binding(arms, arms, stable, { null }, { false }, { false }, true))
+        assertEquals(SaveBinding(SavedSaveFolder(nightly, true), nightly),
+            finder.binding(arms, arms, stable, { finder.find(arms).folder }, { false }, { false }, true))
+    }
+
+    @Test fun fractalProviderMayPointElsewhereUntilReinstalled() {
+        val fractal = app.foldcade.plugins.fractal.FractalPlayer()
+        val root = treeUri("dev.dfd.fractal.provider", "root")
+        val saved = SavedSaveFolder(root, false)
+        val data = grant.copy(bridgePackages = fractal.packageNames.toSet())
+        val default = folderDocumentUri(tree, bridgePlace(fractal, fractal.packageNames.single()))
+        fun routes(vararg extra: SaveFolderGrant) = SaveFolderFinder(listOf(data, *extra),
+            { it == default }, { listOf("mlc01") }, { false }, { false })
+        val held = routes(SaveFolderGrant(root, true, true))
+        assertNull(held.find(fractal).folder)
+        assertNull(held.alternate(fractal, fractal, root))
+        assertNotEquals(saveLocation(fractal, root), saveLocation(fractal, default))
+        assertEquals(SaveBinding(saved, root), held.binding(fractal, fractal, saved, { default }, { true }, { false }, true))
+        assertEquals(SaveBinding(saved, null), routes().binding(fractal, fractal, saved, { default }, { false }, { false }, false))
+        assertEquals(SaveBinding(SavedSaveFolder(default, true), default),
+            routes().binding(fractal, fractal, saved, { error("heal") }, { false }, { false }, true))
     }
 
     @Test fun edenDataAndProviderRootsNameTheSameLocationButAnotherPackageCannotHeal() {
@@ -120,6 +154,6 @@ class SaveBridgeTest {
         val result = finder(shared, data).find(dolphin)
         assertEquals(2, result.candidates.size)
         assertNull(result.folder)
-        assertNull(finder(shared, data).binding(dolphin, dolphin, null, result.folder, { true }, { true }, true).active)
+        assertNull(finder(shared, data).binding(dolphin, dolphin, null, { result.folder }, { true }, { true }, true).active)
     }
 }

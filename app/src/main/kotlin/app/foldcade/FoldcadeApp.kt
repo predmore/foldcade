@@ -2511,13 +2511,18 @@ class FoldcadeApp : Application() {
                 val saved = edenChoice?.let { SavedSaveFolder(it, false) } ?: stored
                 val finder = android.finder(player, grants)
                 val useBridge = only != null || bridgeAvailable || saved?.uri?.let(::isDataBridge) == true || saveRoutes.containsKey(key)
-                val result = if (only == null && (!useBridge || saved == null)) finder.find(holder, player) else null
-                if (result?.placeStart != null) saveFolderStarts[key] = result.placeStart else if (result != null) saveFolderStarts.remove(key)
+                fun discover(): String? {
+                    if (only != null) return null
+                    val result = finder.find(holder, player)
+                    if (result.placeStart != null) saveFolderStarts[key] = result.placeStart else saveFolderStarts.remove(key)
+                    return result.folder
+                }
                 fun held(uri: String) = android.holdsGrant(uri, grants)
-                val decision = if (useBridge) finder.binding(player, holder, saved, result?.folder, ::held, android::isDirectory, heal = only == null)
+                val decision = if (useBridge) finder.binding(player, holder, saved, ::discover, ::held, android::isDirectory, heal = only == null)
                 else {
+                    val folder = discover()
                     val chosen = if (saved != null && providerSaveRootPackage(player, saved.uri) != null) saved
-                        else detectedSaveFolder(saved) { result?.folder }
+                        else detectedSaveFolder(saved) { folder }
                     SaveBinding(chosen, chosen?.uri?.takeIf(::held))
                 }
                 val next = decision.saved

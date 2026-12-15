@@ -34,7 +34,7 @@ internal fun offeredDataTree(state: DeviceState?, authorized: String?): String? 
 }
 
 internal fun acceptsSaveLink(expected: List<String>, offered: List<String>, data: String?, clip: List<String?>, flags: Int) =
-    expected.isNotEmpty() && expected == offered && data == expected.first() && clip == expected && flags == LINK_FLAGS
+    expected.isNotEmpty() && expected == offered && data == expected.first() && clip == expected && flags and LINK_FLAGS == LINK_FLAGS
 
 internal fun bridgeStatus(reply: Map<String, Any?>?, title: Boolean = false): BridgeStatus = when {
     reply == null || reply["ok"] != true || reply["root"] != "granted" || reply["installed"] != true -> BridgeStatus.Unavailable
@@ -77,7 +77,7 @@ internal fun saveLocation(player: Player, uri: String): String {
         is Aps3ePlayer, is XendroidPlayer -> providerSaveRootPackage(player, uri)?.takeIf {
             folderDocumentId(uri).trimEnd('/') == "/storage/emulated/0/" + bridgePlace(player, it).removePrefix("primary:")
         }
-        is DolphinPlayer, is FractalPlayer -> providerSaveRootPackage(player, uri)
+        is DolphinPlayer -> providerSaveRootPackage(player, uri)
         else -> null
     }
     return pkg?.let { bridgePlace(player, it) } ?: storageIdentity(uri)

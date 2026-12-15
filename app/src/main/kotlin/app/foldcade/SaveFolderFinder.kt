@@ -3,6 +3,7 @@ package app.foldcade
 import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.api.plugin.Player
 import app.foldcade.plugins.eden.EdenPlayer
+import app.foldcade.plugins.fractal.FractalPlayer
 
 internal data class SaveFolderGrant(val uri: String, val read: Boolean, val write: Boolean, val allFiles: Boolean = false,
     val bridgePackages: Set<String> = emptySet()) {
@@ -29,8 +30,10 @@ internal class SaveFolderFinder(
 ) {
     /** A grant can stop working without disappearing from Android's list. Try every
      * held route to this exact location before asking for access again. */
-    fun alternate(player: Player, holder: SaveFolderHolder, stored: String): String? {
-        val id = saveLocation(player, stored)
+    fun alternate(player: Player, holder: SaveFolderHolder, stored: String, lostGrant: Boolean = false): String? {
+        // Fractal can point root at a custom folder. Only a reinstall resets it to the default.
+        val id = if (lostGrant && player is FractalPlayer && providerSaveRootPackage(player, stored) != null)
+            bridgePlace(player, FractalPlayer.PACKAGE) else saveLocation(player, stored)
         if (dataPackage(id) !in player.packageNames) return null
         return grants.asSequence().filter { it.read && it.write && !it.allFiles }
             .sortedBy { it.bridge }.mapNotNull { grant ->
@@ -85,6 +88,7 @@ internal class SaveFolderFinder(
                 val id = bridgePlace(player, pkg)
                 if (player is EdenPlayer && id.removePrefix("primary:") !in holder.saveFolderPlaces ||
                     provider != null && saveLocation(player, provider) == id ||
+                    player is FractalPlayer && grants.any { !it.bridge && providerSaveRootPackage(player, it.uri) == pkg } ||
                     counting.any { "primary:${it.path}" == id }) return@mapNotNull null
                 grants.firstOrNull { it.serves(id) && it.read && it.write }?.let { folderDocumentUri(it.uri, id) }
                     ?.takeIf { isDirectory(it) && fits(holder, it) }
@@ -145,11 +149,16 @@ internal data class SaveBinding(val saved: SavedSaveFolder?, val active: String?
 /** A momentary I/O failure can change the route for this operation, never the stored choice.
  * A lost grant can be healed permanently only to the same location on the bridge. */
 internal fun SaveFolderFinder.binding(player: Player, holder: SaveFolderHolder, saved: SavedSaveFolder?,
-    discovered: String?, held: (String) -> Boolean, reachable: (String) -> Boolean, heal: Boolean): SaveBinding {
-    if (saved == null) return SaveBinding(discovered?.let { SavedSaveFolder(it, true) }, discovered)
+    discover: () -> String?, held: (String) -> Boolean, reachable: (String) -> Boolean, heal: Boolean): SaveBinding {
+    fun detected(): SaveBinding {
+        val next = detectedSaveFolder(saved, discover)
+        return SaveBinding(next, next?.uri)
+    }
+    if (saved == null) return detected()
     val granted = held(saved.uri)
     if (granted && reachable(saved.uri)) return SaveBinding(saved, saved.uri)
-    val replacement = alternate(player, holder, saved.uri)
+    val replacement = alternate(player, holder, saved.uri, lostGrant = heal && !granted)
+    if (heal && saved.found && replacement == null) return detected()
     val next = if (heal && !granted && replacement != null && isDataBridge(replacement))
         SavedSaveFolder(replacement, true) else saved
     return SaveBinding(next, replacement ?: saved.uri.takeIf { granted })
