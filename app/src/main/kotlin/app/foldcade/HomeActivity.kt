@@ -3803,14 +3803,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         slotPackage: String? = resolvedPackage,
     ): PreparedLaunch {
         // Wait for the disc. A shared VMU should never switch for an image we cannot sync.
-        if (slotReady && player is FlycastPlayer) {
-            // Let the last game's read-back finish first: switching the VMU setting under it would
-            // make that return see a different card from the one its session captured.
-            if (foldcade.saveFlow.isLocked) {
-                foldcade.launchProgress.step(LaunchStep.FinishingLastSave)
-                foldcade.saveFlow.withLock { }
+        if (slotReady && player is FlycastPlayer && player.bridgeLinked && saveSyncForLaunch(player, declinedFor)) {
+            if (foldcade.saveFlow.isLocked) foldcade.launchProgress.step(LaunchStep.FinishingLastSave)
+            applyAfterFlycastReturns(player, foldcade.saveFlow, foldcade.store, ::reconcileLocked) {
+                applySaveSetting(player, resolvedPackage, declinedFor, route.servers.isNotEmpty(), disc = local)
             }
-            applySaveSetting(player, resolvedPackage, declinedFor, route.servers.isNotEmpty(), disc = local)
         }
         // A setup offer can switch the slot after the initial check. Never read back an unverified card.
         if (!slotReady || !foldcade.awaitSaveSlot(slotPackage)) {
@@ -6254,7 +6251,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     /** Kept on disk too, so a process that dies while the game runs still reads its saves back. */
     private fun rememberReturn(pending: LibraryReturn) {
         libraryReturn = pending
-        foldcade.scope.launch { foldcade.store.setPendingSaveReturn(pending.storeKey, pending.encode()) }
+        // Publish immediately so a delayed write cannot resurrect a return after the next launch drains it.
+        if (pending.player is FlycastPlayer) foldcade.store.rememberFlycastReturn(pending.storeKey, pending.encode())
+        else foldcade.scope.launch { foldcade.store.setPendingSaveReturn(pending.storeKey, pending.encode()) }
     }
 
     /**
@@ -6785,6 +6784,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 LaunchTrace.mark("return read-back holds save flow ${pending.game.remoteKey}")
                 // A return read, or a new launch's record, can have replaced it while this waited for the lock.
                 if (recovered != null && recovered !in foldcade.store.pendingSaveReturns()) return@withLock
+                // The next Flycast launch may have consumed the live record before this job took the lock.
+                if (pending.player is FlycastPlayer && foldcade.store.pendingSaveReturn(pending.storeKey) == null) return@withLock
                 // A recovered return with no end time ended long ago: one check is enough.
                 val settleSince = if (recovered == null) returned.sessionEndedAtMillis else pending.sessionEndedAtMillis ?: 0L
                 reconcileLocked(returned, settleSince = settleSince)
@@ -7073,6 +7074,21 @@ internal data class LibraryReturn(
     /** The first-link stop this session played past, on the server it was raised for. Only it is followed on return. */
     val firstLink: FirstLinkSession? = null,
 )
+
+/** Drain even unqueued returns for other discs before changing the VMU. Confirmation can take saveFlow itself. */
+internal suspend fun applyAfterFlycastReturns(
+    player: FlycastPlayer, saveFlow: kotlinx.coroutines.sync.Mutex, store: SessionStore,
+    read: suspend (LibraryReturn, Long) -> Boolean, apply: suspend () -> Unit,
+) {
+    saveFlow.withLock {
+        for (stored in store.pendingSaveReturns()) {
+            val pending = decodeLibraryReturn(stored) { storedPlayerId -> player.takeIf { it.id == storedPlayerId } } ?: continue
+            // An undated record may belong to a live return still waiting to acquire this lock.
+            if (!read(pending, pending.sessionEndedAtMillis ?: System.currentTimeMillis())) throw SaveNotPlaced()
+        }
+    }
+    apply()
+}
 
 /** Close can recover a task's saved return even after the original Home process is gone. */
 internal suspend fun reconcileClosedPlayerReturns(
