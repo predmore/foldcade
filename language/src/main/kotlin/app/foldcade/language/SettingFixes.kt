@@ -203,6 +203,6 @@ object LaunchFixCopy {
     fun confirm(pkg: String, name: String, fix: SettingFix, screen: HostScreen) = DialogState(
         DialogKind.SettingFix, ThorSetupCopy.restore,
         if (fix.updates()) "Turn $name’s update checks back on? Foldcade won’t turn them off again."
-            else "Let $name ask about usage statistics again? Foldcade won’t answer for you again.",
+            else "Let $name ask about usage statistics again? Foldcade won’t answer it for you.",
         listOf(DialogButton.RestoreFix, DialogButton.NotNow), 1, 1, screen, subject = prefix + pkg)
 }
