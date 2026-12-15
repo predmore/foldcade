@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.emulators.M64PlusPlayer
 import app.foldcade.plugins.emulators.FlycastPlayer
 import android.os.Bundle
 import android.app.Activity
@@ -246,6 +247,12 @@ class FoldcadeApp : Application() {
             filesDir.toPath().resolve("save-backups"),
             filesDir.toPath().resolve("save-handover"),
             bridge = SaveBridge(ProviderTransport(this), ::holdsSaveBridge),
+            m64Name = ::m64Name,
+            m64Route = { pkg ->
+                val player = plugins.playerIds().mapNotNull(plugins::player).filterIsInstance<M64PlusPlayer>()
+                    .firstOrNull { pkg in it.packageNames }
+                player?.let { m64Location(it, pkg) }?.let { location -> authorizedSavePlugin()?.let { location to it } }
+            },
             edenGrant = { id -> edenExternalGrant(id, folders.grants(emptyList())) },
             edenReadsAllowed = ::edenSaveReadsAllowed,
             sharedStorageAuthority = packageName + SharedStorageProvider.AUTHORITY_SUFFIX,
@@ -2375,7 +2382,7 @@ class FoldcadeApp : Application() {
         if (player != null) {
             if (!flowHeld) return saveFlow.withLock { refreshSaveProtection(player, flowHeld = true, hasKnownSave = hasKnownSave) }
             val location = withContext(Dispatchers.IO) {
-                if ((player is SaveFolderHolder || player is FlycastPlayer) && player.packageNames.any(::packageInstalled)) refreshLocation(player, hasKnownSave) else null
+                if ((player is SaveFolderHolder || player is FlycastPlayer || player is M64PlusPlayer) && player.packageNames.any(::packageInstalled)) refreshLocation(player, hasKnownSave) else null
             }
             publishSaveProtection(location?.let { mapOf(player.saveFolderId() to it) }.orEmpty(), replace = false)
             return
@@ -2398,7 +2405,7 @@ class FoldcadeApp : Application() {
                         if (held) known.add(key)
                     }
                     plugins.playerIds().mapNotNull(plugins::player)
-                        .filter { (it is SaveFolderHolder || it is FlycastPlayer) && it.packageNames.any(::packageInstalled) }.distinctBy { it.saveFolderId() }
+                        .filter { (it is SaveFolderHolder || it is FlycastPlayer || it is M64PlusPlayer) && it.packageNames.any(::packageInstalled) }.distinctBy { it.saveFolderId() }
                         .associate { it.saveFolderId() to (it to (hasKnownSave || it.saveFolderId() in known)) }
                 },
                 probe = { (picked, known) -> refreshLocation(picked, known) },
@@ -2495,7 +2502,20 @@ class FoldcadeApp : Application() {
         if (player.bindBridge(flycastFolder(dataGrant()))) shell.noteStorageSaveSyncChanged()
     }
 
+    private suspend fun bindM64(player: M64PlusPlayer) = withContext(Dispatchers.IO) {
+        val pkg = player.packageNames.firstOrNull(::packageInstalled)
+        val offered = pkg != null && pkg in deviceControl.state?.savePackages.orEmpty() && linkedAppData() != null
+        val next = pkg?.takeIf { offered }?.let { runCatching { m64Location(player, it) }.getOrNull() }
+        withContext(Dispatchers.Main.immediate) {
+            if (player.bind(next, offered)) {
+                shell.refreshPlayerSaves()
+                shell.noteStorageSaveSyncChanged()
+            }
+        }
+    }
+
     internal suspend fun routeSaveFolder(player: Player) {
+        if (player is M64PlusPlayer) return bindM64(player)
         if (player is FlycastPlayer) return bindFlycast(player)
         if (player !is SaveFolderHolder || player is HokkaidoPlayer || player is PeanutsRecompPlayer) return
         val saved = if (player is EdenPlayer) installedEdenPackage(player, ::packageInstalled)?.let(store::edenFolder)
@@ -2518,6 +2538,8 @@ class FoldcadeApp : Application() {
             val appData = linkedAppData()
             val packages = deviceControl.state?.savePackages.orEmpty()
             if (only == null) (plugins.player(FlycastPlayer.ID) as? FlycastPlayer)?.let { bindFlycast(it) }
+            plugins.playerIds().mapNotNull(plugins::player).filterIsInstance<M64PlusPlayer>()
+                .filter { only == null || it == only }.forEach { bindM64(it) }
             val newlyFound = mutableListOf<Pair<String, String>>()
             var firstFound: String? = null
             for (player in players) {
@@ -3095,7 +3117,9 @@ class FoldcadeApp : Application() {
         return SaveFolderGrant(tree, true, true, bridgePackages = packages).takeIf { it.bridge }
     }
 
-    internal fun holdsSaveBridge(uri: String): Boolean = if (isDataBridge(uri)) {
+    internal fun holdsSaveBridge(uri: String): Boolean = if (isAppDataBridge(uri)) {
+        linkedAppData() == folderGrantUri(uri) && dataPackage(folderDocumentId(uri)) in deviceControl.state?.savePackages.orEmpty()
+    } else if (isDataBridge(uri)) {
         dataGrant()?.let { it.uri == folderGrantUri(uri) && it.serves(folderDocumentId(uri)) } == true
     } else isHokkaidoTree(uri) && uri == linkedHokkaidoTree()
 
@@ -3140,6 +3164,8 @@ class FoldcadeApp : Application() {
     /** Eden can use the bridge for saves alone. Keys and firmware require its own grant. */
     internal fun playerSaveFolder(player: Player): String? = if (player is EdenPlayer) {
         installedEdenPackage(player, ::packageInstalled)?.let { edenFolderReader.granted(it)?.toString() }
+    } else if (player is M64PlusPlayer) {
+        player.location?.uri
     } else if (player is FlycastPlayer) {
         flycastFolder(dataGrant())
     } else if (player is HokkaidoPlayer) {

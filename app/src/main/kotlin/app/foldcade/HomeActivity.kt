@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.emulators.M64PlusPlayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.edit
 import android.app.Activity
@@ -7132,6 +7133,12 @@ internal fun returnSpots(saves: PlayerSaves, pending: LibraryReturn): List<SaveS
             saveLocation(pending.player, current) == saveLocation(pending.player, spot.folderUri)) spot.copy(folderUri = current)
         else spot
     }
+    if (pending.player is M64PlusPlayer) {
+        if (stored.isEmpty()) return emptyList()
+        val target = LaunchTarget.ContentUri(pending.targetUri ?: throw ReturnSpotUnavailable())
+        if (saves.spots(pending.player, pending.game, target) != stored) throw ReturnSpotUnavailable()
+        return stored
+    }
     // Never attribute a newly selected VMU to an earlier session. Retry if the disc or settings are unavailable.
     if (pending.player is app.foldcade.plugins.emulators.FlycastPlayer) {
         if (stored.isEmpty()) return emptyList()
@@ -7240,6 +7247,7 @@ internal fun LibraryReturn.encode(): String = JSONObject().apply {
                     put("slot", spot.slot)
                     put("folder", spot.folderUri)
                     put("file", spot.fileName)
+                    spot.m64Package?.let { put("m64Package", it) }
                     if (spot.requiresFilter || spot.filter != null) put("requiresFilter", true)
                     if (spot.folders.isNotEmpty()) {
                         put("parts", JSONArray(spot.folders.map { part ->
@@ -7305,7 +7313,7 @@ private fun decodeLibraryReturn(json: JSONObject, player: Player): LibraryReturn
                 else -> false
             }
             SaveSpot(spot.getString("slot"), spot.getString("folder"), spot.getString("file"), folders, search,
-                requiresFilter = requiresFilter)
+                requiresFilter = requiresFilter, m64Package = spot.optString("m64Package").takeIf { it.isNotEmpty() })
         },
         targetUri = json.optString("target", "").takeIf { it.isNotEmpty() },
         baseline = json.optJSONObject("baseline")?.let { runCatching { snapshotFromJson(it) }.getOrNull() },

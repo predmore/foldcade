@@ -29,7 +29,7 @@ A file ending helps Foldcade identify the game. Some endings, like `.iso`, need 
 | Game Boy Advance | `gba` | `.gba` | My Boy!, Pizza Boy GBA, GBA.emu |
 | NES / Famicom | `nes` | `.nes`, `.fds` | NES.emu |
 | Super Nintendo | `snes` | `.sfc`, `.smc` | Snes9x EX+ |
-| Nintendo 64 | `n64` | `.n64`, `.z64`, `.v64` | M64Plus FZ, Mupen64Plus AE |
+| Nintendo 64 | `n64` | `.n64`, `.z64`, `.v64` | [M64Plus FZ, Mupen64Plus AE](#nintendo-64) |
 | GameCube | `gamecube` | `.gcm`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/) |
 | Wii | `wii` | `.wbfs`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/) |
 | Wii U | `wiiu` | `.wua`, `.wux`, `.wud`, `.iso`, `.rpx`, `.wuhb`, a game folder with `code`, `content` and `meta` | [Fractal](https://github.com/dfdx047/Fractal/releases) (experimental, beta) |
@@ -69,7 +69,7 @@ On a rooted AYN Thor, give [Foldcade Thor](../thor.md) **0.8.0** or later root a
 
 If you need to choose a folder manually, some emulators have their own entry in the picker. Android 17 blocks ordinary picks under `Android/data`. If the picker blocks your folder, move it to shared storage in the emulator first, then choose the same folder in Foldcade.
 
-[Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Fractal](#fractal-wii-u) · [Eden](#eden-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [Swap2-Native](#swap2-native-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube)
+[Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Fractal](#fractal-wii-u) · [Eden](#eden-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [Swap2-Native](#swap2-native-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube) · [M64Plus](#nintendo-64)
 
 When a change could hide local progress, Foldcade asks first. **Not now** keeps your setting. To change it later, open **Settings › Emulators**, choose the emulator, then **RomM saves setup**. Your existing saves stay where they are.
 
@@ -272,6 +272,14 @@ For official Dolphin and ISO or GCM games, use the default **GameCube Slot A Dev
 
 Sync covers the in-game saves in that Slot A folder. Wii, RVZ, and shared memory card files stay with Dolphin.
 
+### Nintendo 64
+
+With Foldcade Thor 0.11.0 or later and **Control this device** on, open M64Plus FZ or Mupen64Plus AE once. Foldcade follows the emulator’s save folder automatically. Check **Settings › Emulators** to see which folder it found. This also works with the Pro and Amazon editions of FZ.
+
+Foldcade syncs in-game saves and Controller Pak data for uncompressed N64 games. Close the game normally before returning to Foldcade. If the emulator uses external storage, exit the app completely so it can finish copying saves to the shared folder. After a crash, open the game again and close it normally before switching devices.
+
+If Foldcade can’t read the settings or reach the folder, you can still play. Saves stay on this device until Foldcade can verify the folder. Save states stay in the emulator.
+
 ### Flycast: Dreamcast
 
 On a rooted Thor with Foldcade Thor 0.9.0 or later, Foldcade can sync the A1 memory card for each GDI game with RomM. Keep the track files beside the GDI file. In Flycast, turn on **Per Game VMU A1**, turn off **Use Physical VMU Storage** and **Auto Load State**, and keep the default VMU folder.
@@ -284,7 +292,7 @@ GBA.emu, GBC.emu, NES.emu, Snes9x EX+, and MD.emu can sync supported in-game sav
 
 To undo the change, go to **Settings › Emulators**, choose the emulator, then **RomM saves setup › Restore original**. If you change Launch Mode yourself, Foldcade leaves it alone.
 
-RetroArch has its own [save setup](retroarch.md#saves). M64Plus and Pizza Boy keep their saves in their own apps. Save states stay with the emulator.
+RetroArch has its own [save setup](retroarch.md#saves). Pizza Boy keeps its saves in its own app. Save states stay with the emulator.
 
 ## If Foldcade does not find an installed emulator
 

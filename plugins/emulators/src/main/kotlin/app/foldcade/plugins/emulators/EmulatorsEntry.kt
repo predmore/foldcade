@@ -35,7 +35,11 @@ class EmulatorsEntry : PluginEntry {
 
     override val players: List<Player> = EMULATORS.flatMap { emulator ->
         emulator.platformIds.map { platformId ->
-            if (emulator.id == "flycast") FlycastPlayer(emulator) else EmulatorPlayer(emulator, platformId)
+            when (emulator.id) {
+                "flycast" -> FlycastPlayer(emulator)
+                "m64plus-fz", "mupen64plus-ae" -> M64PlusPlayer(emulator)
+                else -> EmulatorPlayer(emulator, platformId)
+            }
         }
     }
 }

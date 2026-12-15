@@ -145,7 +145,8 @@ fun setupSteps(entry: EmulatorShelfEntry, model: PickerModel): List<SetupStep> {
     val setting = { id: String -> model.playerSaves.firstOrNull { it.playerId == id } }
     when (row) {
         is Row.PlayerSave -> setting(row.playerId)?.takeIf { it.hostedTitle == null }?.let {
-            if (it.playerId == PEANUTS_ID && it.chosen && it.saveSyncSteps != null)
+            if (it.automaticFolder) SetupStep.InApp(row.playerId, InAppStep.Setup, "Check the save folder in ${it.label}.", done)
+            else if (it.playerId == PEANUTS_ID && it.chosen && it.saveSyncSteps != null)
                 SetupStep.InApp(row.playerId, InAppStep.Setup, it.saveSyncSteps, done = false)
             else SetupStep.Folder(row.playerId, it.pick, it.findable, done)
         }

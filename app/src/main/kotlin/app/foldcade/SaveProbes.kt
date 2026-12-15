@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.emulators.M64PlusPlayer
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import android.content.Context
 import android.content.pm.PackageManager
@@ -279,6 +280,11 @@ internal class SaveProbes(
 
     /** Snapshot and judgement cannot interleave with another check or a session return. */
     @Synchronized fun refresh(player: Player, hasKnownSave: Boolean): LocationFact? {
+        if (player is M64PlusPlayer) {
+            val location = player.location ?: return null
+            val root = FolderRef(storageIdentity(location.uri, context.packageName), location.label())
+            return LocationFact.Verified(root, Evidence(EvidenceKind.OwnProvider, "From ${player.displayName} settings"), System.currentTimeMillis())
+        }
         // Flycast has exactly one live home and no picker. Per-game settings are checked with the disc.
         if (player is FlycastPlayer) {
             val uri = folder(player) ?: return null

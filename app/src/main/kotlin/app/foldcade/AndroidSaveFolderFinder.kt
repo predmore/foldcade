@@ -39,7 +39,7 @@ internal class AndroidSaveFolderFinder(private val context: Context) {
     }.map { permission ->
         val tree = permission.uri.toString()
         val needsWrite = permission.isReadPermission && !permission.isWritePermission && holders.any { holder ->
-            holder.saveFolderPlaces.any { containsFolder(folderTreeId(tree), "primary:$it") }
+            holder.saveFolderPlaces.any { containsFolder(folderTreeId(tree), savePlaceId(it)) }
         }
         val upgraded = needsWrite && upgradeTreeGrant { resolver.takePersistableUriPermission(permission.uri, flags) }
         SaveFolderGrant(tree, permission.isReadPermission, permission.isWritePermission || upgraded)
