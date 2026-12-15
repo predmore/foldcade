@@ -1,0 +1,128 @@
+package app.foldcade
+
+import app.foldcade.api.plugin.Player
+import app.foldcade.language.DEVICE_THOR
+import app.foldcade.language.DeviceCapability
+import app.foldcade.language.DeviceRoot
+import app.foldcade.language.DeviceState
+import app.foldcade.language.HokkaidoCopy
+import app.foldcade.plugins.aps3e.Aps3ePlayer
+import app.foldcade.plugins.dolphin.DolphinPlayer
+import app.foldcade.plugins.eden.EDEN_PACKAGES
+import app.foldcade.plugins.eden.EdenPlayer
+import app.foldcade.plugins.fractal.FractalPlayer
+import app.foldcade.plugins.hokkaido.HokkaidoPlayer
+import app.foldcade.plugins.xendroid.XendroidPlayer
+import java.net.URI
+
+internal const val RELEASE_SAVES = "app.foldcade.thor.saves"
+internal const val DEBUG_SAVES = "app.foldcade.thor.debug.saves"
+internal const val DATA_ROOT = "android-data"
+internal const val DATA_ID = "primary:Android/data"
+private val dataTrees = setOf(treeUri(RELEASE_SAVES, DATA_ID), treeUri(DEBUG_SAVES, DATA_ID))
+
+internal fun isDataBridge(uri: String) = uri.substringBefore("/document/") in dataTrees
+internal fun isBridgeTree(uri: String) = isHokkaidoTree(uri.substringBefore("/document/")) || isDataBridge(uri)
+internal fun dataPackage(id: String): String? = id.takeIf { it.startsWith("$DATA_ID/") }
+    ?.removePrefix("$DATA_ID/")?.substringBefore('/')?.takeIf { it.isNotEmpty() }
+
+internal fun offeredDataTree(state: DeviceState?, authorized: String?): String? {
+    if (state == null || state.packageName != authorized || state.device != DEVICE_THOR ||
+        state.root != DeviceRoot.Granted || !state.has(DeviceCapability.Saves) || DATA_ROOT !in state.saveRoots ||
+        state.savePackages.none { it != HokkaidoPlayer.PACKAGE }) return null
+    return treeUri("$authorized.saves", DATA_ID).takeIf { it in dataTrees }
+}
+
+internal fun acceptsSaveLink(expected: List<String>, offered: List<String>, data: String?, clip: List<String?>, flags: Int) =
+    expected.isNotEmpty() && expected == offered && data == expected.first() && clip == expected && flags and LINK_FLAGS == LINK_FLAGS
+
+internal fun bridgeStatus(reply: Map<String, Any?>?, title: Boolean = false): BridgeStatus = when {
+    reply == null || reply["ok"] != true || reply["root"] != "granted" || reply["installed"] != true -> BridgeStatus.Unavailable
+    reply["game"] !is Boolean || reply["open"] !is Boolean || reply["journal"] !is Boolean ||
+        (title || "titleBusy" in reply) && reply["titleBusy"] !is Boolean -> BridgeStatus.Unavailable
+    reply["journal"] == true -> BridgeStatus.Journal
+    reply["game"] == true || reply["open"] == true || reply["titleBusy"] == true -> BridgeStatus.Busy
+    else -> BridgeStatus.Ready
+}
+
+internal fun bridgeLabel(pkg: String?): String? = when (pkg) {
+    in Aps3ePlayer.PACKAGES -> "aPS3e"
+    XendroidPlayer.PACKAGE -> "Xendroid+"
+    FractalPlayer.PACKAGE -> "Fractal"
+    "org.dolphinemu.dolphinemu" -> "Dolphin"
+    in EDEN_PACKAGES -> "Eden"
+    in app.foldcade.plugins.armsx2.ArmsX2Player.PACKAGES -> "ARMSX2"
+    "com.github.stenzek.duckstation" -> "DuckStation"
+    "org.ppsspp.ppsspp", "org.ppsspp.ppssppgold" -> "PPSSPP"
+    "me.magnum.melonds", "me.magnum.melonds.nightly" -> "melonDS"
+    "com.explusalpha.GbaEmu" -> "GBA.emu"
+    "com.explusalpha.GbcEmu" -> "GBC.emu"
+    "com.explusalpha.NesEmu" -> "NES.emu"
+    "com.explusalpha.Snes9xPlus" -> "Snes9x EX+"
+    "com.explusalpha.MdEmu" -> "MD.emu"
+    else -> null
+}
+
+internal fun bridgePlace(player: Player, pkg: String): String = "$DATA_ID/$pkg/files" + when (player) {
+    is Aps3ePlayer -> "/aps3e"
+    is XendroidPlayer -> "/compose"
+    else -> ""
+}
+
+/** Only a known provider root has a second name on shared storage. */
+internal fun saveLocation(player: Player, uri: String): String {
+    if (isDataBridge(uri)) return folderDocumentId(uri)
+    val pkg = when (player) {
+        is EdenPlayer -> player.packageNames.firstOrNull { edenDataRoot(it, URI(uri).authority, folderDocumentId(uri)) }
+        is Aps3ePlayer, is XendroidPlayer -> providerSaveRootPackage(player, uri)?.takeIf {
+            folderDocumentId(uri).trimEnd('/') == "/storage/emulated/0/" + bridgePlace(player, it).removePrefix("primary:")
+        }
+        is DolphinPlayer -> providerSaveRootPackage(player, uri)
+        else -> null
+    }
+    return pkg?.let { bridgePlace(player, it) } ?: storageIdentity(uri)
+}
+
+internal data class BridgeActivity(val running: Boolean, val runningTitle: String?, val titleBusy: Boolean, val open: Boolean = false)
+
+internal class SaveBridge(private val transport: DeviceTransport, private val linked: (String) -> Boolean) {
+    fun holds(uri: String) = linked(uri)
+
+    fun check(spot: SaveSpot, writing: Boolean, document: String? = null): BridgeActivity {
+        if (isDataBridge(spot.folderUri)) {
+            if (!holds(spot.folderUri)) throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+            val pkg = dataPackage(folderDocumentId(spot.folderUri)) ?: throw SaveNotPlaced()
+            val extras = buildMap {
+                if (document != null) put("document", document)
+                if (pkg in EDEN_PACKAGES) spot.folders.firstOrNull()?.let { put("title", it.name) }
+            }
+            val reply = try {
+                transport.call(URI(spot.folderUri).authority, "saves.status", pkg, extras)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+              catch (_: Exception) { null }
+            when (bridgeStatus(reply, "title" in extras)) {
+                BridgeStatus.Ready -> Unit
+                BridgeStatus.Busy -> if (writing) throw HokkaidoNotPlaced("Close the game in the emulator before restoring this save.")
+                BridgeStatus.Journal -> throw HokkaidoNotPlaced("Open the game and close it normally before syncing.")
+                BridgeStatus.Unavailable -> throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+            }
+            return BridgeActivity(reply?.get("game") == true, reply?.get("runningTitle") as? String,
+                reply?.get("titleBusy") == true, reply?.get("open") == true)
+        }
+        if (!holds(spot.folderUri)) throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+        val title = spot.folders.firstOrNull()?.name ?: throw HokkaidoNotPlaced(HokkaidoCopy.title)
+        val reply = try {
+            transport.call(URI(spot.folderUri).authority, "saves.status", HokkaidoPlayer.ID, mapOf("title" to title))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+          catch (_: Exception) { null } ?: throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+        when (hokkaidoStatus(reply)) {
+            BridgeStatus.Ready -> Unit
+            BridgeStatus.Busy -> if (writing) throw HokkaidoNotPlaced(HokkaidoCopy.busy)
+            BridgeStatus.Journal -> throw HokkaidoNotPlaced(HokkaidoCopy.journal)
+            BridgeStatus.Unavailable -> throw HokkaidoNotPlaced(
+                if (reply["root"] in setOf("denied", "absent") || reply["error"] == "no_root") HokkaidoCopy.root
+                else HokkaidoCopy.unavailable)
+        }
+        return BridgeActivity(reply["running"] == true, reply["runningTitle"] as? String, reply["titleBusy"] == true)
+    }
+}

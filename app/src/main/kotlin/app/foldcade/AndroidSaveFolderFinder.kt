@@ -24,20 +24,23 @@ internal class AndroidSaveFolderFinder(private val context: Context) {
         { path -> File(Environment.getExternalStorageDirectory(), path).isDirectory },
     )
 
-    fun grants(holders: List<SaveFolderHolder>): List<SaveFolderGrant> = resolver.persistedUriPermissions.filter { DocumentsContract.isTreeUri(it.uri) }.map { permission ->
+    fun grants(holders: List<SaveFolderHolder>): List<SaveFolderGrant> = resolver.persistedUriPermissions.filter {
+        DocumentsContract.isTreeUri(it.uri) && (it.uri.authority !in setOf(RELEASE_SAVES, DEBUG_SAVES) ||
+            isHokkaidoTree(it.uri.toString()) && (context.applicationContext as? FoldcadeApp)?.linkedHokkaidoTree() == it.uri.toString())
+    }.map { permission ->
         val tree = permission.uri.toString()
         val needsWrite = permission.isReadPermission && !permission.isWritePermission && holders.any { holder ->
             holder.saveFolderPlaces.any { containsFolder(folderTreeId(tree), "primary:$it") }
         }
         val upgraded = needsWrite && upgradeTreeGrant { resolver.takePersistableUriPermission(permission.uri, flags) }
         SaveFolderGrant(tree, permission.isReadPermission, permission.isWritePermission || upgraded)
-    } + if (AllFilesAccess(context).granted()) listOf(SaveFolderGrant(SharedStorageProvider.tree(context.packageName), true, true, allFiles = true)) else emptyList()
+    } + listOfNotNull((context.applicationContext as? FoldcadeApp)?.dataGrant()) + if (AllFilesAccess(context).granted()) listOf(SaveFolderGrant(SharedStorageProvider.tree(context.packageName), true, true, allFiles = true)) else emptyList()
 
     fun canReach(uri: String, grants: List<SaveFolderGrant>): Boolean = holdsGrant(uri, grants) && isDirectory(uri)
 
     /** Whether Foldcade still holds the tree [uri] is in, read and write. No I/O. */
     fun holdsGrant(uri: String, grants: List<SaveFolderGrant>): Boolean =
-        grants.any { it.read && it.write && folderGrantUri(it.uri) == folderGrantUri(uri) }
+        grants.any { it.read && it.write && (!it.bridge || it.serves(folderDocumentId(uri))) && folderGrantUri(it.uri) == folderGrantUri(uri) }
 
     fun isDirectory(uri: String): Boolean = try {
         val document = Uri.parse(folderDocumentUri(uri, folderDocumentId(uri)))

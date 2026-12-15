@@ -42,7 +42,7 @@ internal class ServerSaveFlow(
     suspend fun repair(owner: Game, player: Player, spots: List<SaveSpot>, origin: String,
         choice: RepairState.Placing, backedUpLiveHash: String?, beforeWrite: suspend () -> Unit) {
         val spot = spots.singleOrNull() ?: throw RepairFoldersUnavailable()
-        if (player is app.foldcade.plugins.hokkaido.HokkaidoPlayer) saves.checkHokkaido(spot, writing = true)
+        saves.checkBridge(spot, writing = true)
         val placingPlayer = saves.playerForPlacement(player, listOf(spot))
         val placed = placeRommRepairSave(plugins.library(owner.backendId), owner, placingPlayer,
             choice.saveId, origin, choice.headHash, beforeWrite) { awaitLoad(player.saveFolderId(), true) }
@@ -79,7 +79,7 @@ internal class ServerSaveFlow(
             throw SaveNotPlaced()
         }
         if (peanutsSync && spots.isEmpty()) throw SaveNotPlaced()
-        if (wantsPlacement && player is app.foldcade.plugins.hokkaido.HokkaidoPlayer) saves.checkHokkaido(spots.single(), writing = true)
+        if (wantsPlacement) spots.forEach { saves.checkBridge(it, writing = true) }
         val restoreSpot = due?.let { mark ->
             spots.singleOrNull()?.takeIf { mark.withoutSync || it.slot == mark.slot } ?: throw StorageSavePickNotPlaced()
         }

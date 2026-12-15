@@ -87,7 +87,9 @@ Use DuckStation’s current Android build from its own [Android testing releases
 
 #### BIOS and memory cards
 
-Use your own PlayStation BIOS. Import it in DuckStation or let Foldcade look in your [BIOS folder](local-games.md#bios) or RomM firmware after you grant DuckStation’s data folder.
+Use your own PlayStation BIOS. Import it in DuckStation or let Foldcade look in your [BIOS folder](local-games.md#bios) or RomM firmware once DuckStation’s data folder is linked. Foldcade Thor 0.4.0 or later can link it automatically. On other devices, grant access to the folder.
+
+To sync memory cards, follow these steps even if Foldcade Thor linked your data folder.
 
 1. In DuckStation, open **App Settings** and turn on **Show Advanced Settings** in the three-dot menu.
 2. Open **Folders › Memory Cards › Choose New Location**.
@@ -101,7 +103,7 @@ Progress on a shared card or a card with a different name stays there. To load a
 
 ### ARMSX2: PlayStation 2
 
-Finish ARMSX2’s own setup once and use your own PlayStation 2 BIOS. In **Settings › Emulators › ARMSX2**, choose the data folder for your installed build.
+Finish ARMSX2’s own setup once and use your own PlayStation 2 BIOS. With Foldcade Thor 0.4.0 or later, the default save folder links automatically. Otherwise, in **Settings › Emulators › ARMSX2**, choose the data folder for your installed build.
 
 If Android blocks that folder, open ARMSX2’s **☰ › Setup / Change Folders › App Data Folder** and choose the shared folder that will hold its data. Keep a copy of your existing cards before switching. Once ARMSX2 uses the shared folder, select that same folder in Foldcade.
 
@@ -123,7 +125,7 @@ ARMSX2 before version 2.6 had a **Per-Game Memory Cards** switch. Newer versions
 
 ### aPS3e: PlayStation 3
 
-Use a decrypted `.iso` and finish aPS3e’s setup. In **Settings › Emulators › aPS3e › Save folder**, open the aPS3e entry in Android’s picker if it hasn’t opened there already. Tap **Use this folder**, then **Allow** on the first screen of that entry, before opening any folder inside it. After reinstalling aPS3e, allow the folder again.
+Use a decrypted `.iso` and finish aPS3e’s setup. With Foldcade Thor 0.4.0 or later, the save folder links automatically. Otherwise, in **Settings › Emulators › aPS3e › Save folder**, open the aPS3e entry in Android’s picker if it hasn’t opened there already. Tap **Use this folder**, then **Allow** on the first screen of that entry, before opening any folder inside it. After reinstalling aPS3e, allow the folder again.
 
 With that access, Foldcade can place your RomM copy of `PS3UPDAT.PUP` for you to install in aPS3e. Keep the default storage path and account for save sync.
 
@@ -143,7 +145,7 @@ Use your own dumps of games you own. In your `xbox360` folder, Foldcade lists ea
 
 **Storage** doesn’t offer to remove an extracted game or a package. Delete it in a file manager.
 
-For RomM saves, choose **Settings › Emulators › Xendroid+ › Save folder**. Open Xendroid+’s entry in Android’s picker if it hasn’t opened there already, then tap **Use this folder** and **Allow** before opening any folder inside it. After reinstalling Xendroid+, allow the folder again.
+With Foldcade Thor 0.4.0 or later, the save folder links automatically. Otherwise, choose **Settings › Emulators › Xendroid+ › Save folder**. Open Xendroid+’s entry in Android’s picker if it hasn’t opened there already, then tap **Use this folder** and **Allow** before opening any folder inside it. After reinstalling Xendroid+, allow the folder again.
 
 Foldcade syncs the saves of the profile signed in as player 1, for disc images (`.iso`) whose title ID it can read. On another Thor, the save goes to the profile signed in there. These stay with Xendroid+:
 
@@ -178,7 +180,7 @@ A `.wua` and a game folder are decrypted and need no keys. A `.wux`, `.wud` or `
 
 **Storage** doesn’t offer to remove a game folder. Delete it in a file manager.
 
-For RomM saves, open Fractal once, then choose **Settings › Emulators › Fractal › Save folder**. Open Fractal’s entry in Android’s picker if it hasn’t opened there already, then tap **Use this folder** and **Allow** before opening any folder inside it. After reinstalling Fractal, allow the folder again.
+For RomM saves, open Fractal once. With Foldcade Thor 0.4.0 or later, the default save folder links automatically. Otherwise, choose **Settings › Emulators › Fractal › Save folder**. Open Fractal’s entry in Android’s picker if it hasn’t opened there already, then tap **Use this folder** and **Allow** before opening any folder inside it. After reinstalling Fractal, allow the folder again.
 
 Foldcade syncs the saves of `.wua` games, for every account in Fractal. For now, these stay with Fractal:
 
@@ -189,7 +191,7 @@ Foldcade syncs the saves of `.wua` games, for every account in Fractal. For now,
 
 With Foldcade Thor, Foldcade can close Eden to finish setup. If a game is open, save it first.
 
-Open **Settings › Emulators › Eden › Saves, keys & firmware**. When the picker opens at Eden’s own entry, tap **Use this folder**, then **Allow** before opening any folder inside it. Foldcade syncs supported saves for Eden’s current profile. To [share progress with Peanuts Native through RomM](recomps.md#share-saves-with-eden-through-romm), keep Eden’s data folder and select **Peanuts Saves** in Peanuts. Check **Y › Saves** before switching players. If you use a custom save folder and see **Fix it**, follow the prompt to allow the folder Eden uses. [Switch keys and firmware](romm.md#switch-keys-and-firmware)
+With Foldcade Thor 0.4.0 or later, Eden’s default save folder links automatically. For keys and firmware, or to link saves without the plugin, open **Settings › Emulators › Eden › Saves, keys & firmware**. When the picker opens at Eden’s own entry, tap **Use this folder**, then **Allow** before opening any folder inside it. Foldcade syncs supported saves for Eden’s current profile. To [share progress with Peanuts Native through RomM](recomps.md#share-saves-with-eden-through-romm), keep Eden’s data folder and select **Peanuts Saves** in Peanuts. Check **Y › Saves** before switching players. If you use a custom save folder and see **Fix it**, follow the prompt to allow the folder Eden uses. [Switch keys and firmware](romm.md#switch-keys-and-firmware)
 
 ### Hokkaido: Nintendo Switch 2
 
@@ -252,7 +254,7 @@ PPSSPP chooses its own save folder, and Foldcade can’t change it. Set up the *
 
 ### Dolphin: GameCube
 
-For official Dolphin and ISO or GCM games, use the default **GameCube Slot A Device: GCI Folder**. Choose **Settings › Emulators › Dolphin › Save folder**. Open Dolphin’s entry in Android’s picker if needed, then tap **Use this folder** and **Allow** before opening any folder inside it. If you reinstall Dolphin, allow its folder again.
+For official Dolphin and ISO or GCM games, use the default **GameCube Slot A Device: GCI Folder**. With Foldcade Thor 0.4.0 or later, the save folder links automatically. Otherwise, choose **Settings › Emulators › Dolphin › Save folder**. Open Dolphin’s entry in Android’s picker if needed, then tap **Use this folder** and **Allow** before opening any folder inside it. If you reinstall Dolphin, allow its folder again.
 
 Sync covers the in-game saves in that Slot A folder. Wii, RVZ, and shared memory card files stay with Dolphin.
 

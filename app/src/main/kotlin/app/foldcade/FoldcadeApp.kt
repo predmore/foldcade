@@ -243,7 +243,7 @@ class FoldcadeApp : Application() {
             store,
             filesDir.toPath().resolve("save-backups"),
             filesDir.toPath().resolve("save-handover"),
-            hokkaido = HokkaidoBridge(ProviderTransport(this), ::linkedHokkaidoTree),
+            bridge = SaveBridge(ProviderTransport(this), ::holdsSaveBridge),
             edenGrant = { id -> edenExternalGrant(id, folders.grants(emptyList())) },
             edenReadsAllowed = ::edenSaveReadsAllowed,
             sharedStorageAuthority = packageName + SharedStorageProvider.AUTHORITY_SUFFIX,
@@ -1048,7 +1048,11 @@ class FoldcadeApp : Application() {
                 // first: before its own consent goes, or before another plugin is granted in its place.
                 if (scopeName == app.foldcade.language.DEVICE_SCOPE) deviceControl.pluginPackage
                     ?.takeIf { current -> if (on) current != packageName else current == packageName }
-                    ?.let { deviceControl.release(it) }
+                    ?.let { pkg ->
+                        deviceControl.release(pkg)
+                        contentResolver.persistedUriPermissions.filter { it.uri.authority == "$pkg.saves" && isBridgeTree(it.uri.toString()) }
+                            .forEach { try { contentResolver.releasePersistableUriPermission(it.uri, LINK_ACCESS) } catch (_: SecurityException) {} }
+                    }
                 installedPlugins().firstOrNull { it.packageName == packageName }?.let {
                     apkPluginGrants.setGranted(it, scopeName, on)
                 }
@@ -1088,6 +1092,7 @@ class FoldcadeApp : Application() {
                     }
                 }
                 refreshHokkaidoBinding()
+                refreshSaveBridge()
             },
             wantedScreens = ::wantedDeviceScreens,
             // Every game on a screen, one-screen, both-screen or a stand-in, by the id the session holds it under.
@@ -2121,7 +2126,7 @@ class FoldcadeApp : Application() {
             val player = plugins.player(id) ?: continue
             if (player !is SaveFolderHolder) continue
             val uri = playerSaveFolder(player) ?: continue
-            player.bindSaveFolder(uri)
+            if (!isDataBridge(uri) || holdsSaveBridge(uri)) player.bindSaveFolder(uri)
         }
         findPlayerSaveFolders()
         refreshHostedFolders()
@@ -2461,8 +2466,20 @@ class FoldcadeApp : Application() {
     private val saveFolderFindLock = Mutex()
     private val saveFolderStarts = ConcurrentHashMap<String, String>()
 
-    /** Reuses writable trees and retires found folders whose reach has gone. */
-    internal suspend fun findPlayerSaveFolders() = withContext(Dispatchers.IO) {
+    // A temporary route is valid only for the choice it was resolved against.
+    private val saveRoutes = ConcurrentHashMap<String, Pair<String, String>>()
+    private fun routedFolder(key: String, saved: String?): String? =
+        saveRoutes[key]?.takeIf { it.first == saved }?.second ?: saved
+
+    internal suspend fun routeSaveFolder(player: Player) {
+        if (player !is SaveFolderHolder || player is HokkaidoPlayer || player is PeanutsRecompPlayer) return
+        val saved = if (player is EdenPlayer) installedEdenPackage(player, ::packageInstalled)?.let(store::edenFolder)
+            ?: store.playerSaveFolder(player.saveFolderId()) else store.playerSaveFolder(player.saveFolderId())
+        if (saved != null && (isDataBridge(saved) || dataGrant()?.bridgePackages?.any { it in player.packageNames } == true))
+            findPlayerSaveFolders(player)
+    }
+
+    internal suspend fun findPlayerSaveFolders(only: Player? = null) = withContext(Dispatchers.IO) {
         saveFolderFindLock.withLock {
             perfMark("discovery")
             if (!::plugins.isInitialized) return@withLock
@@ -2473,6 +2490,7 @@ class FoldcadeApp : Application() {
             val newlyFound = mutableListOf<Pair<String, String>>()
             var firstFound: String? = null
             for (player in players) {
+                if (only != null && only.saveFolderId() != player.saveFolderId()) continue
                 if (player is HokkaidoPlayer) continue // No SAF picker or discovered folder can prove this binding.
                 if (player is PeanutsRecompPlayer) {
                     refreshPeanuts(player)
@@ -2481,26 +2499,53 @@ class FoldcadeApp : Application() {
                 // Eden's explicit, per-package data-folder choice also supplies keys and firmware.
                 // Keep it ahead of discovery; its external-files place is useful with an older SAF grant.
                 val edenPackage = if (player is EdenPlayer) installedEdenPackage(player, ::packageInstalled) else null
-                if (player is EdenPlayer && (edenPackage == null || store.edenFolder(edenPackage) != null)) continue
+                if (player is EdenPlayer && (edenPackage == null || !edenSaveReadsAllowed())) continue
+                val edenChoice = edenPackage?.let(store::edenFolder)
+                val bridgeAvailable = grants.any { grant -> grant.bridgePackages.any { it in player.packageNames } }
+                if (edenChoice != null && !isDataBridge(edenChoice) && !bridgeAvailable && !saveRoutes.containsKey(player.id)) continue
                 val holder = if (player is EdenPlayer) object : SaveFolderHolder by player {
                     override val saveFolderPlaces = listOf("Android/data/$edenPackage/files")
                 } else player as SaveFolderHolder
                 val key = player.saveFolderId()
-                val saved = store.playerSaveFolder(key)?.let { SavedSaveFolder(it, store.playerSaveFolderFound(key)) }
+                val stored = store.playerSaveFolder(key)?.let { SavedSaveFolder(it, store.playerSaveFolderFound(key)) }
+                val saved = edenChoice?.let { SavedSaveFolder(it, false) } ?: stored
                 val finder = android.finder(player, grants)
-                val result = finder.find(holder)
-                if (result.placeStart != null) saveFolderStarts[key] = result.placeStart else saveFolderStarts.remove(key)
-                // Keep the provider identity for a regrant even when discovery finds a shared copy instead.
-                val next = if (saved != null && providerSaveRootPackage(player, saved.uri) != null) saved
-                    else detectedSaveFolder(saved) { result.folder }
-                // A found folder was just probed. A chosen one only needs its grant: a slow provider is no reason to drop it.
-                val bound = next != null && android.holdsGrant(next.uri, grants)
+                val useBridge = only != null || bridgeAvailable || saved?.uri?.let(::isDataBridge) == true || saveRoutes.containsKey(key)
+                fun discover(): String? {
+                    if (only != null) return null
+                    val result = finder.find(holder, player)
+                    if (result.placeStart != null) saveFolderStarts[key] = result.placeStart else saveFolderStarts.remove(key)
+                    return result.folder
+                }
+                fun held(uri: String) = android.holdsGrant(uri, grants)
+                val decision = if (useBridge) finder.binding(player, holder, saved, ::discover, ::held, android::isDirectory, heal = only == null)
+                else {
+                    val folder = discover()
+                    val chosen = if (saved != null && providerSaveRootPackage(player, saved.uri) != null) saved
+                        else detectedSaveFolder(saved) { folder }
+                    SaveBinding(chosen, chosen?.uri?.takeIf(::held))
+                }
+                val next = decision.saved
+                val bound = decision.active != null
                 // A picker can finish while the provider is being read. Its choice wins.
                 withContext(Dispatchers.Main.immediate) {
-                    if (edenPackage != null && store.edenFolder(edenPackage) != null) return@withContext
-                    if (store.playerSaveFolder(key) != saved?.uri || store.playerSaveFolderFound(key) != (saved?.found == true)) return@withContext
-                    if (next != saved) store.setPlayerSaveFolder(key, next?.uri, next?.found == true)
-                    val uri = next?.uri?.takeIf { bound }.orEmpty()
+                    if (edenPackage?.let(store::edenFolder) != edenChoice) return@withContext
+                    if (store.playerSaveFolder(key) != stored?.uri || store.playerSaveFolderFound(key) != (stored?.found == true)) return@withContext
+                    if (decision.active?.let(::isDataBridge) == true && grants.firstOrNull { it.bridge } != knownDataGrant) return@withContext
+                    if (next != saved) {
+                        val healing = saved != null && next != null && isDataBridge(next.uri)
+                        if (saved != null && next != null && isDataBridge(next.uri)) {
+                            val old = app.foldcade.language.FolderRef(storageIdentity(saved.uri, packageName), folderPathLabel(saved.uri))
+                            val pkg = providerSaveRootPackage(player, next.uri)
+                            val installed = pkg?.let { try { packageManager.getPackageInfo(it, 0) } catch (_: PackageManager.NameNotFoundException) { null } }
+                            if (old.identity != storageIdentity(next.uri, packageName) || installed != null &&
+                                saveProtection.reinstalled(key, old, installed.packageName, installed.firstInstallTime)) saveProtection.rebound(key)
+                        }
+                        if (edenPackage != null && next != null && isDataBridge(next.uri)) store.setEdenFolder(edenPackage, next.uri)
+                        else store.setPlayerSaveFolder(key, next?.uri, next?.found == true, durable = healing)
+                    }
+                    val uri = decision.active.orEmpty()
+                    if (next != null && bound && uri != next.uri) saveRoutes[key] = next.uri to uri else saveRoutes.remove(key)
                     // Only an emulator on the device is news. Eden has no standalone save-folder tile,
                     // so its find stays a readable notice instead of reopening a folder picker.
                     if (next?.found == true && bound && next.uri != saved?.uri && player.packageNames.any(::packageInstalled)) {
@@ -2754,6 +2799,7 @@ class FoldcadeApp : Application() {
             val player = plugins.player(id) ?: continue
             if (player !is app.foldcade.api.plugin.SaveFolderHolder) continue
             val uri = playerSaveFolder(player) ?: continue
+            if (isDataBridge(uri) && !holdsSaveBridge(uri)) continue
             playerSaves.saveSync(player, uri)?.let { sync[player.id] = it }
             playerSaves.setupSteps(player, uri)?.let { setup[player.id] = it }
         }
@@ -2881,7 +2927,7 @@ class FoldcadeApp : Application() {
 
     /** The granted Eden folder, per installed package. */
     internal val edenFolderReader: EdenFolderReader by lazy {
-        EdenFolderReader(this, store::edenFolder) { store.playerSaveFolder("eden") }
+        EdenFolderReader(this, { pkg -> routedFolder("eden", store.edenFolder(pkg) ?: store.playerSaveFolder("eden")) })
     }
 
     /**
@@ -2924,6 +2970,7 @@ class FoldcadeApp : Application() {
         EdenInstaller(
             openTree = { packageName ->
                 val tree = edenFolderReader.granted(packageName) ?: return@EdenInstaller null
+                if (isDataBridge(tree.toString())) return@EdenInstaller null
                 EdenDocumentTree(contentResolver, tree)
             },
             source = object : EdenFileSource {
@@ -2948,18 +2995,73 @@ class FoldcadeApp : Application() {
         )
     }
 
-    internal fun offeredHokkaidoTree(): String? {
+    private var attemptedLink: Pair<String, Set<String>>? = null
+    private var knownDataGrant: SaveFolderGrant? = null
+    private var linking = false
+
+    /** Both Home activities can resume for the same result. Only start one request,
+     * and don't loop when the result itself resumes Home after a refusal. */
+    internal fun refreshSaveBridge() {
+        val grant = dataGrant()
+        if (knownDataGrant != grant) {
+            knownDataGrant = grant
+            // A full health sweep can be hashing an entire library. Bind the new
+            // grant as soon as discovery is free, before waiting on that sweep.
+            if (::plugins.isInitialized) scope.launch(Dispatchers.Main.immediate) {
+                playersLoaded.await()
+                findPlayerSaveFolders()
+                refreshSaveFolderNotes()
+            }
+        }
+        val offered = offeredData()
+        if (offered == null || grant != null) {
+            attemptedLink = null
+            return
+        }
+        val key = offered to deviceControl.state?.savePackages.orEmpty()
+        if (linking || attemptedLink == key || launchWork.active ||
+            Panel.entries.any { store.session.externalOn(it) != null }) return
+        val home = liveHome()?.takeIf { it.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) } ?: return
+        linking = true
+        scope.launch(Dispatchers.Main.immediate) {
+            try {
+                if (home.linkSaveTrees() && dataGrant() == null) attemptedLink = key
+            } finally { linking = false }
+        }
+    }
+
+    internal fun offeredData(): String? = offeredDataTree(deviceControl.state, authorizedSavePlugin())
+
+    internal fun dataGrant(): SaveFolderGrant? {
+        val state = deviceControl.state ?: return null
+        val tree = offeredDataTree(state, authorizedSavePlugin()) ?: return null
+        if (!holdsTree(tree)) return null
+        val packages = state.savePackages - HokkaidoPlayer.PACKAGE
+        return SaveFolderGrant(tree, true, true, bridgePackages = packages).takeIf { it.bridge }
+    }
+
+    internal fun holdsSaveBridge(uri: String): Boolean = if (isDataBridge(uri)) {
+        dataGrant()?.let { it.uri == folderGrantUri(uri) && it.serves(folderDocumentId(uri)) } == true
+    } else isHokkaidoTree(uri) && uri == linkedHokkaidoTree()
+
+    private fun authorizedSavePlugin(): String? {
         val control = deviceControl
         val pkg = control.pluginPackage ?: return null
         val plugin = installedApkPlugins.firstOrNull { it.packageName == pkg && it.device != null } ?: return null
         if (!apkPluginGrants.granted(plugin, app.foldcade.language.DEVICE_SCOPE)) return null
-        return hokkaidoTree(control.state, pkg, packageInstalled(HokkaidoPlayer.PACKAGE))
+        return pkg
+    }
+
+    internal fun offeredHokkaidoTree(): String? {
+        return hokkaidoTree(deviceControl.state, authorizedSavePlugin(), packageInstalled(HokkaidoPlayer.PACKAGE))
     }
 
     /** The persisted grant never substitutes for current device consent and a matching provider. */
-    internal fun linkedHokkaidoTree(): String? = offeredHokkaidoTree()?.takeIf { tree ->
-        val authority = Uri.parse(tree).authority ?: return@takeIf false
-        packageManager.resolveContentProvider(authority, 0)?.packageName == deviceControl.pluginPackage &&
+    internal fun linkedHokkaidoTree(): String? = offeredHokkaidoTree()?.takeIf(::holdsTree)
+
+    private fun holdsTree(tree: String): Boolean {
+        val authority = Uri.parse(tree).authority ?: return false
+        return packageManager.resolveContentProvider(authority, 0)?.packageName == deviceControl.pluginPackage &&
             contentResolver.persistedUriPermissions.any { it.uri.toString() == tree && it.isReadPermission && it.isWritePermission }
     }
 
@@ -2980,13 +3082,13 @@ class FoldcadeApp : Application() {
         scope.launch { refreshSaveProtection(player) }
     }
 
-    /** Eden has one grant for saves, keys and firmware. Other players use their save-folder store. */
+    /** Eden can use the bridge for saves alone. Keys and firmware require its own grant. */
     internal fun playerSaveFolder(player: Player): String? = if (player is EdenPlayer) {
         installedEdenPackage(player, ::packageInstalled)?.let { edenFolderReader.granted(it)?.toString() }
     } else if (player is HokkaidoPlayer) {
         linkedHokkaidoTree()
     } else if (player is SaveFolderHolder) {
-        store.playerSaveFolder(player.saveFolderId())
+        routedFolder(player.saveFolderId(), store.playerSaveFolder(player.saveFolderId()))
     } else null
 
     private fun edenSaveReadsAllowed(): Boolean {
@@ -3000,7 +3102,7 @@ class FoldcadeApp : Application() {
         val installed = EDEN_PACKAGES.firstOrNull(::packageInstalled)
         val folder = installed?.let { edenFolderReader.granted(it)?.toString() }
         (plugins.player("eden") as? EdenPlayer)?.bindSaveFolder(folder.orEmpty())
-        val setting = installed?.let { EdenSetting(fromRomm = folder != null, packageName = it) }
+        val setting = installed?.let { EdenSetting(fromRomm = folder != null && !isDataBridge(folder), packageName = it) }
         shell.setEden(setting)
     }
     private val retroArchRead = Mutex()
@@ -3385,6 +3487,7 @@ class FoldcadeApp : Application() {
 
     /** Removing one saved reference must not revoke another saved folder's access. */
     fun releaseUnusedFolderGrant(uri: String, flags: Int) {
+        if (isBridgeTree(uri)) return // One grant covers multiple players until consent ends.
         if (store.folderTreeInUse(uri) || recompPlacement.usesGrant(uri)) return
         try {
             contentResolver.releasePersistableUriPermission(Uri.parse(folderGrantUri(uri)), flags)

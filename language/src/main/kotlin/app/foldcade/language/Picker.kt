@@ -1488,6 +1488,7 @@ data class PlayerSaveSetting(
     val hostedSteps: String? = null,
     /** Where Foldcade found the folder on its own, such as `saves/Azahar`, so it is never bound unseen. Null for a chosen one. */
     val foundIn: String? = null,
+    val thorLinked: Boolean = false,
     val thorSetup: ThorSetupSetting? = null,
     val location: LocationFact? = null,
     val incident: SaveIncident? = null,
@@ -2156,6 +2157,7 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
             row.playerId == "hokkaido" -> if (setting?.chosen == true) "Linked" else "This device only"
             row.playerId == PEANUTS_ID && setting?.chosen == true && !setting.saveSyncing -> Copy.notSyncing
             // Checked or not, the row names the folder. Only the check beside it says it was proven.
+            setting?.thorLinked == true -> setting.label
             setting?.chosen == true -> setting.foundIn ?: boundFolderLabel(setting.location) ?: Copy.playerSavesSet
             setting?.installed != true || setting.hostedTitle != null -> Copy.choose
             else -> unsetSaves(row.playerId, model)

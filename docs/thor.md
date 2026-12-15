@@ -10,7 +10,7 @@
 
 Foldcade shows controls as the plugin makes them available. If one is missing, check the plugin’s setup page for its module and any restart it needs.
 
-With Foldcade Thor 0.2.0 or later, the same permission lets Foldcade [sync Hokkaido account saves with RomM](integrations/emulators.md#sync-hokkaido-saves-with-romm).
+With Foldcade Thor 0.2.0 or later, the same permission lets Foldcade [sync Hokkaido account saves with RomM](integrations/emulators.md#sync-hokkaido-saves-with-romm). Version 0.4.0 also links the default save folders for aPS3e, Xendroid+, Fractal, Dolphin, Eden and ARMSX2 without a picker. It can also link DuckStation’s data folder for BIOS files. To sync [DuckStation memory cards](integrations/emulators.md#duckstation-playstation), set up the Foldcade folder in DuckStation.
 
 With **0.3.0** or later, Foldcade handles usage and brightness access, grants file access when needed, and checks which emulators are still running when you return Home. Save in the game before choosing **Y › Close** or **Restart**.
 

@@ -690,14 +690,14 @@ class PlayerSaveSearchTest {
 
     private fun hokkaido(): HokkaidoPlayer {
         val tree = HokkaidoPlayer.DEBUG_TREE
-        val bridge = HokkaidoBridge(DeviceTransport { authority, method, arg, extras ->
+        val bridge = SaveBridge(DeviceTransport { authority, method, arg, extras ->
             assertEquals("app.foldcade.thor.debug.saves", authority)
             assertEquals("saves.status", method)
             assertEquals("hokkaido", arg)
             assertEquals(mapOf("title" to switch2), extras)
             bridgeStatus
-        }) { tree }
-        saves = PlayerSaves(docs, marks, backups, backups.resolve("handover"), hokkaido = bridge)
+        }) { it == tree }
+        saves = PlayerSaves(docs, marks, backups, backups.resolve("handover"), bridge = bridge)
         docs.names[ROM] = "Game [$switch2].nsp"
         docs.file("config/config.ini", "[Data%20Storage]\nnand_directory=/storage/emulated/0/Android/data/dev.lichii.android/files/nand\n" +
             "save_directory\\default=true\n[System]\ncurrent_user=0\n[UI]\nPaths\\nand_directory=/storage/emulated/0/Android/data/dev.lichii.android/files/nand")
@@ -794,6 +794,33 @@ class PlayerSaveSearchTest {
         assertEquals(EdenReturnPlan(spots, backupOnly = true), planEdenReturn(saves, pending, player))
         docs.files.remove("config/config.ini")
         assertEquals(EdenReturnPlan(spots, backupOnly = true), planEdenReturn(saves, pending, player))
+    }
+
+    @Test fun bridgeCaptureRetriesASearchWhenBytesChangeAndRejectsUnstableMetadata() {
+        val id = "$DATA_ID/aenu.aps3e/files/aps3e"
+        val uri = folderDocumentUri(treeUri(DEBUG_SAVES, DATA_ID), id)
+        val folder = "config/dev_hdd0/home/00000001/savedata"
+        val path = "$folder/BLUS30464-ALIAS_SKATER/SKATER.P"
+        val spot = SaveSpot("savedata", uri, "Skate.zip", search = SaveFolderSearch(folder, "BLUS30464"))
+        val bridge = SaveBridge(DeviceTransport { _, _, arg, extras ->
+            assertEquals("aenu.aps3e", arg)
+            assertEquals("$id/${path.substringBeforeLast('/')}", extras["document"])
+            mapOf("ok" to true, "installed" to true, "root" to "granted", "game" to false, "open" to false, "journal" to false)
+        }) { it == uri }
+        val saves = PlayerSaves(docs, marks, backups, backups.resolve("handover"), bridge = bridge)
+        docs.file(path, "old")
+        var reads = 0
+        docs.afterRead = {
+            if (++reads == 1) {
+                docs.file(path, "new")
+                docs.modified[path] = 1
+            }
+        }
+        val zip = saves.readSpot(spot, strict = true)!!.first
+        assertEquals("new", saveEntries(zip, setOf("BLUS30464-ALIAS_SKATER"))!![path.removePrefix("$folder/")]!!.decodeToString())
+        assertEquals(2, reads)
+        docs.afterRead = { docs.modified[path] = (docs.modified[path] ?: 0) + 1 }
+        assertThrows(HokkaidoNotPlaced::class.java) { saves.readSpot(spot, strict = true) }
     }
 
     @Test fun hokkaidoRetriesAnInPlaceCommitAndRejectsAnUnstableTreeOrJournal() {

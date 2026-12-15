@@ -46,6 +46,9 @@ internal fun providerSaveRootPackage(player: Player, uri: String): String? = run
     val parsed = URI(uri)
     if (parsed.scheme != "content") return null
     val id = folderDocumentId(uri).trimEnd('/')
+    if (isDataBridge(uri)) return player.packageNames.firstOrNull { id == bridgePlace(player, it) ||
+        (id.startsWith("primary:Android/data/$it/files/") && player is app.foldcade.api.plugin.SaveFolderHolder &&
+            id.removePrefix("primary:") in player.saveFolderPlaces) }
     when (player) {
         is Aps3ePlayer -> player.packageNames.firstOrNull { name ->
             parsed.authority == "$name.provider" &&

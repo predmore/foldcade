@@ -43,6 +43,9 @@ internal class EdenFolderReader(
         val chosen = (chosenFolder(packageName) ?: foundFolder())?.let(Uri::parse) ?: return null
         val id = try { folderDocumentId(chosen.toString()) } catch (_: IllegalArgumentException) { return null }
         if (!edenDataRoot(packageName, chosen.authority, id)) return null
+        if (isDataBridge(chosen.toString())) return chosen.takeIf {
+            (context.applicationContext as? FoldcadeApp)?.holdsSaveBridge(it.toString()) == true
+        }
         val held = context.contentResolver.persistedUriPermissions.any { permission ->
             folderGrantUri(permission.uri.toString()) == folderGrantUri(chosen.toString()) && permission.isReadPermission && permission.isWritePermission
         }
@@ -54,7 +57,7 @@ internal class EdenFolderReader(
 internal fun edenDataRoot(packageName: String, authority: String?, documentId: String): Boolean =
     packageName in EDEN_PACKAGES && when (authority) {
         EdenFolders.authority(packageName) -> documentId == "root" || documentId == "root/"
-        "com.android.externalstorage.documents" -> documentId == "primary:Android/data/$packageName/files"
+        "com.android.externalstorage.documents", RELEASE_SAVES, DEBUG_SAVES -> documentId == "primary:Android/data/$packageName/files"
         else -> false
     }
 
