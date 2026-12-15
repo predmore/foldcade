@@ -40,6 +40,7 @@ internal class SettingFixClient(
                 // A first right value needs an apply too. It records "kept" without a write.
                 if (!fix.automatic || !status.first || (!status.right && status.state != FixState.Wrong)) return before
                 val after = call("settings.apply", write)
+                if (after.busy) return before.copy(busy = true)
                 after.copy(appliedNow = !status.right && after.status?.phase == FixPhase.Applied && after.status.right)
             }
         }

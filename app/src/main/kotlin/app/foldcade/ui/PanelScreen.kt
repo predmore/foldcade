@@ -55,6 +55,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.runtime.CompositionLocalProvider
@@ -200,6 +201,7 @@ import app.foldcade.language.AchievementCopy
 import app.foldcade.language.achievementLine
 import app.foldcade.language.achievementPoints
 import app.foldcade.language.PlayCopy
+import app.foldcade.language.SettingFixCopy
 import app.foldcade.language.SettingsCopy
 import app.foldcade.language.promptKeyOf
 import app.foldcade.language.rowKeys
@@ -3578,6 +3580,9 @@ internal fun PanelRows(
 @Composable
 private fun NoticeRow(notice: FoldNotice, focused: Boolean, modifier: Modifier = Modifier) {
     val theme = foldTheme()
+    // Give the setup action room to say what changed and how to undo it on the lower screen.
+    val setup = notice.id.startsWith(SettingFixCopy.prefix)
+    val type = LocalFoldTheme.current.theme.style.type
     val packageName = notice.packageName ?: LocalContext.current.packageName
     val themedApp = appGlyph(packageName, 128)
     val icon = if (themedApp == null) launcherIcon(packageName) else null
@@ -3596,23 +3601,25 @@ private fun NoticeRow(notice: FoldNotice, focused: Boolean, modifier: Modifier =
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(px(2f))) {
             BasicText(
                 text = notice.title,
+                autoSize = if (setup) TextAutoSize.StepBased(type.sideRow * 0.7f, type.sideRow) else null,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = text(if (focused) theme.onBackground else theme.onBackground.copy(alpha = LocalFoldTheme.current.theme.style.menu.noticeRestAlpha), LocalFoldTheme.current.theme.style.type.sideRow, theme),
+                style = text(if (focused) theme.onBackground else theme.onBackground.copy(alpha = LocalFoldTheme.current.theme.style.menu.noticeRestAlpha), type.sideRow, theme),
             )
             if (notice.body.isNotEmpty()) {
                 BasicText(
                     text = notice.body,
+                    autoSize = if (setup) TextAutoSize.StepBased(type.hint * 0.9f, type.hint) else null,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = text(theme.muted, LocalFoldTheme.current.theme.style.type.hint, theme),
+                    style = text(theme.muted, type.hint, theme),
                 )
             }
         }
-        if (notice.postedMillis > 0L) {
+        if (!setup && notice.postedMillis > 0L) {
             BasicText(
                 text = noticeAge(notice.postedMillis, System.currentTimeMillis()),
-                style = text(theme.muted, LocalFoldTheme.current.theme.style.type.hint, theme),
+                style = text(theme.muted, type.hint, theme),
             )
         }
     }

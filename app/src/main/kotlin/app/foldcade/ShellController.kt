@@ -3484,9 +3484,9 @@ class ShellController(
         publish(model.copy(device = shown, fixStatuses = if (same) model.fixStatuses else emptyMap()))
     }
 
-    internal fun setFixStatus(pkg: String, status: app.foldcade.language.FixStatus?) {
+    internal fun setFixStatus(pkg: String, status: app.foldcade.language.FixStatus?, busy: Boolean = false) {
         // A refused call keeps the manual steps available until a successful read.
-        val shown = status ?: app.foldcade.language.FixStatus(app.foldcade.language.FixState.Unknown,
+        val shown = status?.copy(busy = busy) ?: app.foldcade.language.FixStatus(app.foldcade.language.FixState.Unknown,
             app.foldcade.language.FixPhase.Failed, false)
         val next = model.fixStatuses + (pkg to shown)
         if (next != model.fixStatuses) publish(model.copy(fixStatuses = next))

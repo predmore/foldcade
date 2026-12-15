@@ -5976,9 +5976,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (pkg == null || !saveSyncForLaunch(player, declined)) return
         if (foldcade.deviceControl.state.settingFix(pkg) == null) return
         withContext(Dispatchers.Main.immediate) {
+            if (!foldcade.shell.model.needsLaunchSettingCheck(pkg)) return@withContext
             val idle = foldcade.runningGames.forPackage(pkg) == null
             val result = foldcade.deviceControl.setting(pkg, FixRequest.Launch, closeIdle = idle)
-            foldcade.shell.setFixStatus(pkg, result.status)
+            if (foldcade.deviceControl.state.settingFix(pkg) == null) return@withContext
+            foldcade.shell.setFixStatus(pkg, result.status, result.busy)
             if (result.status?.right == false) foldcade.dismissNotice(SettingFixCopy.prefix + pkg)
             if (result.appliedNow) {
                 foldcade.postNotice(SettingFixCopy.notice(pkg, player.displayName, System.currentTimeMillis()))

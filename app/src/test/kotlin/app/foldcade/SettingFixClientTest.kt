@@ -63,7 +63,8 @@ class SettingFixClientTest {
 
     @Test fun busyOrRefusedReturnsWithoutBlockingPlayAndNextLaunchRetries() = runBlocking {
         refusal = "busy"
-        assertTrue(client.run(FixRequest.Launch, false).busy)
+        val before = client.run(FixRequest.Status, false)
+        assertEquals(before.copy(busy = true), client.run(FixRequest.Launch, false))
         assertEquals(false, writes.single()["closeIdle"])
         refusal = "failed"
         assertEquals(FixResult(), client.run(FixRequest.Launch, true))

@@ -4093,7 +4093,7 @@ private fun openNotice(model: PickerModel, panel: SidePanel, id: String): Pair<P
         val row = settingsInnerRows(inner, model).indexOf(if (pkg == null) Row.ThorSetup(playerId) else Row.SaveSetting(pkg))
         val opened = model.openSettings(model.layout.pageScreen, SettingsCategory.Players, panel.grid)
         return if (row < 0) opened to null else
-            opened.copy(settings = opened.settings?.copy(inner = inner, onRows = true, row = row)) to null
+            opened.copy(settings = opened.settings?.copy(inner = inner, onRows = true, row = row)) to pkg?.let { Effect.ShowSaveSetting(it) }
     }
     notice.savePlayerId?.let { playerId ->
         if (saveSetupTiles(model, SaveSetupPage()).any { it.key == playerId }) {

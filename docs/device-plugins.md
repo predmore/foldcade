@@ -33,6 +33,8 @@ The authority is the plugin's package name plus `.device`. The host finds device
 
 Identity, the plugin card, the Verified mark, and grants work exactly as in [APK plugins §2](apk-plugins.md#2-identity-and-consent-host): package plus current signer set. A device plugin asks for one scope, `device`. Its switch reads "Control this device", with the caption "It can set the fan, lights and screens, see when games with fan settings start and stop, link saves, set up and close emulators, install verified apps and grant app access on request."
 
+The Foldcade Thor card reads "Control the fan, lights and screens, link saves, set up and close emulators, grant access and install verified apps."
+
 The host calls only a device plugin that holds the `device` grant. At most one device plugin is used: the one granted most recently.
 
 ## 3. Caller check (plugin)

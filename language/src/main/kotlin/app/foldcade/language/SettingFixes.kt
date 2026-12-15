@@ -15,16 +15,18 @@ fun PickerModel.automaticLaunchMode(pkg: String?): Boolean =
     device.settingFix(pkg) == SettingFix.ExLaunch &&
         (fixStatuses[pkg]?.let { it.right || it.phase == FixPhase.None && it.state == FixState.Wrong } ?: true)
 
+fun PickerModel.needsLaunchSettingCheck(pkg: String) = fixStatuses[pkg]?.first != false
+
 enum class FixPhase { None, Kept, Applied, Restored, Failed }
 enum class FixState { Right, Wrong, Missing, Unknown }
 
-data class FixStatus(val state: FixState, val phase: FixPhase, val canRestore: Boolean) {
+data class FixStatus(val state: FixState, val phase: FixPhase, val canRestore: Boolean, val busy: Boolean = false) {
     val first get() = phase == FixPhase.None || phase == FixPhase.Failed
     val right get() = state == FixState.Right
     val restore get() = right && phase == FixPhase.Applied && canRestore
     fun label(name: String) = when {
+        busy || phase == FixPhase.Failed || state == FixState.Unknown || state == FixState.Missing -> "Check in $name"
         right -> if (phase == FixPhase.Applied) "Done" else "Already right"
-        state != FixState.Wrong -> "In $name"
         phase == FixPhase.Restored -> "Restored"
         else -> Copy.setUp
     }
@@ -35,9 +37,13 @@ object SettingFixCopy {
     const val prefix = "foldcade:setting-fix:"
     const val automatic = "Foldcade Thor sets Launch Mode for you."
     fun notice(pkg: String, name: String, now: Long) = FoldNotice(
-        prefix + pkg, "$name is set up",
-        "RomM saves · Open to undo", postedMillis = now,
+        prefix + pkg, "$name set up for RomM saves",
+        "Changed Launch Mode · Open to undo", postedMillis = now,
     )
+
+    fun stale(notice: FoldNotice, previous: DeviceState?, current: DeviceState?): Boolean =
+        notice.id.startsWith(prefix) && (previous?.packageName != current?.packageName ||
+            current.settingFix(notice.id.removePrefix(prefix)) == null)
 
     fun dialog(pkg: String, name: String, fix: SettingFix, status: FixStatus?, screen: HostScreen): DialogState {
         val option = fix.option
@@ -61,7 +67,7 @@ object SettingFixCopy {
     }
 
     fun confirmRestore(pkg: String, name: String, screen: HostScreen) = DialogState(
-        DialogKind.SettingFix, ThorSetupCopy.restore, "Put back the original setting in $name? Your saves stay on RomM. Foldcade won’t set it again.",
+        DialogKind.SettingFix, ThorSetupCopy.restore, "Put back $name’s original Launch Mode? It may load a save state instead of your RomM save. Foldcade won’t set it again.",
         listOf(DialogButton.RestoreFix, DialogButton.NotNow), 1, 1, screen, subject = pkg)
 
     fun busy(pkg: String, name: String, restore: Boolean, screen: HostScreen, again: Boolean = false) = DialogState(

@@ -1082,9 +1082,14 @@ class FoldcadeApp : Application() {
             transport = ProviderTransport(this),
             scope = scope,
             onState = {
-                val hadApps = shell.model.device?.has(app.foldcade.language.DeviceCapability.Apps) == true
+                val previous = shell.model.device
+                val hadApps = previous?.has(app.foldcade.language.DeviceCapability.Apps) == true
                 val hasApps = it?.has(app.foldcade.language.DeviceCapability.Apps) == true
                 shell.setDevice(it)
+                val stale = foldcadeNotices.filter { notice ->
+                    app.foldcade.language.SettingFixCopy.stale(notice, previous, it)
+                }
+                stale.forEach { notice -> dismissNotice(notice.id) }
                 if (!hadApps && hasApps) checkDeviceApps()
                 if (hadApps && !hasApps) {
                     // Restore the old replacement guard for players whose launcher cannot resume.
