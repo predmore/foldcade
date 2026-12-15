@@ -5,7 +5,8 @@ import app.foldcade.plugins.emulators.FlycastPlayer
 import android.os.Bundle
 import android.app.Activity
 import app.foldcade.language.AboutCopy
-import app.foldcade.language.settingFix
+import app.foldcade.language.FixState
+import app.foldcade.language.launchFixes
 import app.foldcade.language.SettingFix
 import app.foldcade.language.deviceHas
 import app.foldcade.language.ArtChoices
@@ -981,9 +982,40 @@ class FoldcadeApp : Application() {
     }
 
     internal suspend fun prepareLaunchSetting(pkg: String, restoreOnly: Boolean = false) {
-        val fix = deviceControl.state.settingFix(pkg, launch = true) ?: return
+        for (fix in deviceControl.state.launchFixes(pkg)) prepareLaunchSetting(pkg, fix, restoreOnly)
+    }
+
+    private val gpuDriverDownload by lazy { GpuDriverDownload({ File(noBackupFilesDir, "gpu-drivers") }) }
+
+    /**
+     * Puts Foldcade's pinned driver in place for the setting to name, only while the setting is the untouched
+     * default and no other driver is in the emulator's folder (the plugin checks both). Only for the emulator's
+     * own release build, whose settings and folders are the ones checked. False when there is nothing to set.
+     */
+    private suspend fun prepareDriver(pkg: String): Boolean {
+        val driver = GpuDriverCatalog.forPackage(pkg) ?: return false
+        if (!withContext(Dispatchers.IO) { apkPluginCatalogs[pkg]?.installedFromCatalog() == true }) return false
+        val status = deviceControl.setting(pkg, FixRequest.Status, launchFix = SettingFix.HokkaidoDriver).status ?: return false
+        if (!status.first) return false
+        if (status.right) return true
+        if (status.state != FixState.Wrong) return false
+        val file = try {
+            gpuDriverDownload.verified(driver)
+        } catch (failure: Exception) {
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            Log.w("Foldcade", "Driver download failed", failure)
+            return false
+        }
+        return deviceControl.installDriver(pkg, driver, file)
+    }
+
+    private suspend fun prepareLaunchSetting(pkg: String, fix: SettingFix, restoreOnly: Boolean) {
         val request = if (fix == SettingFix.Analytics) {
             if (restoreOnly) return
+            FixRequest.Launch
+        } else if (fix == SettingFix.HokkaidoDriver) {
+            // Not tied to updates: turning them off leaves the driver as it is.
+            if (restoreOnly || !prepareDriver(pkg)) return
             FixRequest.Launch
         } else withContext(Dispatchers.IO) {
             // A link-out entry (Eden today) is never installed or updated by Foldcade, so nothing was set to restore.
@@ -992,9 +1024,9 @@ class FoldcadeApp : Application() {
                 .getOrElse { return@withContext null }
             updaterRequest(installer, packageName, apkPluginCatalogs[pkg]?.managesEmulatorUpdates() == true, restoreOnly)
         } ?: return
-        val result = deviceControl.setting(pkg, request, launchFix = true)
+        val result = deviceControl.setting(pkg, request, launchFix = fix)
         withContext(Dispatchers.Main.immediate) {
-            if (deviceControl.state.settingFix(pkg, launch = true) == fix) shell.setFixStatus(fix.id, result.status)
+            if (fix in deviceControl.state.launchFixes(pkg)) shell.setFixStatus(fix.id, result.status)
         }
     }
 
@@ -1671,11 +1703,11 @@ class FoldcadeApp : Application() {
             snapshotFlow {
                 val model = shell.model
                 val pkg = (model.settings?.inner as? app.foldcade.language.SettingsInner.EmulatorApp)?.packageName
-                val fix = model.device.settingFix(pkg, launch = true)
-                if (homeShownNow && pkg != null && fix != null) Triple(pkg, fix, model.device?.packageName) else null
+                val fixes = model.device.launchFixes(pkg)
+                if (homeShownNow && pkg != null && fixes.isNotEmpty()) Triple(pkg, fixes, model.device?.packageName) else null
             }.collectLatest { page ->
-                if (page != null) shell.setFixStatus(page.second.id,
-                    deviceControl.setting(page.first, FixRequest.Status, launchFix = true).status)
+                if (page != null) for (fix in page.second) shell.setFixStatus(fix.id,
+                    deviceControl.setting(page.first, FixRequest.Status, launchFix = fix).status)
             }
         }
         shell.onHokkaidoOpened = { scope.launch(Dispatchers.Main) { liveHome()?.showHokkaidoLink() } }

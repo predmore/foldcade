@@ -1313,6 +1313,8 @@ private fun settingsRowIcon(row: Row): Int? = when (row) {
     is Row.SaveSetting -> when (row.launchFix) {
         null -> rowIcon(row)
         app.foldcade.language.SettingFix.Analytics -> R.drawable.symbol_shield
+        // The driver is what Switch 2 games run on.
+        app.foldcade.language.SettingFix.HokkaidoDriver -> R.drawable.symbol_nintendo_switch_2
         else -> R.drawable.symbol_restart
     }
     is Row.EmulatorAlternative -> R.drawable.symbol_emulators

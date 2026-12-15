@@ -227,6 +227,15 @@ Hokkaido needs your own keys, firmware and games, dumped from your own console. 
 2. Without Foldcade Thor, give Hokkaido All files access in Android’s settings. Game folders and games set to Banana Native need it.
 3. If games look wrong, try another GPU driver in Hokkaido’s settings.
 
+#### Graphics driver on the AYN Thor
+
+On the Thor’s own Qualcomm driver, Switch 2 games crash in Hokkaido within seconds. They run on Turnip, Mesa’s open-source driver. With [Foldcade Thor](../thor.md) **0.13.0** or later, root access and **Control this device** on, Foldcade sets Hokkaido up with Turnip before your first Switch 2 game:
+
+- It only does this when Hokkaido is the build Foldcade installs, Hokkaido’s graphics driver is still the system one, and Hokkaido’s `gpu_drivers` folder has no other driver. A driver you add or pick in Hokkaido, globally or for one game, always wins, and Foldcade never removes one.
+- Foldcade downloads one Turnip build tested on the Thor, [Banners-Turnip v27.0.0-20261212](https://github.com/The412Banner/Banners-Turnip/releases/tag/v27.0.0-20261212) (Mesa `8314cf0`, GPL-3.0), and checks its exact size and SHA-256 before using it. Foldcade never opens or loads it. A driver is code that runs inside Hokkaido, so this build is pinned in Foldcade and in Foldcade Thor, not taken from the newest release.
+- The plugin adds it to Hokkaido’s folder as `foldcade-turnip-v27.0.0-20261212.zip` and selects it in Hokkaido’s settings while Hokkaido is closed.
+- Hokkaido’s page under **Settings › Emulators** then shows **Hokkaido’s graphics driver · Turnip**. Press **A** and choose **Restore original** to go back to the system driver. Foldcade won’t change it again. The driver file stays in Hokkaido’s list, so you can still pick it there.
+
 Put Switch 2 games in a Switch 2 folder, such as `switch2` or `Switch 2`. A Switch 2 `.nsp` or `.xci` file looks like a Switch one, and Foldcade can’t tell them apart without your console’s keys, so the folder decides. Anywhere else, these files are Switch games and open in Eden. Hokkaido is offered only for Switch 2 games, and Eden only for Switch games.
 
 In your Switch 2 folder, Foldcade lists each of these as one game:

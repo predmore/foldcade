@@ -12,7 +12,7 @@ Evidence comes from the user's Thor (LineageOS 24, read-only root inspection of 
 | 2 | [No first-run dialogs](#2-no-first-run-dialogs) | First game in a fresh emulator starts without wizards or prompts | Low with one-time journaled edits | Keys confirmed in source and on device |
 | 3 | [Emulator self-updaters off](#3-emulator-self-updaters-off) | No update prompts at launch; updates stay verified and held | Low | Keys confirmed on device for Eden, Hokkaido, PPSSPP |
 | 4 | [Firmware, keys and BIOS for the rest](#4-firmware-keys-and-bios-for-the-rest) | Switch 2, DSi, Wii U disc and Saturn games start without manual file placement | Medium (create-once writes) | Paths partly verified |
-| 5 | [GPU drivers](#5-gpu-drivers) | Switch 2 and other heavy games run on a driver that works on the Thor | Medium (supply chain) | Paths verified; no signed upstream source |
+| 5 | [GPU drivers](#5-gpu-drivers) | Switch 2 and other heavy games run on a driver that works on the Thor | Medium (supply chain) | Hokkaido done (Foldcade Thor 0.13.0); others paths verified |
 | 6 | [Full GameNative library](#6-full-gamenative-and-droiddeck-libraries) | Installed Steam, GOG and Epic games appear without exports | Low (read-only) | Implemented for GameNative |
 | 7 | [RetroAchievements sign-in once](#7-retroachievements-sign-in-once) | One sign-in covers RetroArch, PPSSPP, Dolphin, Flycast and ARMSX2 | Medium (credential handling) | Keys verified in source |
 | 8 | [Saves root can now reach](#8-saves-root-can-now-reach) | Sync for Swap2-Native, Pizza Boy, My Boy!, Redream, Yaba Sanshiro and private-storage recomps | Medium per emulator | Needs on-device probes |
@@ -101,7 +101,7 @@ In December 2026 QA, Hokkaido crashed Switch 2 games on the Thor's stock Qualcom
 
 | Emulator | Installed driver | Selection |
 | --- | --- | --- |
-| Hokkaido | Zip in `Android/data/…/files/gpu_drivers/`, unpacked privately | `launcher.xml` `gpu_driver` (global), `gpu_driver@<titleId>` (per game) |
+| Hokkaido | Zip in `Android/data/…/files/gpu_drivers/`, unpacked privately (`files/gpu_driver/` for its own engine, `files/gpu_drivers/<name>/` for Banana Native) | `config/config.ini` `[GpuDriver] driver_path` (global, or per game in `config/custom/<titleId>.ini`). Banana Native's `launcher.xml` `gpu_driver@<titleId>` is rewritten from it at every start ([HokkaidoBridge.prepareStart](https://github.com/pavelgajdo/Hokkaido/blob/6802ad46d5dd549d6d730fdb79ae61c027685791/src/android/banana/src/main/java/dev/nxnative/android/HokkaidoBridge.java#L321-L346)) |
 | Eden | Zip in user dir `gpu_drivers/`, active one extracted to private `files/gpu_driver/` | `driver_path` (global or per-game config) |
 | ARMSX2 | Private `files/drivers/<id>/` | `customDriverId` in `config.global` or per-game JSON |
 | aPS3e | `<dataDir>/aps3e/aps3e/driver/<name>/` | `config.yml` `Use Custom Driver`, `Custom Driver Library Path` |
@@ -109,7 +109,9 @@ In December 2026 QA, Hokkaido crashed Switch 2 games on the Thor's stock Qualcom
 | Fractal | `customDrivers/<uuid>/` | `settings.xml` `custom_driver_path`; per-title key UNVERIFIED |
 | Azahar | Private `files/gpu_driver/` only, no selection key | Installing replaces the directory |
 
-Proposal: a Foldcade driver catalog with one Thor-tested Turnip per emulator, pinned by SHA-256 in Foldcade's own catalog because the usual source ([K11MCH1/AdrenoToolsDrivers](https://github.com/K11MCH1/AdrenoToolsDrivers)) publishes unsigned repacks. Start with Hokkaido per game, only for titles that crash on the stock driver. A driver is executable code loaded into the emulator, so this needs the same supply-chain care as APK installs. Never replace a driver the player chose.
+Proposal: a Foldcade driver catalog with one Thor-tested Turnip per emulator, pinned by SHA-256 in Foldcade's own catalog because the usual source ([K11MCH1/AdrenoToolsDrivers](https://github.com/K11MCH1/AdrenoToolsDrivers)) publishes unsigned repacks. A driver is executable code loaded into the emulator, so this needs the same supply-chain care as APK installs. Never replace a driver the player chose.
+
+**Done for Hokkaido (Foldcade Thor 0.13.0).** Foldcade pins one asset, [Banners-Turnip v27.0.0-20261212](https://github.com/The412Banner/Banners-Turnip/releases/tag/v27.0.0-20261212) (`Turnip-v27.0.0-20261212.zip`, 2,597,027 bytes, SHA-256 `675cf8e3…4e15a36`), by URL, size and hash. It is Mesa `main` at `8314cf0` built for KGSL by that project's GitHub Actions; GitHub's asset digest matches, but there is no build attestation or signature, so the pin rests on the hash and on the Thor QA. The plugin pins the same size and hash, places the file create-once as `foldcade-turnip-v27.0.0-20261212.zip` in Hokkaido's drop folder, and sets `driver_path` as a journaled launch fix (`hokkaido.gpuDriver`) with **Restore original**. It is global, not per game: every Switch 2 game tried on the Thor crashed on the stock driver. It applies only when Hokkaido has the catalog's signer, `driver_path` is the untouched default (`driver_path\default=true`, empty) and the drop folder holds no other driver. Qt writes the same pair when a player picks System in Hokkaido, so an empty folder is what shows the player never had a driver to pick. Per-game overrides are left alone and win. A newer Turnip is a reviewed catalog change, so the two-day release hold doesn't apply.
 
 ## 6. Full GameNative and DroidDeck libraries
 

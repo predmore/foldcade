@@ -198,10 +198,10 @@ class SettingFixesTest {
     @Test fun launchSettingsAreAdvertisedSeparatelyFromSaveSetup() {
         for (fix in SettingFix.entries.filter { it.launch }) {
             val pkg = fix.packages.single()
-            assertNull(device.settingFix(pkg, launch = true))
+            assertEquals(emptyList<SettingFix>(), device.launchFixes(pkg))
             val ids = setOf(fix.id, SettingFix.Dolphin.id)
             val active = device!!.copy(settingFixes = ids)
-            assertEquals(fix, active.settingFix(pkg, launch = true))
+            assertEquals(listOf(fix), active.launchFixes(pkg))
             assertEquals(if (fix == SettingFix.Analytics) SettingFix.Dolphin else null, active.settingFix(pkg))
             val status = FixStatus(FixState.Right, FixPhase.Applied, true)
             val model = PickerModel(count = 1, rowsPerPage = 4, device = active,
@@ -216,12 +216,45 @@ class SettingFixesTest {
             assertFalse(DialogButton.AskRestoreFix in LaunchFixCopy.dialog(pkg, "Player", fix,
                 status.copy(state = FixState.Wrong), HostScreen.Top).buttons)
             // The row names the emulator and shows a state, never an instruction.
-            val updates = fix != SettingFix.Analytics
-            assertEquals(RowText(if (updates) "Player’s update checks" else "Player’s usage statistics",
-                if (updates) "Off" else "Declined"), rowText(row, model))
+            assertEquals(when (fix) {
+                SettingFix.Analytics -> RowText("Player’s usage statistics", "Declined")
+                SettingFix.HokkaidoDriver -> RowText("Player’s graphics driver", "Turnip")
+                else -> RowText("Player’s update checks", "Off")
+            }, rowText(row, model))
+            assertEquals(fix to pkg, LaunchFixCopy.parse(LaunchFixCopy.subject(fix, pkg)))
             assertEquals("Restored", LaunchFixCopy.value(fix, status.copy(phase = FixPhase.Restored, canRestore = false)))
             assertEquals("Foldcade put back Player’s original setting and won’t change it again.",
                 LaunchFixCopy.dialog(pkg, "Player", fix, status.copy(phase = FixPhase.Restored, canRestore = false), HostScreen.Top).body)
         }
+    }
+
+    @Test fun anEmulatorListsEachOfItsLaunchSettings() {
+        val pkg = "dev.lichii.android"
+        val fixes = listOf(SettingFix.HokkaidoUpdates, SettingFix.HokkaidoDriver)
+        val active = device!!.copy(settingFixes = fixes.mapTo(mutableSetOf()) { it.id })
+        assertEquals(fixes, active.launchFixes(pkg))
+        assertNull(active.settingFix(pkg))
+        val applied = FixStatus(FixState.Right, FixPhase.Applied, true)
+        val model = PickerModel(count = 1, rowsPerPage = 4, device = active,
+            fixStatuses = fixes.associate { it.id to applied },
+            emulatorApps = listOf(EmulatorAppSetting(pkg, "Hokkaido")),
+            pluginCatalogs = mapOf(pkg to PluginCatalogSetting(installed = true)))
+        val rows = emulatorAppPageRows(pkg, model).filterIsInstance<Row.SaveSetting>()
+        assertEquals(fixes, rows.map { it.launchFix })
+        // A driver the player chose is never shown as Foldcade's: no row until Foldcade set it.
+        val chosen = model.copy(fixStatuses = model.fixStatuses + (SettingFix.HokkaidoDriver.id to
+            FixStatus(FixState.Shadowed, FixPhase.None, false)))
+        assertEquals(listOf(SettingFix.HokkaidoUpdates),
+            emulatorAppPageRows(pkg, chosen).filterIsInstance<Row.SaveSetting>().map { it.launchFix })
+        val dialog = LaunchFixCopy.dialog(pkg, "Hokkaido", SettingFix.HokkaidoDriver, applied, HostScreen.Top)
+        assertEquals("Hokkaido’s graphics driver", dialog.title)
+        assertEquals("Foldcade set Hokkaido to Turnip, a graphics driver that keeps Switch 2 games from crashing on the Thor.",
+            dialog.body)
+        assertEquals("launch:hokkaido.gpuDriver/dev.lichii.android", dialog.subject)
+        assertEquals("Put Hokkaido back on its original driver? Switch 2 games may crash. Foldcade won’t change it again.",
+            LaunchFixCopy.confirm(pkg, "Hokkaido", SettingFix.HokkaidoDriver, HostScreen.Top).body)
+        assertNull(LaunchFixCopy.parse("launch:hokkaido.gpuDriver/dev.eden.eden_emulator"))
+        assertNull(LaunchFixCopy.parse("launch:melonds.saveNotBesideRom/me.magnum.melonds"))
+        assertNull(LaunchFixCopy.parse("launch:hokkaido.gpuDriver"))
     }
 }

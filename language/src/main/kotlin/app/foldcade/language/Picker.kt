@@ -3963,7 +3963,7 @@ private fun activateRow(
                 else -> model.copy(panel = panel) to null
             }
         }
-        is Row.SaveSetting -> model.copy(panel = panel) to Effect.ShowSaveSetting(if (row.launchFix != null) LaunchFixCopy.prefix + row.pkg else row.pkg)
+        is Row.SaveSetting -> model.copy(panel = panel) to Effect.ShowSaveSetting(if (row.launchFix != null) LaunchFixCopy.subject(row.launchFix, row.pkg) else row.pkg)
         is Row.ThorSetup -> model.copy(panel = panel) to Effect.ShowThorSetup(row.playerId)
         // Over the page it was asked from: Not now goes back to this row.
         is Row.PlayerSetup -> model.copy(panel = panel) to Effect.ShowPlayerSetup(row.playerId)
