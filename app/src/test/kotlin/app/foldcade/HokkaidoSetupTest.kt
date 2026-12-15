@@ -23,6 +23,7 @@ class HokkaidoSetupTest {
     private val prefs = MemoryPrefs()
     private var installResult: HokkaidoResult? = HokkaidoResult.READY
     private var stalled: String? = null
+    private var switch2Failed = false
 
     private fun prepare() = runBlocking {
         val store = SessionStore(prefs)
@@ -30,7 +31,7 @@ class HokkaidoSetupTest {
             {
                 calls += "switch2"
                 if (stalled == "switch2") kotlinx.coroutines.awaitCancellation()
-                RommSwitchFirmware(origin!!, primary, false)
+                RommSwitchFirmware(origin!!, if (switch2Failed) emptyList() else primary, switch2Failed)
             },
             {
                 calls += "switch"
@@ -102,7 +103,14 @@ class HokkaidoSetupTest {
     @Test(timeout = 9000) fun stalledFallbackDoesNotBlockLaunch() {
         stalled = "switch"
         prepare()
-        assertEquals(listOf("switch2", "switch"), calls)
+        // Switch 2's keys are still installed; only the firmware Switch would have supplied is skipped.
+        assertEquals(listOf("switch2", "switch", "download 1", "install KEYS"), calls)
+    }
+
+    @Test fun aFailedOrMissingSwitch2SectionStillFallsBackToSwitch() {
+        switch2Failed = true
+        prepare()
+        assertEquals(listOf("switch2", "switch", "download 3", "install KEYS", "download 2", "install FIRMWARE"), calls)
     }
 
     @Test fun fallbackIsPerFileAndNeverOutranksSwitch2() {

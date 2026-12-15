@@ -52,14 +52,17 @@ internal class HokkaidoSetup(
                 val refused = refusedFirmware()
                 fun key(file: FirmwareSummary) = refusedFirmwareKey(server, file)
                 fun RommSwitchFirmware.available() = files.filterNot { key(it) in refused }
-                val (primary, fallback) = withTimeoutOrNull(5.seconds) {
-                    val first = switch2()?.takeIf { it.origin == server && !it.failed }?.available()
-                        ?: return@withTimeoutOrNull null
-                    val second = if (missing.any { it.choose(first) == null }) {
-                        switch()?.takeIf { it.origin == server && !it.failed }?.available().orEmpty()
-                    } else emptyList()
-                    first to second
-                } ?: return@withLock
+                // A server with no Switch 2 section, or one that fails, still falls back to Switch. What either
+                // listing found before the shared timeout is kept.
+                var primary = emptyList<FirmwareSummary>()
+                var fallback = emptyList<FirmwareSummary>()
+                withTimeoutOrNull(5.seconds) {
+                    primary = switch2()?.takeIf { it.origin == server && !it.failed }?.available().orEmpty()
+                    if (missing.any { it.choose(primary) == null }) {
+                        fallback = switch()?.takeIf { it.origin == server && !it.failed }?.available().orEmpty()
+                    }
+                }
+                if (primary.isEmpty() && fallback.isEmpty()) return@withLock
                 for (item in missing) {
                     val file = item.choose(primary) ?: item.choose(fallback) ?: continue
                     if (origin() != server) return@withLock
