@@ -226,9 +226,9 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
     private fun mayInstall(packageName: String, gate: UpdateGate): Boolean {
         val verifiedApp = app.apkPluginCatalogs[packageName]?.verifiedApp
         if (verifiedApp == null) return mayInstallUpdate(packageName, packageName == app.packageName, gate)
-        // Verified app updates always need Android's prompt. Start one only while Home can show it.
+        // Android may need to confirm a verified app update. Start one only while Home can show it.
         return gate.homeShown && !gate.screenOff && app.shell.model.uninstallAsk == null &&
-            app.packageManager.canRequestPackageInstalls() &&
+            (app.packageManager.canRequestPackageInstalls() || app.deviceControl.canInstall(packageName)) &&
             app.apkPluginCatalogs.values.none { it.source.packageName != packageName && it.confirmationInFlight } &&
             mayInstallUpdate(packageName, false, gate.copy(automatic = app.store.recompAutoUpdate(packageName)))
     }
@@ -271,7 +271,8 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
             val version = catalog.readyVersion()
             val ready = if (catalog.verifiedApp == null) catalog.needsConfirmation else catalog.canNotify()
             if (version != null && ready && !store.readyHidden(catalog.source.packageName, version)) {
-                notices += readyUpdateNotice(catalog.source.packageName, catalog.source.label, catalog.stagedName.orEmpty(), catalog.stagedAt)
+                notices += readyUpdateNotice(catalog.source.packageName, catalog.source.label, catalog.stagedName.orEmpty(),
+                    catalog.stagedAt, silent = catalog.canInstallViaDevice)
             }
         }
         app.replaceUpdateNotices(notices)

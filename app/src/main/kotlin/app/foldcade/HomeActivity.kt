@@ -819,7 +819,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 // An update ready notice is the player asking to install now. Without install access the
                 // catalog could only say so on a page R1 isn't showing, so A goes to Android's switch at once
                 // and the install carries on when Home returns with it allowed.
-                val fromNotice = effect.staged && !packageManager.canRequestPackageInstalls()
+                val fromNotice = effect.staged && !packageManager.canRequestPackageInstalls() &&
+                    !foldcade.deviceControl.canInstall(effect.packageName)
                 if (fromNotice) foldcade.installAfterAccess = effect.packageName
                 if (fromNotice || foldcade.shell.model.pluginCatalog(effect.packageName).status == app.foldcade.language.PluginCatalogStatus.NeedsPermission &&
                     !packageManager.canRequestPackageInstalls()) {
@@ -1728,6 +1729,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             launchStandIn(game)
             return
         }
+        if (playerUpdating(player.packageNames.singleOrNull())) return
         if (player is RecompPlayer && route != null) {
             launchBackendGame(game.title, game.platformId, route, fresh = true)
             return
@@ -2177,6 +2179,13 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
+    private fun playerUpdating(packageName: String?): Boolean {
+        val catalog = packageName?.let { foldcade.apkPluginCatalogs[it] } ?: return false
+        if (!catalog.deviceInstallInFlight) return false
+        showAppLaunchNote("${catalog.source.label} · ${app.foldcade.language.ApkPluginCopy.updating}…")
+        return true
+    }
+
     private var appLaunchToast: Toast? = null
 
     private fun showAppLaunchNote(message: String, opensOn: Panel? = null) {
@@ -2207,6 +2216,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     private fun launchInstalledNow(game: ShelfGame) {
         val pkg = game.androidPackage ?: return
+        if (playerUpdating(pkg)) return
         val opened = foldcade.plugins.openInstalledApp(pkg)
         val launch = packageManager.getLaunchIntentForPackage(pkg) ?: return
         val external = ExternalApp(opened.sessionId, game.occupiesBothDisplays)
@@ -2533,6 +2543,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         // RetroArch's core and storage, also before a download.
         val first = players.firstOrNull { installedPackage(it) != null }
+        if (first != null && withContext(Dispatchers.Main.immediate) {
+                !launchCurrent(generation) || playerUpdating(first.packageNames.singleOrNull())
+            }) return
         if (first is RecompPlayer && !withContext(Dispatchers.Main.immediate) {
                 launchCurrent(generation) && recompTopAvailable(first)
             }) return
@@ -3237,7 +3250,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             startAnew()
                             return@withContext
                         }
-                        if (current.packageName in foldcade.closingPlayers) return@withContext
+                        if (current.packageName in foldcade.closingPlayers || playerUpdating(current.packageName)) return@withContext
                         if (!current.canResume) {
                             // The launcher would open a second copy. Ask before replacing the live game.
                             askRestart(tileId)
@@ -3853,6 +3866,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         bottomScreenHint: String? = null,
         startFallback: (() -> Intent)? = null,
     ): Boolean {
+        if (playerUpdating(intent.component?.packageName ?: intent.`package`)) return false
         if (intent.component?.packageName in foldcade.closingPlayers) return false
         val session = foldcade.store.session
         val running = runningApp ?: launchSubject?.takeIf { it.title == title } ?: RunningApp(title)
@@ -3969,6 +3983,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         edenSession: EdenSaveSession? = null,
         storageRestoreSkipped: Boolean = false,
     ) {
+        if (playerUpdating(ready.intent.packageName)) return
         foldcade.music.onExternalLaunch()
         val assignment = displays.assignment(foldcade.store.session.defaultDisplayIsTop)
         val panel = when (ready.startDisplay) {
@@ -5284,6 +5299,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val pending = foldcade.pendingRestart ?: return false
         foldcade.pendingRestart = null
         if (SystemClock.uptimeMillis() > pending.until) return false
+        if (playerUpdating(pending.intent.component?.packageName ?: pending.intent.`package`)) return false
         return try {
             startOnDisplay(pending.intent, pending.displayId)
             pending.intent.component?.packageName?.let(foldcade::noteRepairAppOpened)
@@ -5776,6 +5792,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     /** Opens [packageName] on the screen a single-screen app would take, for the user to set something up there. */
     private fun openAppForSetup(packageName: String) {
+        if (playerUpdating(packageName)) return
         val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return
         val session = foldcade.store.session
         // The screen it was asked from. The dark screen's keys are the grid's, so it opens there.

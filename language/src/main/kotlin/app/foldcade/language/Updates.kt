@@ -17,7 +17,7 @@ object UpdateCopy {
     fun updated(label: String) = "$label updated"
     fun body(version: String) = "$version · See what’s new"
     fun ready(label: String) = "$label update ready"
-    fun readyBody(version: String) = "$version · Android asks first"
+    fun readyBody(version: String, silent: Boolean) = if (silent) version else "$version · Android asks first"
     fun from(version: String) = "Updated from $version"
 }
 
@@ -47,8 +47,8 @@ fun ComponentUpdate.notice(): FoldNotice = FoldNotice(
     UpdateCopy.updatedPrefix + packageName, UpdateCopy.updated(label), UpdateCopy.body(toName), packageName, atMillis,
     updatePackage = packageName,
 )
-fun readyUpdateNotice(packageName: String, label: String, version: String, atMillis: Long): FoldNotice = FoldNotice(
-    UpdateCopy.readyPrefix + packageName, UpdateCopy.ready(label), UpdateCopy.readyBody(version), packageName, atMillis,
+fun readyUpdateNotice(packageName: String, label: String, version: String, atMillis: Long, silent: Boolean = false): FoldNotice = FoldNotice(
+    UpdateCopy.readyPrefix + packageName, UpdateCopy.ready(label), UpdateCopy.readyBody(version, silent), packageName, atMillis,
     installUpdatePackage = packageName,
 )
 

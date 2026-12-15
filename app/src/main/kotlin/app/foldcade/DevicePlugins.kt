@@ -7,6 +7,7 @@ import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import android.view.Display
 import app.foldcade.language.DEVICE_SCOPE
@@ -18,11 +19,13 @@ import app.foldcade.language.DeviceState
 import app.foldcade.language.FanTier
 import app.foldcade.language.GameFanCall
 import app.foldcade.language.HostScreen
+import app.foldcade.language.PluginRegistry
 import app.foldcade.language.StickLights
 import app.foldcade.language.gameFanCall
 import app.foldcade.language.settingFix
 import app.foldcade.language.lights
 import app.foldcade.language.parseDeviceReply
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
 import java.util.concurrent.Executors
@@ -98,6 +101,8 @@ internal fun interface DeviceTransport {
     fun call(authority: String, method: String, arg: String?, extras: Map<String, Any?>): Map<String, Any?>?
 }
 
+internal enum class DeviceInstallResult { Installed, Refused, Unknown }
+
 /** The real transport: `ContentResolver.call`. */
 internal class ProviderTransport(private val context: Context) : DeviceTransport {
     override fun call(authority: String, method: String, arg: String?, extras: Map<String, Any?>): Map<String, Any?>? {
@@ -110,7 +115,12 @@ internal class ProviderTransport(private val context: Context) : DeviceTransport
                 }
             }
         }
-        return context.contentResolver.call(authority, method, arg, bundle)?.let(::bundleValues)
+        fun send() = context.contentResolver.call(authority, method, arg, bundle)?.let(::bundleValues)
+        val apk = extras["apk"] as? File ?: return send()
+        return ParcelFileDescriptor.open(apk, ParcelFileDescriptor.MODE_READ_ONLY).use {
+            checkNotNull(bundle).putParcelable("apk", it)
+            send()
+        }
     }
 }
 
@@ -147,6 +157,7 @@ internal class DeviceControl(
     private val worker: CoroutineDispatcher = Executors.newSingleThreadExecutor { Thread(it, "FoldcadeDevice").apply { isDaemon = true } }.asCoroutineDispatcher(),
     private val lightTimeoutMs: Long = LIGHT_TIMEOUT_MS,
     private val settingTimeoutMs: Long = APP_TIMEOUT_MS,
+    private val installTimeoutMs: Long = 240_000L, // Three minutes for pm install, plus copying and verification.
     private val releaseTimeoutMs: Long = RELEASE_TIMEOUT_MS,
 ) {
     @Volatile private var target: ApkPlugin? = null
@@ -176,6 +187,51 @@ internal class DeviceControl(
     val pluginPackage: String? get() = target?.packageName
 
     val apps: Boolean get() = releasing == null && confirmed.value?.has(DeviceCapability.Apps) == true
+
+    fun canInstall(packageName: String): Boolean =
+        releasing == null && confirmed.value?.has(DeviceCapability.Install) == true &&
+            packageName != pluginPackage && packageName != PluginRegistry.foldcade.packageName
+
+    private val installing = ConcurrentHashMap.newKeySet<String>()
+    fun installing(packageName: String): Boolean = packageName in installing
+
+    /** The worker owns the descriptor even if the caller stops waiting for a blocked Binder call. */
+    suspend fun install(
+        packageName: String, file: File, verified: PluginRelease, allowed: () -> Boolean,
+    ): DeviceInstallResult {
+        val gen = generation
+        val plugin = target ?: return DeviceInstallResult.Refused
+        if (!canInstall(packageName)) return DeviceInstallResult.Refused
+        val versionCode = verified.versionCode ?: return DeviceInstallResult.Refused
+        // Signer-only releases have no publisher checksum. Bind their bytes to the call too.
+        val sha256 = verified.computedSha256 ?: withContext(Dispatchers.IO) { file.inputStream().use(::apkSha256) }
+        // Cover the queue as well as the call. Cancellation cannot interrupt a blocked Binder call,
+        // so release the package only when the worker job actually completes.
+        if (!installing.add(packageName)) return DeviceInstallResult.Unknown
+        val request = scope.async(worker) {
+            if (!withContext(main) { gen == generation && canInstall(packageName) && allowed() }) {
+                return@async DeviceInstallResult.Refused
+            }
+            val reply = call(gen, plugin, "app.install", extras = mapOf(
+                "package" to packageName, "apk" to file, "sha256" to sha256,
+            ))
+            when {
+                reply == null -> DeviceInstallResult.Unknown
+                reply.ok && reply.values["versionCode"] == versionCode && canInstall(packageName) -> DeviceInstallResult.Installed
+                reply.values["ok"] == false && reply.error in setOf(
+                    "bad_request", "digest_mismatch", "no_space", "downgrade", "signer_changed",
+                    "no_root", "not_allowed", "unsupported",
+                ) -> DeviceInstallResult.Refused
+                else -> DeviceInstallResult.Unknown
+            }
+        }
+        request.invokeOnCompletion { installing.remove(packageName) }
+        return try {
+            withTimeoutOrNull(installTimeoutMs) { request.await() } ?: DeviceInstallResult.Unknown
+        } finally {
+            request.cancel()
+        }
+    }
 
     suspend fun grant(access: AppAccess, packageName: String): Boolean =
         appCall("app.grant", access.id, mapOf("package" to packageName))?.get("granted") == true

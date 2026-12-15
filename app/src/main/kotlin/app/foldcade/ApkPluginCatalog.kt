@@ -424,6 +424,9 @@ internal class ApkPluginCatalog(
     private val automaticAllowed: () -> Boolean = { false },
     private val publish: (PluginCatalogSetting) -> Unit,
 ) {
+    private val device get() = (context.applicationContext as? FoldcadeApp)?.deviceControl
+    val canInstallViaDevice: Boolean get() = device?.canInstall(source.packageName) == true
+
     val usesGitHubReleaseChecks = verifiedApp?.releaseSource !in setOf(VerifiedReleaseSource.Dolphin, VerifiedReleaseSource.FDroidPinned)
 
     /** A cached first page is enough to let the scheduler continue an incomplete search. */
@@ -437,6 +440,9 @@ internal class ApkPluginCatalog(
      * settles it after a restart anyway.
      */
     val installInFlight: Boolean get() = work?.isActive == true || (verifiedApp == null && session != null && automaticSession)
+    // The catalog covers verification before dispatch. The worker may outlive the catalog timeout.
+    val deviceInstallInFlight: Boolean get() = device?.installing(source.packageName) == true ||
+        (work?.isActive == true && state.status == PluginCatalogStatus.Installing && canInstallViaDevice)
     val confirmationInFlight: Boolean get() = state.asking != null || openingAutomaticConfirmation
     @Volatile private var openingAutomaticConfirmation = false
     private var release: PluginRelease? = null
@@ -862,7 +868,8 @@ internal class ApkPluginCatalog(
     fun canNotify(): Boolean {
         val latest = release ?: return false
         val code = stagedCode ?: return false
-        if (verifiedApp == null || session != null || openingAutomaticConfirmation || latest.holdUntil() != null ||
+        if (verifiedApp == null || work?.isActive == true || deviceInstallInFlight || session != null ||
+            openingAutomaticConfirmation || latest.holdUntil() != null ||
             !canOfferStagedApp(latest)) return false
         val installed = installedInfo() ?: return false
         return !installedIsCurrent(installed.longVersionCode, code, stagedName) && signersMatch(source, installed.signerDigests())
@@ -1051,7 +1058,8 @@ internal class ApkPluginCatalog(
         useStaged: Boolean = false,
         searchOlderReleases: Boolean = false,
     ) {
-        if (storageClearing || work?.isActive == true || (session != null && state.status == PluginCatalogStatus.Installing)) return
+        if (storageClearing || work?.isActive == true || deviceInstallInFlight ||
+            (session != null && state.status == PluginCatalogStatus.Installing)) return
         quietAttempt = false
         val previous = state
         openingAutomaticConfirmation = verifiedApp != null && automatic && !stageOnly
@@ -1081,7 +1089,8 @@ internal class ApkPluginCatalog(
                     // hundreds of megabytes aren't fetched only to ask again. Older or equal builds still settle as Current.
                     val verifyOnly = stageOnly || verifiedApp != null && installedCode() != null &&
                         latest.versionCode == null && !verifiedApp.sameCodeRelease && !(verifiedApp.largeDownload && !automatic)
-                    if (!verifyOnly && (!automatic || (verifiedApp != null && !stageOnly)) && !context.packageManager.canRequestPackageInstalls()) {
+                    if (!verifyOnly && (!automatic || verifiedApp != null) &&
+                        !context.packageManager.canRequestPackageInstalls() && !canInstallViaDevice) {
                         show(PluginCatalogStatus.NeedsPermission)
                         return@launch
                     }
@@ -1194,7 +1203,7 @@ internal class ApkPluginCatalog(
                     if (automatic && installedCode() == null) { clearStaged(); showChosen(observedReleaseStatus(latest, null), null); return@launch }
                     show(PluginCatalogStatus.Installing)
                     failureMessage = ApkPluginCopy.installFailed
-                    stageInstall(staged, automatic, latest, requiresInstalledApp)
+                    stageInstall(staged, automatic, latest, requiresInstalledApp, verified)
                     return@launch
                 }
             } catch (cancelled: CancellationException) { throw cancelled
@@ -1438,7 +1447,9 @@ internal class ApkPluginCatalog(
         return actual
     }
 
-    private suspend fun stageInstall(file: File, automatic: Boolean, latest: PluginRelease, requiresInstalledApp: Boolean) {
+    private suspend fun stageInstall(
+        file: File, automatic: Boolean, latest: PluginRelease, requiresInstalledApp: Boolean, verified: PluginRelease,
+    ) {
         if (verifiedApp != null && !verifiedAppInstallAllowed(latest, automatic, requiresInstalledApp)) {
             val code = installedCode()
             showChosen(observedReleaseStatus(release, code), code)
@@ -1453,6 +1464,39 @@ internal class ApkPluginCatalog(
                 refuse(latest, refusal)
                 return
             }
+        }
+        if (canInstallViaDevice) {
+            val version = checkNotNull(verified.versionCode)
+            val result = device?.install(source.packageName, file, verified) {
+                (!automatic || (installedCode() != null && automaticAllowed())) &&
+                    (verifiedApp == null || verifiedAppInstallAllowed(latest, automatic, requiresInstalledApp)) &&
+                    installedCode()?.let { installedIsCurrent(it, version, stagedName) } != true
+            } ?: DeviceInstallResult.Refused
+            // A timeout or failed read-back can follow a successful install. Avoid a second prompt.
+            val current = try {
+                context.packageManager.getPackageInfo(source.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            } catch (_: PackageManager.NameNotFoundException) { null }
+            if (result == DeviceInstallResult.Installed || (current != null && installedIsCurrent(current.longVersionCode, version, stagedName) &&
+                    signersMatch(source, current.signerDigests()))) {
+                clearStaged()
+                showChosen(PluginCatalogStatus.Installed, current?.longVersionCode ?: version)
+                return
+            }
+            if (result == DeviceInstallResult.Unknown) {
+                // Android may still be replacing this package. Keep the verified file for the next check.
+                attemptedAutomatically = true
+                show(PluginCatalogStatus.Failed, detail = ApkPluginCopy.installFailed)
+                return
+            }
+            if (verifiedApp != null && !verifiedAppInstallAllowed(latest, automatic, requiresInstalledApp)) {
+                val code = installedCode()
+                showChosen(observedReleaseStatus(release, code), code)
+                return
+            }
+        }
+        if ((!automatic || verifiedApp != null) && !context.packageManager.canRequestPackageInstalls()) {
+            show(PluginCatalogStatus.NeedsPermission)
+            return
         }
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {

@@ -481,9 +481,9 @@ fun settingsRowCaption(row: Row, model: PickerModel, dateStyle: DateStyle = Date
     is Row.RecompSaves -> model.recomp(row.packageName)?.saveWarning?.let { warning ->
         if ("erase your saves" in warning) "Uninstalling or clearing app data can erase saves." else null
     }
-    is Row.RecompAutoUpdate -> RecompCopy.autoUpdateCaption(model.recompRelease(row.packageName).autoUpdate)
+    is Row.RecompAutoUpdate -> RecompCopy.autoUpdateCaption(model.recompRelease(row.packageName).autoUpdate, model.deviceHas(DeviceCapability.Install))
     is Row.EmulatorRelease -> model.emulatorApp(row.packageName)?.let { emulatorActionCaption(it, model.emulatorRelease(row.packageName), dateStyle) }
-    is Row.EmulatorAutoUpdate -> RecompCopy.autoUpdateCaption(model.emulatorRelease(row.packageName).autoUpdate)
+    is Row.EmulatorAutoUpdate -> RecompCopy.autoUpdateCaption(model.emulatorRelease(row.packageName).autoUpdate, model.deviceHas(DeviceCapability.Install))
     is Row.PlayerSave -> model.playerSaves.firstOrNull { it.playerId == row.playerId }?.let {
         if (it.playerId == "hokkaido") {
             if (it.chosen) null else model.hokkaidoSetupMessage()

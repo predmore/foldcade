@@ -4,7 +4,7 @@ An emulator is an app that plays games from older systems. Install it and open i
 
 ## Install and update emulators
 
-Open **Settings › Emulators** and choose an emulator. **Install** gets the app from its publisher. **Update** installs a newer verified build. New releases wait two days, and Foldcade shows when a held build will be ready. Press **R1** for update notices, or turn on **Update automatically** for an emulator. Android still asks before installing.
+Open **Settings › Emulators** and choose an emulator. **Install** gets the app from its publisher. **Update** installs a newer verified build. New releases wait two days, and Foldcade shows when a held build will be ready. Press **R1** for update notices, or turn on **Update automatically** for an emulator. On a rooted Thor with [Foldcade Thor](../thor.md) 0.6.0 or later enabled, verified installs and updates need no confirmation. Otherwise Android asks first.
 
 **Get it** opens Google Play or the project’s page. Some apps are sold through a store, and some publishers ask people to use their own downloads page.
 

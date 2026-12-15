@@ -204,8 +204,9 @@ object RecompCopy {
     /** Under the release row while the installed copy is signed with another key. */
     const val differentKeyCaption = "Foldcade can’t update this copy. It uses a different signing key."
 
-    fun autoUpdateCaption(on: Boolean): String =
-        if (on) "Each update still waits $HOLD_WORDS after release, and Android asks before installing."
+    fun autoUpdateCaption(on: Boolean, silent: Boolean): String =
+        if (on && silent) "Foldcade waits $HOLD_WORDS after release before installing updates."
+        else if (on) "Each update still waits $HOLD_WORDS after release, and Android asks before installing."
         else "Foldcade tells you when an update is ready."
 
     fun keyTitle(title: String) = "Replace $title?"

@@ -945,6 +945,7 @@ class FoldcadeApp : Application() {
                 automaticAllowed = { componentUpdates.mayInstall(source.packageName) },
             ) {
                 shell.setPluginCatalog(source.packageName, it)
+                if (it.status == app.foldcade.language.PluginCatalogStatus.Installing) componentUpdates.publishNotices()
                 if (it.status == app.foldcade.language.PluginCatalogStatus.Installed) refreshApkPlugins()
             }
         }
