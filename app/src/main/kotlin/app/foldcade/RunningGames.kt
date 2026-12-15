@@ -40,7 +40,16 @@ internal data class RunningGame(
     /** Set only after Android confirmed the grant was attached to this start. */
     val activityGrant: GameActivityGrant? = null,
     val recompGuidance: app.foldcade.plugins.recomp.RecompGuidance? = null,
+    /** A game whose launcher cannot resume it can still be closed with the device plugin. */
+    val canResume: Boolean = true,
 )
+
+/** RetroArch writes SRAM only as content unloads, so it is never force-stopped; it quits through its own menu. */
+internal fun app.foldcade.api.plugin.Player.emulatesIn(packageName: String): Boolean =
+    needsLocalFile && packageName in packageNames && canClearPlayerTask(packageName) &&
+        (this !is app.foldcade.plugins.recomp.RecompPlayer || this is app.foldcade.plugins.recomp.PeanutsRecompPlayer)
+
+internal fun RunningGame.deviceClosable(): Boolean = player?.emulatesIn(packageName) == true
 
 internal data class GameCompanion(val packageName: String, val title: String, val panel: Panel)
 
@@ -119,6 +128,14 @@ internal class RunningGames {
      */
     fun guardBackgroundStart(packageName: String, before: RunningGame?) {
         if (before != null) note(before) else noteHolding(packageName, closed = true)
+    }
+
+    /** An answer for an earlier start cannot retire its replacement. */
+    fun confirmExit(checked: RunningGame, running: Boolean?): Boolean {
+        val current = byPackage[checked.packageName] ?: return false
+        if (running != false || current.startedAtMillis != checked.startedAtMillis || current.tileId != checked.tileId) return false
+        forget(checked.packageName)
+        return true
     }
 
     fun packages(): Set<String> = byPackage.keys.toSet()

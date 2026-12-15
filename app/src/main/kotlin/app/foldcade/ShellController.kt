@@ -1393,6 +1393,7 @@ class ShellController(
     /** Tiles whose game is still open in its player, see [RunningGames]. */
     var running by mutableStateOf<Set<String>>(emptySet())
 
+    internal var canResumeGame: (String) -> Boolean = { true }
     internal var canCloseGame: (String) -> Boolean = { false }
     internal var moveGameScreen: (String) -> HostScreen? = { null }
 
@@ -2518,7 +2519,7 @@ class ShellController(
         if (focusedOpensPlace()) return PlayKey.Open
         val game = focusedPlayable() ?: return PlayKey.None
         return when {
-            isPaused(focusedTileId(game)) -> PlayKey.Resume
+            isPaused(focusedTileId(game)) -> if (canResumeGame(focusedTileId(game))) PlayKey.Resume else PlayKey.Play
             focusedRecomp(game) -> PlayKey.Top
             game.waitingForRomm || game.occupiesBothDisplays -> PlayKey.Play
             else -> PlayKey.None
@@ -5295,6 +5296,7 @@ class ShellController(
     /** A drag on R1's brightness. The one slider moves the bottom screen with the top, through the device plugin. */
     fun touchBrightness(position: Int): Effect? {
         if (!model.brightnessAllowed) {
+            if (model.device?.has(app.foldcade.language.DeviceCapability.Apps) == true) return Effect.AllowBrightness(position)
             present(brightnessPrompt(model.layout.menuScreen))
             return null
         }

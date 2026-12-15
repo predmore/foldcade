@@ -647,18 +647,21 @@ class FoldcadeApp : Application() {
 
     internal val recompPlacement by lazy { RecompRomPlacement(this) }
 
+    internal var edenCloseAsk: Pair<String, kotlinx.coroutines.CompletableDeferred<Boolean>>? = null
+
     /** Either Home can answer a recomp setup prompt. */
     internal var recompAsk: Pair<String, kotlinx.coroutines.CompletableDeferred<app.foldcade.language.DialogButton>>? = null
 
     /** The tile Restart asked about, until its dialog closes. The app keeps it, as it keeps the dialog, for either Home to answer. */
-    internal var restartAsk: String? = null
+    internal var restartAsk: RunningGame? = null
 
     /** The exact run and companion list the Close confirmation named. */
     internal var closeGameAsk: RunningGame? = null
     internal val closingPlayers = mutableSetOf<String>()
 
     internal fun canCloseGame(tileId: String): Boolean = runningOn(tileId)?.let {
-        canClearPlayerTask(it.packageName) && it.packageName !in closingPlayers && packageManager.getLaunchIntentForPackage(it.packageName) != null
+        it.packageName !in closingPlayers && ((deviceControl.apps && it.deviceClosable()) ||
+            (it.canResume && canClearPlayerTask(it.packageName) && packageManager.getLaunchIntentForPackage(it.packageName) != null))
     } == true
 
     internal fun moveGameTarget(tileId: String): Panel? {
@@ -1074,7 +1077,16 @@ class FoldcadeApp : Application() {
             transport = ProviderTransport(this),
             scope = scope,
             onState = {
+                val hadApps = shell.model.device?.has(app.foldcade.language.DeviceCapability.Apps) == true
+                val hasApps = it?.has(app.foldcade.language.DeviceCapability.Apps) == true
                 shell.setDevice(it)
+                if (!hadApps && hasApps) checkDeviceApps()
+                if (hadApps && !hasApps) {
+                    // Restore the old replacement guard for players whose launcher cannot resume.
+                    runningGames.snapshot().values.filterNot { game -> game.canResume }.forEach { game ->
+                        runningGames.noteHolding(game.packageName, activityGrant = game.activityGrant)
+                    }
+                }
                 refreshHokkaidoBinding()
             },
             wantedScreens = ::wantedDeviceScreens,
@@ -1084,6 +1096,38 @@ class FoldcadeApp : Application() {
             rootSettings = { packageManager.getLaunchIntentForPackage(MAGISK_PACKAGE) != null },
         ).also { it.watchDisplays(this) }
     }
+
+    private var permissionCheck: Job? = null
+    private val playerChecks = mutableMapOf<String, Job>()
+
+    /** Both Home activities share in-flight work. Rendering never waits for a provider. */
+    internal fun checkDeviceApps(): Job? {
+        if (!deviceControl.apps) return null
+        for ((name, game) in runningGames.snapshot()) {
+            if (name in closingPlayers || playerChecks[name]?.isActive == true) continue
+            playerChecks[name] = scope.launch(Dispatchers.Main) {
+                try {
+                    val running = deviceControl.running(name)
+                    if (name !in closingPlayers && runningGames.confirmExit(game, running)) {
+                        if (externalPlay.packageName == name) externalPlay.endBecausePlayerGone(plays)
+                        store.update { session -> Panel.entries.fold(session) { held, panel -> held.clearIfCurrent(panel, game.tileId) } }
+                    }
+                } finally {
+                    playerChecks.remove(name)
+                }
+            }
+        }
+        permissionCheck?.takeIf { it.isActive }?.let { return it }
+        return scope.launch(Dispatchers.Main) {
+            if (!UsageAccess(this@FoldcadeApp).granted() && deviceControl.grant(AppAccess.Usage, packageName)) {
+                shell.setUsageGranted(true)
+                storageHub.refresh()
+            }
+            if (!brightness.allowed() && deviceControl.grant(AppAccess.Settings, packageName)) refreshBrightness()
+        }.also { permissionCheck = it }
+    }
+
+    internal fun playerCheck(packageName: String): Job? = playerChecks[packageName]
 
     /** The panels the layout and the screens' apps want lit: Foldcade's own, any a game holds, and any a start waits to take. */
     private fun wantedDeviceScreens(taking: Set<app.foldcade.language.HostScreen>): app.foldcade.language.DeviceScreens {
@@ -1491,6 +1535,7 @@ class FoldcadeApp : Application() {
         shell.onSavePickerPlayerChanged = { target -> liveHome()?.reopenSaves(target) }
         shell.onPlayerAvailabilityChanged = ::clearUsablePlayerChoiceNotices
         shell.canCloseGame = ::canCloseGame
+        shell.canResumeGame = { runningOn(it)?.canResume != false }
         shell.moveGameScreen = { id -> moveGameTarget(id)?.let { if (it == Panel.Top) app.foldcade.language.HostScreen.Top else app.foldcade.language.HostScreen.Bottom } }
         // Loading ends once the shell has resolved the choices against the packs.
         perfMark("theme-loaded-start")
@@ -2628,7 +2673,7 @@ class FoldcadeApp : Application() {
             if (result.status in setOf(app.foldcade.language.ThorSetupStatus.Applied, app.foldcade.language.ThorSetupStatus.Kept, app.foldcade.language.ThorSetupStatus.Restored)) {
                 dismissNotice(app.foldcade.language.ThorSetupCopy.noticePrefix + player.id)
             }
-            thorSetupNotices.update(player.id, result.status, System.currentTimeMillis(), appliedNow)?.let(::postNotice)
+            thorSetupNotices.update(player.id, result.status, System.currentTimeMillis(), appliedNow, deviceControl.apps)?.let(::postNotice)
         }
     }
 

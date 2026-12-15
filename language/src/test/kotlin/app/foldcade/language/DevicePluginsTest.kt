@@ -26,6 +26,20 @@ class DevicePluginsTest {
         device = device?.let { if (extra.isEmpty()) it else parseDeviceState(thor, reply + extra) },
     )
 
+    @Test fun appsRequiresRootAndSetupCloseDefaultsToKeepingTheGame() {
+        val apps = reply + ("capabilities" to arrayOf("apps"))
+        assertTrue(parseDeviceState(thor, apps)!!.has(DeviceCapability.Apps))
+        assertFalse(parseDeviceState(thor, apps + ("root" to "denied"))!!.has(DeviceCapability.Apps))
+        val setup = ThorSetupSetting(ThorSetupStatus.CloseEmulator)
+        assertEquals(DialogButton.ThorAppInfo, thorSetupDialog("azahar", setup, HostScreen.Top).buttons.first())
+        val close = thorSetupDialog("azahar", setup, HostScreen.Top, apps = true)
+        assertEquals(DialogButton.CloseAzahar, close.buttons.first())
+        for (dialog in listOf(close, closeEdenDialog(HostScreen.Top, "launch"), closeGameDialog(HostScreen.Top, game = "Test"))) {
+            assertEquals(DialogButton.NotNow, dialog.buttons[dialog.index])
+            assertEquals(dialog.index, dialog.safeIndex)
+        }
+    }
+
     @Test fun hokkaidoSetupExplainsTheMissingPermissionOrCapability() {
         assertEquals(HokkaidoCopy.link, HokkaidoCopy.setup(null, false))
         assertEquals(HokkaidoCopy.unavailable, HokkaidoCopy.setup(null, true))
@@ -35,7 +49,7 @@ class DevicePluginsTest {
     }
 
     @Test fun theStateBundleParsesIntoTheModel() {
-        assertEquals(DeviceState(thor, DEVICE_THOR, DeviceRoot.Granted, DeviceCapability.entries.toSet() - DeviceCapability.Saves, FanTier.Balanced, FanTier.Balanced, null,
+        assertEquals(DeviceState(thor, DEVICE_THOR, DeviceRoot.Granted, DeviceCapability.entries.toSet() - DeviceCapability.Saves - DeviceCapability.Apps, FanTier.Balanced, FanTier.Balanced, null,
             StickLights.Breathe, 0.5f, 0.25f, DeviceScreens.Dual), full)
         // A game's override names the tier in force and the one game.end returns to.
         val game = parseDeviceState(thor, reply + mapOf("fan" to "performance", "fanGame" to "performance", "fanBaseline" to "default"))!!
@@ -130,6 +144,15 @@ class DevicePluginsTest {
         assertEquals("Plugged in", rowText(Row.StickLights, usb).value)
         assertEquals(Effect.SetStickLights(StickLights.Off), reduce(usb, Meaning.MoveRight).second)
         assertEquals(Effect.SetStickLights(StickLights.Charging), reduce(reduce(usb, Meaning.MoveRight).first, Meaning.MoveRight).second)
+    }
+
+    @Test fun r1KeepsTheRequestedStepWhileAskingThePluginForSettingsAccess() {
+        val m = model(extra = mapOf("capabilities" to arrayOf("apps", "brightness"))).copy(brightness = 50)
+        val open = reduce(m, Meaning.RightPanel).first
+        val (waiting, effect) = reduce(open, Meaning.MoveRight)
+        assertNull(waiting.dialog)
+        assertEquals(Effect.AllowBrightness(55), effect)
+        assertEquals(Effect.AllowBrightness(activate = true), reduce(open, Meaning.Activate).second)
     }
 
     @Test fun r1SplitsBrightnessAndShowsTheFanInForce() {

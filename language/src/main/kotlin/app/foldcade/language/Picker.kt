@@ -214,7 +214,7 @@ enum class DialogKind {
 enum class DialogButton {
     UseVersion, PlayVersion, PlayWithoutPack, PlayWithoutPacks,
     ChangeApp,
-    ApplyThorSetup, RestoreThorSetup, ThorAppInfo, ThorFileAccess,
+    ApplyThorSetup, RestoreThorSetup, ThorAppInfo, ThorFileAccess, CloseEden, CloseAzahar, CloseAzaharRestore,
     ChooseSaveFolder,
     ChooseRomFolder,
     OpenRecomp,
@@ -297,6 +297,8 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.ApplyThorSetup -> ThorSetupCopy.apply
     DialogButton.RestoreThorSetup -> ThorSetupCopy.restore
     DialogButton.ThorAppInfo -> ThorSetupCopy.appInfo
+    DialogButton.CloseEden -> "Close Eden"
+    DialogButton.CloseAzahar, DialogButton.CloseAzaharRestore -> "Close Azahar"
     DialogButton.ThorFileAccess -> ThorSetupCopy.fileAccess
     DialogButton.ChooseSaveFolder -> Copy.playerSavesUnset
     DialogButton.ChooseRomFolder -> "Choose folder"
@@ -629,10 +631,10 @@ fun closeBothPanelDialog(screen: HostScreen, running: String? = null): DialogSta
 )
 
 /** Closing loses what was not saved, so it opens on Not now, and Back keeps the game too. */
-fun closeGameDialog(screen: HostScreen, companions: List<String> = emptyList()): DialogState = DialogState(
+fun closeGameDialog(screen: HostScreen, companions: List<String> = emptyList(), game: String? = null): DialogState = DialogState(
     kind = DialogKind.CloseGame,
-    title = Copy.closeGameTitle,
-    body = listOf(Copy.closeGameBody, Copy.companionCloseLine(companions)).filter { it.isNotEmpty() }.joinToString(" "),
+    title = if (game == null) Copy.closeGameTitle else "Close $game?",
+    body = listOf(if (game == null) Copy.closeGameBody else "Anything you haven’t saved in the game is lost.", Copy.companionCloseLine(companions)).filter { it.isNotEmpty() }.joinToString(" "),
     buttons = listOf(DialogButton.CloseIt, DialogButton.NotNow),
     index = 1,
     safeIndex = 1,
@@ -875,6 +877,18 @@ fun saveNotPlacedDialog(title: String, screen: HostScreen, playAnyway: Boolean =
     safeIndex = if (playAnyway && incompatible) 1 else if (playAnyway) 2 else 0,
     screen = screen,
     holdsLaunch = playAnyway,
+)
+
+fun closeEdenDialog(screen: HostScreen, token: String): DialogState = DialogState(
+    kind = DialogKind.EdenRestart,
+    title = "Close Eden to finish setup?",
+    body = "Save your game first.",
+    buttons = listOf(DialogButton.CloseEden, DialogButton.NotNow),
+    index = 1,
+    safeIndex = 1,
+    screen = screen,
+    subject = token,
+    holdsLaunch = true,
 )
 
 /**
@@ -2298,6 +2312,7 @@ sealed interface Effect {
     data class RestoreStorage(val id: String) : Effect
     data class StorageAppInfo(val packageName: String) : Effect
     data object StorageUsageAccess : Effect
+    data class AllowBrightness(val position: Int? = null, val activate: Boolean = false) : Effect
     data class OpenSaves(val gameId: String) : Effect
     data class LoadSavePicker(val target: SavePickerTarget) : Effect
     /** A screen over the Saves page closed: a cleanup held back under it may run now. */
@@ -3463,7 +3478,9 @@ private fun deviceStep(model: PickerModel, row: Row, direction: Int): Pair<Picke
             model.copy(device = it.copy(lights = mode)) to Effect.SetStickLights(mode)
         }
         // The one slider: the top through Android, as ever, and the bottom through the plugin, at the same position.
-        Row.Brightness -> device?.takeIf { model.brightnessAllowed && model.brightnessLinked() }?.let {
+        Row.Brightness -> if (!model.brightnessAllowed && model.deviceHas(DeviceCapability.Apps)) {
+            model to Effect.AllowBrightness(steppedBrightness(model.brightness, direction))
+        } else device?.takeIf { model.brightnessAllowed && model.brightnessLinked() }?.let {
             val position = steppedBrightness(model.brightness, direction)
             model.copy(brightness = position, device = it.copy(brightnessBottom = bottomBrightnessLevel(position))) to Effect.SetBottomBrightness(position)
         }
@@ -3829,6 +3846,7 @@ private fun activateRow(
         is Row.QuickTile -> model.copy(panel = null, focus = panel.grid) to Effect.OpenAndroidSetting(row.setting.androidSetting())
         // Left and right move the slider. A asks for access, and does nothing once it is granted.
         Row.Brightness -> when {
+            !model.brightnessAllowed && model.deviceHas(DeviceCapability.Apps) -> model to Effect.AllowBrightness(activate = true)
             !model.brightnessAllowed -> model.copy(panel = panel, dialog = brightnessPrompt(panel.screen)) to null
             // Split: a slider for each screen, the focus staying where it is, now on Top.
             model.brightnessLinked() -> model.copy(panel = panel, brightnessUnlinked = true) to null
@@ -4010,6 +4028,7 @@ private fun activateRow(
  */
 private fun linkBrightness(model: PickerModel, panel: SidePanel, fromBottom: Boolean): Pair<PickerModel, Effect?> {
     val device = model.device?.takeIf { it.has(DeviceCapability.Brightness) } ?: return model.copy(panel = panel) to null
+    if (!model.brightnessAllowed && model.deviceHas(DeviceCapability.Apps)) return model to Effect.AllowBrightness(activate = true)
     if (!model.brightnessAllowed) return model.copy(panel = panel, dialog = brightnessPrompt(panel.screen)) to null
     val position = if (fromBottom) bottomBrightnessPosition(device.brightnessBottom ?: 0f) else model.brightness
     return model.copy(

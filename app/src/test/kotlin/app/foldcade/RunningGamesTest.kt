@@ -113,6 +113,28 @@ class RunningGamesTest {
         assertFalse(forgetsRunOnReturn(returned = true, homeRecalledOnThisDisplay = false, holdsHomeRole = true, hasActivityGrant = true))
     }
 
+    @Test fun onlyConfirmedExitOfTheSameRunDropsResume() {
+        val games = RunningGames()
+        val first = game("first", "test.player", 1)
+        games.note(first)
+        assertFalse(games.confirmExit(first, null))
+        assertFalse(games.confirmExit(first, true))
+        val next = first.copy(startedAtMillis = 2)
+        games.note(next)
+        assertFalse(games.confirmExit(first, false))
+        assertEquals(next, games.forTile("first"))
+        assertTrue(games.confirmExit(next, false))
+        assertNull(games.forTile("first"))
+    }
+
+    @Test fun onlyTheLaunchedEmulatorPackageGetsDeviceClose() {
+        val player = app.foldcade.plugins.hokkaido.HokkaidoPlayer()
+        val run = game("first", player.packageNames.first())
+        assertFalse(run.deviceClosable())
+        assertTrue(run.copy(player = player).deviceClosable())
+        assertFalse(run.copy(player = player, packageName = "other.app").deviceClosable())
+    }
+
     @Test
     fun aPlayerHoldsOneGameSoANewStartThereReplacesTheLast() {
         val games = RunningGames()

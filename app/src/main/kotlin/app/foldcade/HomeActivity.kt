@@ -216,12 +216,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             foldcade.pendingSaveAsk = value
         }
 
-    /** The tile Restart asked about, see [FoldcadeApp.restartAsk]. */
-    private var restartId: String?
-        get() = foldcade.restartAsk
-        set(value) {
-            foldcade.restartAsk = value
-        }
     private var closeConfirmed = false
     private var pendingGameResume: (() -> Unit)? = null
     private var settingsPlayerId: String? = null
@@ -736,6 +730,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             // The model already shows the new value; the plugin's reply replaces it.
             is Effect.SetFan -> foldcade.deviceControl.setFan(effect.tier)
             is Effect.SetStickLights -> foldcade.deviceControl.setLights(effect.mode)
+            is Effect.AllowBrightness -> requestBrightness(effect)
             is Effect.SetBottomBrightness -> foldcade.deviceControl.setBottomBrightness(app.foldcade.language.bottomBrightnessLevel(effect.position))
             is Effect.CheckDevice -> foldcade.deviceControl.check()
             is Effect.RemoveDownload -> removeDownload(effect.gameId)
@@ -745,7 +740,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 val panel = displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop)
                 foldcade.store.handoffAndroidSetting(panel) { openAndroidSetting(AndroidSetting.AppInfo, effect.packageName) }
             }
-            Effect.StorageUsageAccess -> startFirst(listOf(UsageAccess(this).settingsIntent()))
+            Effect.StorageUsageAccess -> requestUsageAccess()
             is Effect.RestartGame -> askRestart(effect.gameId)
             is Effect.CloseGame -> askCloseGame(effect.gameId)
             is Effect.MoveGame -> moveGame(effect.gameId)
@@ -1206,6 +1201,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.refreshHostedFolders()
         foldcade.shell.setAllFilesGranted(AllFilesAccess(this).granted())
         foldcade.shell.setAllFilesPage(false)
+        grantedFiles = null
         // In front again here, so Android's install confirmation on this screen has gone, answered or not.
         displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop)?.screen()?.let { screen ->
             foldcade.apkPluginCatalogs.values.forEach { it.closeAsk(screen) }
@@ -1322,7 +1318,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.refreshNoticeAccess()
         // No game left open ends any game's fan override, and the dark panel goes dark again.
         foldcade.deviceControl.onHomeResumed()
-        reconcileUsage()
+        reconcileUsage(foldcade.checkDeviceApps())
     }
 
     override fun onStop() {
@@ -1719,6 +1715,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             foldcade.launchProgress.carryOn(foldcade.shell.tileOf(game.id), game.title)
             pendingLaunch = index
             foldcade.launchWork.job = foldcade.scope.launch {
+                grantPlayerFiles(player, generation)
                 var notPlaced: SaveNotPlaced? = null
                 if (installedEdenPackage(player, ::packageInstalled) != null &&
                     edenHeld(player, generation, libraryId, remoteKey)) return@launch
@@ -1727,7 +1724,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     withContext(Dispatchers.Main.immediate) { foldcade.shell.noteOnDevice(libraryId, remoteKey) }
                     val chosenPackage = saveProbePackage(
                         player, apiGame, local, installedPackages(player.packageNames),
-                        ::playerHasAllFilesAccess, foldcade.sharedPaths::target,
+                        ::playerFiles, foldcade.sharedPaths::target,
                     )
                     try {
                         LaunchTrace.span("saves") { prepareSaves(route, player, local, saveSyncDeclinedFor, chosenPackage) }
@@ -1764,16 +1761,16 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             return
         }
         val generation = beginLaunch()
-        finishLaunch(
-            index,
-            game,
-            player,
-            game.contentUri?.let { LaunchTarget.ContentUri(it) },
-            apiGame,
-            generation,
-            saveSyncDeclinedFor = saveSyncDeclinedFor,
-            coresRead = coresChecked,
+        fun finish() = finishLaunch(
+            index, game, player, game.contentUri?.let { LaunchTarget.ContentUri(it) }, apiGame, generation,
+            saveSyncDeclinedFor = saveSyncDeclinedFor, coresRead = coresChecked,
         )
+        if (foldcade.deviceControl.apps && player.needsFileAccess()) {
+            foldcade.launchWork.job = foldcade.scope.launch {
+                grantPlayerFiles(player, generation)
+                withContext(Dispatchers.Main.immediate) { finish() }
+            }
+        } else finish()
     }
 
     private fun finishLaunch(
@@ -1880,7 +1877,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 componentResolves = { intent ->
                     packageManager.resolveActivity(intent.toAndroidIntent(), 0) != null
                 },
-                hasAllFilesAccess = ::playerHasAllFilesAccess,
+                hasAllFilesAccess = ::playerFiles,
                 sharedFile = foldcade.sharedPaths::target,
             )
         } catch (cancelled: CancellationException) {
@@ -2490,6 +2487,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (first is RecompPlayer && !withContext(Dispatchers.Main.immediate) {
                 launchCurrent(generation) && recompTopAvailable(first)
             }) return
+        if (first != null) grantPlayerFiles(first, generation)
         if (first is RetroArchPlayer) {
             val retry = { launchBackendGame(title, platformId, route) }
             if (retroArchHeld(first, generation, id, readCores = false, retry = retry)) {
@@ -2603,7 +2601,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         val plan = planLaunch(players, local, installedPackage)
         val target = if (plan is GameLaunch.Installed && local is LaunchTarget.ContentUri) {
-            plan.player.fileTarget(local, plan.packageName, ::playerHasAllFilesAccess, foldcade.sharedPaths::target) ?: run {
+            plan.player.fileTarget(local, plan.packageName, ::playerFiles, foldcade.sharedPaths::target) ?: run {
                 withContext(Dispatchers.Main.immediate) {
                     if (launchCurrent(generation)) {
                         foldcade.shell.showDialog(noSharedPathDialog(plan.player.displayName, hostScreen()))
@@ -2631,7 +2629,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             LaunchTrace.span("saves") { prepareSaves(route, plan.player, local, saveSyncDeclinedFor,
                                 saveProbePackage(
                                     plan.player, game, target, setOf(plan.packageName),
-                                    ::playerHasAllFilesAccess, foldcade.sharedPaths::target,
+                                    ::playerFiles, foldcade.sharedPaths::target,
                                 ),
                                 retryStorageRestore = retryStorageRestore) }
                         } catch (cancelled: CancellationException) {
@@ -2980,7 +2978,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 val actions = buildList {
                     add(DialogButton.ChooseRomFolder)
                     add(DialogButton.OpenRecomp)
-                    if (entry.romRating == RecompRomRating.AUTO) add(DialogButton.ThorFileAccess)
+                    if (entry.romRating == RecompRomRating.AUTO &&
+                        !(foldcade.deviceControl.apps && playerFiles(entry.packageId))) add(DialogButton.ThorFileAccess)
                 }
                 recompPrompt(entry.title, body, actions)
             }
@@ -2988,6 +2987,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 DialogButton.OpenRecomp -> return manual
                 DialogButton.ThorFileAccess -> withContext(Dispatchers.Main.immediate) {
                     if (launchCurrent(generation)) {
+                        if (foldcade.deviceControl.grant(AppAccess.Files, entry.packageId)) {
+                            if (launchCurrent(generation)) grantedFiles = generation to entry.packageId
+                            return@withContext
+                        }
                         val settings = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                             Uri.fromParts("package", entry.packageId, null))
                         launchRecompSetupActivity(settings)
@@ -3098,7 +3101,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             return
         }
         val confirmedGrant = activityGrant?.takeIf { it.heldByPlayer(this) == true }
-        if (player !is ApkMoonlightPlayer && !resumable(packageManager.getLaunchIntentForPackage(pkg)?.component?.className, started.component?.className, launchFlags)) {
+        val canResume = player is ApkMoonlightPlayer || resumable(packageManager.getLaunchIntentForPackage(pkg)?.component?.className, started.component?.className, launchFlags)
+        if (!canResume && !(foldcade.deviceControl.apps && player.emulatesIn(pkg))) {
             foldcade.runningGames.noteHolding(pkg, activityGrant = confirmedGrant)
             return
         }
@@ -3113,7 +3117,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             player.occupiesBothDisplays, System.currentTimeMillis(), saves, resumeStart,
             movesBetweenScreens = movesBetweenScreens, saveFolderKey = player.saveFolderId(), player = player,
             replacesInPlayer = LaunchFlag.ReplaceRunning in launchFlags,
-            activityGrant = confirmedGrant, recompGuidance = recompGuidance))
+            activityGrant = confirmedGrant, recompGuidance = recompGuidance, canResume = canResume))
     }
 
     private fun forgetClosedGameActivities(returned: RunningGame?) {
@@ -3144,6 +3148,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      */
     private fun resumeRunning(tileId: String, title: String, platformId: String?, warned: Boolean = false, startAnew: () -> Unit): Boolean {
         val running = foldcade.runningOn(tileId) ?: return false
+        val check = foldcade.playerCheck(running.packageName)
         if (running.packageName in foldcade.closingPlayers) {
             foldcade.launchWork.keepGoing()
             return true
@@ -3160,6 +3165,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val generation = beginLaunch()
         foldcade.launchWork.job = foldcade.scope.launch {
             foldcade.saveFlow.withLock {
+                check?.join()
                 // A prior return can open an incident or clear a run while this press waits.
                 val exited = try {
                     playerDiedAfterStart(running.startedAtMillis, foldcade.playerExitTimestamps(running.packageName))
@@ -3180,6 +3186,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             return@withContext
                         }
                         if (current.packageName in foldcade.closingPlayers) return@withContext
+                        if (!current.canResume) {
+                            // The launcher would open a second copy. Ask before replacing the live game.
+                            askRestart(tileId)
+                            return@withContext
+                        }
                         if (resume == GameActivityResume.Warn) {
                             if (foldcade.shell.present(resumeGameDialog(hostScreen(), current.player?.displayName))) {
                                 pendingGameResume = {
@@ -3372,18 +3383,24 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (!foldcade.shell.isPaused(id) || !foldcade.canCloseGame(id)) return
         val running = foldcade.runningOn(id) ?: return
         val closable = running.copy(companions = running.companions.filter { canClearPlayerTask(it.packageName) })
-        if (foldcade.shell.present(closeGameDialog(hostScreen(), closable.companions.map { it.title }))) {
+        val title = running.title.takeIf { foldcade.deviceControl.apps && running.deviceClosable() }
+        if (foldcade.shell.present(closeGameDialog(hostScreen(), closable.companions.map { it.title }, title))) {
             foldcade.closeGameAsk = closable
         }
     }
 
-    private fun closeGame(asked: RunningGame) {
+    private fun closeGame(asked: RunningGame, restart: (() -> Unit)? = null) {
         val running = foldcade.runningGames.forPackage(asked.packageName) ?: return
         if (running.startedAtMillis != asked.startedAtMillis || !foldcade.shell.isPaused(running.tileId) || !foldcade.canCloseGame(running.tileId)) return
         if (!foldcade.closingPlayers.add(running.packageName)) return
         cancelLaunches()
+        val deviceStop = foldcade.deviceControl.apps && running.deviceClosable()
+        val ticket = restart?.let { beginLaunch() }
         // This job belongs to the application, never to a launch that a newer press may cancel.
         foldcade.scope.launch {
+            var finished = false
+            // A refused stop leaves the game as it was; Restart then falls back to the player's own fresh start.
+            var stopRefused = false
             try {
                 foldcade.saveFlow.withLock {
                     val closed = withContext(Dispatchers.Main.immediate) {
@@ -3392,10 +3409,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         val assignment = displays.assignment(foldcade.store.session.defaultDisplayIsTop)
                         val displayId = if (running.panel == Panel.Top) assignment.topDisplayId else assignment.bottomDisplayId
                         val companions = asked.companions.filter { named -> current.companions.any { it.packageName == named.packageName } }
-                        if (displayId == null) return@withContext false
+                        if (!deviceStop && displayId == null) return@withContext false
                         // Persist after revalidation and before touching the player.
                         running.saves?.let { foldcade.store.setPendingSaveReturn(it.storeKey, it.encode()) }
-                        if (!clearBehindHome(running.packageName, displayId)) return@withContext false
+                        if (deviceStop) {
+                            if (!foldcade.deviceControl.stop(running.packageName)) {
+                                stopRefused = true
+                                return@withContext false
+                            }
+                        } else if (!clearBehindHome(running.packageName, requireNotNull(displayId))) return@withContext false
                         for (app in companions) {
                             val appDisplay = if (app.panel == Panel.Top) assignment.topDisplayId else assignment.bottomDisplayId
                             if (appDisplay != null && clearBehindHome(app.packageName, appDisplay)) {
@@ -3404,7 +3426,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             }
                         }
                         foldcade.store.noteRepairPlayerClosed(running.packageName)
-                        foldcade.runningGames.noteHolding(running.packageName, closed = true)
+                        if (deviceStop) foldcade.runningGames.forget(running.packageName)
+                        else foldcade.runningGames.noteHolding(running.packageName, closed = true)
                         true
                     }
                     if (closed) {
@@ -3415,6 +3438,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             val returned = reconcileLocked(it)
                             Log.i("Foldcade", "game-close read-back finished=$returned ${running.packageName}")
                         }
+                        finished = true
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -3422,7 +3446,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             } catch (failure: Exception) {
                 Log.w("Foldcade", "Could not finish closing player", failure)
             } finally {
-                withContext(NonCancellable + Dispatchers.Main.immediate) { foldcade.closingPlayers.remove(running.packageName) }
+                withContext(NonCancellable + Dispatchers.Main.immediate) {
+                    foldcade.closingPlayers.remove(running.packageName)
+                    if ((finished || stopRefused) && !isDestroyed && !isFinishing && ticket != null && launchCurrent(ticket)) restart?.invoke()
+                }
                 foldcade.resumeSaveRepairs()
             }
         }
@@ -3461,6 +3488,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.launchWork.job = foldcade.scope.launch {
             // SameStartResumes may boot a closed game, so finish its preceding save return first.
             foldcade.saveFlow.withLock {
+                // A status check still in flight could otherwise end the run Move is about to start.
+                foldcade.playerCheck(running.packageName)?.join()
                 whenLit({ startPanels(running.occupiesBoth, requested = target) }) {
                     withContext(Dispatchers.Main.immediate) {
                         // A save choice may have committed while Move waited for the flow. The same
@@ -3478,19 +3507,22 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     /** Y's Restart asks first: what the game has not saved is lost. */
     private fun askRestart(gameId: String?) {
         val id = gameId?.let { foldcade.shell.tileOf(it) } ?: return
-        if (foldcade.runningOn(id) == null) return
-        restartId = id
-        foldcade.shell.present(restartGameDialog(hostScreen()))
+        val game = foldcade.runningOn(id) ?: return
+        if (foldcade.shell.present(restartGameDialog(hostScreen()))) foldcade.restartAsk = game
     }
 
     /** Starts the game on tile [id] over: a fresh start that replaces the task it is open in. */
-    private fun restartGame(id: String) {
-        val running = foldcade.runningOn(id) ?: return
-        val route = foldcade.shell.launchRoute(id) ?: return
-        launchScreen = running.panel
-        launchSubject = null
-        // Still noted, so the fresh start replaces the task the game is open in.
-        launchBackendGame(title = running.title, platformId = running.platformId, route = route, fresh = true)
+    private fun restartGame(asked: RunningGame) {
+        val running = foldcade.runningGames.forPackage(asked.packageName) ?: return
+        if (running.startedAtMillis != asked.startedAtMillis || running.tileId != asked.tileId) return
+        val route = foldcade.shell.launchRoute(foldcade.shell.tileOf(running.tileId)) ?: return
+        val start = {
+            launchScreen = running.panel
+            launchSubject = null
+            launchBackendGame(title = running.title, platformId = running.platformId, route = route, fresh = true)
+        }
+        if (foldcade.deviceControl.apps && running.deviceClosable()) closeGame(running.copy(companions = emptyList()), start)
+        else start()
     }
 
     /**
@@ -3768,6 +3800,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         bottomScreenHint: String? = null,
         startFallback: (() -> Intent)? = null,
     ): Boolean {
+        if (intent.component?.packageName in foldcade.closingPlayers) return false
         val session = foldcade.store.session
         val running = runningApp ?: launchSubject?.takeIf { it.title == title } ?: RunningApp(title)
         val external = ExternalApp(id, occupiesBoth, guidesOnBottom = running.recompGuidance != null, keepsBottomLit = keepsBottomLit,
@@ -4018,8 +4051,51 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * starts on the app's header, or on nothing in touch mode, so Foldcade's other screen says
      * what to do until the player comes back.
      */
-    private fun openAllFilesAccess() {
+    private fun requestAccess(access: AppAccess, fallback: () -> Unit, granted: () -> Unit) {
+        if (!foldcade.deviceControl.apps) return fallback()
+        foldcade.scope.launch(Dispatchers.Main.immediate) {
+            val allowed = foldcade.deviceControl.grant(access, packageName)
+            if (isDestroyed || isFinishing) return@launch
+            if (allowed) granted() else if (resumed) fallback()
+            else if (access == AppAccess.Settings) brightnessRequest = null
+        }
+    }
+
+    private var brightnessRequest: Effect.AllowBrightness? = null
+
+    private fun requestBrightness(change: Effect.AllowBrightness = Effect.AllowBrightness()) {
+        val pending = brightnessRequest != null
+        brightnessRequest = change
+        if (pending) return
+        val shell = foldcade.shell
+        val panel = shell.model.panel
+        requestAccess(AppAccess.Settings, {
+            brightnessRequest = null
+            startActivity(foldcade.brightness.accessIntent())
+        }) {
+            val latest = brightnessRequest
+            brightnessRequest = null
+            foldcade.refreshBrightness()
+            if (shell.model.brightnessAllowed && shell.model.panel == panel && shell.model.dialog == null) {
+                latest?.position?.let { dispatch(shell.touchBrightness(it)) }
+                if (latest?.activate == true) dispatch(shell.onMeaning(app.foldcade.language.Meaning.Activate, hostScreen()))
+            }
+        }
+    }
+
+    private fun requestUsageAccess() = requestAccess(AppAccess.Usage, {
+        startFirst(listOf(UsageAccess(this).settingsIntent()))
+    }) {
+        reconcileUsage()
+        foldcade.storageHub.refresh()
+    }
+
+    private fun openAllFilesAccess() = requestAccess(AppAccess.Files, {
         if (startFirst(AllFilesAccess(this).settingsIntents())) foldcade.shell.setAllFilesPage(true)
+    }) {
+        foldcade.shell.setAllFilesGranted(true)
+        foldcade.refreshFoundSaveFolders()
+        foldcade.refreshFolderQuietly(force = true)
     }
 
     /** Starts the first of [intents] Android can open. False when it has none of them. */
@@ -4061,13 +4137,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * The query runs on the app scope, and the result is applied only if this
      * screen is still in front.
      */
-    private fun reconcileUsage() {
+    private fun reconcileUsage(permissions: Job? = null) {
         val startedAt = System.currentTimeMillis()
         usageReconcile.request(
             scope = foldcade.scope,
             deliver = Dispatchers.Main.immediate,
             alive = { resumed && !isDestroyed },
             read = {
+                permissions?.join()
                 val access = UsageAccess(this@FoldcadeHomeActivity)
                 val granted = access.granted()
                 val samples = if (granted) {
@@ -4220,10 +4297,20 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 DialogButton.RestoreThorSetup -> if (effect.kind == DialogKind.ThorSetup)
                     foldcade.shell.showDialog(app.foldcade.language.restoreThorSetupDialog(playerId, hostScreen()))
                     else changeThorSetup(playerId, restore = true)
+                DialogButton.CloseAzahar, DialogButton.CloseAzaharRestore -> {
+                    val name = foldcade.thorPresets.packageToClose()
+                    foldcade.scope.launch {
+                        if (name == null || stopForSetup(name)) {
+                            changeThorSetup(playerId, restore = effect.button == DialogButton.CloseAzaharRestore)
+                        } else withContext(Dispatchers.Main.immediate) {
+                            openAndroidSetting(AndroidSetting.AppInfo, name)
+                        }
+                    }
+                }
                 DialogButton.ThorAppInfo -> foldcade.thorPresets.packageToClose()?.let { name ->
                     startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", name, null)))
                 }
-                DialogButton.ThorFileAccess -> startFirst(AllFilesAccess(this).settingsIntents())
+                DialogButton.ThorFileAccess -> openAllFilesAccess()
                 DialogButton.ChooseSaveFolder -> choosePlayerSave(playerId)
                 else -> Unit
             }
@@ -4280,7 +4367,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
             DialogKind.ThorSetup, DialogKind.RestoreThorSetup -> Unit
             DialogKind.Brightness -> if (effect.button == DialogButton.Allow) {
-                startActivity(foldcade.brightness.accessIntent())
+                requestBrightness()
             }
             DialogKind.NoticeAccess -> if (effect.button == DialogButton.Allow) {
                 startFirst(NoticeListener.accessIntents(this))
@@ -4288,9 +4375,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             DialogKind.Notice -> Unit
             DialogKind.UsageAccess -> {
                 foldcade.store.setUsagePromptOffered()
-                if (effect.button == DialogButton.Allow) {
-                    startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                }
+                if (effect.button == DialogButton.Allow) requestUsageAccess()
             }
             DialogKind.Home -> {
                 foldcade.store.setHomePromptSettled()
@@ -4358,7 +4443,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
             DialogKind.FirstPlay -> answerFirstPlay(effect.button)
             DialogKind.GameFolderAccess -> answerGameFolderAccess(effect.button)
-            DialogKind.EdenRestart -> if (effect.button == DialogButton.ContinueGrant) {
+            DialogKind.EdenRestart -> if (effect.subject != null) {
+                foldcade.edenCloseAsk?.takeIf { it.first == effect.subject }?.second?.complete(effect.button == DialogButton.CloseEden)
+            } else if (effect.button == DialogButton.ContinueGrant) {
                 val pkg = edenRestartPackage ?: EDEN_PACKAGES.firstOrNull(::packageInstalled)
                 edenRestartPackage = null
                 if (pkg != null) openAndroidSetting(AndroidSetting.AppInfo, pkg)
@@ -4453,9 +4540,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 if (effect.button == DialogButton.CloseIt && asked != null) closeGame(asked)
             }
             DialogKind.RestartGame -> {
-                val id = restartId
-                restartId = null
-                if (effect.button == DialogButton.Restart && id != null) restartGame(id)
+                val asked = foldcade.restartAsk
+                foldcade.restartAsk = null
+                if (effect.button == DialogButton.Restart && asked != null) restartGame(asked)
             }
             DialogKind.ResumeGame -> {
                 val resume = pendingGameResume
@@ -5158,6 +5245,36 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     /** The launch to try again once the RetroArch cores offer is answered, and its generation. */
     private var retroArchRetry: Pair<Int, () -> Unit>? = null
 
+    private fun Player.needsFileAccess() = opensByPath || prefersSharedFile || this is PeanutsRecompPlayer ||
+        (this is RecompPlayer && entry.romRating == RecompRomRating.AUTO)
+
+    /** Android can hide another app’s app-op. Trust the plugin’s read-back only for this start. */
+    @Volatile private var grantedFiles: Pair<Int, String>? = null
+
+    private fun playerFiles(name: String): Boolean =
+        (foldcade.deviceControl.apps && grantedFiles?.let { it.second == name && launchCurrent(it.first) } == true) ||
+            playerHasAllFilesAccess(name)
+
+    private suspend fun grantPlayerFiles(player: Player, generation: Int) {
+        if (!foldcade.deviceControl.apps || !player.needsFileAccess()) return
+        val name = player.packageNames.firstOrNull(::packageInstalled) ?: return
+        if (player is RetroArchPlayer || player is RecompPlayer) {
+            // Old builds ask for READ_EXTERNAL_STORAGE instead. Keep their existing setup.
+            val permissions = runCatching { packageManager.getPackageInfo(name, PackageManager.GET_PERMISSIONS).requestedPermissions }.getOrNull()
+            if (android.Manifest.permission.MANAGE_EXTERNAL_STORAGE !in permissions.orEmpty()) return
+        }
+        if (!playerHasAllFilesAccess(name) && foldcade.deviceControl.grant(AppAccess.Files, name)) {
+            withContext(Dispatchers.Main.immediate) {
+                if (launchCurrent(generation)) grantedFiles = generation to name
+            }
+        }
+    }
+
+    private fun setupCopy(player: Player, note: String): String {
+        if (!foldcade.deviceControl.apps || !player.needsFileAccess() || player.packageNames.none(::playerFiles)) return note
+        return app.foldcade.language.withFileAccess(player.id, note)
+    }
+
     /** A start held by a player's note before its first game: whose, which launch, and how to start it again. */
     private class FirstPlayHold(val playerId: String, val generation: Int, val returnTo: String, val retry: () -> Unit)
 
@@ -5171,7 +5288,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private fun firstPlayHeld(player: Player, generation: Int, returnTo: String, retry: () -> Unit): Boolean {
         val note = player.firstPlayNote ?: return false
         if (!launchCurrent(generation) || foldcade.store.firstPlayNoteSeen(player.id)) return false
-        val shown = foldcade.shell.present(firstPlayDialog(player.displayName, note, hostScreen(), inGame = player.firstPlayNoteInGame))
+        val shown = foldcade.shell.present(firstPlayDialog(player.displayName, setupCopy(player, note), hostScreen(), inGame = player.firstPlayNoteInGame))
         if (shown) firstPlayHold = FirstPlayHold(player.id, generation, returnTo, retry)
         return shown
     }
@@ -5199,7 +5316,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private fun gameFolderHeld(player: Player, target: LaunchTarget?, generation: Int, returnTo: String, retry: () -> Unit): Boolean {
         if (player !is HokkaidoPlayer || target !is LaunchTarget.ContentUri) return false
         if (!launchCurrent(generation) || foldcade.store.allFilesNoteDeclined(player.id)) return false
-        if (!packageInstalled(HokkaidoPlayer.PACKAGE) || playerHasAllFilesAccess(HokkaidoPlayer.PACKAGE)) return false
+        if (!packageInstalled(HokkaidoPlayer.PACKAGE) || playerFiles(HokkaidoPlayer.PACKAGE)) return false
         val shown = foldcade.shell.present(gameFolderAccessDialog(player.displayName, hostScreen()))
         if (shown) firstPlayHold = FirstPlayHold(player.id, generation, returnTo, retry)
         return shown
@@ -5292,8 +5409,59 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             foldcade.clearEdenRestartPending()
             return false
         }
+        if (foldcade.deviceControl.apps) {
+            val allowed = withContext(Dispatchers.Main.immediate) {
+                if (!launchCurrent(generation)) return@withContext false
+                val playing = foldcade.runningGames.holdingPackages().contains(packageName) || foldcade.externalPlay.packageName == packageName
+                !playing || confirmEdenClose()
+            }
+            if (!allowed) return true
+            if (stopForSetup(packageName, generation)) {
+                foldcade.clearEdenRestartPending()
+                return false
+            }
+        }
         withContext(Dispatchers.Main.immediate) { presentEdenRestart(packageName, generation) }
         return true
+    }
+
+    private suspend fun confirmEdenClose(): Boolean = kotlinx.coroutines.coroutineScope {
+        val token = java.util.UUID.randomUUID().toString()
+        if (!foldcade.shell.present(app.foldcade.language.closeEdenDialog(hostScreen(), token))) return@coroutineScope false
+        val answer = CompletableDeferred<Boolean>()
+        foldcade.edenCloseAsk = token to answer
+        val replaced = launch(Dispatchers.Main) {
+            snapshotFlow { foldcade.shell.model.dialog?.subject }.first { it != token }
+            answer.complete(false)
+        }
+        try {
+            answer.await()
+        } finally {
+            replaced.cancel()
+            if (foldcade.edenCloseAsk?.first == token) foldcade.edenCloseAsk = null
+            if (foldcade.shell.model.dialog?.subject == token) foldcade.shell.dismissDialog()
+        }
+    }
+
+    /** Keep a later launch behind the stop and save read-back, even if this launch gets cancelled. */
+    private suspend fun stopForSetup(name: String, generation: Int? = null): Boolean = foldcade.saveFlow.withLock {
+        withContext(Dispatchers.Main.immediate + NonCancellable) {
+            if (generation != null && !launchCurrent(generation)) return@withContext false
+            if (isDestroyed || isFinishing || !foldcade.closingPlayers.add(name)) return@withContext false
+            try {
+                val game = foldcade.runningGames.forPackage(name)
+                game?.saves?.let { foldcade.store.setPendingSaveReturn(it.storeKey, it.encode()) }
+                if (!foldcade.deviceControl.stop(name)) return@withContext false
+                foldcade.runningGames.forget(name)
+                foldcade.store.noteRepairPlayerClosed(name)
+                if (foldcade.externalPlay.packageName == name) foldcade.externalPlay.endBecausePlayerGone(foldcade.plays)
+                game?.let { foldcade.store.update { session -> Panel.entries.fold(session) { held, panel -> held.clearIfCurrent(panel, it.tileId) } } }
+                game?.saves?.let { withContext(Dispatchers.IO) { reconcileLocked(it, settleSince = System.currentTimeMillis()) } }
+                true
+            } finally {
+                foldcade.closingPlayers.remove(name)
+            }
+        }
     }
 
     /**
@@ -5754,7 +5922,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val player = foldcade.plugins.player(playerId) ?: return@launch
             val setup = withContext(Dispatchers.IO) { foldcade.thorPresets.read(playerId, foldcade.playerSaveFolder(player)) } ?: return@launch
             foldcade.shell.setThorSetup(playerId, setup)
-            foldcade.shell.showDialog(app.foldcade.language.thorSetupDialog(playerId, setup, hostScreen()))
+            foldcade.shell.showDialog(app.foldcade.language.thorSetupDialog(playerId, setup, hostScreen(), foldcade.deviceControl.apps))
         }
     }
 
@@ -5771,7 +5939,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     app.foldcade.language.ThorSetupStatus.Kept, app.foldcade.language.ThorSetupStatus.Restored)) {
                 foldcade.dismissNotice(app.foldcade.language.ThorSetupCopy.noticePrefix + playerId)
             }
-            foldcade.shell.showDialog(app.foldcade.language.thorSetupDialog(playerId, setup, hostScreen()))
+            foldcade.shell.showDialog(app.foldcade.language.thorSetupDialog(playerId, setup, hostScreen(), foldcade.deviceControl.apps))
         }
     }
 
@@ -5799,7 +5967,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val player = foldcade.plugins.player(playerId) ?: return
         if (steps == null && showChooseFolderAgain(player)) return
         val body = steps ?: foldcade.shell.model.playerSaves.firstOrNull { it.playerId == playerId }?.setupSteps ?: return
-        val shown = foldcade.shell.present(playerSetupDialog(player.displayName, if (returnTo == null) outsideGame(player, body) else body, hostScreen()))
+        val shown = foldcade.shell.present(playerSetupDialog(player.displayName, setupCopy(player, if (returnTo == null) outsideGame(player, body) else body), hostScreen()))
         if (shown) foldcade.hostedAsk = HostedAsk(player.id, null, returnTo = returnTo)
     }
 

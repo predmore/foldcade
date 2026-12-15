@@ -78,6 +78,7 @@ enum class DeviceCapability(val id: String) {
     Screens("screens"),
     GameFan("gameFan"),
     Saves("saves"),
+    Apps("apps"),
     ;
 
     companion object {
@@ -156,6 +157,7 @@ fun parseDeviceState(packageName: String, values: Map<String, Any?>): DeviceStat
             // A game's tier needs the fan it sets.
             DeviceCapability.GameFan -> fan != null
             DeviceCapability.Saves -> roots.isNotEmpty()
+            DeviceCapability.Apps -> true
         }
     }
     return DeviceState(
@@ -296,7 +298,7 @@ object DeviceCopy {
     /** Settings' category for the device's controls, named for the device. */
     const val thor = "Thor"
     const val controlDevice = "Control this device"
-    const val consent = "It can change the fan, stick lights and screens and link Hokkaido saves. Foldcade tells it when a game with its own fan setting starts and stops."
+    const val consent = "It can set the fan, lights and screens, link saves, grant app access and close emulators on request. It sees when games with fan settings start and stop."
     const val fan = "Fan"
     const val quiet = "Quiet"
     const val balanced = "Balanced"
@@ -357,4 +359,14 @@ object DeviceCopy {
         DeviceRoot.Denied -> rootDenied
         DeviceRoot.Absent -> rootAbsent
     }
+}
+
+/** Keep the player's other first-run steps when Android file access is already taken care of. */
+fun withFileAccess(playerId: String, note: String): String = when (playerId) {
+    "hokkaido" -> note.lines().filterNot { it.startsWith("2. Give Hokkaido All files access") }
+        .joinToString("\n") { it.replaceFirst("3. If games", "2. If games") }
+    "swap2-native" -> note.lines().filterNot { it.startsWith("1. Open Swap2-Native and tap Allow") }
+        .joinToString("\n") { it.removePrefix("2. ") }
+    "xendroid" -> note.replace(" Give it All files access so it can read your games.", "")
+    else -> note
 }
