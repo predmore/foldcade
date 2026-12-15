@@ -6030,7 +6030,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (showChooseFolderAgain(player)) return
         val steps = foldcade.shell.model.playerSaves.firstOrNull { it.playerId == playerId }?.saveSyncSteps ?: return
         val model = foldcade.shell.model
-        val pkg = player.packageNames.firstNotNullOfOrNull { model.setupPackage(it, SettingFixes.forCause(steps)) }
+        val pkg = model.setupPackage(foldcade.shell.settingPackage(player.id), SettingFixes.forCause(steps))
         if (pkg != null) return saveSetting(pkg)
         val shown = foldcade.shell.present(app.foldcade.language.saveSyncDialog(player.displayName, outsideGame(player, steps), hostScreen()))
         if (shown) foldcade.hostedAsk = HostedAsk(player.id, null)
@@ -6048,9 +6048,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val preferences = foldcade.getSharedPreferences("declined-save-settings", MODE_PRIVATE)
             if (fix.declinedFor(install, preferences.getLong(pkg, -1))) return@withContext null
             val idle = foldcade.runningGames.forPackage(pkg) == null
-            var result = control.setting(pkg, FixRequest.Launch, closeIdle = idle) {
-                foldcade.oldSlotClear(fix, player) && installation(pkg) == install
-            }
+            var result = fix.checkLaunchSetting(onServer, refresh = { foldcade.refreshSaveSync().await() }) {
+                control.setting(pkg, FixRequest.Launch, closeIdle = idle) {
+                    foldcade.oldSlotClear(fix, player) && installation(pkg) == install
+                }
+            } ?: return@withContext null
             if (control.state.settingFix(pkg) != fix) return@withContext null
             var answer: DialogButton? = null
             if (result.askBeforePlay(onServer) && installation(pkg) == install) {
@@ -6088,7 +6090,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         if (result.status?.right == true) {
             foldcade.getSharedPreferences("declined-save-settings", MODE_PRIVATE).edit { remove(pkg) }
-            foldcade.refreshSaveSync()
+            foldcade.refreshSaveSync().await()
         }
         return result
     }
@@ -6098,7 +6100,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     private fun saveSetting(pkg: String, button: DialogButton? = null) {
         val shell = foldcade.shell
-        val entry = shell.model.openSettingPlayer(pkg) ?: return
+        val entry = shell.model.openSettingPlayer(pkg, shell::saveNoticePlayerId) ?: return
         val control = foldcade.deviceControl
         val fix = control.state.settingFix(pkg) ?: return
         val request = when (button) {
@@ -6115,7 +6117,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val close = button == DialogButton.CloseApplyFix || button == DialogButton.CloseReapplyFix || button == DialogButton.CloseRestoreFix
         foldcade.scope.launch(Dispatchers.Main.immediate) {
             if (close && (!control.apps || !stopForSetup(pkg))) {
-                shell.model.openSettingPlayer(pkg)?.let { shell.present(SettingFixCopy.failed(it.label, hostScreen())) }
+                shell.model.openSettingPlayer(pkg, shell::saveNoticePlayerId)?.let { shell.present(SettingFixCopy.failed(it.label, hostScreen())) }
                 return@launch
             }
             val idle = foldcade.runningGames.forPackage(pkg) == null
@@ -6129,7 +6131,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val restore = request == FixRequest.Restore
             if (result.status?.right == false) foldcade.dismissNotice(SettingFixCopy.prefix + pkg)
             if (restore && result.status?.phase == FixPhase.Restored) return@launch
-            val name = shell.model.openSettingPlayer(pkg)?.label ?: return@launch
+            val name = shell.model.openSettingPlayer(pkg, shell::saveNoticePlayerId)?.label ?: return@launch
             val dialog = when {
                 result.busy && control.apps && !close && request != FixRequest.Status ->
                     SettingFixCopy.busy(pkg, name, restore, hostScreen(), again = request == FixRequest.Again)

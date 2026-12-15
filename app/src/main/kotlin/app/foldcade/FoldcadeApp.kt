@@ -38,7 +38,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import app.foldcade.language.settingFix
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
 import app.foldcade.language.fullPageOn
@@ -1621,7 +1620,7 @@ class FoldcadeApp : Application() {
                 val model = shell.model
                 val key = (model.saveFix?.playerId ?: model.savePicker?.target?.playerId ?: model.saveSetup?.focus ?:
                     (model.settings?.inner as? app.foldcade.language.SettingsInner.Emulator)?.key)?.takeIf { homeShownNow }
-                val pkg = model.playerSaves.firstOrNull { it.playerId == key }?.packages?.firstOrNull { model.device.settingFix(it) != null }
+                val pkg = shell.settingPackage(key)
                 pkg to model.device?.packageName
             }.collectLatest { (pkg, _) ->
                 if (pkg != null) shell.setFixStatus(pkg, deviceControl.setting(pkg, FixRequest.Status).status)
@@ -2770,9 +2769,9 @@ class FoldcadeApp : Application() {
      * Reads whether each player's saves sync, off the main thread, and updates
      * Settings. A card image is large, so this is not part of drawing a frame.
      */
-    fun refreshSaveSync() {
-        if (!::plugins.isInitialized || !::shell.isInitialized) return
-        saveRefreshes.request(discover = false)
+    fun refreshSaveSync(): kotlinx.coroutines.Deferred<Unit> {
+        if (!::plugins.isInitialized || !::shell.isInitialized) return kotlinx.coroutines.CompletableDeferred(Unit)
+        return refreshSaveFolderNotes()
     }
 
     internal fun noteSaveLaunch(route: GameRoute) {

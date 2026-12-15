@@ -17,6 +17,40 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ShellSaveHealthTest {
+    @Test fun saveFixPollAndRepairUseOnlyInstalledAlternatesIncludingSharedRows() {
+        val plugins = PluginHost(Dispatchers.Unconfined, MemoryCredentialStore())
+        plugins.register(MelonDsEntry())
+        plugins.register(ArmsX2Entry())
+        plugins.register(RetroArchEntry())
+        val shell = ShellController(SessionStore(MemoryPrefs()), plugins)
+        val installs = mapOf(SettingFix.Melon to "me.magnum.melonds.nightly",
+            SettingFix.Arms to "com.armsx2.nightly", SettingFix.Retro to "com.retroarch.ra32")
+        shell.setInstalledApps(emptyList(), plugins.playerPackageNames(), installs.values.toSet())
+        shell.setDevice(parseDeviceState("thor", mapOf("root" to "granted", "device" to DEVICE_THOR,
+            "capabilities" to arrayOf("settings"), "settingFixes" to installs.keys.map { it.id }.toTypedArray())))
+        shell.refreshPlayerSaves()
+        for ((fix, pkg) in installs) {
+            val player = plugins.playerIds().mapNotNull(plugins::player).last { pkg in it.packageNames }
+            assertNotEquals(pkg, player.packageNames.first())
+            assertEquals(pkg, shell.settingPackage(player.id))
+            val wrong = FixStatus(FixState.Wrong, FixPhase.None, false)
+            shell.setFixStatus(pkg, wrong)
+            if (fix == SettingFix.Arms) {
+                assertEquals(pkg, shell.model.setupPackage(shell.settingPackage(player.id), fix))
+                continue
+            }
+            val incident = SaveIncident("wrong:$pkg", IncidentKind.WrongFolder, player.saveFolderId(), player.displayName,
+                emptyList(), null, null, Evidence(EvidenceKind.SessionWrite, "another folder"), 100, besideGame = fix == SettingFix.Melon)
+            shell.setSaveProtection(emptyMap(), listOf(incident))
+            assertEquals(pkg, shell.openSaveFix(incident, null, player.id).settingPackage)
+            assertNotNull(shell.model.openSettingPlayer(pkg, shell::saveNoticePlayerId))
+            shell.setFixStatus(pkg, wrong, busy = true)
+            assertNull(shell.model.saveFix?.settingPackage)
+            shell.setFixStatus(pkg, wrong)
+            assertEquals(pkg, shell.model.saveFix?.settingPackage)
+        }
+    }
+
     @Test fun aPausedStorageRestoreShowsNotSyncingOnHomeAndInTheOpenSavesPage() {
         val prefs = MemoryPrefs()
         val store = SessionStore(prefs).apply { setRommOrigin("https://romm.example") }

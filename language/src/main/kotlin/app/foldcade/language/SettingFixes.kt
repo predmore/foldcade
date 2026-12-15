@@ -31,14 +31,15 @@ fun PickerModel.automaticLaunchMode(pkg: String?): Boolean =
 
 fun PickerModel.needsLaunchSettingCheck(pkg: String) = fixStatuses[pkg]?.first != false
 
-fun PickerModel.openSettingPlayer(pkg: String): PlayerSaveSetting? {
+fun PickerModel.openSettingPlayer(pkg: String, rowId: (String) -> String = { it }): PlayerSaveSetting? {
     val id = when {
         saveFix != null -> saveFix.playerId
         saveSetup != null -> saveSetup.focus
         savePicker != null -> savePicker.target.playerId
         else -> (settings?.inner as? SettingsInner.Emulator)?.key
     } ?: return null
-    return playerSaves.firstOrNull { it.playerId == id && pkg in it.packages }
+    val row = rowId(id)
+    return playerSaves.firstOrNull { it.playerId == row && pkg in it.packages }
 }
 
 enum class FixPhase { None, Kept, Applied, Restored, Failed }

@@ -1,6 +1,7 @@
 package app.foldcade
 
 import app.foldcade.language.settingGuidance
+import app.foldcade.language.settingFix
 import app.foldcade.language.setupPackage
 import app.foldcade.language.playScreen
 import app.foldcade.language.HomeUndo
@@ -1209,6 +1210,12 @@ class ShellController(
         return onMeaning(Meaning.Activate, page.screen)
     }
 
+    /** Resolve the actual player even when several systems share one save settings row. */
+    internal fun settingPackage(playerId: String?): String? {
+        val player = playerId?.let(plugins::player) ?: return null
+        return player.packageNames.firstOrNull { it in installedPlayers && model.device.settingFix(it) != null }
+    }
+
     internal fun openSaveFix(incident: SaveIncident, steps: String?, playerId: String?, owner: Game? = null, offline: Boolean = false,
         playerManagesFolder: Boolean = false, fromSettings: Boolean = false, pickerOpensThere: Boolean = false, heldGame: String? = null): SaveFixPage {
         val origin = store.rommOrigin()
@@ -1216,7 +1223,7 @@ class ShellController(
         // With no game in hand, an emulator-wide incident covers the RomM games it plays whenever RomM is set up.
         val hasRommDestination = origin != null && (subject == null || subject.origin == origin) &&
             (owner?.backendId == RommCredentials.PLUGIN_ID || owner == null && !incident.hostedCardMismatch)
-        val pkg = model.playerSaves.firstOrNull { it.playerId == playerId }?.packages?.firstOrNull()
+        val pkg = settingPackage(playerId)
         val page = SaveFixPage(incident.id, model.layout.gridScreen, steps, playerId = playerId, game = owner?.label, offline = offline,
             hasRommDestination = hasRommDestination, playerManagesFolder = playerManagesFolder, fromSettings = fromSettings,
             setupPending = playerId != null && setupSteps[playerId] != null, pickerOpensThere = pickerOpensThere, heldGame = heldGame,
@@ -3496,7 +3503,7 @@ class ShellController(
         val updated = model.copy(fixStatuses = next)
         val page = model.saveFix
         val incident = model.saveIncidents.firstOrNull { it.id == page?.incidentId }
-        val fix = if (page != null && incident != null && model.playerSaves.any { it.playerId == page.playerId && pkg in it.packages })
+        val fix = if (page != null && incident != null && settingPackage(page.playerId) == pkg)
             page.copy(settingPackage = updated.setupPackage(pkg, app.foldcade.language.SettingFixes.forCause(incident))) else page
         if (next != model.fixStatuses || fix != page) publish(updated.copy(saveFix = fix))
     }
@@ -4269,7 +4276,7 @@ class ShellController(
             fileName = catalogFileNames[homeGameId(route.play.backendId, route.play.remoteKey)],
             location = saveLocations[player.saveFolderId()], offDevice = saveDestination(owner),
             incidents = saveIncidents.filter { it.affectsSaveUse(player, owner) && it.repair != app.foldcade.language.RepairState.Done }, playedHere = lastPlayedMillis(tileOf(target.gameId)) != null) // The target names the tile; playId would qualify it again.
-        val pkg = player.packageNames.firstOrNull(installedPlayers::contains)
+        val pkg = settingPackage(player.id)
         return model.settingGuidance(storageSyncHealth(route, health), pkg, (saveSync[player.id] as? SaveSyncState.NeedsSetup)?.steps)
     }
 
