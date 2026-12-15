@@ -194,4 +194,34 @@ class SettingFixesTest {
         assertEquals(SettingFix.Retro, SettingFixes.forCause(incident.copy(playerKey = "retroarch")))
         assertNull(SettingFixes.forCause(incident.copy(playerKey = "retroarch", kind = IncidentKind.LostAccess)))
     }
+
+    @Test fun launchSettingsAreAdvertisedSeparatelyFromSaveSetup() {
+        for (fix in SettingFix.entries.filter { it.launch }) {
+            val pkg = fix.packages.single()
+            assertNull(device.settingFix(pkg, launch = true))
+            val ids = setOf(fix.id, SettingFix.Dolphin.id)
+            val active = device!!.copy(settingFixes = ids)
+            assertEquals(fix, active.settingFix(pkg, launch = true))
+            assertEquals(if (fix == SettingFix.Analytics) SettingFix.Dolphin else null, active.settingFix(pkg))
+            val status = FixStatus(FixState.Right, FixPhase.Applied, true)
+            val model = PickerModel(count = 1, rowsPerPage = 4, device = active,
+                fixStatuses = mapOf(fix.id to status),
+                emulatorApps = listOf(EmulatorAppSetting(pkg, "Player")),
+                pluginCatalogs = mapOf(pkg to PluginCatalogSetting(installed = true)))
+            val row = Row.SaveSetting(pkg, fix)
+            assertTrue(row in emulatorAppPageRows(pkg, model))
+            assertFalse(row in emulatorAppPageRows(pkg, model.copy(device = device)))
+            assertFalse(row in emulatorAppPageRows(pkg, model.copy(fixStatuses = emptyMap())))
+            assertEquals(DialogButton.AskRestoreFix, LaunchFixCopy.dialog(pkg, "Player", fix, status, HostScreen.Top).buttons.first())
+            assertFalse(DialogButton.AskRestoreFix in LaunchFixCopy.dialog(pkg, "Player", fix,
+                status.copy(state = FixState.Wrong), HostScreen.Top).buttons)
+            // The row names the emulator and shows a state, never an instruction.
+            val updates = fix != SettingFix.Analytics
+            assertEquals(RowText(if (updates) "Player’s update checks" else "Player’s usage statistics",
+                if (updates) "Off" else "Declined"), rowText(row, model))
+            assertEquals("Restored", LaunchFixCopy.value(fix, status.copy(phase = FixPhase.Restored, canRestore = false)))
+            assertEquals("Foldcade put back Player’s original setting and won’t change it again.",
+                LaunchFixCopy.dialog(pkg, "Player", fix, status.copy(phase = FixPhase.Restored, canRestore = false), HostScreen.Top).body)
+        }
+    }
 }

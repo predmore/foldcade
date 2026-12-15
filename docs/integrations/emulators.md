@@ -6,6 +6,8 @@ An emulator is an app that plays games from older systems. Install it and open i
 
 Open **Settings › Emulators** and choose an emulator. **Install** gets the app from its publisher. **Update** installs a newer verified build. New releases wait two days, and Foldcade shows when a held build will be ready. Press **R1** for update notices, or turn on **Update automatically** for an emulator. On a rooted Thor with [Foldcade Thor](../thor.md) 0.6.0 or later enabled, verified installs and updates need no confirmation. Otherwise Android asks first.
 
+With Foldcade Thor 0.12.0 or later, if Foldcade installed Hokkaido or PPSSPP and **Update automatically** is on, Foldcade turns off the emulator’s own update checks before you play. Turn **Update automatically** off to get them back. After that, Foldcade leaves them on. Foldcade also answers No to Dolphin’s usage statistics question if you haven’t answered it. Open the emulator’s page under **Settings › Emulators** to see or undo either change. Changes you make in the emulator always win.
+
 **Get it** opens Google Play or the project’s page. Some apps are sold through a store, and some publishers ask people to use their own downloads page.
 
 **Installed from another source** means your copy uses a different signing key. Android requires you to uninstall it before you can install Foldcade’s copy. Uninstalling may erase saves and settings. Back them up before choosing **Replace**.

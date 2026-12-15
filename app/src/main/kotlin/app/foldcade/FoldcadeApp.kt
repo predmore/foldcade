@@ -5,6 +5,8 @@ import app.foldcade.plugins.emulators.FlycastPlayer
 import android.os.Bundle
 import android.app.Activity
 import app.foldcade.language.AboutCopy
+import app.foldcade.language.settingFix
+import app.foldcade.language.SettingFix
 import app.foldcade.language.deviceHas
 import app.foldcade.language.ArtChoices
 import app.foldcade.language.ThemeFile
@@ -975,6 +977,25 @@ class FoldcadeApp : Application() {
     internal fun setEmulatorAutoUpdate(packageName: String, enabled: Boolean) {
         val catalog = apkPluginCatalogs[packageName]?.takeIf { it.verifiedApp?.emulator != null } ?: return
         setVerifiedAppAutoUpdate(catalog, enabled)
+        if (!enabled) scope.launch { prepareLaunchSetting(packageName, restoreOnly = true) }
+    }
+
+    internal suspend fun prepareLaunchSetting(pkg: String, restoreOnly: Boolean = false) {
+        val fix = deviceControl.state.settingFix(pkg, launch = true) ?: return
+        val request = if (fix == SettingFix.Analytics) {
+            if (restoreOnly) return
+            FixRequest.Launch
+        } else withContext(Dispatchers.IO) {
+            // A link-out entry (Eden today) is never installed or updated by Foldcade, so nothing was set to restore.
+            if (apkPluginCatalogs[pkg]?.verifiedApp == null) return@withContext null
+            val installer = runCatching { packageManager.getInstallSourceInfo(pkg).installingPackageName }
+                .getOrElse { return@withContext null }
+            updaterRequest(installer, packageName, apkPluginCatalogs[pkg]?.managesEmulatorUpdates() == true, restoreOnly)
+        } ?: return
+        val result = deviceControl.setting(pkg, request, launchFix = true)
+        withContext(Dispatchers.Main.immediate) {
+            if (deviceControl.state.settingFix(pkg, launch = true) == fix) shell.setFixStatus(fix.id, result.status)
+        }
     }
 
     private fun setVerifiedAppAutoUpdate(catalog: ApkPluginCatalog, enabled: Boolean) {
@@ -1640,6 +1661,17 @@ class FoldcadeApp : Application() {
                 pkg to model.device?.packageName
             }.collectLatest { (pkg, _) ->
                 if (pkg != null) shell.setFixStatus(pkg, deviceControl.setting(pkg, FixRequest.Status).status)
+            }
+        }
+        scope.launch(Dispatchers.Main.immediate) {
+            snapshotFlow {
+                val model = shell.model
+                val pkg = (model.settings?.inner as? app.foldcade.language.SettingsInner.EmulatorApp)?.packageName
+                val fix = model.device.settingFix(pkg, launch = true)
+                if (homeShownNow && pkg != null && fix != null) Triple(pkg, fix, model.device?.packageName) else null
+            }.collectLatest { page ->
+                if (page != null) shell.setFixStatus(page.second.id,
+                    deviceControl.setting(page.first, FixRequest.Status, launchFix = true).status)
             }
         }
         shell.onHokkaidoOpened = { scope.launch(Dispatchers.Main) { liveHome()?.showHokkaidoLink() } }

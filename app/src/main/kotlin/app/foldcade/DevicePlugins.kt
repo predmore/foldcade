@@ -266,11 +266,11 @@ internal class DeviceControl(
     }.asCoroutineDispatcher()
     private val probing = ConcurrentHashMap.newKeySet<String>()
 
-    suspend fun setting(pkg: String, request: FixRequest, closeIdle: Boolean = false, hostClear: suspend () -> Boolean = { false }): FixResult {
+    suspend fun setting(pkg: String, request: FixRequest, closeIdle: Boolean = false, launchFix: Boolean = false, hostClear: suspend () -> Boolean = { false }): FixResult {
         val gen = generation
         val plugin = target ?: return FixResult()
-        val fix = confirmed.value.settingFix(pkg) ?: return FixResult()
-        fun authorized() = gen == generation && releasing == null && confirmed.value.settingFix(pkg) == fix
+        val fix = confirmed.value.settingFix(pkg, launchFix) ?: return FixResult()
+        fun authorized() = gen == generation && releasing == null && confirmed.value.settingFix(pkg, launchFix) == fix
         if (!authorized()) return FixResult()
         // Each plugin call owns its queue budget. A slow SAF listing cannot consume the write window.
         return SettingFixClient(fix, pkg) { method, id, extras ->

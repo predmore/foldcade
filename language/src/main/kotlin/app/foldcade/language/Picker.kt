@@ -1210,7 +1210,7 @@ sealed interface Row {
 
     /** One-time setup in the player, such as firmware, before a game can start. */
     data class PlayerSetup(val playerId: String) : Row
-    data class SaveSetting(val pkg: String) : Row
+    data class SaveSetting(val pkg: String, val launchFix: SettingFix? = null) : Row
     data class ThorSetup(val playerId: String) : Row
 
     /** Whether Foldcade can see RetroArch's cores. A shows them. */
@@ -2208,7 +2208,9 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
         }
         RowText(setting?.saveSyncLabel ?: Copy.memoryCard, state)
     }
-    is Row.SaveSetting -> RowText(SettingFixCopy.title(row.pkg), model.fixStatuses[row.pkg]?.label(
+    is Row.SaveSetting -> if (row.launchFix != null) RowText(
+        LaunchFixCopy.title(row.launchFix, model.emulatorApp(row.pkg)?.shortTitle ?: row.launchFix.option),
+        LaunchFixCopy.value(row.launchFix, model.fixStatuses[row.launchFix.id])) else RowText(SettingFixCopy.title(row.pkg), model.fixStatuses[row.pkg]?.label(
         model.playerSaves.firstOrNull { row.pkg in it.packages }?.label.orEmpty()).orEmpty())
     is Row.ThorSetup -> RowText(ThorSetupCopy.title, model.playerSaves.firstOrNull { it.playerId == row.playerId }?.thorSetup?.status?.let(ThorSetupCopy::status).orEmpty())
     is Row.PlayerSetup -> {
@@ -3938,7 +3940,7 @@ private fun activateRow(
                 else -> model.copy(panel = panel) to null
             }
         }
-        is Row.SaveSetting -> model.copy(panel = panel) to Effect.ShowSaveSetting(row.pkg)
+        is Row.SaveSetting -> model.copy(panel = panel) to Effect.ShowSaveSetting(if (row.launchFix != null) LaunchFixCopy.prefix + row.pkg else row.pkg)
         is Row.ThorSetup -> model.copy(panel = panel) to Effect.ShowThorSetup(row.playerId)
         // Over the page it was asked from: Not now goes back to this row.
         is Row.PlayerSetup -> model.copy(panel = panel) to Effect.ShowPlayerSetup(row.playerId)

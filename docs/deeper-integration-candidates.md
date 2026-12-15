@@ -48,6 +48,8 @@ Today `canClearPlayerTask` refuses to force-stop RetroArch, which turns out to b
 
 ## 2. No first-run dialogs
 
+**Implemented in Thor 0.12.0.** Foldcade declines an unanswered Dolphin analytics prompt in an existing INI before launch. A missing file still needs initialization. The journal is separate from Slot A. Azahar, Eden and Hokkaido game intents target EmulationActivity directly, so Foldcade leaves main-screen setup and folder or keys requirements alone. [Fractal’s welcome flow](https://github.com/dfdx047/Fractal/blob/fe6cb383/src/android/app/src/main/java/dev/dfd/fractal/welcome/WelcomeScreen.kt#L400-L437) takes its own persistent game-folder grant. Foldcade does not mark that work complete. No launch-blocking runtime permission request was established, so no grants were added.
+
 Fresh installs show wizards and prompts that stand between **A** and the game. Foldcade already does the real work several of them exist for (All files access, BIOS, save folders), so the remaining dialogs are only flags. Each edit would be a one-time, journaled `settingFixes` entry like the existing ones, applied only when the wizard's work is already done.
 
 | Emulator | Interruption on a direct game launch | Flag that records it as done | Notes |
@@ -75,7 +77,7 @@ Foldcade installs verified builds with a two-day hold. Emulators' own updaters s
 | Fractal | Notification, at most every 6 h, doesn't block | No switch. Ask upstream |
 | Swap2-Native | Dialog on every cold start; "Later" doesn't persist | No switch. Ask upstream for a persistent "Later" |
 
-Only switch these off while Foldcade is managing the emulator's updates. Show it on the emulator's page and restore it when the player turns Foldcade's updates off.
+**Implemented in Thor 0.12.0.** Each updater has a separate journal. Foldcade checks the Android installer, catalog, signing key and automatic update switch before applying. It restores the original when management ends and offers **Restore original** on the emulator page. Eden is currently a link-out, so its fix stays dormant. Hokkaido and Eden need both the Android flag and its `\default` marker set to false. Free PPSSPP requires its private Memory Stick selection to point to the standard primary PSP folder. Gold and custom roots are excluded.
 
 ## 4. Firmware, keys and BIOS for the rest
 

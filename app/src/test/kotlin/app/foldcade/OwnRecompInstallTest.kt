@@ -44,6 +44,7 @@ class RetiredRecompStateTest {
             setGamePlayerChoice("game-d", app.foldcade.language.PlayerChoice("retroarch", label = "RetroArch"))
             setRecompAutoUpdate("com.example.retired", true)
             setRecompAutoUpdate(kept.packageId, true)
+            setRecompAutoUpdate("dev.lichii.android", true)
         }
         val store = SessionStore(prefs)
         assertTrue(store.gamePlayerChoice("game-a") == null)
@@ -54,5 +55,6 @@ class RetiredRecompStateTest {
         assertFalse(store.recompAutoUpdate("com.example.retired"))
         assertFalse(prefs.all.keys.any { it.endsWith("com.example.retired") })
         assertTrue(store.recompAutoUpdate(kept.packageId))
+        assertTrue(store.recompAutoUpdate("dev.lichii.android"))
     }
 }

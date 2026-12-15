@@ -115,4 +115,18 @@ class ContainerSettingTest {
             assertFalse(failed.suppressesManualSteps(DialogButton.ApplyFix))
         assertTrue(launch(SettingFix.Arms, request = FixRequest.Again).suppressesManualSteps(DialogButton.ApplyFix))
     }
+
+    @Test fun updaterRequiresBothOwnershipAndManagedBuildsAndNeverReapplies() {
+        assertEquals(FixRequest.Launch, updaterRequest("host", "host", true, false))
+        assertNull(updaterRequest("host", "host", true, true))
+        assertEquals(FixRequest.Restore, updaterRequest("host", "host", false, false))
+        assertEquals(FixRequest.Restore, updaterRequest("other", "host", true, false))
+        assertEquals(FixRequest.Restore, updaterRequest(null, "host", true, false))
+        for (fix in SettingFix.entries.filter { it.launch }) {
+            for (phase in listOf("applied", "kept", "restored")) launch(fix, phase = phase)
+            launch(fix, state = "unknown")
+            launch(fix, state = "missing")
+        }
+        assertTrue(writes.isEmpty())
+    }
 }

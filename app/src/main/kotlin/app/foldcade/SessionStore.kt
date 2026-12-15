@@ -256,7 +256,6 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         val players = entries.mapTo(HashSet()) { app.foldcade.plugins.recomp.RecompPlayer(it).id }
         // Every recomp player id has this prefix, so a missing one names a retired port.
         val recompPrefix = players.first().substringBefore('.') + '.'
-        val updated = app.foldcade.plugins.recomp.RecompCatalog.entries.mapTo(HashSet()) { it.packageId }
         val retired = prefs.all.keys.filter { key ->
             when {
                 key.startsWith("game_player:") || key.startsWith("system_player:") -> {
@@ -265,7 +264,8 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
                     val playerId = id?.let { readPlayerChoice(prefix, it) }?.playerId
                     playerId != null && playerId.startsWith(recompPrefix) && playerId !in players
                 }
-                key.startsWith(RECOMP_AUTO_UPDATE_PREFIX) -> key.removePrefix(RECOMP_AUTO_UPDATE_PREFIX) !in updated
+                // Installed emulators share this switch with ports. Keep it across restarts.
+                key.startsWith(RECOMP_AUTO_UPDATE_PREFIX) -> key.removePrefix(RECOMP_AUTO_UPDATE_PREFIX) !in VerifiedAppCatalog.packageIds
                 else -> false
             }
         }
