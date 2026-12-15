@@ -437,8 +437,9 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         if (ours(stored)) prefs.edit().remove(key).commit()
     }
 
+    /** Durable like every other return: a process death during play must still find it. */
     internal fun rememberFlycastReturn(gameKey: String, value: String) {
-        prefs.edit().putString(PENDING_SAVE_RETURN_PREFIX + gameKey, value).apply()
+        prefs.edit().putString(PENDING_SAVE_RETURN_PREFIX + gameKey, value).commit()
     }
 
     fun setPendingSaveReturn(gameKey: String, value: String?) {
