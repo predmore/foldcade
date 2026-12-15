@@ -31,6 +31,8 @@ import app.foldcade.host.PluginHost
 import app.foldcade.language.*
 import app.foldcade.plugins.duckstation.DuckStationCardSettings
 import app.foldcade.plugins.duckstation.DuckStationPlayer
+import app.foldcade.plugins.emulators.EmulatorsEntry
+import app.foldcade.plugins.emulators.FlycastPlayer
 import app.foldcade.plugins.explus.ExPlusEntry
 import app.foldcade.plugins.melonds.MelonDsPlayer
 import app.foldcade.plugins.retroarch.RetroArchEntry
@@ -61,6 +63,46 @@ import org.junit.Test
 
 /** A folder copy that plays keeps its saves on the server copy of the same file. */
 class LaunchSavesTest {
+    @Test
+    fun pendingFlycastReturnSkipsVmuSetupAndContinuesLaunch() = runBlocking {
+        val player = EmulatorsEntry().players.filterIsInstance<FlycastPlayer>().single()
+        player.bindBridge("content://flycast/data")
+        val game = Game("server", "12", "dreamcast", Availability.Cached, "Previous disc")
+        val next = game.copy(remoteKey = "13", label = "Next disc")
+        val launch = LaunchSaves(saves, plugins, awaitLoad = {})
+        val store = SessionStore(MemoryPrefs())
+        for (end in listOf(null, 123L)) {
+            val record = LibraryReturn("romm", game, player, emptyList(), "content://previous", sessionEndedAtMillis = end).encode()
+            store.rememberFlycastReturn("server\u000012", record)
+            if (store.canChangeFlycastVmu(running = false)) error("must not offer or switch cards")
+            val prepared = launch.prepare(GameRoute("next", next, next), player, local)
+            assertEquals(local, prepared.target)
+            assertTrue(prepared.spots.isEmpty())
+            assertEquals(listOf(record), store.pendingSaveReturns())
+        }
+    }
+
+    @Test
+    fun flycastSetupResumesWhenIdleEvenWithAnotherPlayersReturn() {
+        val store = SessionStore(MemoryPrefs())
+        assertFalse(store.canChangeFlycastVmu(running = true))
+        assertTrue(store.canChangeFlycastVmu(running = false))
+        store.setPendingSaveReturn("other", """{"player":"other"}""")
+        assertTrue(store.canChangeFlycastVmu(running = false))
+    }
+
+    @Test
+    fun flycastSettingsRefusesSetupWithAPendingReturn() {
+        val store = SessionStore(MemoryPrefs())
+        val record = """{"player":"${FlycastPlayer.ID}"}"""
+        store.rememberFlycastReturn("server\u000012", record)
+        var message = ""
+        val allowed = store.canChangeFlycastVmu(running = false) { message = it }
+        assertFalse(allowed)
+        assertTrue(message.contains("Finish your last game"))
+        assertEquals(listOf(record), store.pendingSaveReturns())
+    }
+
     @Test fun unpublishedSlotPlaysTheLocalGameWithoutCaptureOrAnUploadPromise() {
         val prepared = unavailableSlotLaunch(local, owner)
         assertEquals(local, prepared.target)

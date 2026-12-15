@@ -402,8 +402,11 @@ class PlayerSavesTest {
         }
     }
 
-    private fun flycastSaves(player: FlycastPlayer, open: () -> Boolean): PlayerSaves {
+    @Test
+    fun flycastOnlySyncsTheClosedPerGameCardThroughTheCurrentBridge() {
+        val player = EmulatorsEntry().players.filterIsInstance<FlycastPlayer>().single()
         val game = Game("romm", "12", "dreamcast", Availability.Cached, "Test")
+        val target = LaunchTarget.ContentUri(ROM_URI)
         val grant = SaveFolderGrant(treeUri(DEBUG_SAVES, DATA_ID), true, true, bridgePackages = setOf(FlycastPlayer.PACKAGE))
         assertFalse(player.supportsSaveSync(game))
         assertNull(flycastFolder(grant.copy(bridgePackages = setOf("other"))))
@@ -411,6 +414,7 @@ class PlayerSavesTest {
         val folder = requireNotNull(flycastFolder(grant))
         player.bindBridge(folder)
         assertEquals("$FLYCAST_HOME/data", folderDocumentId(player.saveDeclarations(game).single().locationUri!!))
+        val config = folderDocumentUri(folder, "$FLYCAST_HOME/emu.cfg")
         val name = "AB_123_vmu_save_A1.bin"
         docs.names[ROM_URI] = "game.gdi"
         val reader = object : GameFileReader {
@@ -423,94 +427,19 @@ class PlayerSavesTest {
                 }
             }.takeIf { name == "t3.bin" }
         }
+        var open = false
         val bridge = SaveBridge(DeviceTransport { _, method, pkg, extras ->
             assertEquals("saves.status", method)
             assertEquals(FlycastPlayer.PACKAGE, pkg)
             assertEquals("$FLYCAST_HOME/data/$name", extras["document"])
-            mapOf("ok" to true, "root" to "granted", "installed" to true, "journal" to false, "game" to false, "open" to open())
+            mapOf("ok" to true, "root" to "granted", "installed" to true, "journal" to false, "game" to false, "open" to open)
         }) { it == folder }
         val documents = object : SaveDocuments by docs {
             override fun children(folderUri: String, path: String) = docs.folders[folderUri].orEmpty().map { (file, bytes) ->
                 SaveChild(file, "$folderUri/$file", false, bytes.size.toLong())
             }
         }
-        return PlayerSaves(documents, marks, backups, backups.resolve("handover"), bridge = bridge, gameFile = { reader })
-    }
-
-    @Test
-    fun flycastLaunchReadsPendingDiscBeforeChangingVmu() = runBlocking {
-        val player = EmulatorsEntry().players.filterIsInstance<FlycastPlayer>().single()
-        val saves = flycastSaves(player) { false }
-        val game = Game("romm", "12", "dreamcast", Availability.Cached, "Previous disc")
-        val folder = player.saveDeclarations(game).single().locationUri!!
-        val config = folderDocumentUri(folder, "$FLYCAST_HOME/emu.cfg")
-        docs.library[config] = byteArrayOf()
-        val spots = saves.spots(player, game, LaunchTarget.ContentUri(ROM_URI))
-        val pending = LibraryReturn("romm", game, player, spots, ROM_URI, sessionEndedAtMillis = 123L)
-        val store = SessionStore(MemoryPrefs())
-        store.rememberFlycastReturn("romm\u000012", pending.encode())
-        val lock = kotlinx.coroutines.sync.Mutex()
-        val events = mutableListOf<String>()
-        applyAfterFlycastReturns(player, lock, store, isOpen = { false }, read = { previous, ended ->
-            assertTrue(lock.isLocked)
-            assertEquals(123L, ended)
-            reconcilePendingSaveReturn(store, previous, { error("card unavailable") }) {
-                events += returnSpots(saves, it).single().fileName
-                true
-            }
-        }) {
-            assertFalse(lock.isLocked)
-            assertTrue(store.pendingSaveReturns().isEmpty())
-            docs.library[config] = "[config]\nPerGameVmu = no".toByteArray()
-            events += "apply"
-        }
-        assertEquals(listOf("AB_123_vmu_save_A1.bin", "apply"), events)
-    }
-
-    @Test
-    fun failedFlycastReturnKeepsTheRecordAndDoesNotSwitchCards() = runBlocking {
-        val player = EmulatorsEntry().players.filterIsInstance<FlycastPlayer>().single()
-        val game = Game("romm", "12", "dreamcast", Availability.Cached, "Previous disc")
-        val pending = LibraryReturn("romm", game, player, emptyList(), ROM_URI)
-        val store = SessionStore(MemoryPrefs())
-        store.rememberFlycastReturn("romm\u000012", pending.encode())
-        var attempts = 0
-        repeat(2) {
-            applyAfterFlycastReturns(player, kotlinx.coroutines.sync.Mutex(), store, isOpen = { false }, read = { _, _ ->
-                attempts++
-                false
-            }) { error("must not switch cards") }
-        }
-        assertEquals(2, attempts)
-        assertEquals(listOf(pending.encode()), store.pendingSaveReturns())
-    }
-
-    @Test
-    fun openFlycastGameKeepsItsReturnUntilTheSessionEnds() = runBlocking {
-        val player = EmulatorsEntry().players.filterIsInstance<FlycastPlayer>().single()
-        val game = Game("romm", "12", "dreamcast", Availability.Cached, "Playing")
-        val pending = LibraryReturn("romm", game, player, emptyList(), ROM_URI)
-        val store = SessionStore(MemoryPrefs())
-        store.rememberFlycastReturn("romm\u000012", pending.encode())
-        val lock = kotlinx.coroutines.sync.Mutex()
-        applyAfterFlycastReturns(player, lock, store, isOpen = {
-            assertTrue(lock.isLocked)
-            true
-        }, read = { _, _ -> error("game still running") }) { error("must not switch cards") }
-        assertFalse(lock.isLocked)
-        assertEquals(listOf(pending.encode()), store.pendingSaveReturns())
-    }
-
-    @Test
-    fun flycastOnlySyncsTheClosedPerGameCardThroughTheCurrentBridge() {
-        val player = EmulatorsEntry().players.filterIsInstance<FlycastPlayer>().single()
-        var open = false
-        val flow = flycastSaves(player) { open }
-        val game = Game("romm", "12", "dreamcast", Availability.Cached, "Test")
-        val target = LaunchTarget.ContentUri(ROM_URI)
-        val folder = player.saveDeclarations(game).single().locationUri!!
-        val config = folderDocumentUri(folder, "$FLYCAST_HOME/emu.cfg")
-        val name = "AB_123_vmu_save_A1.bin"
+        val flow = PlayerSaves(documents, marks, backups, backups.resolve("handover"), bridge = bridge, gameFile = { reader })
         assertTrue(flow.hasFlycastCard(target))
         docs.names[ROM_URI] = "game.chd"
         assertFalse(flow.hasFlycastCard(target))

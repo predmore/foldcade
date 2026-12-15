@@ -3804,10 +3804,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     ): PreparedLaunch {
         // Wait for the disc. A shared VMU should never switch for an image we cannot sync.
         if (slotReady && player is FlycastPlayer && player.bridgeLinked && saveSyncForLaunch(player, declinedFor)) {
-            if (foldcade.saveFlow.isLocked) foldcade.launchProgress.step(LaunchStep.FinishingLastSave)
-            applyAfterFlycastReturns(player, foldcade.saveFlow, foldcade.store, isOpen = {
-                withContext(Dispatchers.Main.immediate) { foldcade.runningGames.forPackage(FlycastPlayer.PACKAGE) != null }
-            }, read = ::reconcileLocked) {
+            withContext(Dispatchers.Main.immediate) {
+                val running = foldcade.runningGames.forPackage(FlycastPlayer.PACKAGE) != null
+                if (!foldcade.store.canChangeFlycastVmu(running)) return@withContext
                 applySaveSetting(player, resolvedPackage, declinedFor, route.servers.isNotEmpty(), disc = local)
             }
         }
@@ -6150,6 +6149,13 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         val close = button == DialogButton.CloseApplyFix || button == DialogButton.CloseReapplyFix || button == DialogButton.CloseRestoreFix
         foldcade.scope.launch(Dispatchers.Main.immediate) {
+            if (fix == SettingFix.Flycast && request != FixRequest.Status) {
+                val running = foldcade.runningGames.forPackage(pkg) != null
+                val allowed = foldcade.store.canChangeFlycastVmu(running) { message ->
+                    shell.present(playerNotice("Finish syncing your save", message, hostScreen()))
+                }
+                if (!allowed) return@launch
+            }
             if (close && (!control.apps || !stopForSetup(pkg))) {
                 shell.model.openSettingPlayer(pkg, shell::saveNoticePlayerId)?.let { shell.present(SettingFixCopy.failed(it.label, hostScreen(), pkg)) }
                 return@launch
@@ -6253,7 +6259,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     /** Kept on disk too, so a process that dies while the game runs still reads its saves back. */
     private fun rememberReturn(pending: LibraryReturn) {
         libraryReturn = pending
-        // Publish immediately so a delayed write cannot resurrect a return after the next launch drains it.
+        // Make the record visible to VMU setup immediately, even before the disk write finishes.
         if (pending.player is FlycastPlayer) foldcade.store.rememberFlycastReturn(pending.storeKey, pending.encode())
         else foldcade.scope.launch { foldcade.store.setPendingSaveReturn(pending.storeKey, pending.encode()) }
     }
@@ -6786,8 +6792,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 LaunchTrace.mark("return read-back holds save flow ${pending.game.remoteKey}")
                 // A return read, or a new launch's record, can have replaced it while this waited for the lock.
                 if (recovered != null && recovered !in foldcade.store.pendingSaveReturns()) return@withLock
-                // The next Flycast launch may have consumed the live record before this job took the lock.
-                if (pending.player is FlycastPlayer && foldcade.store.pendingSaveReturn(pending.storeKey) == null) return@withLock
                 // A recovered return with no end time ended long ago: one check is enough.
                 val settleSince = if (recovered == null) returned.sessionEndedAtMillis else pending.sessionEndedAtMillis ?: 0L
                 reconcileLocked(returned, settleSince = settleSince)
@@ -7077,22 +7081,14 @@ internal data class LibraryReturn(
     val firstLink: FirstLinkSession? = null,
 )
 
-/** Drain even unqueued returns for other discs before changing the VMU. Confirmation can take saveFlow itself. */
-internal suspend fun applyAfterFlycastReturns(
-    player: FlycastPlayer, saveFlow: kotlinx.coroutines.sync.Mutex, store: SessionStore,
-    isOpen: suspend () -> Boolean, read: suspend (LibraryReturn, Long) -> Boolean, apply: suspend () -> Unit,
-) {
-    saveFlow.withLock {
-        // Flycast publishes its return at launch. Leave a running game's card and record alone.
-        if (isOpen()) return
-        for (stored in store.pendingSaveReturns()) {
-            val pending = decodeLibraryReturn(stored) { storedPlayerId -> player.takeIf { it.id == storedPlayerId } } ?: continue
-            // An undated record may belong to a live return still waiting to acquire this lock.
-            // A failed read can retry later. Skip the setting and continue normal launch preparation.
-            if (!read(pending, pending.sessionEndedAtMillis ?: System.currentTimeMillis())) return
-        }
+/** Only the normal return flow knows when a game ended and its card is safe to release. */
+internal fun SessionStore.canChangeFlycastVmu(running: Boolean, blocked: (String) -> Unit = {}): Boolean {
+    val busy = running || pendingSaveReturns().any { stored ->
+        runCatching { JSONObject(stored).optString("player") }.getOrNull() == FlycastPlayer.ID
     }
-    apply()
+    if (!busy) return true
+    blocked("Finish your last game and let Foldcade sync its save before changing Flycast’s VMU setting.")
+    return false
 }
 
 /** Close can recover a task's saved return even after the original Home process is gone. */
