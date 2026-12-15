@@ -669,7 +669,10 @@ internal class SaveProbes(
         val stored = store.location(player.saveFolderId(), bound, reading.packageName, reading.installFirstMillis)
         val (at, evidence) = config ?: return RootVerdict.NoNews
         if (at < (reading.installFirstMillis ?: return RootVerdict.NoNews) || at > reading.atMillis) return RootVerdict.NoNews
-        val live = evidence.directory() ?: return RootVerdict.NoNews
+        // With no Directory entry, only a confirmed bridge route proves the default folder.
+        val live = evidence.directory() ?: evidence.ownCardRoot()?.takeIf { it == player.cardDataRoot }?.let {
+            FolderRef("${folderDocumentId(it)}/${DuckStationPlayer.MEMCARDS}", DuckStationPlayer.MEMCARDS)
+        } ?: return RootVerdict.NoNews
         val incident = duckStationFolderIncident(player)
         val boundAt = (stored as? LocationFact.Bound)?.setAtMillis
         val cardIdentity = if (bound.identity == folderDocumentId(DuckStationPlayer.DATA_FOLDER))

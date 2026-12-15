@@ -91,7 +91,7 @@ Use DuckStation’s current Android build from its own [Android testing releases
 
 Use your own PlayStation BIOS. Import it in DuckStation or let Foldcade look in your [BIOS folder](local-games.md#bios) or RomM firmware once DuckStation’s data folder is linked. Foldcade Thor 0.4.0 or later can link it automatically. On other devices, grant access to the folder.
 
-With **Foldcade Thor 0.4.0 or later** linked and DuckStation’s default memory card folder, skip to **step 4**. Your cards stay in DuckStation. Uninstalling Foldcade won’t erase them.
+With **Foldcade Thor 0.4.0 or later** linked and DuckStation’s default memory card folder, skip to **step 4**. Thor syncs only slot 1 cards named by game title or file title. Shared cards and cards named by game serial don’t sync. Your cards stay in DuckStation. Uninstalling Foldcade won’t erase them.
 
 If you already use Foldcade’s memory card folder, keep it and check step 4. The backup warning in step 3 still applies. For other setups, start at step 1.
 

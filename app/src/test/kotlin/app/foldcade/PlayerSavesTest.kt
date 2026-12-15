@@ -67,6 +67,20 @@ class PlayerSavesTest {
         assertNull(route(null, root = folderDocumentUri(duckRoot, "$DATA_ID/other/files")))
     }
 
+    @Test fun bridgeRequiresTitleNamedSlotOneCardsIncludingGameOverrides() {
+        fun route(vararg types: String) = DuckStationSaveEvidence(
+            types.map { DuckStationCardSettings(null, it, null, null) }, duckRoot, "app.foldcade"
+        ).ownCardRoot()
+
+        assertEquals(duckRoot, route("PerGameTitle"))
+        assertEquals(duckRoot, route("PerGameFileTitle"))
+        assertEquals(duckRoot, route("PerGameTitle", "PerGameFileTitle"))
+        for (type in listOf("Shared", "PerGame", "None", "NonPersistent")) {
+            assertNull(route(type))
+            assertNull(route("PerGameTitle", type))
+        }
+    }
+
     @Test fun bridgeAndHostedCardsShareSlotAndTitleButOnlyBridgeUsesMemcards() {
         val player = DuckStationPlayer()
         val hosted = treeUri("app.foldcade.saves", "foldcade:duckstation")
