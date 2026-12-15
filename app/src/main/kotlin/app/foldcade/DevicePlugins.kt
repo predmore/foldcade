@@ -302,6 +302,26 @@ internal class DeviceControl(
         }
     }
 
+    /**
+     * One RetroAchievements call for [pkg]: `cheevos.status`, `cheevos.apply` with [user] and [token], or
+     * `cheevos.restore`. The token goes nowhere else and is never logged. Null when the plugin can't answer.
+     */
+    suspend fun cheevos(method: String, pkg: String, user: String? = null, token: String? = null): DeviceReply? {
+        val gen = generation
+        val plugin = target ?: return null
+        if (pkg !in confirmed.value?.cheevosPackages.orEmpty() || (method == "cheevos.apply") != (token != null)) return null
+        val extras = if (token != null && user != null) mapOf("user" to user, "token" to token) else emptyMap()
+        val request = scope.async(worker) {
+            if (gen != generation || releasing != null) null else call(gen, plugin, method, pkg, extras)
+        }
+        return try {
+            // The root worker may need starting, and reads every file the emulator signs in with.
+            withTimeoutOrNull(CHEEVOS_TIMEOUT_MS) { request.await() }
+        } finally {
+            request.cancel()
+        }
+    }
+
     suspend fun grant(access: AppAccess, packageName: String): Boolean =
         appCall("app.grant", access.id, mapOf("package" to packageName))?.get("granted") == true
 
@@ -746,7 +766,8 @@ internal class DeviceControl(
         if (!reply.ok) Log.w(TAG, "Device plugin $method: ${reply.error} ${values["message"] ?: ""}")
         // A reply from a plugin let go, or taken up anew, since the call began means nothing now.
         if (method.startsWith("app.") || method.startsWith("settings.") || method.startsWith("library.") ||
-            method.startsWith("driver.") || method.startsWith("firmware.")) return reply.takeIf { gen == generation }
+            method.startsWith("driver.") || method.startsWith("firmware.") ||
+            method.startsWith("cheevos.")) return reply.takeIf { gen == generation }
         if (!underGeneration(gen) { reply.state?.let { confirmed.value = it } }) return null
         return reply
     }
@@ -794,6 +815,7 @@ internal class DeviceControl(
         const val LIGHT_TIMEOUT_MS = 2_500L
         private const val APP_TIMEOUT_MS = 4_000L
         private const val DRIVER_TIMEOUT_MS = 30_000L
+        private const val CHEEVOS_TIMEOUT_MS = 15_000L
         const val RELEASE_TIMEOUT_MS = 8_000L
         private const val WAKE_SETTLE_MS = 1_500L
 

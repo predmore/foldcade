@@ -220,6 +220,8 @@ fun settingsRows(category: SettingsCategory, model: PickerModel): List<Row> = wh
         // All-files access lets Foldcade find ROMs, ROMs on the card, and Emulation/roms by itself.
         add(Row.FindGames)
         addAll(listOf(Row.Artwork, Row.ArtKey))
+        // Only where Foldcade Thor can hand the sign-in to emulators.
+        if (model.cheevosPackages().isNotEmpty()) add(Row.Cheevos)
     }
     SettingsCategory.Players -> buildList {
         val shelf = emulatorShelf(model)

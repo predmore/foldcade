@@ -846,6 +846,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             is Effect.UninstallApp -> uninstallApp(effect.packageName)
             Effect.OpenArtKey -> foldcade.shell.openArtKey()
             Effect.SaveArtKey -> foldcade.saveArtKey()
+            Effect.OpenCheevos -> foldcade.cheevos.open()
+            Effect.SaveCheevos -> foldcade.cheevos.save()
+            is Effect.CheevosEmulator -> foldcade.cheevos.signInNow(effect.pkg)
             is Effect.ForgetCredentials -> forget(effect.pluginId)
             is Effect.ForgetFolder -> foldcade.forgetFolder(effect.uri)
             is Effect.PairStreamHost -> foldcade.pairMoonlightHost(effect.key, hostScreen())
@@ -4644,6 +4647,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 cancelLaunches()
             }
             DialogKind.ForgetArtKey -> if (effect.button == DialogButton.ForgetKey) forgetArtKey()
+            DialogKind.CheevosSignOut -> when (effect.button) {
+                DialogButton.SignOutEverywhere -> foldcade.cheevos.signOut(everywhere = true, hostScreen())
+                DialogButton.SignOutHere -> foldcade.cheevos.signOut(everywhere = false, hostScreen())
+                else -> Unit
+            }
             // Its only button is Not now, which stops waiting for the code.
             DialogKind.PairHost -> foldcade.cancelMoonlightPairing()
             DialogKind.ForgetHost -> if (effect.button == DialogButton.ForgetHost) effect.subject?.let(foldcade::forgetMoonlightHost)

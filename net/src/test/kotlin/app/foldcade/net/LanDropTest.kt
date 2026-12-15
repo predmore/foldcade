@@ -15,12 +15,12 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
 
 class LanDropTest {
-    private val pages = object : LanDrop.Pages {
+    private val pages = object : LanDrop.Pages<String> {
         override fun form(action: String) = "<form action=\"$action\">"
         override fun done(received: Boolean) = if (received) "sent" else "empty"
     }
 
-    private class Heard : LanDrop.Listener {
+    private class Heard : LanDrop.Listener<String> {
         val got = CountDownLatch(1)
         val stoppedLatch = CountDownLatch(1)
         @Volatile var visits = 0
@@ -32,7 +32,7 @@ class LanDropTest {
     }
 
     private val loopback = InetAddress.getByName("127.0.0.1")
-    private val drops = mutableListOf<LanDrop>()
+    private val drops = mutableListOf<LanDrop<String>>()
 
     @After
     fun closeAll() = drops.forEach { it.close() }
@@ -44,7 +44,7 @@ class LanDropTest {
         val receiving = CountDownLatch(1)
         val continueResponse = CountDownLatch(1)
         val pool = Executors.newFixedThreadPool(2)
-        val drop = LanDrop.open(loopback, object : LanDrop.Pages {
+        val drop = LanDrop.open(loopback, object : LanDrop.Pages<String> {
             override fun form(action: String) = "form"
             override fun done(received: Boolean) = "done"
             override fun received(value: String?): String {
@@ -75,8 +75,8 @@ class LanDropTest {
 
     @Test fun continuationRunsAfterTheOneTimeListenerHasClosed() {
         val heard = Heard()
-        lateinit var drop: LanDrop
-        drop = LanDrop.open(loopback, object : LanDrop.Pages {
+        lateinit var drop: LanDrop<String>
+        drop = LanDrop.open(loopback, object : LanDrop.Pages<String> {
             override fun form(action: String) = "form"
             override fun done(received: Boolean) = "done"
             override fun received(value: String?): String {
@@ -91,7 +91,7 @@ class LanDropTest {
     }
 
     /** One raw HTTP exchange: the status code and the body. */
-    private fun exchange(drop: LanDrop, request: String): Pair<Int, String> {
+    private fun exchange(drop: LanDrop<String>, request: String): Pair<Int, String> {
         val uri = URI(drop.url)
         Socket(uri.host, uri.port).use { socket ->
             socket.soTimeout = 5_000
@@ -102,9 +102,9 @@ class LanDropTest {
         }
     }
 
-    private fun path(drop: LanDrop) = URI(drop.url).path
+    private fun path(drop: LanDrop<String>) = URI(drop.url).path
 
-    private fun post(drop: LanDrop, body: String, target: String = path(drop), origin: String? = null): Pair<Int, String> =
+    private fun post(drop: LanDrop<String>, body: String, target: String = path(drop), origin: String? = null): Pair<Int, String> =
         exchange(drop, "POST $target HTTP/1.1\r\nHost: x\r\nContent-Type: application/x-www-form-urlencoded\r\n" +
             (origin?.let { "Origin: $it\r\n" } ?: "") + "Content-Length: ${body.toByteArray().size}\r\n\r\n$body")
 
@@ -200,5 +200,11 @@ class LanDropTest {
         assertNull(LanDrop.formValue("key=ab%0Ac"))
         assertNull(LanDrop.formValue("key=%zz"))
         assertNull(LanDrop.formValue("key=" + "a".repeat(LanDrop.MAX_VALUE + 1)))
+        // Several fields, as RetroAchievements' page sends them: decoded, untrimmed, none repeated.
+        assertEquals(mapOf("user" to "Player1", "password" to " a+b&c "), LanDrop.formFields("user=Player1&password=+a%2Bb%26c+"))
+        assertNull(LanDrop.formFields("user=a&user=b"))
+        assertNull(LanDrop.formFields("user"))
+        assertNull(LanDrop.formFields("user=%zz"))
+        assertNull(LanDrop.formFields("password=" + "a".repeat(LanDrop.MAX_VALUE + 1)))
     }
 }

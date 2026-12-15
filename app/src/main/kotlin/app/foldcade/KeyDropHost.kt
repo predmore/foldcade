@@ -27,18 +27,33 @@ import kotlinx.coroutines.withContext
  * false, and after the one key it takes. A key the form then refuses gets a fresh drop,
  * with a new token, from [checked]. Main thread, except where it says.
  */
-internal class KeyDropHost(
+internal class KeyDropHost<T : Any>(
     private val connectivity: ConnectivityManager?,
     private val scope: CoroutineScope,
     private val colors: () -> KeyDropPage.Colors,
-    /** A key came from the phone, while the form still wants one. */
-    private val onKey: (String) -> Unit,
+    private val page: Page<T>,
+    /** A value came from the phone, while the form still wants one. */
+    private val onKey: (T) -> Unit,
 ) {
+    /** The phone's page: its form, what it says after the one POST, and what it takes from the body. IO. */
+    interface Page<T> {
+        fun form(action: String, colors: KeyDropPage.Colors): String
+        fun done(received: Boolean, colors: KeyDropPage.Colors): String
+        fun read(body: String): T?
+    }
+
+    /** SteamGridDB's: one key. */
+    object KeyPage : Page<String> {
+        override fun form(action: String, colors: KeyDropPage.Colors) = KeyDropPage.form(action, colors)
+        override fun done(received: Boolean, colors: KeyDropPage.Colors) = KeyDropPage.done(received, colors)
+        override fun read(body: String) = LanDrop.formValue(body)
+    }
+
     var state by mutableStateOf<KeyDrop?>(null)
         private set
 
     private var wanted = false
-    private var drop: LanDrop? = null
+    private var drop: LanDrop<T>? = null
     private var opening: Job? = null
 
     /** The form is open on a shown screen, or no longer is. */
@@ -104,13 +119,13 @@ internal class KeyDropHost(
     }
 
     /** IO. */
-    private fun open(address: InetAddress, pageColors: KeyDropPage.Colors): LanDrop? {
-        lateinit var self: LanDrop
-        val pages = object : LanDrop.Pages {
-            override fun form(action: String) = KeyDropPage.form(action, pageColors)
-            override fun done(received: Boolean) = KeyDropPage.done(received, pageColors)
+    private fun open(address: InetAddress, pageColors: KeyDropPage.Colors): LanDrop<T>? {
+        lateinit var self: LanDrop<T>
+        val pages = object : LanDrop.Pages<T> {
+            override fun form(action: String) = page.form(action, pageColors)
+            override fun done(received: Boolean) = page.done(received, pageColors)
         }
-        val listener = object : LanDrop.Listener {
+        val listener = object : LanDrop.Listener<T> {
             override fun visited() {
                 scope.launch(Dispatchers.Main.immediate) {
                     val shown = state as? KeyDrop.Open ?: return@launch
@@ -118,7 +133,7 @@ internal class KeyDropHost(
                 }
             }
 
-            override fun received(value: String?) {
+            override fun received(value: T?) {
                 scope.launch(Dispatchers.Main.immediate) {
                     if (drop !== self) return@launch
                     drop = null
@@ -143,7 +158,7 @@ internal class KeyDropHost(
             }
         }
         return try {
-            LanDrop.open(address, pages, listener).also { self = it }
+            LanDrop.open(address, pages, listener, page::read).also { self = it }
         } catch (failure: Exception) {
             Log.w("Foldcade", "Phone page did not open", failure)
             null

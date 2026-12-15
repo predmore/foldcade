@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.app.Activity
 import app.foldcade.language.AboutCopy
 import app.foldcade.language.launchFixes
+import app.foldcade.language.cheevosPackages
 import app.foldcade.language.SettingFix
 import app.foldcade.language.deviceHas
 import app.foldcade.language.ArtChoices
@@ -988,6 +989,8 @@ class FoldcadeApp : Application() {
                     apkPluginCatalogs[pkg]?.installedFromCatalog() == true
             }
         }
+        // Signed in to RetroAchievements: the emulator is too, unless it has another account.
+        if (!restoreOnly) cheevos.apply(pkg)
     }
 
     private val hokkaidoFirmware by lazy {
@@ -1665,6 +1668,11 @@ class FoldcadeApp : Application() {
                     keyDrop.checking(busy)
                 }
         }
+        // So does RetroAchievements' sign-in page.
+        scope.launch(Dispatchers.Main.immediate) {
+            snapshotFlow { (homeShownNow && shell.model.connectOpen && shell.model.connectKind == app.foldcade.language.ConnectKind.Cheevos) to shell.model.connectBusy }
+                .collect { (wanted, busy) -> cheevos.want(wanted, busy) }
+        }
         // The RomM address page follows the same visible-form lifetime as the key page.
         scope.launch(Dispatchers.Main.immediate) {
             snapshotFlow {
@@ -1724,6 +1732,14 @@ class FoldcadeApp : Application() {
                 if (page != null) for (fix in page.second) shell.setFixStatus(fix.id,
                     deviceControl.setting(page.first, FixRequest.Status, launchFix = fix).status)
             }
+        }
+        // An emulator's page reads its RetroAchievements sign-in each time it opens.
+        scope.launch(Dispatchers.Main.immediate) {
+            snapshotFlow {
+                val model = shell.model
+                val pkg = (model.settings?.inner as? app.foldcade.language.SettingsInner.EmulatorApp)?.packageName
+                pkg?.takeIf { homeShownNow && it in model.cheevosPackages() }?.let { Triple(it, model.cheevosUser, model.device?.packageName) }
+            }.collectLatest { page -> if (page != null) cheevos.refresh(page.first) }
         }
         shell.onHokkaidoOpened = { scope.launch(Dispatchers.Main) { liveHome()?.showHokkaidoLink() } }
         shell.onRightOpened = { if (shell.model.device != null) deviceControl.refresh() }
@@ -2106,6 +2122,7 @@ class FoldcadeApp : Application() {
                     accent = KeyDropHost.hex(theme.focus),
                 )
             },
+            page = KeyDropHost.KeyPage,
             onKey = { key ->
                 // The newest key wins: a different one retires a check of a typed key still running.
                 if (shell.model.connectOpen && shell.model.connectKind == app.foldcade.language.ConnectKind.ArtKey) {
@@ -2115,6 +2132,18 @@ class FoldcadeApp : Application() {
             },
         )
     }
+
+    /** The theme's colors for a phone page, as `#rrggbb`. */
+    internal fun phonePageColors(): app.foldcade.language.KeyDropPage.Colors {
+        val theme = paintFor(shell.model.themeIndex).theme
+        return app.foldcade.language.KeyDropPage.Colors(
+            KeyDropHost.hex(theme.background), KeyDropHost.hex(theme.surface), KeyDropHost.hex(theme.onBackground),
+            KeyDropHost.hex(theme.muted), KeyDropHost.hex(theme.focus),
+        )
+    }
+
+    /** RetroAchievements, signed in once and handed to the emulators by Foldcade Thor. */
+    internal val cheevos by lazy { CheevosHost(this) }
 
     internal val rommPhone by lazy {
         RommPhoneHost(getSystemService(ConnectivityManager::class.java), scope, colors = {
@@ -2173,15 +2202,17 @@ class FoldcadeApp : Application() {
         } catch (_: Exception) {
             emptySet()
         }
-        // The art key is not a library. RomM has its own connection row.
+        // The art key and RetroAchievements are not libraries. RomM has its own connection row.
         val others = ids
-            .filter { it != SteamGridDb.CREDENTIAL_ID && it != RommCredentials.PLUGIN_ID }
+            .filter { it != SteamGridDb.CREDENTIAL_ID && it != RommCredentials.PLUGIN_ID && it != CheevosCredentials.ID }
             .map { SignedInBackend(it, backendLabel(it)) }
         val artKey = lookupOrUnreadable(credentials, SteamGridDb.CREDENTIAL_ID, SteamGridDb.CREDENTIAL_KEY)
         steamGridDbKey = ((artKey as? CredentialLookup.Present)?.credential as? Credential.ApiToken)?.value
         val recovery = romm.copy(backends = romm.backends + others)
+        val cheevosUser = cheevos.load()
         withContext(Dispatchers.Main.immediate) {
             shell.setArtKeySaved(steamGridDbKey != null)
+            shell.setCheevosUser(cheevosUser)
             shell.applyRecovery(recovery)
             publishRomm()
         }

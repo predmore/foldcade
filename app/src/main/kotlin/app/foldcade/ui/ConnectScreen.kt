@@ -57,7 +57,9 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import app.foldcade.FoldcadeApp
+import app.foldcade.language.CheevosCopy
 import app.foldcade.language.ConnectField
+import app.foldcade.language.cheevosDropLine
 import app.foldcade.language.ConnectKind
 import app.foldcade.language.Copy
 import app.foldcade.language.Effect
@@ -101,6 +103,8 @@ internal fun ConnectScreen(
     val scale = theme.motion.animatorScale(LocalContext.current.contentResolver)
     val model = app.shell.model
     val artKey = model.connectKind == ConnectKind.ArtKey
+    // RetroAchievements: the username in the address's field and the password in the token's.
+    val cheevos = model.connectKind == ConnectKind.Cheevos
     val fields = connectFields(model.connectKind, model.connectFoundOrigin != null)
     val ringed = fields[model.connectIndex.coerceIn(fields.indices)]
     val origin = remember { FocusRequester() }
@@ -129,7 +133,11 @@ internal fun ConnectScreen(
         if (typingIn != null && typingIn != ringed) form.requestFocus()
     }
     val back = promptKeyOf(model.faceMap.backKey) ?: PromptKey.FaceB
-    val title = if (artKey) Copy.steamGridDb else rommConnectTitle(model, saved = app.store.rommOrigin() != null)
+    val title = when {
+        artKey -> Copy.steamGridDb
+        cheevos -> CheevosCopy.title
+        else -> rommConnectTitle(model, saved = app.store.rommOrigin() != null)
+    }
     val save = { onEffect(app.shell.touchConnect(fields.indexOf(ConnectField.Save), screen)) }
     BoxWithConstraints(
         Modifier
@@ -162,7 +170,11 @@ internal fun ConnectScreen(
                 val side = Modifier.width(if (compact) PANE_COMPACT else PANE).fillMaxHeight()
                 // Both forms lead with the phone, the way in that needs no typing; the fields are its fallback.
                 // A SteamGridDB key is 32 characters, the worst thing to type on a gamepad (review-A 27).
-                if (artKey) KeyDropSide(app.keyDrop.state, theme, compact, side)
+                if (artKey) KeyDropSide(app.keyDrop.state, keyDropQr(app.keyDrop.state), keyDropLine(app.keyDrop.state), Copy.steamGridDb, theme, compact, side)
+                // No Wi-Fi, no phone page: RetroAchievements has no page of its own to send a sign-in from.
+                else if (cheevos) app.cheevos.drop.state.let { drop ->
+                    KeyDropSide(drop, (drop as? KeyDrop.Open)?.url, cheevosDropLine(drop), CheevosCopy.title, theme, compact, side)
+                }
                 else PairingSide(model, app.rommPhone.state, app.shell.connectToken.isNotBlank(), theme, compact, side)
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     BasicText(
@@ -172,7 +184,7 @@ internal fun ConnectScreen(
                         maxLines = 1,
                     )
                     if (!artKey) {
-                        model.connectFoundOrigin?.let { found ->
+                        if (!cheevos) model.connectFoundOrigin?.let { found ->
                             BasicText(
                                 "${RommPhoneCopy.useServer}: ${found.substringAfter("://")}",
                                 modifier = Modifier.fillMaxWidth().chip(ringed == ConnectField.FoundServer)
@@ -182,14 +194,15 @@ internal fun ConnectScreen(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        FieldLabel(Copy.server, theme)
+                        FieldLabel(if (cheevos) CheevosCopy.username else Copy.server, theme)
                         BasicTextField(
                             value = model.connectOrigin,
                             onValueChange = { app.shell.editOrigin(it) },
                             singleLine = true,
                             textStyle = formStyle(theme.onBackground, design.type.dialogBody, theme),
                             cursorBrush = cursorBrush(theme),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+                            keyboardOptions = KeyboardOptions(keyboardType = if (cheevos) KeyboardType.Ascii else KeyboardType.Uri,
+                                autoCorrectEnabled = false, imeAction = ImeAction.Next),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .focusRequester(origin)
@@ -203,7 +216,7 @@ internal fun ConnectScreen(
                         model.connectWarning?.let { Note(it, theme, attention = true) }
                         Spacer(Modifier.size(4.dp))
                     }
-                    FieldLabel(if (artKey) Copy.apiKey else Copy.tokenOptional, theme)
+                    FieldLabel(if (artKey) Copy.apiKey else if (cheevos) CheevosCopy.password else Copy.tokenOptional, theme)
                     BasicTextField(
                         value = app.shell.connectToken,
                         onValueChange = { app.shell.editToken(it) },
@@ -228,6 +241,7 @@ internal fun ConnectScreen(
                     Spacer(Modifier.size(8.dp))
                     val action = when {
                         artKey -> if (model.connectBusy) Copy.checkingKey else Copy.saveKey
+                        cheevos -> if (model.connectBusy) CheevosCopy.signingIn else CheevosCopy.signIn
                         else -> rommConnectAction(
                             busy = model.connectBusy,
                             tokenTyped = app.shell.connectToken.isNotBlank(),
@@ -240,7 +254,8 @@ internal fun ConnectScreen(
                     }
                     // Waiting on the phone is not a press: Connect reads quieter until a token is typed or the code ends.
                     // An address Foldcade can't use reads quieter too: Connect can't send it.
-                    val waiting = model.connectBusy || !artKey && rommAddressUnusable(model.connectOrigin) || !artKey && rommWaitsForPhone(
+                    val waiting = model.connectBusy || cheevos && (model.connectOrigin.isBlank() || app.shell.connectToken.isEmpty()) ||
+                        !artKey && !cheevos && rommAddressUnusable(model.connectOrigin) || !artKey && !cheevos && rommWaitsForPhone(
                         busy = model.connectBusy,
                         tokenTyped = app.shell.connectToken.isNotBlank(),
                         originTyped = model.connectOrigin.isNotBlank(),
@@ -260,12 +275,12 @@ internal fun ConnectScreen(
                         )
                     }
                     // A token check's answer, or a refused key, under the button that asked.
-                    model.connectHint?.takeIf { artKey || model.connectCode == null && !pairingNote(it) }?.let { Note(it, theme, attention = false) }
+                    model.connectHint?.takeIf { artKey || cheevos || model.connectCode == null && !pairingNote(it) }?.let { Note(it, theme, attention = false) }
                     Spacer(Modifier.weight(1f))
                     BasicText(
-                        text = if (artKey) Copy.artKeyHelp else Copy.rommTokenHelp,
+                        text = if (artKey) Copy.artKeyHelp else if (cheevos) CheevosCopy.help else Copy.rommTokenHelp,
                         style = formStyle(theme.muted, design.type.hint, theme),
-                        maxLines = if (artKey) 4 else 2,
+                        maxLines = if (artKey || cheevos) 4 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -409,19 +424,18 @@ private fun QrSquare(url: String, label: String, theme: Theme, modifier: Modifie
  * page, as after a refused key, rises in as RomM's next code does.
  */
 @Composable
-private fun KeyDropSide(drop: KeyDrop?, theme: Theme, compact: Boolean, modifier: Modifier) {
+private fun KeyDropSide(drop: KeyDrop?, url: String?, line: String, label: String, theme: Theme, compact: Boolean, modifier: Modifier) {
     val design = theme.style
     val scale = theme.motion.animatorScale(LocalContext.current.contentResolver)
-    val url = keyDropQr(drop)
     BoxWithConstraints(modifier) {
         val square = minOf(maxWidth, maxHeight * if (compact) 0.62f else 0.66f)
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
             SlideSwap(target = url, scale = scale, distance = 16.dp, vertical = true, direction = { _, _ -> 1 }) { shown ->
                 // While the page opens, or a sent key is checked, the square waits, breathing: no code shows that cannot answer.
-                if (shown == null) EmptySquare(theme, pulse = true, scale = scale, modifier = Modifier.size(square))
-                else QrSquare(shown, Copy.steamGridDb, theme, Modifier.size(square))
+                if (shown == null) EmptySquare(theme, pulse = drop != KeyDrop.Offline, scale = scale, modifier = Modifier.size(square))
+                else QrSquare(shown, label, theme, Modifier.size(square))
             }
-            SlideSwap(target = keyDropLine(drop), scale = scale, distance = 10.dp, vertical = true, direction = { _, _ -> 1 }) { line ->
+            SlideSwap(target = line, scale = scale, distance = 10.dp, vertical = true, direction = { _, _ -> 1 }) { line ->
                 // The page's QR leads the form, so its line is the form's instruction, as bold as RomM's.
                 val leads = drop is KeyDrop.Open
                 BasicText(

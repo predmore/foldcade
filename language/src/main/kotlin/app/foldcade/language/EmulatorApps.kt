@@ -325,6 +325,7 @@ fun emulatorAppPageRows(packageName: String, model: PickerModel): List<Row> {
         if (model.emulatorAlternative(app) != null) add(Row.EmulatorAlternative(packageName))
         if (!app.linked || app.linkTarget != null) add(Row.EmulatorRelease(packageName))
         if (!app.linked && catalog.recompInstalled && !catalog.differentKey) add(Row.EmulatorAutoUpdate(packageName))
+        if (packageName in model.cheevosPackages()) add(Row.CheevosEmulator(packageName))
         if (catalog.recompInstalled) for (fix in model.device.launchFixes(packageName)) {
             val status = model.fixStatuses[fix.id]
             if (status?.restore == true || status?.phase == FixPhase.Restored) add(Row.SaveSetting(packageName, fix))

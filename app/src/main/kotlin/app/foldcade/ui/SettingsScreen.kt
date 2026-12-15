@@ -1296,6 +1296,7 @@ private fun settingsRowIcon(row: Row): Int? = when (row) {
     Row.Artwork -> R.drawable.symbol_art
     // SteamGridDB is where art comes from: the row wears the picture its page does (review-A 08).
     Row.ArtKey -> R.drawable.symbol_art
+    Row.Cheevos, is Row.CheevosEmulator -> R.drawable.symbol_star
     is Row.StreamHost -> R.drawable.symbol_pc
     // A plugin's page: its release, the computers it may use, and the games it opens.
     is Row.PluginInstall -> R.drawable.symbol_restart

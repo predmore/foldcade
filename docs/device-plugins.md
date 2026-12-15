@@ -66,6 +66,9 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830�
 | `settings.status` | `arg` = fix ID, string extra `package` | Emulator setting and setup status below. |
 | `settings.apply` | Same, optional boolean extras `closeIdle`, `again`, `hostChecked` | Setup status after applying or keeping the current value. |
 | `settings.restore` | Same as status, optional boolean extra `closeIdle` | Setup status after undoing the latest change. |
+| `cheevos.status` | `arg` = a package in `cheevosPackages` | The emulator's RetroAchievements sign-in, below. |
+| `cheevos.apply` | Same, with exactly two string extras: `user` (2–20 letters and digits) and `token` (16–31 letters and digits) | Sign-in after writing, or keeping it. Never replaces another account. |
+| `cheevos.restore` | Same as status | Sign-in after putting back what the latest apply changed. |
 | `fan.set` | `arg` = `quiet`, `balanced` or `performance` | The state bundle. |
 | `lights.set` | `arg` = `off`, `charge`, `breathe` or `usb` | The state bundle. |
 | `brightness.set` | `arg` = `top` or `bottom`; extras float `level`, 0–1 | `level` (float, as applied after clamping to 0.01–1). Kept small so a held D-pad can call it repeatedly. |
@@ -80,8 +83,9 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830�
 | `protocol` | int | The plugin's device protocol. |
 | `device` | String | As the manifest's `DEVICE`. |
 | `root` | String | `granted`, `denied` (the root manager refused this app), or `absent` (no `su`). |
-| `capabilities` | String[] | Which of `fan`, `lights`, `brightness`, `screens`, `gameFan`, `saves`, `apps`, `settings`, `install`, `firmware.hokkaido`, `library.gamenative` work now. Empty unless `root` is `granted`. |
+| `capabilities` | String[] | Which of `fan`, `lights`, `brightness`, `screens`, `gameFan`, `saves`, `apps`, `settings`, `install`, `firmware.hokkaido`, `library.gamenative`, `cheevos` work now. Empty unless `root` is `granted`. |
 | `settingFixes` | String[] | Fix IDs with at least one eligible installed emulator. Requires `settings`. |
+| `cheevosPackages` | String[] | Installed emulators RetroAchievements sign-in supports (0.16.0). Requires `cheevos`. |
 | `saveRoots` | String[] | Roots available with `saves`. Foldcade Thor 0.2.0 offers `hokkaido`. Version 0.4.0 adds `android-data` and 0.8.0 adds `appdata`. |
 | `savePackages` | String[] | Installed packages served by any available tree (0.4.0). A package can have only private settings. Android/data discovery requires the tree and a reachable directory. |
 | `fan` | String | Present with `fan`. The tier in force: `quiet`, `balanced`, `performance`, or `default` (stock trip points). |
@@ -96,6 +100,10 @@ Error codes: `not_allowed` (caller check), `no_root`, `unsupported` (the capabil
 ### GameNative library
 
 With root and `app.gamenative` enabled for user 0, `library.gamenative` returns parallel arrays of up to 1,000 games. Each row has a store in `sources` (String[], STEAM, GOG or EPIC), a positive local launch ID in `ids` (int[]) and a title in `titles` (String[], at most 160 UTF-16 units each). Empty arrays mean no installed games. An unreadable or incompatible database returns `ok=false` and `error=unknown`. Foldcade restores the last successful list from `gamenative/installed.txt` before settling Home. Failed reads leave it intact. A confirmed empty list, a rooted plugin reporting no capability, or removal of the standard GameNative package clears it. Home normally checks at most every 30 seconds, with immediate checks on return from GameNative or when device support changes. Shortcuts and exports remain available independently.
+
+### RetroAchievements sign-in
+
+Foldcade Thor 0.16.0 offers `cheevos` to Android user 0 with root and a supported emulator. Foldcade sends the token only with `cheevos.apply`, before a launch and once after sign-in. The plugin never returns or logs it. A reply has `ok`, `state` (`signedOut`, `signedIn`, `missing` before the emulator's first start, or `unknown` for settings it doesn't edit), `user` while `signedIn` (the emulator's own account), `running`, `changed` and `canRestore`. A running emulator makes `apply` and `restore` return `busy` when they would write. The plugin's README lists each emulator's files and keys.
 
 ### Emulator settings
 
@@ -162,6 +170,7 @@ Each hardware capability is a probe of a thor-features CLI, so an older or missi
 | `apps` | root granted, Foldcade Thor 0.3.0 or later | `app.grant`, `app.status`, `app.stop`. None returns a state bundle. |
 | `firmware.hokkaido` | root granted, Hokkaido installed, Foldcade Thor 0.15.0 or later | [Add missing keys and firmware from RomM](integrations/romm.md#switch-keys-and-firmware) before launch. |
 | `library.gamenative` | root granted, user 0, GameNative enabled, Foldcade Thor 0.14.0 or later | Read installed Steam, GOG and Epic games on Home resume. |
+| `cheevos` | root granted, user 0, a supported emulator, Foldcade Thor 0.16.0 or later | `cheevos.status`, `cheevos.apply`, `cheevos.restore`. |
 | `install` | root granted, Foldcade Thor 0.6.0 or later | `app.install` for verified catalog installs and updates, including automatic updates. |
 
 Foldcade checks the source, release hold, checksum and signing key as applicable before sending the APK. The device worker closes the descriptor after the call. The plugin hashes its own copy and checks the package, signer continuity and version. It excludes the caller, itself, Magisk, system apps, splits and bundles. Foldcade and the active device plugin keep their usual installer.

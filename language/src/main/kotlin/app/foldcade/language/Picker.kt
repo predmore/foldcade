@@ -151,6 +151,9 @@ enum class DialogKind {
     /** Settings › SteamGridDB with a key saved. Only Forget key forgets it. */
     ForgetArtKey,
 
+    /** Settings › RetroAchievements while signed in: sign out here or everywhere, or why it couldn't. */
+    CheevosSignOut,
+
     /**
      * Offers to show Foldcade RetroArch's installed cores, once. Before a launch, Play anyway
      * starts the game and Back cancels it; before any launch, Not now settles the offer.
@@ -246,6 +249,13 @@ enum class DialogButton {
     ContinueFix,
     ForgetKey,
     KeepKey,
+
+    /** RetroAchievements: forget the sign-in and sign out the emulators Foldcade signed in. */
+    SignOutEverywhere,
+
+    /** RetroAchievements: forget the sign-in, and leave the emulators as they are. */
+    SignOutHere,
+    StaySignedIn,
     OpenRetroArch,
     AllowFiles,
     Restart,
@@ -337,6 +347,9 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.ContinueFix -> Copy.continueGrant
     DialogButton.ForgetKey -> Copy.forgetKey
     DialogButton.KeepKey -> Copy.keepKey
+    DialogButton.SignOutEverywhere -> CheevosCopy.signOutEverywhere
+    DialogButton.SignOutHere -> CheevosCopy.signOutHere
+    DialogButton.StaySignedIn -> CheevosCopy.staySignedIn
     DialogButton.OpenRetroArch -> Copy.openRetroArch
     DialogButton.AllowFiles -> Copy.allowFiles
     DialogButton.Restart -> Copy.restart
@@ -691,6 +704,16 @@ fun resumeGameDialog(screen: HostScreen, player: String?): DialogState = DialogS
     safeIndex = 1,
     screen = screen,
 )
+
+/** The connect form, for a RetroAchievements sign-in. */
+internal fun openCheevos(model: PickerModel, panel: SidePanel): Pair<PickerModel, Effect?> = model.copy(
+    panel = null,
+    focus = panel.grid,
+    connectOpen = true,
+    connectScreen = model.layout.pageScreen,
+    connectIndex = 0,
+    connectKind = ConnectKind.Cheevos,
+) to Effect.OpenCheevos
 
 /** Forgetting the key opens on Keep key, and Back keeps it too. */
 fun forgetArtKeyPrompt(screen: HostScreen): DialogState = DialogState(
@@ -1261,6 +1284,12 @@ sealed interface Row {
     data object Artwork : Row
     data object ArtKey : Row
 
+    /** Settings › Library: Foldcade's RetroAchievements sign-in. A signs in, or asks to sign out. */
+    data object Cheevos : Row
+
+    /** An emulator's page: its own RetroAchievements sign-in. A signs it in now, when Foldcade can. */
+    data class CheevosEmulator(val pkg: String) : Row
+
     /** A switch for the games of one of Moonlight's computers, [StreamHostSetting.key]. On pairs; off forgets. */
     data class StreamHost(val key: String) : Row
     /** An installed app trades Android Games for Android Apps, or back. */
@@ -1612,10 +1641,13 @@ enum class ConnectField {
     Save,
 }
 
-/** What the connect form saves: a RomM server and token, or a SteamGridDB key. */
+/** What the connect form saves: a RomM server and token, a SteamGridDB key, or a RetroAchievements sign-in. */
 enum class ConnectKind {
     Romm,
     ArtKey,
+
+    /** [ConnectField.Origin] holds the username and [ConnectField.Token] the password, which is never kept. */
+    Cheevos,
 }
 
 /**
@@ -1625,6 +1657,7 @@ enum class ConnectKind {
 fun connectFields(kind: ConnectKind = ConnectKind.Romm, foundServer: Boolean = false): List<ConnectField> = when (kind) {
     ConnectKind.Romm -> (if (foundServer) listOf(ConnectField.FoundServer) else emptyList()) + listOf(ConnectField.Origin, ConnectField.Token, ConnectField.Save)
     ConnectKind.ArtKey -> listOf(ConnectField.Token, ConnectField.Save)
+    ConnectKind.Cheevos -> listOf(ConnectField.Origin, ConnectField.Token, ConnectField.Save)
 }
 
 /** RomM's device pairing: the [code] to approve, and the page at [url] that approves it. */
@@ -2277,6 +2310,9 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
     is Row.EmulatorAlternative -> model.emulatorApp(row.packageName)?.let(model::emulatorAlternative)
         ?.let { RowText(EmulatorAppCopy.getInstead(it.shortTitle)) } ?: RowText(EmulatorAppCopy.getIt)
     Row.ArtKey -> RowText(Copy.steamGridDb, if (model.artKeySaved) Copy.keySaved else Copy.noKey)
+    Row.Cheevos -> RowText(CheevosCopy.title, cheevosValue(model))
+    is Row.CheevosEmulator -> RowText(CheevosCopy.title, cheevosEmulatorValue(model.cheevosStatuses[row.pkg], model.cheevosUser,
+        CHEEVOS_EMULATORS[row.pkg] ?: model.emulatorApp(row.pkg)?.shortTitle.orEmpty()))
     // Unpaired, the computer's one row pairs it; paired, it is the switch for its games.
     is Row.StreamHost -> model.streamHosts.firstOrNull { it.key == row.key }.let { host ->
         if (host?.paired == true) RowText(Copy.hostGames, Copy.on) else RowText(Copy.pairHost)
@@ -2416,6 +2452,11 @@ sealed interface Effect {
     data class UninstallApp(val packageName: String) : Effect
     data object OpenArtKey : Effect
     data object SaveArtKey : Effect
+    data object OpenCheevos : Effect
+    data object SaveCheevos : Effect
+
+    /** Sign [pkg] in to RetroAchievements now, as a launch would. */
+    data class CheevosEmulator(val pkg: String) : Effect
     data object RetryRommDeviceCode : Effect
     data object UseFoundRomm : Effect
     data class DialogChoice(
@@ -2769,6 +2810,10 @@ data class PickerModel(
     val artwork: Boolean = true,
     /** A SteamGridDB key is saved. */
     val artKeySaved: Boolean = false,
+    /** Foldcade's RetroAchievements account, while it holds a token. */
+    val cheevosUser: String? = null,
+    /** Each emulator's own RetroAchievements sign-in, by package, as Foldcade Thor last read it. */
+    val cheevosStatuses: Map<String, CheevosStatus> = emptyMap(),
     /** Moonlight's computers, each with a switch in Settings › Library. */
     val streamHosts: List<StreamHostSetting> = emptyList(),
     val apkPlugins: List<ApkPluginSetting> = emptyList(),
@@ -2947,7 +2992,11 @@ fun reduce(
             Meaning.MoveDown -> coerced.copy(connectIndex = (index + 1).coerceAtMost(fields.lastIndex)) to null
             Meaning.Activate -> when (field) {
                 ConnectField.FoundServer -> coerced to Effect.UseFoundRomm.takeIf { repeatCount == 0 }
-                ConnectField.Save -> coerced to if (coerced.connectBusy) null else if (coerced.connectKind == ConnectKind.ArtKey) Effect.SaveArtKey else Effect.SaveRommToken
+                ConnectField.Save -> coerced to if (coerced.connectBusy) null else when (coerced.connectKind) {
+                    ConnectKind.ArtKey -> Effect.SaveArtKey
+                    ConnectKind.Cheevos -> Effect.SaveCheevos
+                    ConnectKind.Romm -> Effect.SaveRommToken
+                }
                 ConnectField.Origin, ConnectField.Token -> coerced.copy(connectIndex = index) to Effect.EditField
             }
             Meaning.LeftPanel, Meaning.RightPanel ->
@@ -3995,6 +4044,12 @@ private fun activateRow(
                 connectKind = ConnectKind.ArtKey,
             ) to Effect.OpenArtKey
         }
+        // Signed in, A only asks: the dialog's buttons sign out. Otherwise A opens the sign-in.
+        Row.Cheevos -> if (model.cheevosUser != null) {
+            model.copy(panel = panel, dialog = cheevosSignOutPrompt(screen)) to null
+        } else openCheevos(model, panel)
+        is Row.CheevosEmulator -> if (model.cheevosUser == null) openCheevos(model, panel)
+        else model.copy(panel = panel) to Effect.CheevosEmulator(row.pkg)
         // Pairing is asked on the computer, so A only starts it; forgetting asks here first.
         is Row.PluginGrant -> model.copy(panel = panel) to model.apkPlugins.firstOrNull { it.packageName == row.packageName }?.let {
             Effect.SetPluginGrant(row.packageName, row.scope, row.scope !in it.granted)

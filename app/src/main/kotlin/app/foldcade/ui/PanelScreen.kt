@@ -163,6 +163,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.foldcade.language.companionPageOn
 import app.foldcade.language.folderGuideOn
+import app.foldcade.language.CheevosCopy
 import app.foldcade.language.CompanionPage
 import app.foldcade.language.actionFaces
 import app.foldcade.language.appName
@@ -1011,6 +1012,7 @@ private fun pageBeside(
         // The form's own title, so the two screens name one place (review-A 12).
         CompanionPage.Romm -> CenterSubject.Page(rommConnectTitle(model, saved = app.store.rommOrigin() != null), null, "cloud", settings = true)
         CompanionPage.ArtKey -> CenterSubject.Page(Copy.steamGridDb, R.drawable.symbol_art, null, settings = true)
+        CompanionPage.Cheevos -> CenterSubject.Page(CheevosCopy.title, R.drawable.symbol_star, null, settings = true)
         CompanionPage.Settings -> CenterSubject.Page(SettingsCopy.title, R.drawable.ic_status_settings, null, settings = true)
         CompanionPage.PlayActivity -> {
             // A game's page names the game, as its About does, with Play time where About has the platform.

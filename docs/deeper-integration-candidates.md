@@ -14,7 +14,7 @@ Evidence comes from the user's Thor (LineageOS 24, read-only root inspection of 
 | 4 | [Firmware, keys and BIOS for the rest](#4-firmware-keys-and-bios-for-the-rest) | Switch 2, Wii U disc and Saturn games start without manual file placement | Medium (create-once writes) | Hokkaido done in Thor 0.15.0, melonDS dropped |
 | 5 | [GPU drivers](#5-gpu-drivers) | Switch 2 and other heavy games run on a driver that works on the Thor | Medium (supply chain) | Hokkaido done (Foldcade Thor 0.13.0); others paths verified |
 | 6 | [Full GameNative library](#6-full-gamenative-and-droiddeck-libraries) | Installed Steam, GOG and Epic games appear without exports | Low (read-only) | Implemented for GameNative |
-| 7 | [RetroAchievements sign-in once](#7-retroachievements-sign-in-once) | One sign-in covers RetroArch, PPSSPP, Dolphin, Flycast and ARMSX2 | Medium (credential handling) | Keys verified in source |
+| 7 | [RetroAchievements sign-in once](#7-retroachievements-sign-in-once) | One sign-in covers RetroArch, PPSSPP, Dolphin, Flycast and ARMSX2 | Medium (credential handling) | Implemented (Foldcade Thor 0.16.0). Stores verified on device |
 | 8 | [Saves root can now reach](#8-saves-root-can-now-reach) | Sync for Swap2-Native, Pizza Boy, My Boy!, Redream, Yaba Sanshiro and private-storage recomps | Medium per emulator | Needs on-device probes |
 | 9 | [Dual-screen layouts](#9-dual-screen-layouts) | melonDS puts the touch screen on the bottom panel automatically | — | Dropped: melonDS already maps both Thor screens |
 
@@ -121,18 +121,21 @@ DroidDeck has no database. Installed games are Steam `appmanifest_<appid>.acf` f
 
 ## 7. RetroAchievements sign-in once
 
-RomM already links the player's RetroAchievements username, and Foldcade shows their progress. Signing in once in Foldcade (RA `login2`, which returns a token) could sign in every supported emulator:
+Implemented with Foldcade Thor 0.16.0 (`cheevos.*`). The player signs in once from **Settings › Library › RetroAchievements**, on a phone page or the form. Foldcade calls RA `login2` and keeps only the token. The plugin writes fixed keys before each launch and once after sign-in. An emulator signed in to another account is left alone. [How it works for players](thor.md#retroachievements)
 
-| Emulator | Store | Writable token | Hardcore default |
-| --- | --- | --- | --- |
-| RetroArch | `retroarch.cfg` `cheevos_username`, `cheevos_token` | Yes | On |
-| PPSSPP | `ppsspp.ini` `[Achievements]` `AchievementsUserName`, `AchievementsToken` | Yes | On |
-| Dolphin | `RetroAchievements.ini` `Username`, `ApiToken` | Yes | On |
-| Flycast | `achievements` `UserName`, `Token` | Yes | Off |
-| ARMSX2 | `[Achievements]` `Username`, `Token` (moved to a secrets layer on start) | Yes, before migration | Off |
-| DuckStation | Token encrypted with a username-derived key | No | Off |
+| Emulator | Store on the Thor | Hardcore default |
+| --- | --- | --- |
+| RetroArch | `retroarch.cfg` `cheevos_username`, `cheevos_token`, `cheevos_enable` | On |
+| PPSSPP | `PSP/SYSTEM/ppsspp.ini` `[Achievements]` `AchievementsUserName`, `AchievementsEnable`. The token is read only from `ppsspp_retroachievements.dat` beside it (`NativeLoadSecret`), never from the INI | On |
+| Dolphin | `Config/RetroAchievements.ini` `[Achievements]` `Username`, `ApiToken`, `Enabled` | On |
+| Flycast | `emu.cfg` `[achievements]` `UserName`, `Token`, `Enabled` | Off |
+| ARMSX2 | `achievements.ini` (its secrets layer) `Username`, `Token` in the data folder its `systemDir` preference names (`/sdcard/ARMSX2` on this Thor). ARMSX2 copies `Username` into `PCSX2-Android.ini` at start. Achievements start on for Android | Off |
+| DuckStation | Token encrypted with a username-derived key | Not supported |
 
-This reverses the plugin's current stance: it filters credentials out of everything it exposes. It needs an explicit opt-in, a new create-only write path for credential keys, and a decision on hardcore mode. Hardcore turns off save states and cheats in three of these emulators. Rank it below the save and launch items.
+Device QA on 15 December wrote a fake account to all five, after a refused write while RetroArch was running.
+- **Starts:** each emulator still started. PPSSPP tried to sign in with the written token, which RA refused as expected.
+- **Restore:** every file came back byte for byte, with the same owner, mode, label and project ID. That includes the username ARMSX2 copies into `PCSX2-Android.ini`.
+- **Phone page:** sent a fake password to `login2` once and showed **Wrong username or password.**
 
 ## 8. Saves root can now reach
 

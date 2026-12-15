@@ -34,11 +34,12 @@ import java.util.concurrent.atomic.AtomicBoolean
  * The page is plain HTTP: a phone can't trust a certificate for a LAN address. What
  * crosses the network is the one value, once, on the player's own network.
  */
-class LanDrop private constructor(
+class LanDrop<T : Any> private constructor(
     private val server: ServerSocket,
     private val token: String,
-    private val pages: Pages,
-    private val listener: Listener,
+    private val pages: Pages<T>,
+    private val listener: Listener<T>,
+    private val read: (String) -> T?,
 ) : Closeable {
     /** The page as the phone opens it, for the QR code. */
     val url: String
@@ -55,24 +56,24 @@ class LanDrop private constructor(
         thread = Thread(::serve, "LanDrop").apply { isDaemon = true }
     }
 
-    /** What the page says. [form] posts a field named [FIELD] to [action]. */
-    interface Pages {
+    /** What the page says. [form] posts its fields to [action]; the drop's reader takes the body. */
+    interface Pages<T> {
         fun form(action: String): String
 
         /** After the one POST: [received] is false when it held nothing usable. */
         fun done(received: Boolean): String
 
         /** A bounded handoff may return a continuation link after accepting the value. Runs off Main. */
-        fun received(value: String?): String = done(value != null)
+        fun received(value: T?): String = done(value != null)
     }
 
     /** Called on the drop's own thread. */
-    interface Listener {
+    interface Listener<T> {
         /** A phone opened the page. */
         fun visited() {}
 
         /** The one POST came, holding [value], or null when it held nothing usable. The drop has closed. */
-        fun received(value: String?)
+        fun received(value: T?)
 
         /** The drop closed without a value: [close], or too many strays. */
         fun stopped() {}
@@ -149,7 +150,7 @@ class LanDrop private constructor(
         // The token is spent: whatever came, this drop takes no more.
         closed.set(true)
         runCatching { server.close() }
-        val value = formValue(String(body, Charsets.UTF_8))
+        val value = read(String(body, Charsets.UTF_8))
         runCatching { respond(output, 200, pages.received(value)) }
         listener.received(value)
         return true
@@ -166,7 +167,7 @@ class LanDrop private constructor(
         MessageDigest.isEqual(target.toByteArray(Charsets.UTF_8), path.toByteArray(Charsets.UTF_8))
 
     /** Starts listening. */
-    private fun start(): LanDrop = apply { thread.start() }
+    private fun start(): LanDrop<T> = apply { thread.start() }
 
     /** Stops listening at once. A spent POST's accepted socket can still finish its response. Never joins the serve thread. */
     override fun close() {
@@ -196,7 +197,17 @@ class LanDrop private constructor(
          * Listens on [address], which must be a LAN address ([isLanHost]) and not a wildcard,
          * until [LanDrop.close] or the one POST.
          */
-        fun open(address: InetAddress, pages: Pages, listener: Listener, random: SecureRandom = SecureRandom()): LanDrop {
+        fun open(address: InetAddress, pages: Pages<String>, listener: Listener<String>, random: SecureRandom = SecureRandom()): LanDrop<String> =
+            open(address, pages, listener, ::formValue, random)
+
+        /** As [open], with [read] taking the form body: null when it holds nothing usable. */
+        fun <T : Any> open(
+            address: InetAddress,
+            pages: Pages<T>,
+            listener: Listener<T>,
+            read: (String) -> T?,
+            random: SecureRandom = SecureRandom(),
+        ): LanDrop<T> {
             require(!address.isAnyLocalAddress && isLanHost(address.hostAddress)) { "Not a LAN address" }
             val bytes = ByteArray(16).also(random::nextBytes)
             val token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
@@ -207,13 +218,32 @@ class LanDrop private constructor(
                 runCatching { server.close() }
                 throw failure
             }
-            return LanDrop(server, token, pages, listener).start()
+            return LanDrop(server, token, pages, listener, read).start()
         }
 
         private const val BACKLOG = 4
 
+        /**
+         * Every field of a form body, decoded, or null when a name repeats or anything is malformed.
+         * Values are as sent: a caller trims and checks its own.
+         */
+        fun formFields(body: String): Map<String, String>? {
+            val fields = mutableMapOf<String, String>()
+            for (pair in body.split('&')) {
+                if (pair.isEmpty()) continue
+                if ('=' !in pair) return null
+                val (name, value) = try {
+                    URLDecoder.decode(pair.substringBefore('='), "UTF-8") to URLDecoder.decode(pair.substringAfter('='), "UTF-8")
+                } catch (_: IllegalArgumentException) {
+                    return null
+                }
+                if (fields.put(name, value) != null || value.length > MAX_VALUE) return null
+            }
+            return fields
+        }
+
         /** The value of [FIELD] in a form body: trimmed, printable, and short, or null. */
-        internal fun formValue(body: String): String? {
+        fun formValue(body: String): String? {
             val raw = body.split('&').firstNotNullOfOrNull { pair ->
                 val name = pair.substringBefore('=')
                 if (name == FIELD && '=' in pair) pair.substringAfter('=') else null

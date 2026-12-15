@@ -143,14 +143,18 @@ fun PickerModel.fullPageOn(screen: HostScreen): Boolean =
         playActivity?.screen == screen || gameAbout?.screen == screen
 
 /** The full page whose command center belongs on the other screen. Forms cover their parent. */
-enum class CompanionPage { Settings, PlayActivity, About, Romm, ArtKey }
+enum class CompanionPage { Settings, PlayActivity, About, Romm, ArtKey, Cheevos }
 
 /** An activity opened by a Settings row follows the page, including a key from the other screen. */
 fun PickerModel.settingsActivityScreen(from: HostScreen): HostScreen = settings?.screen ?: from
 
 fun PickerModel.companionPageOn(screen: HostScreen): CompanionPage? = when {
     connectOpen && connectScreen != null && connectScreen != screen ->
-        if (connectKind == ConnectKind.ArtKey) CompanionPage.ArtKey else CompanionPage.Romm
+        when (connectKind) {
+            ConnectKind.ArtKey -> CompanionPage.ArtKey
+            ConnectKind.Cheevos -> CompanionPage.Cheevos
+            ConnectKind.Romm -> CompanionPage.Romm
+        }
     settings != null && settings.screen != screen -> CompanionPage.Settings
     playActivity != null && playActivity.screen != screen -> CompanionPage.PlayActivity
     gameAbout != null && gameAbout.screen != screen -> CompanionPage.About
