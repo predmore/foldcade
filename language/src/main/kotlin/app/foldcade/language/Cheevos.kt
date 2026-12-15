@@ -126,7 +126,8 @@ object CheevosCopy {
     const val signOutTitle = "Sign out of RetroAchievements?"
     const val signOutBody = "Foldcade forgets your sign-in. Sign out everywhere also signs out the emulators Foldcade signed in."
     const val signOutEverywhere = "Sign out everywhere"
-    const val signOutHere = "Sign out of Foldcade only"
+    // "Sign out of Foldcade only" wraps the three buttons onto two lines on the bottom screen.
+    const val signOutHere = "Just Foldcade"
     const val staySignedIn = "Stay signed in"
     fun closeFirstTitle(packages: List<String>) = "Close ${cheevosNames(packages)} first"
     const val closeFirstBody = "Foldcade can’t sign out an emulator while it’s open. You’re still signed in."

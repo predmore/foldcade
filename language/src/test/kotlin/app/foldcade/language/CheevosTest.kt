@@ -56,7 +56,7 @@ class CheevosTest {
         // Opens on Stay signed in, and Back stays too.
         assertEquals(DialogButton.StaySignedIn, dialog.buttons[dialog.index])
         assertEquals(DialogButton.StaySignedIn, dialog.buttons[dialog.safeIndex])
-        assertEquals(listOf("Sign out everywhere", "Sign out of Foldcade only", "Stay signed in"), dialog.buttons.map { dialogButtonLabel(it) })
+        assertEquals(listOf("Sign out everywhere", "Just Foldcade", "Stay signed in"), dialog.buttons.map { dialogButtonLabel(it) })
     }
 
     @Test
