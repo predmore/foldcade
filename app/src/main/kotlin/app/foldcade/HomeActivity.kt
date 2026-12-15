@@ -1820,8 +1820,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             saveSyncDeclinedFor = saveSyncDeclinedFor, coresRead = coresChecked,
         )
         val device = foldcade.deviceControl.state
-        val fixPackage = player.packageNames.firstOrNull(::packageInstalled)?.takeIf {
-            device.settingFix(it) != null || device.settingFix(it, launch = true) != null
+        // A Gold build or fork listed first must not hide the package Foldcade can set up.
+        val fixPackage = player.packageNames.firstOrNull {
+            (device.settingFix(it) != null || device.settingFix(it, launch = true) != null) && packageInstalled(it)
         }
         if (fixPackage != null || foldcade.deviceControl.apps && player.needsFileAccess()) {
             foldcade.launchWork.job = foldcade.scope.launch {
