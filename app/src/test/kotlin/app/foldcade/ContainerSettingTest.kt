@@ -6,9 +6,6 @@ import app.foldcade.language.HostScreen
 import app.foldcade.language.SettingFixCopy
 import app.foldcade.language.FixState
 import app.foldcade.language.SettingFix
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -34,26 +31,12 @@ class ContainerSettingTest {
 
     @Test fun localLaunchNeverRequestsAContainerChange() = runBlocking {
         for (fix in SettingFix.entries.filter { it.container }) {
-            assertNull(fix.checkLaunchSetting(false, { error("unexpected refresh") }) { error("unexpected launch request") })
+            assertNull(fix.checkLaunchSetting(false) { error("unexpected launch request") })
         }
-        val result = SettingFix.ExLaunch.checkLaunchSetting(false, { error("no card changed") }) {
+        val result = SettingFix.ExLaunch.checkLaunchSetting(false) {
             launch(SettingFix.ExLaunch)
         }
         assertTrue(result!!.appliedNow)
-    }
-
-    @Test fun automaticCardChangeWaitsForPublishedNotesBeforeContinuing() = runBlocking {
-        for (fix in listOf(SettingFix.Duck, SettingFix.Dolphin, SettingFix.Arms)) {
-            probes = 0
-            val published = CompletableDeferred<Unit>()
-            val checked = async(start = CoroutineStart.UNDISPATCHED) {
-                fix.checkLaunchSetting(true, { published.await() }) { launch(fix) }
-            }
-            assertFalse(checked.isCompleted)
-            published.complete(Unit)
-            assertTrue(checked.await()!!.appliedNow)
-            fix.checkLaunchSetting(true, { error("unchanged card") }) { launch(fix, state = "right") }
-        }
     }
 
     @Test fun automaticApplyOnlyAttestsCompletedHostChecks() {

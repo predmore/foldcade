@@ -1,5 +1,8 @@
 package app.foldcade
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -13,6 +16,51 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ResumeRefreshTest {
+    @Test fun onlyAPassStartedAfterTheSwitchCanPublishTheSlot() = runBlocking {
+        val old = CompletableDeferred<Unit>()
+        val fresh = CompletableDeferred<Unit>()
+        var reads = 0
+        val refreshes = SaveRefreshes(this, {}) {
+            if (++reads == 1) old.await() else fresh.await()
+        }
+        refreshes.request(false)
+        yield()
+        refreshes.slotChanged("duck")
+        val launch = async(start = CoroutineStart.UNDISPATCHED) { refreshes.awaitSlot("duck") }
+        old.complete(Unit)
+        yield()
+        assertEquals(2, reads)
+        assertFalse(launch.isCompleted)
+        fresh.complete(Unit)
+        assertTrue(launch.await())
+        assertTrue(refreshes.awaitSlot("duck"))
+        assertEquals(2, reads)
+    }
+
+    @Test fun failureCancellationAndTimeoutLeaveTheSlotPendingForAnotherLaunch() = runBlocking {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        val blocked = CompletableDeferred<Unit>()
+        var reads = 0
+        val refreshes = SaveRefreshes(scope, {}) {
+            when (++reads) {
+                1 -> error("unavailable")
+                2 -> throw CancellationException("read cancelled")
+                3 -> blocked.await()
+            }
+        }
+        refreshes.slotChanged("arms")
+        assertTrue(refreshes.awaitSlot("another build"))
+        assertFalse(refreshes.awaitSlot("arms"))
+        assertFalse(refreshes.awaitSlot("arms"))
+        assertFalse(refreshes.awaitSlot("arms", timeoutMillis = 100))
+        refreshes.slotChanged("arms")
+        val retry = async(start = CoroutineStart.UNDISPATCHED) { refreshes.awaitSlot("arms") }
+        blocked.complete(Unit)
+        assertTrue(retry.await())
+        assertEquals(4, reads)
+    }
+
+
     @Test
     fun aCompanionResumeCannotConsumeTheGamesActualSaveCheck() {
         val returns = HomeSaveReturns()

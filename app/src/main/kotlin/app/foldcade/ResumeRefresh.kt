@@ -1,5 +1,9 @@
 package app.foldcade
 
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -94,6 +98,23 @@ internal class SaveRefreshes(
     private var discovery = false
     private var discovering = false
 
+    // The device worker records each write even if the launch waiting for its reply was cancelled.
+    // Only a pass that started with that exact generation can acknowledge it.
+    private val changedSlots = ConcurrentHashMap<String, Any>()
+
+    fun slotChanged(pkg: String) { changedSlots[pkg] = Any() }
+
+    suspend fun awaitSlot(pkg: String?, timeoutMillis: Long = 2_000): Boolean {
+        if (pkg == null || !changedSlots.containsKey(pkg)) return true
+        try {
+            withTimeoutOrNull(timeoutMillis) { request(discover = false).await() }
+        } catch (_: Exception) {
+            // A failed or independently cancelled read leaves the slot pending. Respect launch cancellation.
+            currentCoroutineContext().ensureActive()
+        }
+        return !changedSlots.containsKey(pkg)
+    }
+
     fun request(discover: Boolean, changed: Boolean = true): Deferred<Unit> {
         val current = running?.takeIf { it.isActive }
         if (current != null) {
@@ -111,7 +132,9 @@ internal class SaveRefreshes(
                     pending = false
                     discovering = discovery
                     discovery = false
+                    val slots = HashMap(changedSlots)
                     read(discovering)
+                    slots.forEach { (pkg, generation) -> changedSlots.remove(pkg, generation) }
                 } while (pending)
             } finally {
                 checking(false)

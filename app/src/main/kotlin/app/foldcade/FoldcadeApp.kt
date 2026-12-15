@@ -1082,6 +1082,7 @@ class FoldcadeApp : Application() {
     internal val deviceControl: DeviceControl by lazy {
         DeviceControl(
             transport = ProviderTransport(this),
+            slotChanged = saveRefreshes::slotChanged,
             scope = scope,
             onState = {
                 val previous = shell.model.device
@@ -2772,6 +2773,10 @@ class FoldcadeApp : Application() {
     fun refreshSaveSync(): kotlinx.coroutines.Deferred<Unit> {
         if (!::plugins.isInitialized || !::shell.isInitialized) return kotlinx.coroutines.CompletableDeferred(Unit)
         return refreshSaveFolderNotes()
+    }
+
+    internal suspend fun awaitSaveSlot(pkg: String?) = withContext(Dispatchers.Main.immediate) {
+        saveRefreshes.awaitSlot(pkg)
     }
 
     internal fun noteSaveLaunch(route: GameRoute) {

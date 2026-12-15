@@ -366,6 +366,10 @@ internal class LaunchSaves(
     private data class Negotiated(val owner: Game, val spots: List<SaveSpot>, val placement: Placement)
 }
 
+/** Keep play and firmware available, with neither a placement nor a return capture. */
+internal fun unavailableSlotLaunch(local: LaunchTarget, owner: Game) =
+    PreparedLaunch(local, emptyList(), owner, skipSaveReturn = true)
+
 /** [owner] is the copy whose library kept the saves, which the read-back returns them to. */
 internal class PreparedLaunch(
     val target: LaunchTarget, val spots: List<SaveSpot>, val owner: Game? = null,
@@ -373,6 +377,7 @@ internal class PreparedLaunch(
     val unprotectedSession: Boolean = false,
     val edenSession: EdenSaveSession? = null,
     val storageRestoreSkipped: Boolean = false,
+    val skipSaveReturn: Boolean = storageRestoreSkipped,
 )
 
 /** A library save could not be written into the player's folder and checked. */

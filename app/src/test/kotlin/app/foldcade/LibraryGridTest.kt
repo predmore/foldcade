@@ -212,6 +212,17 @@ class LibraryGridTest {
     }
 
     @Test
+    fun setupAndLaunchShareOneInstallChoiceBeforeDownload() {
+        val player = quietPlayer("melon", "melonDS", listOf("stable", "nightly"))
+        var selections = 0
+        val plan = planLaunch(listOf(player)) {
+            if (++selections == 1) "nightly" else "stable"
+        } as GameLaunch.Installed
+        assertEquals("nightly", plan.packageName)
+        assertEquals(1, selections)
+    }
+
+    @Test
     fun theFirstInstalledPlayerIsChosen() {
         val first = quietPlayer("player.a", "Azahar", listOf("org.example.a"))
         val second = quietPlayer("player.b", "Other", listOf("org.example.b"))

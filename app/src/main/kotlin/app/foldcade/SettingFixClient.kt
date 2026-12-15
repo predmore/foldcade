@@ -12,16 +12,13 @@ import app.foldcade.language.SettingFix
 
 internal enum class FixRequest { Status, Launch, Apply, Again, Restore }
 
-/** A local launch must never switch save locations. Publish a changed card before preparing saves. */
+/** A local launch must never switch save locations. */
 internal suspend fun SettingFix.checkLaunchSetting(
     onServer: Boolean,
-    refresh: suspend () -> Unit,
     check: suspend () -> FixResult,
 ): FixResult? {
     if (container && !onServer) return null
-    val result = check()
-    if (container && result.appliedNow) refresh()
-    return result
+    return check()
 }
 
 internal data class FixResult(val status: FixStatus? = null, val appliedNow: Boolean = false, val busy: Boolean = false, val ask: Boolean = false) {

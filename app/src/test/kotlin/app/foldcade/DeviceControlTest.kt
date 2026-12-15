@@ -105,6 +105,7 @@ class DeviceControlTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val plugin = Plugin()
+    private val changedSlots = CopyOnWriteArrayList<String>()
     private val shown = CopyOnWriteArrayList<String?>()
 
     /** The games on the screens, the layout, and the panels the session's apps hold. */
@@ -116,7 +117,7 @@ class DeviceControlTest {
         transport = plugin, scope = scope, onState = { shown += it?.packageName }, main = main,
         wantedScreens = { taking -> wantedScreens(layout.get(), held.get() + taking) },
         liveFans = { live.get() },
-        releaseTimeoutMs = releaseMs, settingTimeoutMs = settingMs,
+        releaseTimeoutMs = releaseMs, settingTimeoutMs = settingMs, slotChanged = { changedSlots += it },
         installTimeoutMs = installMs,
     )
 
@@ -148,14 +149,35 @@ class DeviceControlTest {
         val device = control(settingMs = 400).also { it.started() }
         val pkg = "com.github.stenzek.duckstation"
         assertTrue(device.setting(pkg, FixRequest.Launch) { delay(550); true }.appliedNow)
+        assertEquals(listOf(pkg), changedSlots)
+        val thread = AtomicReference<String>()
         val stalled = async { device.setting(pkg, FixRequest.Launch) {
+            thread.set(Thread.currentThread().name)
             plugin.unblock.await(8, TimeUnit.SECONDS)
             true
         } }
         assertTrue(withTimeout(3500) { stalled.await() }.ask)
+        assertEquals("FoldcadeCardProbe", thread.get().substringBefore(" @"))
+        assertTrue(withTimeout(1000) {
+            device.setting(pkg, FixRequest.Launch) { error("listing still blocked") }.ask
+        })
         assertTrue(device.setting(pkg, FixRequest.Status).status!!.first)
         plugin.unblock.countDown()
         assertEquals(1, plugin.calls.count { it.startsWith("settings.apply") })
+    }
+
+    @Test fun cancellingTheLaunchCannotLoseAnInFlightCardSwitch() = runBlocking {
+        plugin.capabilities = arrayOf("settings")
+        plugin.fixes = arrayOf("duckstation.cardPerGame")
+        plugin.blocking = "settings.apply"
+        val device = control().also { it.started() }
+        val pkg = "com.github.stenzek.duckstation"
+        val launch = async { device.setting(pkg, FixRequest.Again) }
+        blocked()
+        launch.cancelAndJoin()
+        plugin.unblock.countDown()
+        device.setting(pkg, FixRequest.Status) // Queued behind the claimed write.
+        assertEquals(listOf(pkg), changedSlots)
     }
 
     @Test fun timedOutReadCannotApplyAfterLaunch() = runBlocking {

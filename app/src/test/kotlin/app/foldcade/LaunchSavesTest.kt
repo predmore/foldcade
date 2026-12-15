@@ -61,6 +61,18 @@ import org.junit.Test
 
 /** A folder copy that plays keeps its saves on the server copy of the same file. */
 class LaunchSavesTest {
+    @Test fun unpublishedSlotPlaysTheLocalGameWithoutCaptureOrAnUploadPromise() {
+        val prepared = unavailableSlotLaunch(local, owner)
+        assertEquals(local, prepared.target)
+        assertTrue(prepared.spots.isEmpty())
+        assertNull(prepared.baseline)
+        assertTrue(prepared.skipSaveReturn)
+        assertFalse(prepared.storageRestoreSkipped)
+        val notice = slotUnavailableNotice(owner)
+        assertTrue(notice.body.contains(owner.label))
+        assertFalse(notice.body.contains(app.foldcade.language.Copy.offlineSaveBody))
+    }
+
     @Test fun storageRestoresTheHeadBeforeLaunchEvenWhenOrdinaryNegotiationWouldDoNothing() = runBlocking {
         val route = GameRoute("folded", play, owner)
         val prefs = MemoryPrefs()

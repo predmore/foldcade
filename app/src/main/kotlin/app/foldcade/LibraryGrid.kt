@@ -172,12 +172,13 @@ sealed interface GameLaunch {
 }
 
 /**
- * Picks a launch from the players the host stored and the target the backend returned.
+ * Pick the installed package once, before setup and download. Only the no-player fallback
+ * needs a downloaded target.
  * [installedPackage] is the first installed package name for that player, or null.
  */
 internal fun planLaunch(
     players: List<Player>,
-    target: LaunchTarget,
+    target: LaunchTarget? = null,
     installedPackage: (Player) -> String?,
 ): GameLaunch {
     if (players.isEmpty()) {
