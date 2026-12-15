@@ -32,6 +32,14 @@ class FlycastPlayerTest {
         assertEquals("AB__vmu_save_A1.bin", flycastCard(disc("AB \u0000xx"))?.fileName)
     }
 
+    @Test fun trimsSpaceAndNulPaddingBeforeChoosingTheCardAndSettingsSection() {
+        val card = requireNotNull(flycastCard(disc("AB \u0000\u0000")))
+        assertEquals(FlycastCard("AB", "AB_vmu_save_A1.bin"), card)
+        assertEquals("Turn on Per Game VMU A1.", flycastSetup("[AB]\nconfig.PerGameVmu = no".toByteArray(), card.product))
+        assertEquals(FlycastCard("", "game.gdi_vmu_save_A1.bin"), flycastCard(disc("  \u0000\u0000")))
+        for (control in listOf('\t', '\r', '\n')) assertNull(flycastCard(disc("AB$control")))
+    }
+
     @Test fun onlyAnEmptyFieldInAValidHeaderCanUseTheActualShortRomName() {
         assertEquals("game.gdi_vmu_save_A1.bin", flycastCard(disc(""))?.fileName)
         assertNull(flycastCard(disc("", name = "verylongname.gdi")))

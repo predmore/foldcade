@@ -57,7 +57,7 @@ fun flycastCard(game: GameFileReader): FlycastCard? {
         else -> return null
     }
     if (sector.decodeToString(start, start + 16) != "SEGA SEGAKATANA ") return null
-    val product = sector.decodeToString(start + 0x40, start + 0x4a).trimEnd(' ', '\t', '\r', '\n').substringBefore('\u0000')
+    val product = sector.decodeToString(start + 0x40, start + 0x4a).trimEnd(' ', '\u0000').substringBefore('\u0000')
     if (product.any { it.isISOControl() || it == '\uFFFD' }) return null
     // get_game_save_prefix uses the full ROM filename. The bridge only accepts safe 1–10 byte prefixes.
     val prefix = if (product.isEmpty()) {
