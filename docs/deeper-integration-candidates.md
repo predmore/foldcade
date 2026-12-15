@@ -16,7 +16,7 @@ Evidence comes from the user's Thor (LineageOS 24, read-only root inspection of 
 | 6 | [Full GameNative library](#6-full-gamenative-and-droiddeck-libraries) | Installed Steam, GOG and Epic games appear without exports | Low (read-only) | Implemented for GameNative |
 | 7 | [RetroAchievements sign-in once](#7-retroachievements-sign-in-once) | One sign-in covers RetroArch, PPSSPP, Dolphin, Flycast and ARMSX2 | Medium (credential handling) | Keys verified in source |
 | 8 | [Saves root can now reach](#8-saves-root-can-now-reach) | Sync for Swap2-Native, Pizza Boy, My Boy!, Redream, Yaba Sanshiro and private-storage recomps | Medium per emulator | Needs on-device probes |
-| 9 | [Dual-screen layouts](#9-dual-screen-layouts) | melonDS puts the touch screen on the bottom panel automatically | Low | Storage location UNVERIFIED |
+| 9 | [Dual-screen layouts](#9-dual-screen-layouts) | melonDS puts the touch screen on the bottom panel automatically | — | Dropped: melonDS already maps both Thor screens |
 
 [Not recommended](#not-recommended) lists ideas that were checked and rejected.
 
@@ -145,7 +145,7 @@ The [save-sync audit](save-sync-candidates.md) parked several emulators because 
 
 ## 9. Dual-screen layouts
 
-Azahar and Fractal already get a Thor layout. melonDS still says "set up the two screens" yourself. Where melonDS Android 2.x stores layouts (shared prefs or its Room database) is UNVERIFIED and needs a source check before a setting fix can be written.
+Dropped. melonDS Android already lays out both Thor screens itself: it treats the Thor's two built-in displays as one device ([AynThorLayoutDisplayMapper.kt](https://github.com/rafaelvcaetano/melonDS-android/blob/909647ba95ce903797e0112fedae570732bfd9cc/app/src/main/java/me/magnum/melonds/impl/layout/devicemapper/AynThorLayoutDisplayMapper.kt#L15-L34)), and its layouts live in `files/layouts.json` with only the selected id in prefs. There's no setting for Foldcade to fix. Azahar and Fractal keep their Thor setup.
 
 ## Not recommended
 

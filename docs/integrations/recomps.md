@@ -5,10 +5,10 @@ A recomp is an Android version of a game that runs using your own compatible ROM
 ## Install the port
 
 1. Open **Settings › Recomps** and choose the port.
-2. Choose **Install** or **Update** when available. Follow any Android prompts.
+2. Choose **Install** or **Update** when available. Follow any Android prompts. On a rooted Thor with [Foldcade Thor](../thor.md) 0.6.0 or later, there are none.
 3. If Android shows its confirmation on one screen, follow Foldcade’s instructions on the other. Press **D-pad Down**, then **D-pad Right**, then **A** to confirm, or **B** to cancel.
 
-Foldcade downloads APKs only from each port’s own GitHub releases. It checks that the APK carries the project’s expected signing certificate before installing. New releases wait two days after publication or changes to the download files. Turn on **Update automatically** on a port’s page to get its updates when ready. Android still asks before installing them.
+Foldcade downloads APKs only from each port’s own GitHub releases. It checks that the APK carries the project’s expected signing certificate before installing. New releases wait two days after publication or changes to the download files. Turn on **Update automatically** on a port’s page to get its updates when ready. Android asks before installing them unless Foldcade Thor installs them for you.
 
 ## Open your game with the port
 
