@@ -60,6 +60,8 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830â€
 | `app.status` | `arg` = installed third-party package other than Foldcade or the plugin | `running` (boolean, any process of the package) |
 | `app.install` | Null `arg`. Extras `package` (String), `sha256` (64 lowercase hex digits for the verified APK) and `apk` (read-only ParcelFileDescriptor for a regular file at offset zero). | `versionCode` (long) after checking the installed version, signers and Foldcade as installer of record. |
 | `app.stop` | As for `app.status`, excluding the Home app and Magisk | Force-stops the app. `running` (false) |
+| `firmware.status` | `KEYS` or `FIRMWARE` | With `firmware.hokkaido`, returns `needed` for a missing Hokkaido prod.keys or a missing or empty registered folder. |
+| `firmware.install` | Same argument and `file` (read-only ParcelFileDescriptor) | Rechecks the destination and format while Hokkaido is stopped. Creates only missing files. |
 | `library.gamenative` | None | Installed games from GameNative, as described below. |
 | `settings.status` | `arg` = fix ID, string extra `package` | Emulator setting and setup status below. |
 | `settings.apply` | Same, optional boolean extras `closeIdle`, `again`, `hostChecked` | Setup status after applying or keeping the current value. |
@@ -78,7 +80,7 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830â€
 | `protocol` | int | The plugin's device protocol. |
 | `device` | String | As the manifest's `DEVICE`. |
 | `root` | String | `granted`, `denied` (the root manager refused this app), or `absent` (no `su`). |
-| `capabilities` | String[] | Which of `fan`, `lights`, `brightness`, `screens`, `gameFan`, `saves`, `apps`, `settings`, `install`, `library.gamenative` work now. Empty unless `root` is `granted`. |
+| `capabilities` | String[] | Which of `fan`, `lights`, `brightness`, `screens`, `gameFan`, `saves`, `apps`, `settings`, `install`, `firmware.hokkaido`, `library.gamenative` work now. Empty unless `root` is `granted`. |
 | `settingFixes` | String[] | Fix IDs with at least one eligible installed emulator. Requires `settings`. |
 | `saveRoots` | String[] | Roots available with `saves`. Foldcade Thor 0.2.0 offers `hokkaido`. Version 0.4.0 adds `android-data` and 0.8.0 adds `appdata`. |
 | `savePackages` | String[] | Installed packages served by any available tree (0.4.0). A package can have only private settings. Android/data discovery requires the tree and a reachable directory. |
@@ -158,6 +160,7 @@ Each hardware capability is a probe of a thor-features CLI, so an older or missi
 | `screens` | `screenblank status` parses | `screenblank on\|off top\|bottom`, ordered so a panel is lit before the other goes dark |
 | `gameFan` | `fan` | see Â§6 |
 | `apps` | root granted, Foldcade Thor 0.3.0 or later | `app.grant`, `app.status`, `app.stop`. None returns a state bundle. |
+| `firmware.hokkaido` | root granted, Hokkaido installed, Foldcade Thor 0.15.0 or later | [Add missing keys and firmware from RomM](integrations/romm.md#switch-keys-and-firmware) before launch. |
 | `library.gamenative` | root granted, user 0, GameNative enabled, Foldcade Thor 0.14.0 or later | Read installed Steam, GOG and Epic games on Home resume. |
 | `install` | root granted, Foldcade Thor 0.6.0 or later | `app.install` for verified catalog installs and updates, including automatic updates. |
 

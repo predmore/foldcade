@@ -116,6 +116,10 @@ If a supported emulator needs a BIOS or firmware (software from the original sys
 
 ### Switch keys and firmware
 
+**Hokkaido** · Put your own `prod.keys` and a numbered firmware ZIP in RomM’s Switch 2 firmware section. The ZIP must contain only `.nca` files at the top level, with no folders. For each missing item, Foldcade looks under Switch 2 first, then Switch. It picks the newest numbered ZIP and checks file sizes and available checksums.
+
+If Foldcade installed [Hokkaido](emulators.md#hokkaido-nintendo-switch-2), sign in to RomM and enable **Control this device** with rooted [Foldcade Thor](../thor.md) **0.15.0** or later. Start a game with Hokkaido closed. Foldcade adds only a missing `prod.keys` and fills only a missing or empty firmware folder. It leaves existing files alone, including `title.keys` and `console.keys`. To update firmware, use Hokkaido. If RomM is offline or has no files, the game opens as usual. This setup is for Hokkaido’s own engine. Banana Native doesn’t use it.
+
 **Peanuts Native** · Put your own `prod.keys` and matching firmware ZIP in RomM’s Switch firmware section. While you’re signed in and Foldcade hasn’t detected any builds yet, [starting a supported game in Peanuts](recomps.md#build-a-switch-game-in-peanuts-native) fetches the keys and newest numbered ZIP automatically. Foldcade checks sizes and available checksums. In Peanuts’ file pickers, open **Switch keys & firmware (RomM)** in the sidebar and choose each file.
 
 If the download fails, Peanuts still opens and you can pick local files. For firmware 23.0.1, Foldcade warns if the keys appear to lack the names needed for system fonts. Peanuts checks compatibility. Use a matching pair from your console.

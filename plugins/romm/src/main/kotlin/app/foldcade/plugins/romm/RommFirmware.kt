@@ -26,7 +26,11 @@ class RommFirmware(
     private val wiring: () -> RommWiring?,
 ) {
     suspend fun listSwitch(): RommSwitchFirmware? = withContext(Dispatchers.IO) {
-        wiring()?.takeIf { it.origin.isNotBlank() }?.let { ask(it) }
+        wiring()?.takeIf { it.origin.isNotBlank() }?.let { ask(it, setOf("switch")) }
+    }
+
+    suspend fun listSwitch2(): RommSwitchFirmware? = withContext(Dispatchers.IO) {
+        wiring()?.takeIf { it.origin.isNotBlank() }?.let { ask(it, setOf("switch-2", "switch2")) }
     }
 
     suspend fun download(
@@ -46,7 +50,7 @@ class RommFirmware(
         }
     }
 
-    private suspend fun ask(wiring: RommWiring): RommSwitchFirmware {
+    private suspend fun ask(wiring: RommWiring, slugs: Set<String>): RommSwitchFirmware {
         val ops = try {
             val token = token(wiring) ?: return RommSwitchFirmware(wiring.origin, emptyList(), failed = true)
             wiring.open(wiring.origin) { token }
@@ -57,7 +61,7 @@ class RommFirmware(
         }
         try {
             val platform = ops.platforms().firstOrNull { platform ->
-                platform.slug.equals(SWITCH, ignoreCase = true) || platform.fsSlug.equals(SWITCH, ignoreCase = true)
+                slugs.any { platform.slug.equals(it, true) || platform.fsSlug.equals(it, true) }
             } ?: return RommSwitchFirmware(wiring.origin, emptyList(), failed = false)
             return RommSwitchFirmware(wiring.origin, ops.firmware(platform.id), failed = false)
         } catch (cancelled: CancellationException) {
@@ -71,9 +75,5 @@ class RommFirmware(
 
     private suspend fun token(wiring: RommWiring): String? = runInterruptible(Dispatchers.IO) {
         wiring.tokenSource.accessToken()?.trim()?.removePrefix("Bearer ")?.trim()?.ifEmpty { null }
-    }
-
-    private companion object {
-        const val SWITCH = "switch"
     }
 }

@@ -982,6 +982,17 @@ class FoldcadeApp : Application() {
 
     internal suspend fun prepareLaunchSetting(pkg: String, restoreOnly: Boolean = false) {
         for (fix in deviceControl.state.launchFixes(pkg)) prepareLaunchSetting(pkg, fix, restoreOnly)
+        if (!restoreOnly && pkg == HokkaidoPlayer.PACKAGE && deviceControl.state?.has(app.foldcade.language.DeviceCapability.HokkaidoFirmware) == true) {
+            hokkaidoFirmware.prepare {
+                packageManager.getInstallSourceInfo(pkg).installingPackageName == packageName &&
+                    apkPluginCatalogs[pkg]?.installedFromCatalog() == true
+            }
+        }
+    }
+
+    private val hokkaidoFirmware by lazy {
+        HokkaidoSetup(File(cacheDir, "hokkaido-firmware"), store::rommOrigin,
+            rommFirmware::listSwitch2, rommFirmware::listSwitch, rommFirmware::download, deviceControl::hokkaido)
     }
 
     private val gpuDriverDownload by lazy { GpuDriverDownload({ File(noBackupFilesDir, "gpu-drivers") }) }
