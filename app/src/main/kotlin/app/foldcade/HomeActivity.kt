@@ -3805,7 +3805,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // Wait for the disc. A shared VMU should never switch for an image we cannot sync.
         if (slotReady && player is FlycastPlayer && player.bridgeLinked && saveSyncForLaunch(player, declinedFor)) {
             if (foldcade.saveFlow.isLocked) foldcade.launchProgress.step(LaunchStep.FinishingLastSave)
-            applyAfterFlycastReturns(player, foldcade.saveFlow, foldcade.store, ::reconcileLocked) {
+            applyAfterFlycastReturns(player, foldcade.saveFlow, foldcade.store, isOpen = {
+                withContext(Dispatchers.Main.immediate) { foldcade.runningGames.forPackage(FlycastPlayer.PACKAGE) != null }
+            }, read = ::reconcileLocked) {
                 applySaveSetting(player, resolvedPackage, declinedFor, route.servers.isNotEmpty(), disc = local)
             }
         }
@@ -7078,13 +7080,16 @@ internal data class LibraryReturn(
 /** Drain even unqueued returns for other discs before changing the VMU. Confirmation can take saveFlow itself. */
 internal suspend fun applyAfterFlycastReturns(
     player: FlycastPlayer, saveFlow: kotlinx.coroutines.sync.Mutex, store: SessionStore,
-    read: suspend (LibraryReturn, Long) -> Boolean, apply: suspend () -> Unit,
+    isOpen: suspend () -> Boolean, read: suspend (LibraryReturn, Long) -> Boolean, apply: suspend () -> Unit,
 ) {
     saveFlow.withLock {
+        // Flycast publishes its return at launch. Leave a running game's card and record alone.
+        if (isOpen()) return
         for (stored in store.pendingSaveReturns()) {
             val pending = decodeLibraryReturn(stored) { storedPlayerId -> player.takeIf { it.id == storedPlayerId } } ?: continue
             // An undated record may belong to a live return still waiting to acquire this lock.
-            if (!read(pending, pending.sessionEndedAtMillis ?: System.currentTimeMillis())) throw SaveNotPlaced()
+            // A failed read can retry later. Skip the setting and continue normal launch preparation.
+            if (!read(pending, pending.sessionEndedAtMillis ?: System.currentTimeMillis())) return
         }
     }
     apply()

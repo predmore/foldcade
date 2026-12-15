@@ -451,7 +451,7 @@ class PlayerSavesTest {
         store.rememberFlycastReturn("romm\u000012", pending.encode())
         val lock = kotlinx.coroutines.sync.Mutex()
         val events = mutableListOf<String>()
-        applyAfterFlycastReturns(player, lock, store, { previous, ended ->
+        applyAfterFlycastReturns(player, lock, store, isOpen = { false }, read = { previous, ended ->
             assertTrue(lock.isLocked)
             assertEquals(123L, ended)
             reconcilePendingSaveReturn(store, previous, { error("card unavailable") }) {
@@ -474,12 +474,30 @@ class PlayerSavesTest {
         val pending = LibraryReturn("romm", game, player, emptyList(), ROM_URI)
         val store = SessionStore(MemoryPrefs())
         store.rememberFlycastReturn("romm\u000012", pending.encode())
-        val failure = runCatching {
-            applyAfterFlycastReturns(player, kotlinx.coroutines.sync.Mutex(), store, { _, _ -> false }) {
-                error("must not switch cards")
-            }
-        }.exceptionOrNull()
-        assertTrue(failure is SaveNotPlaced)
+        var attempts = 0
+        repeat(2) {
+            applyAfterFlycastReturns(player, kotlinx.coroutines.sync.Mutex(), store, isOpen = { false }, read = { _, _ ->
+                attempts++
+                false
+            }) { error("must not switch cards") }
+        }
+        assertEquals(2, attempts)
+        assertEquals(listOf(pending.encode()), store.pendingSaveReturns())
+    }
+
+    @Test
+    fun openFlycastGameKeepsItsReturnUntilTheSessionEnds() = runBlocking {
+        val player = EmulatorsEntry().players.filterIsInstance<FlycastPlayer>().single()
+        val game = Game("romm", "12", "dreamcast", Availability.Cached, "Playing")
+        val pending = LibraryReturn("romm", game, player, emptyList(), ROM_URI)
+        val store = SessionStore(MemoryPrefs())
+        store.rememberFlycastReturn("romm\u000012", pending.encode())
+        val lock = kotlinx.coroutines.sync.Mutex()
+        applyAfterFlycastReturns(player, lock, store, isOpen = {
+            assertTrue(lock.isLocked)
+            true
+        }, read = { _, _ -> error("game still running") }) { error("must not switch cards") }
+        assertFalse(lock.isLocked)
         assertEquals(listOf(pending.encode()), store.pendingSaveReturns())
     }
 
