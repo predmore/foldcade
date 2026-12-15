@@ -139,7 +139,7 @@ internal class SaveBridge(private val transport: DeviceTransport, private val li
                 BridgeStatus.Busy -> {
                     if (isAppDataBridge(spot.folderUri)) throw HokkaidoNotPlaced("Close the game before syncing saves.")
                     if (pkg == FlycastPlayer.PACKAGE && reply?.get("open") == true)
-                        throw HokkaidoNotPlaced("Close the game in Flycast before syncing.")
+                        throw FlycastCardOpen()
                     if (writing) throw HokkaidoNotPlaced("Close the game in the emulator before restoring this save.")
                 }
                 BridgeStatus.Journal -> throw HokkaidoNotPlaced("Open the game and close it normally before syncing.")

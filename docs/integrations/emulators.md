@@ -59,7 +59,7 @@ With [Foldcade Thor](../thor.md) 0.3.0 or later on a rooted Thor, Foldcade check
 
 Close and Restart give the emulator time to finish saving. This can take a few seconds in Dolphin and melonDS. Restart reads back your save before launching the game again.
 
-If Foldcade says **Dolphin is still saving**, wait a few seconds and try again.
+If Foldcade says **Dolphin is still saving**, wait a few seconds, then choose **Y › Close** before you play again.
 
 For Dreamcast, see [Flycast](#flycast-dreamcast). For N64 games on external storage, quit from the emulator’s menu.
 
@@ -296,7 +296,7 @@ With Foldcade Thor 0.10.0 or later, Foldcade sets up the VMU for you before you 
 
 To set it up yourself in Flycast, turn on **Per Game VMU A1**, turn off **Use Physical VMU Storage** and **Auto Load State**, and keep the default VMU folder.
 
-If Foldcade says **Close the game in Flycast**, choose **Resume**, open Flycast’s menu and choose **Close Game**. Opening the menu alone keeps the memory card in use. Then press Home and check **Y › Saves**.
+If Foldcade says **Close the game in Flycast**, choose **Resume**, press Back to open Flycast’s menu and choose **Close Game**. Opening the menu alone keeps the memory card in use. Then press Home and choose **Y › Close** or **Restart** again. Check **Y › Saves** for the game’s status.
 
 Other disc formats, shared cards and other VMU slots stay on the device. Without the save bridge, Flycast keeps its own saves.
 

@@ -641,14 +641,15 @@ fun closeBothPanelDialog(screen: HostScreen, running: String? = null): DialogSta
 
 fun dolphinClosePendingDialog(screen: HostScreen): DialogState = playerNotice(
     "Dolphin is still saving",
-    "Wait a few seconds, then try again.",
+    "Wait a few seconds, then choose Y › Close before you play again.",
     screen,
 )
 
-fun quitFlycastDialog(screen: HostScreen): DialogState = DialogState(
+fun quitFlycastDialog(screen: HostScreen, checkFailed: Boolean = false): DialogState = DialogState(
     kind = DialogKind.ResumeGame,
-    title = "Close the game in Flycast",
-    body = "Flycast finishes saving your memory card when the game closes. Press Back to open Flycast’s menu, choose Close Game, then press Home.",
+    title = if (checkFailed) "Couldn’t check Flycast’s memory card" else "Close the game in Flycast",
+    body = if (checkFailed) "To keep your save safe, close the game from Flycast’s menu: choose Resume, press Back, then choose Close Game."
+        else "Flycast finishes saving your memory card when the game closes. Choose Resume, press Back for Flycast’s menu, then choose Close Game. Then press Home and try again.",
     buttons = listOf(DialogButton.Resume, DialogButton.NotNow),
     index = 0,
     safeIndex = 1,

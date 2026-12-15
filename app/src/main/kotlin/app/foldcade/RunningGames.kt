@@ -53,7 +53,7 @@ internal fun app.foldcade.api.plugin.Player.emulatesIn(packageName: String): Boo
 
 internal fun RunningGame.deviceClosable(): Boolean = player?.emulatesIn(packageName) == true
 
-internal enum class ClosePolicy { ClearTask, WaitForWriter, GameCubeCard, CheckVmu, StopProcess }
+internal enum class ClosePolicy { ClearTask, WaitForWriter, Dolphin, CheckVmu, StopProcess }
 
 /**
  * A launcher task clear lets Android deliver onDestroy. A menu may keep the process alive
@@ -73,13 +73,25 @@ internal fun Player.closePolicy(): ClosePolicy = when (this) {
     // Background threads flush GC folder cards after 1 s and DS SRAM after 2 s, even paused.
     // https://github.com/dolphin-emu/dolphin/blob/a33da0457293a4eafff6f7f2aabd86c739f4b58c/Source/Core/Core/HW/GCMemcard/GCMemcardDirectory.cpp#L261-L287
     // https://github.com/rafaelvcaetano/melonDS-android/blob/909647ba95ce903797e0112fedae570732bfd9cc/app/src/main/cpp/SaveManager.cpp#L145-L161
-    is app.foldcade.plugins.dolphin.DolphinPlayer -> ClosePolicy.GameCubeCard
+    is app.foldcade.plugins.dolphin.DolphinLaunchPlayer -> ClosePolicy.Dolphin
     is app.foldcade.plugins.melonds.MelonDsPlayer -> ClosePolicy.WaitForWriter
     // PPSSPP issues write() during the guest write. No deferred card buffer.
     // https://github.com/hrydgard/ppsspp/blob/3bc60270eae3069f13dfbfdb7292a7e1375de6f6/Core/Dialog/SavedataParam.cpp
     is app.foldcade.plugins.ppsspp.PpssppPlayer -> ClosePolicy.StopProcess
     else -> ClosePolicy.ClearTask
 }
+
+internal fun LibraryReturn.hasGameCubeFolderCard(readBack: List<SaveSpot> = spots): Boolean {
+    val card = spots.singleOrNull() ?: return false
+    val current = readBack.singleOrNull() ?: return false
+    // Resolving the disc again can create a fresh filter object for the same folder.
+    return current.filter != null && current.copy(filter = card.filter) == card &&
+        player is app.foldcade.plugins.dolphin.DolphinPlayer && card.slot == app.foldcade.plugins.dolphin.DolphinPlayer.SLOT && card.filter != null && card.folders.isNotEmpty()
+}
+
+// A quiet folder card is the only proof that permits stopping a live Dolphin process.
+internal suspend fun dolphinReady(running: Boolean?, quietFolderCard: Boolean, stop: suspend () -> Boolean): Boolean =
+    running == false || (running == true && quietFolderCard && stop())
 
 internal const val BACKGROUND_WRITE_MS = 3_000L
 

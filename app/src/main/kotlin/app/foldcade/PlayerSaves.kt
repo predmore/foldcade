@@ -262,6 +262,10 @@ internal interface SaveMarks {
     fun clearMark(key: String)
 }
 
+internal class FlycastCardOpen : HokkaidoNotPlaced("Close the game in Flycast before syncing.")
+
+internal enum class VmuStatus { Clear, Open, Unverified }
+
 /**
  * Moves a library's saves into the player's save folder before a launch, and
  * reads them back after the player returns. The shell touches only the one
@@ -348,14 +352,16 @@ internal class PlayerSaves(
     }
 
     /** Only a bound VMU needs verification. A failed check of that card must block teardown. */
-    fun flycastCardBusy(spots: List<SaveSpot>): Boolean {
-        val card = spots.firstOrNull { it.slot == FlycastPlayer.SLOT } ?: return false
+    fun flycastCardStatus(spots: List<SaveSpot>): VmuStatus {
+        val card = spots.firstOrNull { it.slot == FlycastPlayer.SLOT } ?: return VmuStatus.Clear
         return try {
-            checkBridge(card, writing = false)?.open == true
+            if (checkBridge(card, writing = false)?.open == true) VmuStatus.Open else VmuStatus.Clear
+        } catch (_: FlycastCardOpen) {
+            VmuStatus.Open
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            true
+            VmuStatus.Unverified
         }
     }
 

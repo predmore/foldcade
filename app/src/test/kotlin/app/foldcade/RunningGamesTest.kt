@@ -33,7 +33,7 @@ class RunningGamesTest {
         assertEquals(RETURN_SETTLE_POLL_MS, null.readBackQuietMillis())
         assertEquals(RETURN_SETTLE_POLL_MS, ClosePolicy.StopProcess.readBackQuietMillis())
         assertEquals(BACKGROUND_WRITE_MS, ClosePolicy.ClearTask.readBackQuietMillis())
-        assertEquals(BACKGROUND_WRITE_MS, ClosePolicy.GameCubeCard.readBackQuietMillis())
+        assertEquals(BACKGROUND_WRITE_MS, ClosePolicy.Dolphin.readBackQuietMillis())
     }
 
     @Test
@@ -154,16 +154,26 @@ class RunningGamesTest {
         assertNull(games.forTile("first"))
     }
 
+    @Test fun dolphinRequiresExitOrAConfirmedStopAfterAQuietFolderCard() = kotlinx.coroutines.runBlocking {
+        assertEquals(ClosePolicy.Dolphin, app.foldcade.plugins.dolphin.DolphinLaunchPlayer("wii").closePolicy())
+        for (quiet in listOf(false, true)) {
+            assertTrue(dolphinReady(false, quiet) { error("already gone") })
+            assertFalse(dolphinReady(null, quiet) { error("unknown status") })
+        }
+        assertFalse(dolphinReady(true, false) { error("no verified quiet card") })
+        assertFalse(dolphinReady(true, true) { false })
+        assertTrue(dolphinReady(true, true) { true })
+    }
+
     @Test fun onlyImmediateWritesAllowAProcessStop() {
         val flycast = app.foldcade.plugins.emulators.EmulatorsEntry().players
             .filterIsInstance<app.foldcade.plugins.emulators.FlycastPlayer>().single()
         assertEquals(ClosePolicy.CheckVmu, flycast.closePolicy())
         assertEquals(ClosePolicy.StopProcess, app.foldcade.plugins.ppsspp.PpssppPlayer().closePolicy())
-        assertEquals(ClosePolicy.GameCubeCard, app.foldcade.plugins.dolphin.DolphinPlayer().closePolicy())
+        assertEquals(ClosePolicy.Dolphin, app.foldcade.plugins.dolphin.DolphinPlayer().closePolicy())
         assertEquals(ClosePolicy.WaitForWriter, app.foldcade.plugins.melonds.MelonDsPlayer().closePolicy())
         assertTrue(BACKGROUND_WRITE_MS > 2_000)
         for (player in listOf(
-            app.foldcade.plugins.dolphin.DolphinLaunchPlayer("wii"),
             app.foldcade.plugins.duckstation.DuckStationPlayer(),
             app.foldcade.plugins.azahar.AzaharPlayer(),
             app.foldcade.plugins.armsx2.ArmsX2Player(),

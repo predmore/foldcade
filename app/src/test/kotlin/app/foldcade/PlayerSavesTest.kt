@@ -59,6 +59,23 @@ class PlayerSavesTest {
     private val duckId = folderDocumentId(DuckStationPlayer.DATA_FOLDER)
     private val duckRoot = folderDocumentUri(treeUri(DEBUG_SAVES, DATA_ID), duckId)
 
+    @Test fun onlyTheSameResolvedGameCubeFolderAllowsAStopAfterReadBack() {
+        fun filter() = object : app.foldcade.api.plugin.SaveArchiveFilter {
+            override val headerSize = 6
+            override fun accepts(path: String, header: ByteArray) = true
+        }
+        val player = app.foldcade.plugins.dolphin.DolphinPlayer()
+        val card = SaveSpot(app.foldcade.plugins.dolphin.DolphinPlayer.SLOT, "content://card", "game.zip",
+            folders = listOf(app.foldcade.api.plugin.SaveFolderPart("A", "GC/JAP/Card A")), filter = filter())
+        val pending = LibraryReturn("romm", GAME, player, listOf(card), ROM_URI)
+        assertTrue(pending.hasGameCubeFolderCard(listOf(card.copy(filter = filter()))))
+        assertFalse(pending.hasGameCubeFolderCard(listOf(card.copy(folderUri = "content://other"))))
+        assertFalse(pending.hasGameCubeFolderCard(listOf(card.copy(filter = null))))
+        assertFalse(pending.copy(spots = emptyList()).hasGameCubeFolderCard())
+        assertFalse(pending.copy(spots = listOf(card.copy(folders = emptyList()))).hasGameCubeFolderCard())
+        assertFalse(pending.copy(player = app.foldcade.plugins.dolphin.DolphinLaunchPlayer("wii")).hasGameCubeFolderCard())
+    }
+
     @Test fun onlyConfirmedOwnCardDirectoriesUseTheBridge() {
         fun route(vararg paths: String?, root: String = duckRoot) = DuckStationSaveEvidence(
             paths.map { DuckStationCardSettings(it, "PerGameTitle", null, null) }, root, "app.foldcade"
@@ -459,14 +476,14 @@ class PlayerSavesTest {
         val card = ByteArray(FlycastPlayer.CARD_SIZE) { 1 }
         docs.library["incoming"] = card
         val placed = listOf(PlacedSave(FlycastPlayer.SLOT, "incoming", md5Hex(card)))
-        assertFalse(flow.flycastCardBusy(emptyList()))
-        assertFalse(flow.flycastCardBusy(listOf(spots.single().copy(folderUri = "content://local/card"))))
-        assertTrue(saves.flycastCardBusy(spots))
+        assertEquals(VmuStatus.Clear, flow.flycastCardStatus(emptyList()))
+        assertEquals(VmuStatus.Clear, flow.flycastCardStatus(listOf(spots.single().copy(folderUri = "content://local/card"))))
+        assertEquals(VmuStatus.Unverified, saves.flycastCardStatus(spots))
         val denied = SaveBridge(DeviceTransport { _, _, _, _ -> null }) { throw SecurityException() }
-        assertTrue(PlayerSaves(documents, marks, backups, backups.resolve("handover"), bridge = denied).flycastCardBusy(spots))
-        assertFalse(flow.flycastCardBusy(spots))
+        assertEquals(VmuStatus.Unverified, PlayerSaves(documents, marks, backups, backups.resolve("handover"), bridge = denied).flycastCardStatus(spots))
+        assertEquals(VmuStatus.Clear, flow.flycastCardStatus(spots))
         open = true
-        assertTrue(flow.flycastCardBusy(spots))
+        assertEquals(VmuStatus.Open, flow.flycastCardStatus(spots))
         org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) { flow.place("romm", game, player, spots, placed) }
         assertEquals(0, docs.writes)
         open = false

@@ -33,7 +33,7 @@ class CloseGameTest {
         assertEquals("Couldn’t close DuckStation", closeFailure("DuckStation"))
         val dialog = dolphinClosePendingDialog(HostScreen.Top)
         assertEquals("Dolphin is still saving", dialog.title)
-        assertEquals("Wait a few seconds, then try again.", dialog.body)
+        assertEquals("Wait a few seconds, then choose Y › Close before you play again.", dialog.body)
         assertEquals(HostScreen.Top, dialog.screen)
         assertEquals(listOf(DialogButton.Ok), dialog.buttons)
         assertEquals(DialogKind.Ok, dialog.kind)
@@ -41,9 +41,12 @@ class CloseGameTest {
 
     @Test fun flycastKeepsTheGameOpenAndPointsToItsMenu() {
         val dialog = quitFlycastDialog(HostScreen.Bottom)
+        val failed = quitFlycastDialog(HostScreen.Bottom, checkFailed = true)
+        assertEquals(dialog.copy(title = "Couldn’t check Flycast’s memory card",
+            body = "To keep your save safe, close the game from Flycast’s menu: choose Resume, press Back, then choose Close Game."), failed)
         assertEquals(HostScreen.Bottom, dialog.screen)
         assertEquals("Close the game in Flycast", dialog.title)
-        assertEquals("Flycast finishes saving your memory card when the game closes. Press Back to open Flycast’s menu, choose Close Game, then press Home.", dialog.body)
+        assertEquals("Flycast finishes saving your memory card when the game closes. Choose Resume, press Back for Flycast’s menu, then choose Close Game. Then press Home and try again.", dialog.body)
         assertEquals(listOf("Resume", "Not now"), dialog.buttons.map { dialogButtonLabel(it) })
         val model = PickerModel(count = 1, rowsPerPage = 1, dialog = dialog)
         assertEquals(Effect.DialogChoice(DialogButton.Resume, DialogKind.ResumeGame), reduce(model, Meaning.Activate).second)
