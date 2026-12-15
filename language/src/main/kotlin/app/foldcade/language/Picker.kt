@@ -639,16 +639,18 @@ fun closeBothPanelDialog(screen: HostScreen, running: String? = null): DialogSta
     holdsLaunch = true,
 )
 
-fun dolphinClosePendingDialog(screen: HostScreen): DialogState = playerNotice(
+/** [closed]: the game already left the tile, so there's no Y › Close to choose; its save syncs on the next return Home. */
+fun dolphinClosePendingDialog(screen: HostScreen, closed: Boolean = false): DialogState = playerNotice(
     "Dolphin is still saving",
-    "Wait a few seconds, then choose Y › Close before you play again.",
+    if (closed) "Wait a few seconds, then press A to play again. Foldcade syncs your save when Dolphin is done."
+    else "Wait a few seconds, then choose Y › Close before you play again.",
     screen,
 )
 
 fun quitFlycastDialog(screen: HostScreen, checkFailed: Boolean = false): DialogState = DialogState(
     kind = DialogKind.ResumeGame,
     title = if (checkFailed) "Couldn’t check Flycast’s memory card" else "Close the game in Flycast",
-    body = if (checkFailed) "To keep your save safe, close the game from Flycast’s menu: choose Resume, press Back, then choose Close Game. After that your save is safe, even if Foldcade asks again."
+    body = if (checkFailed) "Foldcade can’t tell when Flycast is done with it. Choose Resume, press Back, then choose Close Game. Your save is then safe. If Foldcade asks again, choose Not now."
         else "Flycast finishes saving your memory card when the game closes. Choose Resume, press Back for Flycast’s menu, then choose Close Game. Then press Home and try again.",
     buttons = listOf(DialogButton.Resume, DialogButton.NotNow),
     index = 0,

@@ -298,6 +298,8 @@ To set it up yourself in Flycast, turn on **Per Game VMU A1**, turn off **Use Ph
 
 If Foldcade says **Close the game in Flycast**, choose **Resume**, press Back to open Flycast’s menu and choose **Close Game**. Opening the menu alone keeps the memory card in use. Then press Home and choose **Y › Close** or **Restart** again. Check **Y › Saves** for the game’s status.
 
+If Foldcade says **Couldn’t check Flycast’s memory card**, close the game the same way. Your save is then safe. If Foldcade asks again, choose **Not now**.
+
 Other disc formats, shared cards and other VMU slots stay on the device. Without the save bridge, Flycast keeps its own saves.
 
 ### Other emulators

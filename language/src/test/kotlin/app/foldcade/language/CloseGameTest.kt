@@ -37,13 +37,16 @@ class CloseGameTest {
         assertEquals(HostScreen.Top, dialog.screen)
         assertEquals(listOf(DialogButton.Ok), dialog.buttons)
         assertEquals(DialogKind.Ok, dialog.kind)
+        // Once the tile is gone there is no Y › Close to point at.
+        assertEquals("Wait a few seconds, then press A to play again. Foldcade syncs your save when Dolphin is done.",
+            dolphinClosePendingDialog(HostScreen.Top, closed = true).body)
     }
 
     @Test fun flycastKeepsTheGameOpenAndPointsToItsMenu() {
         val dialog = quitFlycastDialog(HostScreen.Bottom)
         val failed = quitFlycastDialog(HostScreen.Bottom, checkFailed = true)
         assertEquals(dialog.copy(title = "Couldn’t check Flycast’s memory card",
-            body = "To keep your save safe, close the game from Flycast’s menu: choose Resume, press Back, then choose Close Game. After that your save is safe, even if Foldcade asks again."), failed)
+            body = "Foldcade can’t tell when Flycast is done with it. Choose Resume, press Back, then choose Close Game. Your save is then safe. If Foldcade asks again, choose Not now."), failed)
         assertEquals(HostScreen.Bottom, dialog.screen)
         assertEquals("Close the game in Flycast", dialog.title)
         assertEquals("Flycast finishes saving your memory card when the game closes. Choose Resume, press Back for Flycast’s menu, then choose Close Game. Then press Home and try again.", dialog.body)

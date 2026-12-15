@@ -3601,10 +3601,13 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                                 ready
                             }
                         }
-                        if (!finished && (busyCard || result == CloseResult.RestartBlocked)) {
+                        // Only a held game still offers Y › Close. A closed one with a busy card says so only when the
+                        // player asked to Restart, since nothing else is waiting; its save syncs on the next return Home.
+                        val held = result == CloseResult.RestartBlocked
+                        if (!finished && (held || busyCard && ticket != null)) {
                             withContext(Dispatchers.Main.immediate) {
                                 if (shellVisible && (ticket == null || launchCurrent(ticket)) && !running.replacedBy(foldcade.runningGames.forPackage(running.packageName))) {
-                                    foldcade.shell.present(app.foldcade.language.dolphinClosePendingDialog(hostScreen()))
+                                    foldcade.shell.present(app.foldcade.language.dolphinClosePendingDialog(hostScreen(), closed = !held))
                                 }
                             }
                         }
