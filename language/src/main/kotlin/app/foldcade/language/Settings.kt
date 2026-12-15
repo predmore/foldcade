@@ -390,6 +390,7 @@ fun emulatorShelf(model: PickerModel): List<EmulatorShelfEntry> {
                 // The player's own setup before the saves it starts: the action comes before its result.
                 if (setting.setupSteps != null) add(Row.PlayerSetup(setting.playerId))
                 if (setting.playerId != PEANUTS_ID && (setting.saveSyncing || setting.saveSyncSteps != null)) add(Row.SaveSync(setting.playerId))
+                setting.packages.firstOrNull { model.device.settingFix(it) != null }?.let { add(Row.SaveSetting(it)) }
                 if (setting.thorSetup != null) add(Row.ThorSetup(setting.playerId))
                 if (setting === retroArchOwner) add(Row.RetroArchCores)
                 if (setting === edenOwner) {
@@ -849,7 +850,7 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
     Row.SaveSetup -> value?.let { RowControl.Value(it, attention = true, opens = true) } ?: RowControl.Opens
     // An emulator's own rows each open something: a state, the check once it is as it should be,
     // and the way-in mark, so the one row on the page says what A does.
-    is Row.SaveCheck, is Row.PlayerSave, is Row.HostedSaves, is Row.SaveSync, is Row.PlayerSetup, is Row.ThorSetup,
+    is Row.SaveCheck, is Row.PlayerSave, is Row.HostedSaves, is Row.SaveSync, is Row.PlayerSetup, is Row.ThorSetup, is Row.SaveSetting,
     Row.RetroArchCores, Row.EdenFolder, Row.EdenUser,
     -> value?.takeIf { it.isNotEmpty() }?.let { RowControl.Value(it, attention = emulatorRowAttention(row, model, it), opens = true, healthy = emulatorRowHealthy(row, model)) }
         ?: RowControl.Opens
@@ -895,6 +896,7 @@ private fun emulatorRowHealthy(row: Row, model: PickerModel): Boolean {
         is Row.PlayerSave -> setting(row.playerId)?.let { it.chosen && it.incident == null && it.folderHealthy } == true
         is Row.HostedSaves -> setting(row.playerId)?.let { it.hostedInUse && it.incident == null && it.location is LocationFact.Verified } == true
         is Row.SaveSync -> setting(row.playerId)?.let { it.saveSyncing && it.incident == null && it.location is LocationFact.Verified } == true
+        is Row.SaveSetting -> model.fixStatuses[row.pkg]?.right == true
         is Row.ThorSetup -> setting(row.playerId)?.thorSetup?.status == ThorSetupStatus.Applied
         Row.RetroArchCores -> model.retroArch?.cores != null
         Row.EdenFolder -> model.eden?.fromRomm == true

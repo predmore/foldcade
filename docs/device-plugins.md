@@ -31,7 +31,9 @@ The authority is the plugin's package name plus `.device`. The host finds device
 
 ## 2. Identity and consent (host)
 
-Identity, the plugin card, the Verified mark, and grants work exactly as in [APK plugins §2](apk-plugins.md#2-identity-and-consent-host): package plus current signer set. A device plugin asks for one scope, `device`. Its switch reads "Control this device", with the caption "It can set the fan, lights and screens, link emulator saves, grant app access and close emulators on request. It sees when games with fan settings start and stop."
+Identity, the plugin card, the Verified mark, and grants work exactly as in [APK plugins §2](apk-plugins.md#2-identity-and-consent-host): package plus current signer set. A device plugin asks for one scope, `device`. Its switch reads "Control this device", with the caption "It can set the fan, lights and screens, see when games with fan settings start and stop, link saves, set up and close emulators, install verified apps and grant app access on request."
+
+The Foldcade Thor card reads "Control the fan, lights and screens, link saves, set up and close emulators, grant access and install verified apps."
 
 The host calls only a device plugin that holds the `device` grant. At most one device plugin is used: the one granted most recently.
 
@@ -57,6 +59,9 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830�
 | `app.grant` | `arg` = `usage` or `settings` for Foldcade, or `files` for Foldcade or an installed third-party app declaring `MANAGE_EXTERNAL_STORAGE`; extras string `package` | `granted` (boolean) |
 | `app.status` | `arg` = installed third-party package other than Foldcade or the plugin | `running` (boolean, any process of the package) |
 | `app.stop` | As for `app.status`, excluding the Home app and Magisk | Force-stops the app. `running` (false) |
+| `settings.status` | `arg` = fix ID, string extra `package` | Emulator setting and setup status below. |
+| `settings.apply` | Same, optional boolean extras `closeIdle`, `again` | Setup status after applying or keeping the current value. |
+| `settings.restore` | Same as status, optional boolean extra `closeIdle` | Setup status after undoing the latest change. |
 | `fan.set` | `arg` = `quiet`, `balanced` or `performance` | The state bundle. |
 | `lights.set` | `arg` = `off`, `charge`, `breathe` or `usb` | The state bundle. |
 | `brightness.set` | `arg` = `top` or `bottom`; extras float `level`, 0–1 | `level` (float, as applied after clamping to 0.01–1). Kept small so a held D-pad can call it repeatedly. |
@@ -71,7 +76,8 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830�
 | `protocol` | int | The plugin's device protocol. |
 | `device` | String | As the manifest's `DEVICE`. |
 | `root` | String | `granted`, `denied` (the root manager refused this app), or `absent` (no `su`). |
-| `capabilities` | String[] | Which of `fan`, `lights`, `brightness`, `screens`, `gameFan`, `saves`, `apps` work now. Empty unless `root` is `granted`. |
+| `capabilities` | String[] | Which of `fan`, `lights`, `brightness`, `screens`, `gameFan`, `saves`, `apps`, `settings` work now. Empty unless `root` is `granted`. |
+| `settingFixes` | String[] | Fix IDs with at least one eligible installed emulator. Requires `settings`. |
 | `saveRoots` | String[] | Roots available with `saves`. Foldcade Thor 0.2.0 offers `hokkaido`. Version 0.4.0 adds `android-data`. |
 | `savePackages` | String[] | Installed packages served now (0.4.0). A missing list disables Android/data discovery. |
 | `fan` | String | Present with `fan`. The tier in force: `quiet`, `balanced`, `performance`, or `default` (stock trip points). |
@@ -82,6 +88,16 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830�
 | `screens` | String | Present with `screens`: `dual`, `top` (bottom panel off) or `bottom` (top panel off). |
 
 Error codes: `not_allowed` (caller check), `no_root`, `unsupported` (the capability isn't there), `bad_request` (unknown method or value), `needs_color` (`lights.set` only: the mode needs a stick color and every stick LED color is black), `failed` (the CLI failed, or read back a different value), `internal`.
+
+### Emulator settings
+
+Foldcade Thor 0.5.0 offers `settings` to Android user 0 with root and a supported emulator. Foldcade requires both the capability and a known fix ID. The first fix, `ex.launchNoState`, sets Launch Mode to Main Slot (No State) in `com.explusalpha.{GbaEmu,GbcEmu,NesEmu,Snes9xPlus,MdEmu}` from versionCode 16010585. Every call names exactly one package. The plugin owns all paths, keys and values.
+
+Successful replies carry `state` (right, wrong, missing or unknown), `phase` (none, kept, applied, restored or failed), booleans `running`, `canRestore`, `stranded` (false for EX), and `version` (long versionCode). The plugin keeps the original and the journal per fix, package and install. A missing config resets the journal. Restore reverses only the option changed by the latest setup.
+
+Settings reads status only. Before play Foldcade applies a new fix once, even if the current value only needs recording as kept. An actual change posts one R1 notice. **Settings › Emulators › RomM saves setup** offers **Restore original**. A later change or restore stands until the player chooses **Set up again** (`again=true`).
+
+Both flags default to false. Writes require the emulator to have exited. With `closeIdle=true` the plugin can stop a cached process only if there is no activity, including a paused game. Foldcade omits permission to close idle processes for a tracked session. A `busy` or failed call leaves play and manual guidance available. Only an explicit close confirmation in Settings can use `app.stop` to finish setup or restore.
 
 ### Save bridge
 

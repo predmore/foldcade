@@ -64,7 +64,7 @@ object PluginRegistry {
         packageName = "app.foldcade.thor",
         label = "Foldcade Thor",
         name = "Thor",
-        detail = "Fan, lights, screens and emulator saves on the Thor.",
+        detail = "Control the fan, lights and screens, link saves, set up and close emulators, grant access and install verified apps.",
         mark = "clamshell",
         repository = "predmore/foldcade-thor",
         asset = "foldcade-thor.apk",

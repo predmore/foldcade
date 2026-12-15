@@ -20,6 +20,7 @@ import app.foldcade.language.GameFanCall
 import app.foldcade.language.HostScreen
 import app.foldcade.language.StickLights
 import app.foldcade.language.gameFanCall
+import app.foldcade.language.settingFix
 import app.foldcade.language.lights
 import app.foldcade.language.parseDeviceReply
 import java.util.concurrent.ConcurrentHashMap
@@ -37,10 +38,13 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 /** Device protocol 1, see docs/device-plugins.md. Foldcade calls the plugin; it never holds root itself. */
 internal object DevicePluginProtocol {
@@ -142,6 +146,7 @@ internal class DeviceControl(
     private val main: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val worker: CoroutineDispatcher = Executors.newSingleThreadExecutor { Thread(it, "FoldcadeDevice").apply { isDaemon = true } }.asCoroutineDispatcher(),
     private val lightTimeoutMs: Long = LIGHT_TIMEOUT_MS,
+    private val settingTimeoutMs: Long = APP_TIMEOUT_MS,
     private val releaseTimeoutMs: Long = RELEASE_TIMEOUT_MS,
 ) {
     @Volatile private var target: ApkPlugin? = null
@@ -195,6 +200,33 @@ internal class DeviceControl(
             withTimeoutOrNull(APP_TIMEOUT_MS) { request.await() }
         } finally {
             request.cancel()
+        }
+    }
+
+    suspend fun setting(pkg: String, request: FixRequest, closeIdle: Boolean = false): FixResult {
+        val gen = generation
+        val plugin = target ?: return FixResult()
+        val fix = confirmed.value.settingFix(pkg) ?: return FixResult()
+        fun authorized() = gen == generation && releasing == null && confirmed.value.settingFix(pkg) == fix
+        if (!authorized()) return FixResult()
+        // Include queue time and the status read. Leave a quarter of the budget for a write.
+        val writeDeadline = TimeSource.Monotonic.markNow() + settingTimeoutMs.milliseconds * 3 / 4
+        // A timeout and the worker race to claim this gate. Once claimed by a write, even a
+        // late reply must reach the launcher before play: closeIdle can still stop the emulator.
+        val gate = AtomicBoolean(true)
+        val job = scope.async(worker) {
+            SettingFixClient(fix, pkg) { method, id, extras ->
+                if (!isActive || !authorized()) null
+                else if (method != "settings.status" &&
+                    (writeDeadline.hasPassedNow() || !gate.compareAndSet(true, false))) null
+                else call(gen, plugin, method, id, extras)?.takeIf { authorized() }
+            }.run(request, closeIdle)
+        }
+        return try {
+            withTimeoutOrNull(settingTimeoutMs) { job.await() }
+                ?: if (gate.compareAndSet(true, false)) FixResult() else job.await()
+        } finally {
+            job.cancel()
         }
     }
 
@@ -568,7 +600,7 @@ internal class DeviceControl(
         val reply = parseDeviceReply(plugin.packageName, values)
         if (!reply.ok) Log.w(TAG, "Device plugin $method: ${reply.error} ${values["message"] ?: ""}")
         // A reply from a plugin let go, or taken up anew, since the call began means nothing now.
-        if (method.startsWith("app.")) return reply.takeIf { gen == generation }
+        if (method.startsWith("app.") || method.startsWith("settings.")) return reply.takeIf { gen == generation }
         if (!underGeneration(gen) { reply.state?.let { confirmed.value = it } }) return null
         return reply
     }

@@ -44,6 +44,7 @@ class DeviceControlTest {
         @Volatile var bottom = 0.5f
         @Volatile var game: String? = null
         @Volatile var blocking: String? = null
+        @Volatile var fixes = emptyArray<String>()
         @Volatile var capabilities = arrayOf("fan", "gameFan", "screens", "brightness")
 
         /** Calls to refuse (ok false) or throw on, a number of times each. */
@@ -76,6 +77,11 @@ class DeviceControlTest {
                 "game.end", "fan.set" -> game = null
             }
             returned.incrementAndGet()
+            if (method.startsWith("settings.")) {
+                val applied = method == "settings.apply"
+                return mapOf("ok" to true, "state" to if (applied) "right" else "wrong",
+                    "phase" to if (applied) "applied" else "none", "canRestore" to applied, "stranded" to false)
+            }
             if (method.startsWith("app.")) {
                 grantedPackage = extras["package"] as? String
                 return appReply
@@ -86,7 +92,7 @@ class DeviceControlTest {
             }
             return mapOf(
                 "ok" to true, "protocol" to 1, "device" to "ayn-thor", "root" to "granted",
-                "capabilities" to capabilities,
+                "capabilities" to capabilities, "settingFixes" to fixes,
                 "fan" to (game ?: "balanced"), "fanBaseline" to "balanced", "fanGame" to game,
                 "screens" to screens, "brightnessTop" to 0.5f, "brightnessBottom" to bottom,
             )
@@ -104,11 +110,11 @@ class DeviceControlTest {
     private val layout = AtomicReference(ScreenLayout.TopOnly)
     private val held = AtomicReference<Set<HostScreen>>(emptySet())
 
-    private fun control(releaseMs: Long = 8_000) = DeviceControl(
+    private fun control(releaseMs: Long = 8_000, settingMs: Long = 4_000) = DeviceControl(
         transport = plugin, scope = scope, onState = { shown += it?.packageName }, main = main,
         wantedScreens = { taking -> wantedScreens(layout.get(), held.get() + taking) },
         liveFans = { live.get() },
-        releaseTimeoutMs = releaseMs,
+        releaseTimeoutMs = releaseMs, settingTimeoutMs = settingMs,
     )
 
     private suspend fun onMain(block: () -> Unit) = withContext(main) { block() }
@@ -124,6 +130,63 @@ class DeviceControlTest {
         plugin.unblock.countDown()
         scope.cancel()
         main.close()
+    }
+
+    private suspend fun settingsDevice(block: String): DeviceControl {
+        plugin.capabilities = arrayOf("settings")
+        plugin.fixes = arrayOf("ex.launchNoState")
+        plugin.blocking = block
+        return control(settingMs = 400).also { it.started() }
+    }
+
+    @Test fun timedOutReadCannotApplyAfterLaunch() = runBlocking {
+        val device = settingsDevice("settings.status")
+        val pkg = "com.explusalpha.GbcEmu"
+        val launch = async { device.setting(pkg, FixRequest.Launch, closeIdle = true) }
+        blocked()
+        assertEquals(FixResult(), withTimeout(3000) { launch.await() })
+        plugin.unblock.countDown()
+        // A fresh read queues behind the abandoned read.
+        assertTrue(device.setting(pkg, FixRequest.Status).status!!.first)
+        assertTrue(plugin.calls.none { it.startsWith("settings.apply") })
+    }
+
+    @Test fun lateStatusAndQueuedRestoreSkipWritesAndAllowRetry() = runBlocking {
+        val device = settingsDevice("settings.status")
+        val pkg = "com.explusalpha.GbcEmu"
+        val launch = async { device.setting(pkg, FixRequest.Launch, closeIdle = true) }
+        blocked()
+        val restore = async(start = CoroutineStart.UNDISPATCHED) { device.setting(pkg, FixRequest.Restore) }
+        // Both calls have used the time reserved for the read, even if the full timeout hasn't fired.
+        delay(350)
+        plugin.unblock.countDown()
+        assertEquals(FixResult(), launch.await())
+        assertEquals(FixResult(), restore.await())
+        assertTrue(plugin.calls.none { it.startsWith("settings.apply") || it.startsWith("settings.restore") })
+        assertTrue(device.setting(pkg, FixRequest.Launch).appliedNow)
+    }
+
+    @Test fun launchWaitsForWriteEvenPastDeadline() = runBlocking {
+        val device = settingsDevice("settings.apply")
+        val launch = async { device.setting("com.explusalpha.GbcEmu", FixRequest.Launch, closeIdle = true) }
+        blocked()
+        delay(550)
+        assertFalse(launch.isCompleted)
+        plugin.unblock.countDown()
+        assertTrue(launch.await().appliedNow)
+    }
+
+    @Test fun settingsRequireConsentCapabilityAndListedFix() = runBlocking {
+        val device = control()
+        val pkg = "com.explusalpha.GbcEmu"
+        device.setting(pkg, FixRequest.Launch)
+        device.started()
+        device.setting(pkg, FixRequest.Launch)
+        plugin.capabilities = arrayOf("settings")
+        device.check()
+        device.awaitIdle()
+        device.setting(pkg, FixRequest.Launch)
+        assertTrue(plugin.calls.none { it.startsWith("settings.") })
     }
 
     @Test fun appActionsNeedCapabilityAndAnExplicitAnswerFromTheCurrentPlugin() = runBlocking {
