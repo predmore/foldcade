@@ -302,9 +302,13 @@ class PlayerSavesTest {
             m64Name = { _, rom -> rom.header }, m64Route = { player.location?.let { it to "app.foldcade.thor.debug" } })
         for ((folder, ext) in listOf(internal to "eep", external to "sra")) {
             player.bind(M64Location(pkg, folder, "GameData/", false, false), true)
-            assertTrue(flow.spots(player, game, target).isEmpty())
+            org.junit.Assert.assertThrows(UnresolvedSaveNotPlaced::class.java) {
+                flow.spots(player, game, target, forLaunch = true)
+            }
             unreadable = folder
-            org.junit.Assert.assertThrows(SaveNotPlaced::class.java) { flow.spots(player, game, target) }
+            org.junit.Assert.assertThrows(UnresolvedSaveNotPlaced::class.java) {
+                flow.spots(player, game, target, forLaunch = true)
+            }
             unreadable = null
             player.bind(player.location!!.copy(prefix = ""), true)
             assertEquals(4, flow.spots(player, game, target).size)
@@ -336,6 +340,23 @@ class PlayerSavesTest {
             }
             assertTrue(flow.place("romm", game, player, spots, placed))
             assertArrayEquals(bytes, docs.bytes(folder, "GAME.$ext"))
+            if (ext == "eep") {
+                val replacement = ByteArray(512) { 3 }
+                val truncated = ByteArray(12)
+                docs.library["replacement"] = replacement
+                docs.library["truncated"] = truncated
+                for (later in listOf("sra", "fla", "mpk")) {
+                    val batch = listOf(
+                        PlacedSave(spot.slot, "replacement", md5Hex(replacement)),
+                        PlacedSave("m64-$later", "truncated", md5Hex(truncated)),
+                    )
+                    val changed = mutableListOf<String>()
+                    assertFalse(flow.place("romm", game, player, spots, batch, changed))
+                    assertArrayEquals(bytes, docs.bytes(folder, spot.fileName))
+                    assertNull(docs.bytes(folder, "GAME.$later"))
+                    assertTrue(changed.isEmpty())
+                }
+            }
             val progress = bytes.clone().apply { this[1] = 2 }
             docs.putBytes(folder, spot.fileName, progress)
             busy = true

@@ -52,7 +52,7 @@ internal fun M64Location.label() = if (isAppDataBridge(uri)) "Internal · GameDa
 
 internal fun M64Location.spots(rom: M64Rom, goodName: String, children: (String) -> List<SaveChild>?): List<SaveSpot> {
     val path = if (flat) prefix else {
-        val games = children(prefix.trimEnd('/')) ?: return emptyList()
+        val games = children(prefix.trimEnd('/')) ?: throw UnresolvedSaveNotPlaced()
         val primary = rom.directory(legacyAe)
         if ('\\' in primary) return emptyList()
         val candidates = games.filter { it.name == primary || it.name == rom.md5 }

@@ -563,7 +563,13 @@ internal class PlayerSaves(
             if (m64Route(location.pkg)?.first != location) return emptyList()
             val rom = m64Identity(romUri ?: return emptyList(), namedReader) ?: return emptyList()
             val name = m64Name(location.pkg, rom) ?: return emptyList()
-            return location.spots(rom, name) { path -> readableChildren(location.uri, path) }
+            return location.spots(rom, name) { path ->
+                try {
+                    readableChildren(location.uri, path)
+                } catch (_: SaveNotPlaced) {
+                    null
+                }
+            }
         }
         return player.saveDeclarations(game).mapNotNull { declaration ->
             val folder = declaration.locationUri ?: return@mapNotNull null
@@ -740,12 +746,22 @@ internal class PlayerSaves(
         placed: List<PlacedSave>,
         changed: MutableList<String>? = null,
     ): Boolean {
+        // Keep the small N64 files together so a rejected later slot cannot leave a partial restore.
+        val m64 = if (player is M64PlusPlayer) buildMap<String, ByteArray> {
+            for (save in placed) {
+                if (save.slot in this || spots.none { it.slot == save.slot }) return false
+                val bytes = docs.readBounded(save.contentUri, 128 * 1024) ?: return false
+                if (!player.canPlaceSave(save.slot, bytes) || md5Hex(bytes) != save.contentHash) return false
+                put(save.slot, bytes)
+            }
+        } else null
         for (spot in spots) {
             val save = placed.firstOrNull { it.slot == spot.slot } ?: continue
             val key = key(libraryId, game, player, spot)
-            val bytes = docs.read(save.contentUri) ?: return false
-            if (md5Hex(bytes) != save.contentHash) return false
-            if ((player is FlycastPlayer || player is M64PlusPlayer) && !player.canPlaceSave(spot.slot, bytes)) return false
+            val bytes = m64?.getValue(spot.slot)
+                ?: docs.read(save.contentUri)?.takeIf { md5Hex(it) == save.contentHash }
+                ?: return false
+            if (player is FlycastPlayer && !player.canPlaceSave(spot.slot, bytes)) return false
             val eden = spot.peanutsAccountId()?.let { programMatches(spot, it) }.orEmpty()
             if (player is HokkaidoPlayer) {
                 // A download or a conflict choice may have outlived the selected account.

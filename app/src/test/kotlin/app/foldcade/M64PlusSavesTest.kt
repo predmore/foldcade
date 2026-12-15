@@ -44,6 +44,12 @@ class M64PlusSavesTest {
         assertNull(identity(rom.copyOf(63)))
     }
 
+    @Test fun currentForksStripAllNineReservedCharactersAndLegacyAeStripsOnlySlash() {
+        val id = identity(rom)!!.copy(header = "T/\\*?|<>\":est!")
+        assertEquals("Test! (U) ${id.md5}", id.directory(false))
+        assertEquals("T\\*?|<>\":est! (U) ${id.md5}", id.directory(true))
+    }
+
     @Test fun catalogCrcWordsMayOmitLeadingZeroes() {
         val id = identity(rom)!!.copy(crc = "96816CCD 0272EA8C")
         val entry = sequenceOf("[other]", "GoodName=CRC name", "CRC=96816CCD 272EA8C")
