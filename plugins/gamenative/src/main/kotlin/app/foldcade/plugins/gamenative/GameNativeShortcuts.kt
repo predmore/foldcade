@@ -38,7 +38,8 @@ fun mergeGameNativeGames(
             file.copy(title = pin.title, shortcutPackage = pin.shortcutPackage, stableKey = pin.stableKey)
         }
     }
-    return pins.filter { it.remoteKey !in mergedPins } + exports
+    // New tiles are placed in this order, so pins, exports and installed games share one alphabetical list.
+    return (pins.filter { it.remoteKey !in mergedPins } + exports).sortedBy { it.title.lowercase(java.util.Locale.ROOT) }
 }
 
 private fun sameGame(pin: CatalogGame, file: CatalogGame): Boolean =
