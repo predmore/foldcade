@@ -116,7 +116,7 @@ If a supported emulator needs a BIOS or firmware (software from the original sys
 
 ### Switch keys and firmware
 
-**Hokkaido** · Put your own `prod.keys` and a numbered firmware ZIP in RomM’s Switch 2 or Switch firmware section. The ZIP must contain only `.nca` files at the top level, with no folders. For each missing item, Foldcade looks under Switch 2 first, then Switch. It picks the newest numbered ZIP and checks file sizes and available checksums.
+**Hokkaido** · Put your own `prod.keys` and a firmware ZIP with its version in the name, such as `Firmware 23.0.1.zip`, in RomM’s Switch 2 or Switch firmware section. The ZIP must contain only `.nca` files at the top level, with no folders. For each missing item, Foldcade looks under Switch 2 first, then Switch. It picks the newest numbered ZIP and checks file sizes and available checksums.
 
 If Foldcade installed [Hokkaido](emulators.md#hokkaido-nintendo-switch-2), sign in to RomM and enable **Control this device** with rooted [Foldcade Thor](../thor.md) **0.15.0** or later. Start a game with Hokkaido closed. Hokkaido makes its folders on its first start, so this begins with the next game. That game can take a few minutes longer to start while the firmware downloads. Foldcade adds only a missing `prod.keys` and fills only a missing or empty firmware folder. It leaves existing files alone, including `title.keys` and `console.keys`. To update firmware, use Hokkaido. If RomM is offline or has no files, the game opens as usual. This setup is for Hokkaido’s own engine. Banana Native doesn’t use it.
 
