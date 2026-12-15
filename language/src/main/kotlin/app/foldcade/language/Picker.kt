@@ -2208,14 +2208,9 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
         }
         RowText(setting?.saveSyncLabel ?: Copy.memoryCard, state)
     }
-    is Row.SaveSetting -> if (row.launchFix != null) RowText(row.launchFix.option,
-        model.fixStatuses[row.launchFix.id]?.let {
-            when {
-                it.restore -> ThorSetupCopy.restore
-                it.phase == FixPhase.Restored -> "Restored"
-                else -> ""
-            }
-        }.orEmpty()) else RowText(SettingFixCopy.title(row.pkg), model.fixStatuses[row.pkg]?.label(
+    is Row.SaveSetting -> if (row.launchFix != null) RowText(
+        LaunchFixCopy.title(row.launchFix, model.emulatorApp(row.pkg)?.shortTitle ?: row.launchFix.option),
+        LaunchFixCopy.value(row.launchFix, model.fixStatuses[row.launchFix.id])) else RowText(SettingFixCopy.title(row.pkg), model.fixStatuses[row.pkg]?.label(
         model.playerSaves.firstOrNull { row.pkg in it.packages }?.label.orEmpty()).orEmpty())
     is Row.ThorSetup -> RowText(ThorSetupCopy.title, model.playerSaves.firstOrNull { it.playerId == row.playerId }?.thorSetup?.status?.let(ThorSetupCopy::status).orEmpty())
     is Row.PlayerSetup -> {

@@ -6146,7 +6146,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val request = when (button) {
             null -> FixRequest.Status
             DialogButton.AskRestoreFix -> {
-                shell.showDialog(LaunchFixCopy.confirm(pkg, name, hostScreen()))
+                shell.showDialog(LaunchFixCopy.confirm(pkg, name, fix, hostScreen()))
                 return
             }
             DialogButton.RestoreFix -> FixRequest.Restore
@@ -6157,7 +6157,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             if (!current()) return@launch
             shell.setFixStatus(fix.id, result.status)
             if (request == FixRequest.Restore && result.status?.phase == FixPhase.Restored) return@launch
-            shell.present(if (request == FixRequest.Restore) playerNotice(fix.option,
+            shell.present(if (request == FixRequest.Restore) playerNotice(LaunchFixCopy.title(fix, name),
                 "Couldn’t change the setting. Close $name and try again.", hostScreen())
                 else LaunchFixCopy.dialog(pkg, name, fix, result.status, hostScreen()))
         }

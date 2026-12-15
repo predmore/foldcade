@@ -174,20 +174,35 @@ fun PickerModel.settingGuidance(status: SaveStatus, pkg: String?, steps: String?
 /** Separate from the save setting, even when the emulator has both. */
 object LaunchFixCopy {
     const val prefix = "launch:"
+    private fun SettingFix.updates() = this != SettingFix.Analytics
+
+    /** Names the emulator, so it can't be mistaken for Foldcade's own update rows above it. */
+    fun title(fix: SettingFix, name: String) =
+        if (fix.updates()) "$name’s update checks" else "$name’s usage statistics"
+
+    /** A state, like every other setup row: what the emulator does now. */
+    fun value(fix: SettingFix, status: FixStatus?): String = when {
+        status == null -> ""
+        status.restore -> if (fix.updates()) "Off" else "Declined"
+        status.phase == FixPhase.Restored -> "Restored"
+        else -> ""
+    }
+
     fun dialog(pkg: String, name: String, fix: SettingFix, status: FixStatus?, screen: HostScreen): DialogState {
-        if (status?.restore != true) return playerNotice(fix.option, when {
+        if (status?.restore != true) return playerNotice(title(fix, name), when {
             status == null || status.state !in setOf(FixState.Right, FixState.Wrong) -> "Check this in $name."
-            status.phase == FixPhase.Restored -> "Restored"
-            else -> "Foldcade left your setting alone."
+            status.phase == FixPhase.Restored -> "Foldcade put back $name’s original setting and won’t change it again."
+            else -> "You changed this in $name, so Foldcade left it alone."
         }, screen)
-        val body = if (fix == SettingFix.Analytics) "Foldcade declined usage statistics in $name."
-            else "Foldcade turned off update checks in $name because Foldcade handles updates."
-        return DialogState(DialogKind.SettingFix, fix.option, body,
+        val body = if (fix.updates()) "$name won’t check for its own updates. Foldcade checks for them instead."
+            else "Foldcade answered $name’s usage statistics question with No."
+        return DialogState(DialogKind.SettingFix, title(fix, name), body,
             listOf(DialogButton.AskRestoreFix, DialogButton.Ok), 1, 1, screen, subject = prefix + pkg)
     }
 
-    fun confirm(pkg: String, name: String, screen: HostScreen) = DialogState(
+    fun confirm(pkg: String, name: String, fix: SettingFix, screen: HostScreen) = DialogState(
         DialogKind.SettingFix, ThorSetupCopy.restore,
-        "Put back $name’s original setting? Foldcade won’t set it again.",
+        if (fix.updates()) "Turn $name’s update checks back on? Foldcade won’t turn them off again."
+            else "Let $name ask about usage statistics again? Foldcade won’t answer it again.",
         listOf(DialogButton.RestoreFix, DialogButton.NotNow), 1, 1, screen, subject = prefix + pkg)
 }

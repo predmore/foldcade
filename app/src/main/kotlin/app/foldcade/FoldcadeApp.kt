@@ -986,6 +986,8 @@ class FoldcadeApp : Application() {
             if (restoreOnly) return
             FixRequest.Launch
         } else withContext(Dispatchers.IO) {
+            // A link-out entry (Eden today) is never installed or updated by Foldcade, so nothing was set to restore.
+            if (apkPluginCatalogs[pkg]?.verifiedApp == null) return@withContext null
             val installer = runCatching { packageManager.getInstallSourceInfo(pkg).installingPackageName }
                 .getOrElse { return@withContext null }
             updaterRequest(installer, packageName, apkPluginCatalogs[pkg]?.managesEmulatorUpdates() == true, restoreOnly)

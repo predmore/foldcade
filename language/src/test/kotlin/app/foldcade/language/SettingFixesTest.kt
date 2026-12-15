@@ -215,6 +215,13 @@ class SettingFixesTest {
             assertEquals(DialogButton.AskRestoreFix, LaunchFixCopy.dialog(pkg, "Player", fix, status, HostScreen.Top).buttons.first())
             assertFalse(DialogButton.AskRestoreFix in LaunchFixCopy.dialog(pkg, "Player", fix,
                 status.copy(state = FixState.Wrong), HostScreen.Top).buttons)
+            // The row names the emulator and shows a state, never an instruction.
+            val updates = fix != SettingFix.Analytics
+            assertEquals(RowText(if (updates) "Player’s update checks" else "Player’s usage statistics",
+                if (updates) "Off" else "Declined"), rowText(row, model))
+            assertEquals("Restored", LaunchFixCopy.value(fix, status.copy(phase = FixPhase.Restored, canRestore = false)))
+            assertEquals("Foldcade put back Player’s original setting and won’t change it again.",
+                LaunchFixCopy.dialog(pkg, "Player", fix, status.copy(phase = FixPhase.Restored, canRestore = false), HostScreen.Top).body)
         }
     }
 }
