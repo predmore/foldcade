@@ -194,7 +194,7 @@ object LaunchFixCopy {
             status.phase == FixPhase.Restored -> "Foldcade put back $name’s original setting and won’t change it again."
             else -> "You changed this in $name, so Foldcade left it alone."
         }, screen)
-        val body = if (fix.updates()) "$name won’t check for its own updates. Foldcade checks for them instead."
+        val body = if (fix.updates()) "$name won’t check for its own updates while Foldcade updates it automatically."
             else "Foldcade answered $name’s usage statistics question with No."
         return DialogState(DialogKind.SettingFix, title(fix, name), body,
             listOf(DialogButton.AskRestoreFix, DialogButton.Ok), 1, 1, screen, subject = prefix + pkg)
@@ -203,6 +203,6 @@ object LaunchFixCopy {
     fun confirm(pkg: String, name: String, fix: SettingFix, screen: HostScreen) = DialogState(
         DialogKind.SettingFix, ThorSetupCopy.restore,
         if (fix.updates()) "Turn $name’s update checks back on? Foldcade won’t turn them off again."
-            else "Let $name ask about usage statistics again? Foldcade won’t answer it again.",
+            else "Let $name ask about usage statistics again? Foldcade won’t answer for you again.",
         listOf(DialogButton.RestoreFix, DialogButton.NotNow), 1, 1, screen, subject = prefix + pkg)
 }
