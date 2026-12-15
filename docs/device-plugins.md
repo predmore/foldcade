@@ -112,9 +112,9 @@ Foldcade Thor 0.16.0 offers `cheevos` to Android user 0 with root and a supporte
   - `unknown`: settings it doesn't edit, or a token with no username that Foldcade didn't write.
 - `user`: the emulator's username, whenever it has one.
 - `running` and `changed`.
-- `signedInByFoldcade` and `canRestore`, for the `user` asking.
+- `signedInByFoldcade` and `canRestore`, for the `user` asking. After `cheevos.restore`, `signedInByFoldcade` is false: nothing of that account's is left to undo. Settings that can't be read then fail the call, and the sign-in stays.
 
-**Sign out everywhere** forgets the token only once every status call succeeds, no emulator Foldcade signed in reads `unknown`, and each restore succeeds. A running emulator makes `apply` and `restore` return `busy` when they would write. The plugin's README lists each emulator's files and keys.
+Foldcade remembers which emulators it signed in, so it can name them when it can't ask the plugin. **Sign out everywhere** forgets the token only once every status call succeeds, no emulator Foldcade signed in reads `unknown` or is missing from `cheevosPackages`, and each restore replies `signedInByFoldcade` false. A running emulator makes `apply` and `restore` return `busy` when they would write. The plugin's README lists each emulator's files and keys.
 
 ### Emulator settings
 

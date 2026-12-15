@@ -53,18 +53,55 @@ data class CheevosSignOutPlan(
     val open: List<String>,
     /** Signed in by Foldcade, closed, and ready to sign out. */
     val restore: List<String>,
+    /** Foldcade can't ask the plugin, and doesn't know which emulators it signed in: none can be named. */
+    val unasked: Boolean = false,
 )
 
-fun cheevosSignOutPlan(statuses: Map<String, CheevosStatus?>): CheevosSignOutPlan {
+/**
+ * [statuses] covers each emulator the plugin offers now. [signedIn] is what Foldcade remembers signing in
+ * ([cheevosSignedIn]), or null when it doesn't know. One of those the plugin doesn't offer now (disabled, or the
+ * plugin is off or lost root) can't be asked, so it stops sign-out like a failed read. Not knowing, with nothing
+ * offered, stops it too: only a plugin can say none are signed in.
+ */
+fun cheevosSignOutPlan(statuses: Map<String, CheevosStatus?>, signedIn: Set<String>? = emptySet()): CheevosSignOutPlan {
     // A failed read can't say whether Foldcade signed it in. One Foldcade did, but can no longer read, stays signed in.
     val failed = statuses.filter { (_, status) -> status == null || status.signedInByFoldcade && status.state == CheevosState.Unknown }.keys
     val ours = statuses.filter { (pkg, status) -> pkg !in failed && status!!.canRestore }
     return CheevosSignOutPlan(
-        failed = failed.toList(),
+        unasked = signedIn == null && statuses.isEmpty(),
+        failed = failed.toList() + signedIn.orEmpty().filter { it !in statuses }.sorted(),
         open = ours.filter { it.value!!.running }.keys.toList(),
         restore = ours.filter { !it.value!!.running }.keys.toList(),
     )
 }
+
+/**
+ * The emulators Foldcade may have signed in for its account, after [status] for [pkg]. No answer is no news.
+ * Remembered beside the sign-in, so Sign out everywhere can name them when the plugin can't be asked.
+ */
+fun cheevosSignedIn(signedIn: Set<String>, pkg: String, status: CheevosStatus?): Set<String> = when {
+    status == null -> signedIn
+    status.signedInByFoldcade -> signedIn + pkg
+    else -> signedIn - pkg
+}
+
+/**
+ * Whether a `cheevos.apply` reply may leave [pkg] signed in: anything but a refusal before writing (`busy`,
+ * `bad_request`, `unsupported`). A lost reply, or `failed`, may come after a file was written.
+ */
+fun cheevosApplyMayHaveWritten(reply: DeviceReply?): Boolean =
+    reply == null || reply.ok || reply.error !in setOf("busy", "bad_request", "unsupported")
+
+/**
+ * A `cheevos.restore` reply that proves it: nothing of Foldcade's account is left there to undo. Anything else,
+ * such as settings that turned unreadable, keeps the sign-in.
+ */
+fun cheevosRestored(status: CheevosStatus?): Boolean = status != null && !status.signedInByFoldcade
+
+/** [cheevosSignedIn] as kept, and read back: only emulators Foldcade names. */
+fun cheevosSignedInValue(signedIn: Set<String>): String = signedIn.sorted().joinToString(",")
+
+fun parseCheevosSignedIn(value: String): Set<String> = value.split(',').filterTo(mutableSetOf()) { it in CHEEVOS_EMULATORS }
 
 /** "A", "A and B", "A, B and C": each emulator once, by name. */
 fun cheevosNames(packages: List<String>): String {
@@ -110,7 +147,7 @@ object CheevosCopy {
 
     // The connect form. It's typed here only: a password never crosses the Wi-Fi to a phone page.
     const val lead = "One sign-in for your emulators"
-    const val typeIt = "Type your sign-in"
+    const val typeIt = "Your RetroAchievements account"
     const val username = "Username"
     const val password = "Password"
     const val signIn = "Sign in"
@@ -119,8 +156,8 @@ object CheevosCopy {
     const val unverified = "Verify your email on RetroAchievements first."
     const val unreachable = "Couldn’t reach RetroAchievements. Try again."
     const val help = "Foldcade keeps a sign-in token, never your password, and signs in RetroArch, PPSSPP, Dolphin, " +
-        "Flycast and ARMSX2. Hardcore mode stays as each has it. It’s on by default in RetroArch, PPSSPP and Dolphin, " +
-        "and turns off save states."
+        "Flycast and ARMSX2. Hardcore mode, on by default in RetroArch, PPSSPP and Dolphin, turns off save states. " +
+        "Foldcade leaves it as each emulator has it."
 
     // Sign out.
     const val signOutTitle = "Sign out of RetroAchievements?"
@@ -131,8 +168,11 @@ object CheevosCopy {
     const val staySignedIn = "Stay signed in"
     fun closeFirstTitle(packages: List<String>) = "Close ${cheevosNames(packages)} first"
     const val closeFirstBody = "Foldcade can’t sign out an emulator while it’s open. You’re still signed in."
-    fun couldNotTitle(packages: List<String>) = "Couldn’t sign out ${cheevosNames(packages)}"
-    const val stillSignedIn = "You’re still signed in."
+    /** Without names when Foldcade can't tell which emulators it signed in. */
+    fun couldNotTitle(packages: List<String>) =
+        "Couldn’t sign out ${if (packages.isEmpty()) "your emulators" else cheevosNames(packages)}"
+    /** Only the Couldn’t sign out notice's: trying again may work, and Just Foldcade always does. */
+    const val stillSignedIn = "You’re still signed in. Try again, or choose Just Foldcade."
 }
 
 /** Settings › Library's row. */
@@ -173,7 +213,10 @@ fun cheevosSignOutPrompt(screen: HostScreen): DialogState = DialogState(
 fun cheevosCloseFirstNotice(screen: HostScreen, packages: List<String>): DialogState =
     cheevosNotice(screen, CheevosCopy.closeFirstTitle(packages), CheevosCopy.closeFirstBody)
 
-/** Sign out everywhere stopped: [packages] couldn't be read or signed out while closed. Foldcade kept the sign-in. */
+/**
+ * Sign out everywhere stopped: [packages] couldn't be read, asked at all, or signed out while closed. Foldcade
+ * kept the sign-in.
+ */
 fun cheevosCouldNotNotice(screen: HostScreen, packages: List<String>): DialogState =
     cheevosNotice(screen, CheevosCopy.couldNotTitle(packages), CheevosCopy.stillSignedIn)
 

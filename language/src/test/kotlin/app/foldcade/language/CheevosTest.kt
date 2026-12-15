@@ -125,6 +125,54 @@ class CheevosTest {
     }
 
     @Test
+    fun signOutEverywhereStopsWhenThePluginCantBeAsked() {
+        val ours = CheevosStatus(CheevosState.SignedIn, "Player1", canRestore = true, signedInByFoldcade = true)
+        // The plugin is off, gone or lost root: nothing is offered, but Foldcade remembers signing in two.
+        val off = cheevosSignOutPlan(emptyMap(), setOf(ppsspp, dolphin))
+        assertEquals(listOf(dolphin, ppsspp), off.failed)
+        assertEquals("Couldn’t sign out Dolphin and PPSSPP", cheevosCouldNotNotice(HostScreen.Top, off.failed).title)
+        // One disabled, the other offered: only the one that can't be asked stops it.
+        assertEquals(listOf(ppsspp), cheevosSignOutPlan(mapOf(dolphin to ours), setOf(ppsspp, dolphin)).failed)
+        // Not knowing which, with nothing to ask, stops it too, without names.
+        val unknown = cheevosSignOutPlan(emptyMap(), null)
+        assertTrue(unknown.unasked)
+        assertEquals("Couldn’t sign out your emulators", cheevosCouldNotNotice(HostScreen.Top, unknown.failed).title)
+        // Confirmed none: Foldcade remembers signing in nothing, so there's nothing to ask.
+        assertEquals(CheevosSignOutPlan(emptyList(), emptyList(), emptyList()), cheevosSignOutPlan(emptyMap(), emptySet()))
+        // Not knowing, with the plugin there, asks each emulator as before.
+        assertFalse(cheevosSignOutPlan(mapOf(dolphin to ours), null).unasked)
+    }
+
+    @Test
+    fun foldcadeRemembersWhatItSignedIn() {
+        val ours = CheevosStatus(CheevosState.SignedIn, "Player1", canRestore = true, signedInByFoldcade = true)
+        assertEquals(setOf(dolphin), cheevosSignedIn(emptySet(), dolphin, ours))
+        assertEquals(emptySet<String>(), cheevosSignedIn(setOf(dolphin), dolphin, CheevosStatus(CheevosState.SignedIn, "Other")))
+        // No answer is no news.
+        assertEquals(setOf(dolphin), cheevosSignedIn(setOf(dolphin), dolphin, null))
+        // Only a refusal before writing proves an apply left nothing behind.
+        assertFalse(cheevosApplyMayHaveWritten(DeviceReply(ok = false, error = "busy")))
+        assertFalse(cheevosApplyMayHaveWritten(DeviceReply(ok = false, error = "unsupported")))
+        assertTrue(cheevosApplyMayHaveWritten(DeviceReply(ok = false, error = "failed")))
+        assertTrue(cheevosApplyMayHaveWritten(null))
+        assertEquals(setOf(dolphin, ppsspp), parseCheevosSignedIn(cheevosSignedInValue(setOf(ppsspp, dolphin))))
+        assertEquals(emptySet<String>(), parseCheevosSignedIn(""))
+        assertEquals(setOf(dolphin), parseCheevosSignedIn("$dolphin,com.example.other"))
+    }
+
+    @Test
+    fun aRestoreMustConfirmItSignedOut() {
+        // Signed out: nothing of Foldcade's account is left there.
+        assertTrue(cheevosRestored(CheevosStatus(CheevosState.SignedOut, signedInByFoldcade = false)))
+        // Settings that turned unreadable since the status, from a plugin that still said ok: not signed out.
+        assertFalse(cheevosRestored(CheevosStatus(CheevosState.Unknown, signedInByFoldcade = true)))
+        assertFalse(cheevosRestored(CheevosStatus(CheevosState.SignedIn, "Player1", signedInByFoldcade = true)))
+        // No reply, or a refusal.
+        assertFalse(cheevosRestored(null))
+        assertFalse(cheevosRestored(parseCheevosStatus(mapOf("ok" to false, "error" to "failed"))))
+    }
+
+    @Test
     fun signOutNoticesNameEachEmulatorOnce() {
         assertEquals("Dolphin", cheevosNames(listOf(dolphin)))
         assertEquals("Dolphin and PPSSPP", cheevosNames(listOf(dolphin, ppsspp)))
@@ -134,16 +182,16 @@ class CheevosTest {
         assertEquals("Foldcade can’t sign out an emulator while it’s open. You’re still signed in.", open.body)
         val couldNot = cheevosCouldNotNotice(HostScreen.Top, listOf(ppsspp))
         assertEquals("Couldn’t sign out PPSSPP", couldNot.title)
-        assertEquals("You’re still signed in.", couldNot.body)
+        assertEquals("You’re still signed in. Try again, or choose Just Foldcade.", couldNot.body)
         assertEquals(listOf(DialogButton.Ok), couldNot.buttons)
     }
 
     @Test
     fun theFormIsTypedOnlyAndSaysWhatItKeeps() {
         assertEquals("One sign-in for your emulators", CheevosCopy.lead)
-        assertEquals("Type your sign-in", CheevosCopy.typeIt)
+        assertEquals("Your RetroAchievements account", CheevosCopy.typeIt)
         assertEquals("Foldcade keeps a sign-in token, never your password, and signs in RetroArch, PPSSPP, Dolphin, Flycast " +
-            "and ARMSX2. Hardcore mode stays as each has it. It’s on by default in RetroArch, PPSSPP and Dolphin, and turns " +
-            "off save states.", CheevosCopy.help)
+            "and ARMSX2. Hardcore mode, on by default in RetroArch, PPSSPP and Dolphin, turns off save states. Foldcade " +
+            "leaves it as each emulator has it.", CheevosCopy.help)
     }
 }

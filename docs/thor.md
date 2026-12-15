@@ -43,9 +43,9 @@ Foldcade shows controls as the plugin makes them available. If one is missing, c
 
 Each emulator's page under **Settings › Emulators** shows its sign-in. Foldcade never replaces another account: an emulator signed in as someone else shows **Signed in as …, not …** and stays that way. If you sign in again inside an emulator, even with the same username, that sign-in is yours, and Foldcade leaves it alone. Foldcade keeps a sign-in token from RetroAchievements, never your password. PPSSPP and ARMSX2 (when its data folder is in shared storage) keep their token in shared storage, as they do when you sign in there yourself.
 
-Hardcore mode stays as each emulator has it. It's on by default in RetroArch, PPSSPP and Dolphin, where it turns off save states, and off in Flycast and ARMSX2.
+Hardcore mode, on by default in RetroArch, PPSSPP and Dolphin, turns off save states. Foldcade leaves it as each emulator has it, so it's off in Flycast and ARMSX2 unless you turn it on.
 
-To sign out, press **A** on **RetroAchievements** again. **Sign out everywhere** also signs out the emulators Foldcade signed in for you, putting their settings back. Close them first. If Foldcade can't read or sign out one of them, you stay signed in and it names the emulator, so you can try again. **Just Foldcade** signs out only Foldcade and leaves them signed in.
+To sign out, press **A** on **RetroAchievements** again. **Sign out everywhere** also signs out the emulators Foldcade signed in for you, putting their settings back. Close them first. If Foldcade can't read or sign out one of them, or Foldcade Thor is off or has lost root, you stay signed in and it names the emulator, so you can try again or choose **Just Foldcade**. **Just Foldcade** signs out only Foldcade and leaves them signed in.
 
 DuckStation encrypts its sign-in, so sign in there yourself.
 

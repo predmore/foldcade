@@ -4,11 +4,17 @@ import app.foldcade.api.plugin.Credential
 import app.foldcade.api.plugin.CredentialLookup
 import app.foldcade.language.CheevosCopy
 import app.foldcade.language.CheevosStatus
+import app.foldcade.language.DeviceReply
 import app.foldcade.language.HostScreen
+import app.foldcade.language.cheevosApplyMayHaveWritten
 import app.foldcade.language.cheevosCloseFirstNotice
 import app.foldcade.language.cheevosCouldNotNotice
 import app.foldcade.language.cheevosPackages
+import app.foldcade.language.cheevosRestored
 import app.foldcade.language.cheevosSignOutPlan
+import app.foldcade.language.cheevosSignedIn
+import app.foldcade.language.cheevosSignedInValue
+import app.foldcade.language.parseCheevosSignedIn
 import app.foldcade.language.parseCheevosStatus
 import app.foldcade.language.validCheevosToken
 import app.foldcade.language.validCheevosUser
@@ -44,6 +50,37 @@ internal class CheevosHost(private val app: FoldcadeApp) {
     /** Only in memory while signed in. Never logged. */
     @Volatile
     private var token: String? = null
+
+    /**
+     * Which emulators Foldcade may have signed in, per account: names only, nothing secret. Outside the credential
+     * store, so Just Foldcade keeps it, as those emulators stay signed in. Sign out everywhere reads it when the
+     * plugin can't be asked, and names them.
+     */
+    private val remembered by lazy { app.getSharedPreferences(REMEMBERED, android.content.Context.MODE_PRIVATE) }
+
+    /** For [user], or null when Foldcade doesn't know: a sign-in kept from before this record. */
+    @Synchronized
+    private fun signedIn(user: String): Set<String>? =
+        remembered.getString(rememberedKey(user), null)?.let(::parseCheevosSignedIn)
+
+    /** Changes what's remembered for [user]. Nothing starts a record but a sign-in ([startRemembering]). */
+    @Synchronized
+    private fun remember(user: String, change: (Set<String>) -> Set<String>) {
+        val now = signedIn(user) ?: return
+        val next = change(now)
+        if (next != now) remembered.edit().putString(rememberedKey(user), cheevosSignedInValue(next)).commit()
+    }
+
+    @Synchronized
+    private fun startRemembering(user: String) {
+        if (signedIn(user) == null) remembered.edit().putString(rememberedKey(user), "").commit()
+    }
+
+    private fun rememberedKey(user: String) = "signedIn:" + user.lowercase(java.util.Locale.ROOT)
+
+    /** Still installed, even disabled: an uninstalled emulator took Foldcade's record of it along. */
+    private fun installed(pkg: String) =
+        runCatching { app.packageManager.getPackageInfo(pkg, 0) }.isSuccess
 
     fun open() {
         app.shell.openCheevos(null)
@@ -106,7 +143,10 @@ internal class CheevosHost(private val app: FoldcadeApp) {
             } catch (_: Exception) {
                 false
             }
-            if (saved) token = newToken
+            if (saved) {
+                startRemembering(user)
+                token = newToken
+            }
             withContext(Dispatchers.Main.immediate) { if (saved) app.shell.setCheevosUser(user) }
             outcome = saved
         }
@@ -141,22 +181,27 @@ internal class CheevosHost(private val app: FoldcadeApp) {
             val current = token ?: return
             val user = withContext(Dispatchers.Main.immediate) { app.shell.model.cheevosUser } ?: return
             if (pkg !in packages()) return
-            show(pkg, app.deviceControl.cheevos("cheevos.apply", pkg, user, current))
+            // Remembered before it's sent: a reply lost after the write still leaves it named.
+            val before = signedIn(user)
+            remember(user) { it + pkg }
+            val reply = app.deviceControl.cheevos("cheevos.apply", pkg, user, current)
+            if (!cheevosApplyMayHaveWritten(reply) && before != null && pkg !in before) remember(user) { it - pkg }
+            show(pkg, reply, user)
         }
     }
 
     suspend fun refresh(pkg: String) {
         if (pkg !in packages()) return
-        show(pkg, status(pkg))
+        // As Foldcade's account, so what it can undo is only that account's.
+        val user = withContext(Dispatchers.Main.immediate) { app.shell.model.cheevosUser }
+        show(pkg, app.deviceControl.cheevos("cheevos.status", pkg, user), user)
     }
 
-    /** As Foldcade's account, so what it can undo is only that account's. */
-    private suspend fun status(pkg: String) =
-        app.deviceControl.cheevos("cheevos.status", pkg, withContext(Dispatchers.Main.immediate) { app.shell.model.cheevosUser })
-
-    private suspend fun show(pkg: String, reply: app.foldcade.language.DeviceReply?): CheevosStatus? {
+    /** [user] is the account the call asked as: what it says Foldcade signed in is remembered for that account. */
+    private suspend fun show(pkg: String, reply: DeviceReply?, user: String?): CheevosStatus? {
         // A refused write, such as a running emulator, says nothing new about its sign-in.
         val status = reply?.takeIf { it.ok }?.let { parseCheevosStatus(it.values) } ?: return null
+        if (user != null) remember(user) { cheevosSignedIn(it, pkg, status) }
         withContext(Dispatchers.Main.immediate) { app.shell.setCheevosStatus(pkg, status) }
         return status
     }
@@ -171,21 +216,23 @@ internal class CheevosHost(private val app: FoldcadeApp) {
 
     /**
      * Forgets the sign-in. [everywhere] first signs out each emulator Foldcade signed in for this account, and
-     * must read every one to know which. An emulator that can't be read, or is open, or doesn't sign out, stops
-     * it all with a note, and the player stays signed in: Foldcade never forgets a token an emulator still uses.
+     * must read every one to know which. An emulator that can't be read, or asked at all, or is open, or doesn't
+     * confirm it signed out, stops it all with a note, and the player stays signed in: Foldcade never forgets a
+     * token an emulator still uses. Just Foldcade always can.
      */
     fun signOut(everywhere: Boolean, screen: HostScreen) {
         app.scope.launch { writes.withLock {
             if (everywhere) {
                 val user = withContext(Dispatchers.Main.immediate) { app.shell.model.cheevosUser } ?: return@launch
-                val plan = cheevosSignOutPlan(packages().associateWith { pkg ->
-                    show(pkg, app.deviceControl.cheevos("cheevos.status", pkg, user))
-                })
+                val statuses = packages().associateWith { pkg ->
+                    show(pkg, app.deviceControl.cheevos("cheevos.status", pkg, user), user)
+                }
+                val plan = cheevosSignOutPlan(statuses, signedIn(user)?.filterTo(mutableSetOf(), ::installed))
                 val stopped = when {
-                    plan.failed.isNotEmpty() -> cheevosCouldNotNotice(screen, plan.failed)
+                    plan.unasked || plan.failed.isNotEmpty() -> cheevosCouldNotNotice(screen, plan.failed)
                     plan.open.isNotEmpty() -> cheevosCloseFirstNotice(screen, plan.open)
-                    else -> plan.restore.filter { pkg ->
-                        show(pkg, app.deviceControl.cheevos("cheevos.restore", pkg, user))?.canRestore != false
+                    else -> plan.restore.filterNot { pkg ->
+                        cheevosRestored(show(pkg, app.deviceControl.cheevos("cheevos.restore", pkg, user), user))
                     }.takeIf { it.isNotEmpty() }?.let { cheevosCouldNotNotice(screen, it) }
                 }
                 if (stopped != null) {
@@ -202,6 +249,7 @@ internal class CheevosHost(private val app: FoldcadeApp) {
                 } catch (_: Exception) {
                     false
                 }
+                // What's remembered stays: each restore's reply took its emulator off, and Just Foldcade leaves them.
                 if (forgotten) token = null
                 withContext(Dispatchers.Main.immediate) { if (forgotten) app.shell.setCheevosUser(null) }
             }
@@ -215,5 +263,7 @@ internal class CheevosHost(private val app: FoldcadeApp) {
         /** Foldcade Thor's QA account. Never a real one. */
         const val DEBUG_USER = "FoldcadeQA"
         const val DEBUG_TOKEN = "FoldcadeQaToken0"
+
+        const val REMEMBERED = "cheevos_emulators"
     }
 }

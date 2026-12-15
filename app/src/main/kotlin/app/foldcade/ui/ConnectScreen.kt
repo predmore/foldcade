@@ -83,11 +83,12 @@ import app.foldcade.language.rommWaitsForPhone
 import app.foldcade.romm.normalizeSetupOrigin
 
 /**
- * Connecting RomM, or adding a SteamGridDB key, as a Settings page: the header with its Back
- * glyph over one card. Both cards lead with the phone on the left: for RomM, the code a phone
- * approves, large and in fours, with a QR code of the page that approves it; for SteamGridDB,
- * a QR code of the page that takes the key. The fields sit on the right under "Or type it".
- * The phone's side keeps its size while the code comes and goes, so the fields never move.
+ * Connecting RomM, adding a SteamGridDB key, or signing in to RetroAchievements, as a Settings
+ * page: the header with its Back glyph over one card. RomM and SteamGridDB lead with the phone
+ * on the left: for RomM, the code a phone approves, large and in fours, with a QR code of the
+ * page that approves it; for SteamGridDB, a QR code of the page that takes the key. The fields
+ * sit on the right under "Or type it". That side keeps its size while the code comes and goes,
+ * so the fields never move. RetroAchievements is typed only, so its side holds its symbol.
  */
 @Composable
 internal fun ConnectScreen(
@@ -170,7 +171,7 @@ internal fun ConnectScreen(
                 // Both key forms lead with the phone, the way in that needs no typing; the fields are its fallback.
                 // A SteamGridDB key is 32 characters, the worst thing to type on a gamepad (review-A 27).
                 if (artKey) KeyDropSide(app.keyDrop.state, theme, compact, side)
-                // A password never crosses the Wi-Fi to a phone page in the clear: RetroAchievements is typed here only.
+                // RetroAchievements is typed here only: a password never crosses the Wi-Fi in the clear.
                 else if (cheevos) CheevosSide(theme, compact, side)
                 else PairingSide(model, app.rommPhone.state, app.shell.connectToken.isNotBlank(), theme, compact, side)
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -277,7 +278,8 @@ internal fun ConnectScreen(
                     BasicText(
                         text = if (artKey) Copy.artKeyHelp else if (cheevos) CheevosCopy.help else Copy.rommTokenHelp,
                         style = formStyle(theme.muted, design.type.hint, theme),
-                        maxLines = if (artKey || cheevos) 4 else 2,
+                        // RetroAchievements' takes 3 lines on top and 5 in the bottom screen's ~342dp (Afterglow, 14sp).
+                        maxLines = if (cheevos) 5 else if (artKey) 4 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
