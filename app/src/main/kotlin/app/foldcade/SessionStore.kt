@@ -587,21 +587,27 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
      * Firmware zips Eden refused, keyed by server, firmware id, and md5 or size.
      * At most 20. Adding one past that drops the oldest.
      */
-    fun refusedEdenFirmware(): Set<String> = refusedEdenFirmwareRows().map { it.second }.toSet()
+    fun refusedEdenFirmware(): Set<String> = refusedFirmwareRows(KEY_REFUSED_EDEN_FIRMWARE).map { it.second }.toSet()
 
-    fun rememberRefusedEdenFirmware(key: String) {
+    fun refusedHokkaidoFirmware(): Set<String> = refusedFirmwareRows(KEY_REFUSED_HOKKAIDO_FIRMWARE).map { it.second }.toSet()
+
+    fun rememberRefusedHokkaidoFirmware(key: String) = rememberRefusedFirmware(KEY_REFUSED_HOKKAIDO_FIRMWARE, key)
+
+    fun rememberRefusedEdenFirmware(key: String) = rememberRefusedFirmware(KEY_REFUSED_EDEN_FIRMWARE, key)
+
+    private fun rememberRefusedFirmware(preference: String, key: String) {
         if (key.isEmpty()) return
-        val existing = refusedEdenFirmwareRows()
+        val existing = refusedFirmwareRows(preference)
         if (existing.any { it.second == key }) return
         val order = (existing.maxOfOrNull { it.first } ?: 0L) + 1L
-        val kept = (existing + (order to key)).takeLast(REFUSED_EDEN_FIRMWARE_CAP)
+        val kept = (existing + (order to key)).takeLast(REFUSED_FIRMWARE_CAP)
         // The order sits in front of the key so a full set can drop the oldest. Committed so a launch that dies still skips this zip.
         val stored = kept.map { (index, value) -> "$index\t$value" }.toSet()
-        prefs.edit().putStringSet(KEY_REFUSED_EDEN_FIRMWARE, stored).commit()
+        prefs.edit().putStringSet(preference, stored).commit()
     }
 
-    private fun refusedEdenFirmwareRows(): List<Pair<Long, String>> =
-        stringSet(KEY_REFUSED_EDEN_FIRMWARE).mapNotNull { entry ->
+    private fun refusedFirmwareRows(preference: String): List<Pair<Long, String>> =
+        stringSet(preference).mapNotNull { entry ->
             val index = entry.substringBefore('\t').toLongOrNull() ?: return@mapNotNull null
             val key = entry.substringAfter('\t')
             if (key.isEmpty()) null else index to key
@@ -943,7 +949,8 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         private const val KEY_EDEN_RESTART_PACKAGE = "eden_restart_package"
         private const val KEY_EDEN_RESTART_BOOT = "eden_restart_boot"
         private const val KEY_REFUSED_EDEN_FIRMWARE = "refused_eden_firmware"
-        private const val REFUSED_EDEN_FIRMWARE_CAP = 20
+        private const val KEY_REFUSED_HOKKAIDO_FIRMWARE = "refused_hokkaido_firmware"
+        private const val REFUSED_FIRMWARE_CAP = 20
         private const val LAST_START_PREFIX = "last_player_start:"
         private const val KEY_PLAYERS_HOLDING_GAMES = "players_holding_games"
         private const val KEY_PLAYERS_HOLDING_AT = "players_holding_at"

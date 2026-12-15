@@ -118,7 +118,7 @@ internal class ProviderTransport(private val context: Context) : DeviceTransport
             }
         }
         fun send() = context.contentResolver.call(authority, method, arg, bundle)?.let(::bundleValues)
-        // An APK or a driver goes as a read-only descriptor, never as a path.
+        // An APK, driver or firmware file goes as a read-only descriptor, never as a path.
         val (key, file) = extras.entries.firstOrNull { it.value is File }?.let { it.key to it.value as File } ?: return send()
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use {
             checkNotNull(bundle).putParcelable(key, it)
@@ -279,6 +279,26 @@ internal class DeviceControl(
             withTimeoutOrNull(DRIVER_TIMEOUT_MS) { request.await() }?.ok == true
         } finally {
             request.cancel()
+        }
+    }
+
+    // Wait for publication before starting Hokkaido, including when the root worker is still unpacking.
+    suspend fun hokkaido(item: HokkaidoFile, file: File? = null): HokkaidoResult? {
+        val gen = generation
+        val plugin = target ?: return null
+        return withContext(worker) {
+            if (gen != generation || releasing != null ||
+                confirmed.value?.has(DeviceCapability.HokkaidoFirmware) != true) return@withContext null
+            val reply = if (file == null) call(gen, plugin, "firmware.status", item.name)
+                else call(gen, plugin, "firmware.install", item.name, mapOf("file" to file))
+            when {
+                reply == null -> null
+                file != null && reply.values["ok"] == false && reply.error == "bad_request" -> HokkaidoResult.REFUSED
+                !reply.ok -> null
+                reply.values["needed"] == true -> HokkaidoResult.NEEDED
+                reply.values["needed"] == false -> HokkaidoResult.READY
+                else -> null
+            }
         }
     }
 
@@ -726,7 +746,7 @@ internal class DeviceControl(
         if (!reply.ok) Log.w(TAG, "Device plugin $method: ${reply.error} ${values["message"] ?: ""}")
         // A reply from a plugin let go, or taken up anew, since the call began means nothing now.
         if (method.startsWith("app.") || method.startsWith("settings.") || method.startsWith("library.") ||
-            method.startsWith("driver.")) return reply.takeIf { gen == generation }
+            method.startsWith("driver.") || method.startsWith("firmware.")) return reply.takeIf { gen == generation }
         if (!underGeneration(gen) { reply.state?.let { confirmed.value = it } }) return null
         return reply
     }

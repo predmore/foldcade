@@ -213,7 +213,7 @@ class HokkaidoPlayerTest {
         assertTrue(note, "experimental" in note)
         assertTrue(note, "keys and firmware" in note)
         assertTrue(note, "your own console" in note)
-        assertTrue(note, "doesn’t provide" in note)
+        assertTrue(note, "If this is Hokkaido’s first start, close Hokkaido once it opens, then start the game again." in note)
         // Steps the dialog numbers, after its lead.
         assertTrue(note.lines()[1].startsWith("1. "))
         assertTrue(note.lines()[2].startsWith("2. "))
@@ -221,7 +221,7 @@ class HokkaidoPlayerTest {
         // Setup first: keys and firmware, then All files access for game folders, then a tip.
         assertTrue(note.lines()[1], "keys and firmware" in note.lines()[1])
         assertEquals("2. Give Hokkaido All files access in Android’s settings. Game folders and games set to Banana Native need it.", note.lines()[2])
-        assertTrue(note.lines()[3], "GPU driver" in note.lines()[3])
+        assertTrue(note.lines()[3], "graphics driver" in note.lines()[3])
         for (word in listOf("http", "official", "download", "compatib", "plays ", "works")) {
             assertFalse(word, note.contains(word, ignoreCase = true))
         }

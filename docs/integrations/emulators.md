@@ -221,9 +221,11 @@ Hokkaido is experimental. Many Switch 2 games don’t run yet, and its authors h
 
 Foldcade installs Hokkaido’s release APK from GitHub, checks it against the checksum GitHub publishes, and holds each new release for two days. Hokkaido is signed with a public debug key, so the signing-key check only keeps updates coming from the same builds. It doesn’t prove who made a download. Hokkaido also has its own updater. Updates taken there skip Foldcade’s checks and its hold. Hokkaido is GPL-3.0. Foldcade only installs it and opens games in it.
 
-Hokkaido needs your own keys, firmware and games, dumped from your own console. Foldcade doesn’t provide them, and doesn’t add keys or firmware to Hokkaido as it does for Eden. Before your first Switch 2 game, Foldcade reminds you once:
+Hokkaido needs your own keys, firmware and games, dumped from your own console. Foldcade doesn’t provide them. With [Foldcade Thor](../thor.md) **0.15.0** or later, root access and **Control this device** on, Foldcade can [add missing keys and firmware from RomM](romm.md#switch-keys-and-firmware) before starting a game. This works for Hokkaido’s own engine when Foldcade installed Hokkaido. Banana Native doesn’t use these files.
 
-1. Open Hokkaido and add your keys and firmware. Dump them from your own console. Foldcade doesn’t provide them.
+Before your first Switch 2 game, Foldcade reminds you once:
+
+1. Add keys and firmware dumped from your own console. With Foldcade Thor, put them in RomM, and Foldcade adds any that are missing when you start a game with Hokkaido closed. If this is Hokkaido’s first start, close Hokkaido once it opens, then start the game again. Without Foldcade Thor, add them in Hokkaido.
 2. Without Foldcade Thor, give Hokkaido All files access in Android’s settings. Game folders and games set to Banana Native need it.
 3. If games look wrong, try another graphics driver in Hokkaido’s settings.
 
