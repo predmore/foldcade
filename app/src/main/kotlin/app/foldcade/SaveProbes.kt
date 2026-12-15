@@ -17,6 +17,7 @@ import app.foldcade.plugins.dolphin.DolphinPlayer
 import app.foldcade.plugins.dolphin.gameCubeDisc
 import app.foldcade.plugins.dolphin.readDolphinCard
 import app.foldcade.plugins.eden.EdenPlayer
+import app.foldcade.plugins.emulators.FlycastPlayer
 import app.foldcade.plugins.retroarch.RetroArchPlayer
 import app.foldcade.plugins.retroarch.SHARED_STORAGE
 import app.foldcade.plugins.retroarch.absoluteRetroArchPath
@@ -278,6 +279,13 @@ internal class SaveProbes(
 
     /** Snapshot and judgement cannot interleave with another check or a session return. */
     @Synchronized fun refresh(player: Player, hasKnownSave: Boolean): LocationFact? {
+        // Flycast has exactly one live home and no picker. Per-game settings are checked with the disc.
+        if (player is FlycastPlayer) {
+            val uri = folder(player) ?: return null
+            if (!ownsSaveProvider(uri, FlycastPlayer.PACKAGE) || saves.docs.children(uri, "") == null) return null
+            val root = FolderRef(storageIdentity(uri, context.packageName), player.displayName)
+            return LocationFact.Verified(root, Evidence(EvidenceKind.OwnProvider, "Flycast’s own folder"), System.currentTimeMillis())
+        }
         val snapshot = snapshot(player, hasKnownSave = hasKnownSave)
         if (snapshot == null) {
             if (player is DuckStationPlayer) duckStationConfig(player)

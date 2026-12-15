@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.emulators.FlycastPlayer
 import app.foldcade.api.plugin.Player
 import app.foldcade.language.DEVICE_THOR
 import app.foldcade.language.DeviceCapability
@@ -51,9 +52,16 @@ internal fun bridgeStatus(reply: Map<String, Any?>?, title: Boolean = false): Br
     else -> BridgeStatus.Ready
 }
 
+internal const val FLYCAST_HOME = "$DATA_ID/${FlycastPlayer.PACKAGE}/files"
+
+internal fun flycastFolder(grant: SaveFolderGrant?): String? =
+    grant?.takeIf { it.read && it.write && isDataBridge(it.uri) && it.serves(FLYCAST_HOME) }
+        ?.let { folderDocumentUri(it.uri, "$FLYCAST_HOME/data") }
+
 internal fun bridgeLabel(pkg: String?): String? = when (pkg) {
     in Aps3ePlayer.PACKAGES -> "aPS3e"
     XendroidPlayer.PACKAGE -> "Xendroid+"
+    FlycastPlayer.PACKAGE -> "Flycast"
     FractalPlayer.PACKAGE -> "Fractal"
     "org.dolphinemu.dolphinemu" -> "Dolphin"
     in EDEN_PACKAGES -> "Eden"
@@ -108,7 +116,11 @@ internal class SaveBridge(private val transport: DeviceTransport, private val li
               catch (_: Exception) { null }
             when (bridgeStatus(reply, "title" in extras)) {
                 BridgeStatus.Ready -> Unit
-                BridgeStatus.Busy -> if (writing) throw HokkaidoNotPlaced("Close the game in the emulator before restoring this save.")
+                BridgeStatus.Busy -> {
+                    if (pkg == FlycastPlayer.PACKAGE && reply?.get("open") == true)
+                        throw HokkaidoNotPlaced("Close the game in Flycast before syncing.")
+                    if (writing) throw HokkaidoNotPlaced("Close the game in the emulator before restoring this save.")
+                }
                 BridgeStatus.Journal -> throw HokkaidoNotPlaced("Open the game and close it normally before syncing.")
                 BridgeStatus.Unavailable -> throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
             }

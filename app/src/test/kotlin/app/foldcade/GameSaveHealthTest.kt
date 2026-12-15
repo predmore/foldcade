@@ -9,6 +9,7 @@ import app.foldcade.plugins.azahar.AzaharPlayer
 import app.foldcade.plugins.duckstation.DuckStationPlayer
 import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.emulators.EmulatorsEntry
+import app.foldcade.plugins.emulators.FlycastPlayer
 import app.foldcade.plugins.melonds.MelonDsPlayer
 import app.foldcade.plugins.retroarch.RetroArchEntry
 import org.junit.Assert.*
@@ -222,6 +223,25 @@ class GameSaveHealthTest {
         }
         val stream = Game("moonlight", "host:app", "moonlight", Availability.Cached, "Desktop")
         assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.HostComputer), gameSaveHealth(stream, apk, true, false))
+    }
+
+    @Test fun flycastShowsTheSettingOrFormatOnlyWhileTheBridgeIsLinked() {
+        val player = EmulatorsEntry().players.filterIsInstance<FlycastPlayer>().single()
+        val game = game(player)
+        val grant = SaveFolderGrant(treeUri(DEBUG_SAVES, DATA_ID), true, true, bridgePackages = setOf(FlycastPlayer.PACKAGE))
+        val folder = requireNotNull(flycastFolder(grant))
+        player.bindBridge(folder)
+        val reason = "Turn off Auto Load State."
+        val blocked = gameSaveHealth(game, player, true, false, reachable = false, spotIssue = SpotIssue.PlayerSetup, spotDetail = reason)
+        assertEquals(SaveStatus.NotSyncing(SaveIssue.NoSlot, SpotIssue.PlayerSetup, detail = reason), blocked)
+        assertEquals("Saves not syncing", saveStatusLine(blocked))
+        assertEquals(SpotIssue.UnsupportedImage, fileSpotIssue(player, "test.chd")?.reason)
+        val verified = LocationFact.Verified(FolderRef(storageIdentity(folder), "Flycast"), Evidence(EvidenceKind.OwnProvider, "Flycast"), 1)
+        assertEquals(SaveStatus.Protected(2, 1), gameSaveHealth(game, player, true, false, reachable = true,
+            location = verified, offDevice = OffDeviceFact.OnRomm(2)))
+        player.bindBridge(null)
+        assertNull(fileSpotIssue(player, "test.chd"))
+        assertEquals(SaveStatus.DeviceOnly(NoDestinationWhy.PlayerCantSync, emulator = "Flycast"), health(player))
     }
 
     @Test fun whereASaveCanGoOutranksAnyReceipt() {

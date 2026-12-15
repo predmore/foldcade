@@ -4,6 +4,9 @@ import app.foldcade.api.plugin.Availability
 import app.foldcade.api.plugin.FirmwareBytes
 import app.foldcade.api.plugin.FirmwareOffer
 import app.foldcade.api.plugin.Game
+import app.foldcade.api.plugin.GameFileReader
+import app.foldcade.plugins.emulators.EmulatorsEntry
+import app.foldcade.plugins.emulators.FlycastPlayer
 import app.foldcade.api.plugin.LaunchRequest
 import app.foldcade.api.plugin.LaunchTarget
 import app.foldcade.api.plugin.PlacedSave
@@ -207,6 +210,76 @@ class PlayerSavesTest {
         docs.put(duckRoot, name, "existing")
         assertTrue(publish().isEmpty())
         assertEquals(1, docs.writes)
+    }
+
+    @Test
+    fun flycastOnlySyncsTheClosedPerGameCardThroughTheCurrentBridge() {
+        val player = EmulatorsEntry().players.filterIsInstance<FlycastPlayer>().single()
+        val game = Game("romm", "12", "dreamcast", Availability.Cached, "Test")
+        val target = LaunchTarget.ContentUri(ROM_URI)
+        val grant = SaveFolderGrant(treeUri(DEBUG_SAVES, DATA_ID), true, true, bridgePackages = setOf(FlycastPlayer.PACKAGE))
+        assertFalse(player.supportsSaveSync(game))
+        assertNull(flycastFolder(grant.copy(bridgePackages = setOf("other"))))
+        assertNull(flycastFolder(grant.copy(uri = treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, DATA_ID))))
+        val folder = requireNotNull(flycastFolder(grant))
+        player.bindBridge(folder)
+        assertEquals("$FLYCAST_HOME/data", folderDocumentId(player.saveDeclarations(game).single().locationUri!!))
+        val config = folderDocumentUri(folder, "$FLYCAST_HOME/emu.cfg")
+        val name = "AB_123_vmu_save_A1.bin"
+        docs.names[ROM_URI] = "game.gdi"
+        val reader = object : GameFileReader {
+            override fun read(offset: Long, length: Int) =
+                "3\n1 0 4 2352 t1.bin 0\n2 400 0 2352 t2.raw 0\n3 45000 4 2048 t3.bin 0".toByteArray()
+            override fun sibling(name: String) = object : GameFileReader {
+                override fun read(offset: Long, length: Int) = ByteArray(2048).apply {
+                    "SEGA SEGAKATANA ".toByteArray().copyInto(this)
+                    "AB 123    ".toByteArray().copyInto(this, 64)
+                }
+            }.takeIf { name == "t3.bin" }
+        }
+        var open = false
+        val bridge = SaveBridge(DeviceTransport { _, method, pkg, extras ->
+            assertEquals("saves.status", method)
+            assertEquals(FlycastPlayer.PACKAGE, pkg)
+            assertEquals("$FLYCAST_HOME/data/$name", extras["document"])
+            mapOf("ok" to true, "root" to "granted", "installed" to true, "journal" to false, "game" to false, "open" to open)
+        }) { it == folder }
+        val documents = object : SaveDocuments by docs {
+            override fun children(folderUri: String, path: String) = docs.folders[folderUri].orEmpty().map { (file, bytes) ->
+                SaveChild(file, "$folderUri/$file", false, bytes.size.toLong())
+            }
+        }
+        val flow = PlayerSaves(documents, marks, backups, backups.resolve("handover"), bridge = bridge, gameFile = { reader })
+        assertTrue(flow.spots(player, game, target).isEmpty())
+        docs.library[config] = "[AB 123]\nconfig.Dreamcast.AutoLoadState = yes".toByteArray()
+        assertTrue(flow.spots(player, game, target, forLaunch = true).isEmpty())
+        assertEquals("Turn off Auto Load State.", flow.unresolvedSpot(player, game, target).detail)
+        docs.library[config] = byteArrayOf()
+        val spots = flow.spots(player, game, target, forLaunch = true)
+        assertEquals(listOf(SaveSpot(FlycastPlayer.SLOT, folder, name)), spots)
+        val pending = LibraryReturn("romm", game, player, spots, ROM_URI)
+        assertEquals(spots, returnSpots(flow, pending))
+        docs.library[config] = "[config]\nPerGameVmu = no".toByteArray()
+        org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) { returnSpots(flow, pending) }
+        docs.library[config] = byteArrayOf()
+        val card = ByteArray(FlycastPlayer.CARD_SIZE) { 1 }
+        docs.library["incoming"] = card
+        val placed = listOf(PlacedSave(FlycastPlayer.SLOT, "incoming", md5Hex(card)))
+        open = true
+        org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) { flow.place("romm", game, player, spots, placed) }
+        assertEquals(0, docs.writes)
+        open = false
+        assertTrue(flow.place("romm", game, player, spots, placed))
+        assertArrayEquals(card, docs.bytes(folder, name))
+        val progress = card.clone().apply { this[123] = 2 }
+        docs.putBytes(folder, name, progress)
+        open = true
+        org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) { flow.changedSince("romm", game, player, spots, strict = true) }
+        open = false
+        assertEquals(md5Hex(progress), flow.changedSince("romm", game, player, spots, strict = true).slots.single().contentHash)
+        player.bindBridge(null)
+        assertFalse(player.supportsSaveSync(game))
+        assertTrue(flow.spots(player, game, target).isEmpty())
     }
 
     @Test

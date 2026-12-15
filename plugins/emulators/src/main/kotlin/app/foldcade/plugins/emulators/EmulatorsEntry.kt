@@ -34,7 +34,9 @@ class EmulatorsEntry : PluginEntry {
     override val apiMinor: Int = PLUGIN_API_MINOR
 
     override val players: List<Player> = EMULATORS.flatMap { emulator ->
-        emulator.platformIds.map { platformId -> EmulatorPlayer(emulator, platformId) }
+        emulator.platformIds.map { platformId ->
+            if (emulator.id == "flycast") FlycastPlayer(emulator) else EmulatorPlayer(emulator, platformId)
+        }
     }
 }
 
@@ -84,7 +86,7 @@ data class Emulator(
  * These emulators draw on one screen. The game opens on the screen the picker
  * targets, and the other screen keeps the picker.
  */
-class EmulatorPlayer(
+open class EmulatorPlayer(
     val emulator: Emulator,
     override val platformId: String,
 ) : Player {
