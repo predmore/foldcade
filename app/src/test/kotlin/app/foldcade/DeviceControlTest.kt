@@ -144,9 +144,9 @@ class DeviceControlTest {
 
     @Test fun slowClearProbeGetsAFreshWriteWindowAndStalledProbeAsks() = runBlocking {
         plugin.capabilities = arrayOf("settings")
-        plugin.fixes = arrayOf("melonds.saveNotBesideRom")
+        plugin.fixes = arrayOf("duckstation.cardPerGame")
         val device = control(settingMs = 400).also { it.started() }
-        val pkg = "me.magnum.melonds"
+        val pkg = "com.github.stenzek.duckstation"
         assertTrue(device.setting(pkg, FixRequest.Launch) { delay(550); true }.appliedNow)
         val stalled = async { device.setting(pkg, FixRequest.Launch) {
             plugin.unblock.await(8, TimeUnit.SECONDS)

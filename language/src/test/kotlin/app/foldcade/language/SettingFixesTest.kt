@@ -25,12 +25,38 @@ class SettingFixesTest {
         val (opened, effect) = reduce(focused, Meaning.Activate)
         assertEquals(Effect.ShowSaveSetting(pkg), effect)
         assertEquals(SettingsInner.Emulator(player.playerId), opened.settings!!.inner)
+        assertEquals(player, opened.openSettingPlayer(pkg))
         assertEquals(Effect.ShowSaveSetting(pkg), reduce(opened, Meaning.Activate).second)
         assertFalse(Row.SaveSetting(pkg) in emulatorShelf(base.copy(device = null)).single().rows)
         assertNull(device.settingFix("com.explusalpha.GbcEmu.fake"))
         assertNull(device?.copy(settingFixes = emptySet()).settingFix(pkg))
         assertTrue(base.automaticLaunchMode(pkg))
         assertFalse(base.copy(fixStatuses = mapOf(pkg to FixStatus(FixState.Wrong, FixPhase.Restored, false))).automaticLaunchMode(pkg))
+    }
+
+    @Test fun backDismissesTheWarningWithoutChoosingNotNow() {
+        val warning = SettingFixCopy.launchWarning("Dolphin", SettingFix.Dolphin, HostScreen.Top, "launch")
+        val model = PickerModel(count = 2, rowsPerPage = 2, dialog = warning)
+        fun answer(meaning: Meaning) = (reduce(model, meaning).second as Effect.DialogChoice).button
+        assertEquals(DialogButton.Dismiss, answer(Meaning.Back))
+        assertEquals(DialogButton.NotNow, answer(Meaning.Activate))
+        assertEquals(listOf(DialogButton.ApplyFix, DialogButton.NotNow), warning.buttons)
+    }
+
+    @Test fun sharedPackageUsesTheOpenPlayersLabelOnEverySavePage() {
+        val pkg = SettingFix.Dolphin.packages.single()
+        val gc = player.copy(playerId = "gc", label = "GameCube", packages = listOf(pkg))
+        val wii = gc.copy(playerId = "wii", label = "Wii")
+        val base = PickerModel(count = 2, rowsPerPage = 2, playerSaves = listOf(gc, wii))
+        val setup = base.copy(saveSetup = SaveSetupPage(focus = wii.playerId))
+        val repair = base.copy(saveFix = SaveFixPage("incident", HostScreen.Top, null, playerId = wii.playerId))
+        val picker = base.copy(savePicker = SavePickerState(SavePickerTarget("game", "romm", "1", wii.playerId),
+            "Game", wii.label, SaveStatus.Unconfirmed(UnconfirmedWhy.FolderNotChecked)))
+        for (page in listOf(setup, repair, picker)) {
+            assertEquals(wii, page.openSettingPlayer(pkg))
+            assertNull(page.openSettingPlayer("other"))
+        }
+        assertNull(base.openSettingPlayer(pkg))
     }
 
     @Test fun launchChecksOnlyUnsettledPackages() {

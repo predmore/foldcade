@@ -83,7 +83,7 @@ Azahar uses both Thor screens. For Azahar 2126.2, **Settings › Emulators › A
 
 ### melonDS: Nintendo DS and DSi
 
-With Foldcade Thor 0.7.0 or later on a rooted Thor, Foldcade turns off **Save next to ROM file** for you.
+With Foldcade Thor 0.7.0 or later on a rooted Thor, Foldcade asks before turning off **Save next to ROM file**.
 
 Set up the two screens and choose a save folder in melonDS. For manual setup, turn off **Save next to ROM file**. Without automatic linking, choose that folder in Foldcade under **Settings › Emulators › melonDS**. Use the same game filename on each Thor.
 

@@ -31,6 +31,16 @@ fun PickerModel.automaticLaunchMode(pkg: String?): Boolean =
 
 fun PickerModel.needsLaunchSettingCheck(pkg: String) = fixStatuses[pkg]?.first != false
 
+fun PickerModel.openSettingPlayer(pkg: String): PlayerSaveSetting? {
+    val id = when {
+        saveFix != null -> saveFix.playerId
+        saveSetup != null -> saveSetup.focus
+        savePicker != null -> savePicker.target.playerId
+        else -> (settings?.inner as? SettingsInner.Emulator)?.key
+    } ?: return null
+    return playerSaves.firstOrNull { it.playerId == id && pkg in it.packages }
+}
+
 enum class FixPhase { None, Kept, Applied, Restored, Failed }
 enum class FixState { Right, Wrong, Missing, Shadowed, Unknown }
 
@@ -85,6 +95,10 @@ object SettingFixCopy {
             listOf(action, if (status.restore) DialogButton.Ok else DialogButton.NotNow),
             if (status.first && !fix.container) 0 else 1, 1, screen, subject = pkg)
     }
+
+    fun launchWarning(name: String, fix: SettingFix, screen: HostScreen, requestId: String) =
+        recompSetupDialog(title, fix.warning(name), listOf(DialogButton.ApplyFix), screen, requestId)
+            .let { it.copy(index = it.safeIndex, safeIndex = BACK_CLOSES) }
 
     fun launchOffer(name: String, fix: SettingFix, screen: HostScreen) =
         saveSyncDialog(name, "${fix.warning(name)}\n\n${fix.option}", screen, beforeLaunch = true)

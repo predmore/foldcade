@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.language.DialogButton
 import app.foldcade.language.DeviceReply
 import app.foldcade.language.DialogState
 import app.foldcade.language.HostScreen
@@ -13,6 +14,8 @@ internal enum class FixRequest { Status, Launch, Apply, Again, Restore }
 
 internal data class FixResult(val status: FixStatus? = null, val appliedNow: Boolean = false, val busy: Boolean = false, val ask: Boolean = false) {
     fun askBeforePlay(onServer: Boolean) = onServer && ask
+
+    fun suppressesManualSteps(answer: DialogButton?) = answer == DialogButton.NotNow || status?.right == true
 
     fun confirmationReply(pkg: String, name: String, screen: HostScreen, canClose: Boolean): DialogState? = when {
         busy && canClose -> SettingFixCopy.busy(pkg, name, false, screen, again = true)
@@ -51,6 +54,9 @@ internal class SettingFixClient(
                 // A first right value needs an apply too. It records "kept" without a write.
                 if (!status.first || (!status.right && status.state != FixState.Wrong)) return before
                 if (status.stranded) return before.copy(ask = fix.container && !status.right)
+                // Both players can open ROMs outside our index and downloads. Even a clean
+                // listing of every known folder cannot rule out saves beside those ROMs.
+                if (!status.right && (fix == SettingFix.Melon || fix == SettingFix.Retro)) return before.copy(ask = true)
                 // Never attest a probe for a right value. If it changes between calls the plugin must refuse.
                 val check = fix.hostProbe && !status.right
                 if (check && !hostClear()) return before.copy(ask = true)

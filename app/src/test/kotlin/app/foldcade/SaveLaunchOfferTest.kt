@@ -154,14 +154,16 @@ class SaveLaunchOfferTest {
         assertNull(saveLaunchOffer(player, true, sync = SaveSyncState.Syncing))
     }
 
-    @Test fun onlyTheAlreadyAskedSettingIsSkippedForThisLaunch() {
+    @Test fun onlyTheHandledSettingIsSkippedAndDismissalKeepsManualGuidance() {
         val player = ArmsX2Player().apply { bindSaveFolder("content://data") }
         val step = SaveSyncState.NeedsSetup("ARMSX2 may save this game to Game.ps2")
-        val asked = SettingFix.Arms
-        assertNull(saveLaunchOffer(player, true, sync = step, asked = asked))
+        val handled = LaunchSetting(SettingFix.Arms, handled = true)
+        assertNull(saveLaunchOffer(player, true, sync = step, setting = handled))
         assertEquals(SaveLaunchOffer.Setup(step.steps), saveLaunchOffer(player, true, sync = step))
-        assertNotNull(saveLaunchOffer(player, true, sync = SaveSyncState.NeedsSetup("Choose a folder"), asked = asked))
-        assertNotNull(saveLaunchOffer(DuckStationPlayer(), true, asked = SettingFix.Duck))
+        assertEquals(SaveLaunchOffer.Setup(step.steps, manualOnly = true),
+            saveLaunchOffer(player, true, sync = step, setting = handled.copy(handled = false)))
+        assertNotNull(saveLaunchOffer(player, true, sync = SaveSyncState.NeedsSetup("Choose a folder"), setting = handled))
+        assertNotNull(saveLaunchOffer(DuckStationPlayer(), true, setting = LaunchSetting(SettingFix.Duck, handled = true)))
     }
 
     @Test fun retiredSkipPreferencesAreRemovedWithoutTouchingFoldersMarksOrOtherChoices() {

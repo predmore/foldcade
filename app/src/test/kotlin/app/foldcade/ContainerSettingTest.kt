@@ -9,7 +9,6 @@ import app.foldcade.language.SettingFix
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
-import java.nio.file.Files
 
 class ContainerSettingTest {
     private val writes = mutableListOf<Map<String, Any>>()
@@ -31,7 +30,7 @@ class ContainerSettingTest {
     }
 
     @Test fun automaticApplyOnlyAttestsCompletedHostChecks() {
-        for (fix in SettingFix.entries) {
+        for (fix in SettingFix.entries - setOf(SettingFix.Melon, SettingFix.Retro)) {
             probes = 0
             assertTrue(launch(fix).appliedNow)
             val host = fix !in setOf(SettingFix.Dolphin, SettingFix.ExLaunch)
@@ -82,17 +81,22 @@ class ContainerSettingTest {
         assertEquals(0, probes)
     }
 
-    @Test fun nestedDownloadsAndUncertainLinksPreventAutomaticSwitch() {
-        val root = Files.createTempDirectory("romm")
-        try {
-            val folder = Files.createDirectories(root.resolve("servers/games/ds"))
-            assertTrue(noDownloadedSaves(root, ContentSaves.Melon))
-            Files.createFile(folder.resolve("Game.SAV"))
-            assertFalse(noDownloadedSaves(root, ContentSaves.Melon))
-            assertFalse(noDownloadedSaves(root, ContentSaves.Retro))
-            Files.delete(folder.resolve("Game.SAV"))
-            Files.createSymbolicLink(folder.resolve("link"), root.resolve("absent"))
-            assertFalse(noDownloadedSaves(root, ContentSaves.Retro))
-        } finally { root.toFile().deleteRecursively() }
+    @Test fun cleanIndexedFoldersCannotRuleOutSavesBesideUnindexedRoms() {
+        for (fix in listOf(SettingFix.Melon, SettingFix.Retro)) {
+            assertTrue(launch(fix, clear = true).askBeforePlay(onServer = true))
+            assertFalse(launch(fix, clear = true).askBeforePlay(onServer = false))
+            assertTrue(writes.isEmpty())
+            assertEquals(0, probes)
+        }
+    }
+
+    @Test fun onlyAnExplicitDeclineOrRightSettingSuppressesTheManualSteps() {
+        val wrong = launch(SettingFix.Arms, stranded = true)
+        assertTrue(wrong.suppressesManualSteps(DialogButton.NotNow))
+        assertFalse(wrong.suppressesManualSteps(DialogButton.Dismiss))
+        assertFalse(wrong.suppressesManualSteps(null))
+        for (failed in listOf(wrong, FixResult(), FixResult(busy = true)))
+            assertFalse(failed.suppressesManualSteps(DialogButton.ApplyFix))
+        assertTrue(launch(SettingFix.Arms, request = FixRequest.Again).suppressesManualSteps(DialogButton.ApplyFix))
     }
 }

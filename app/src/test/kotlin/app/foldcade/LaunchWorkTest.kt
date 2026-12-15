@@ -9,6 +9,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LaunchWorkTest {
+    @Test fun savePromptsReleaseStoppedDownloadsAndOnlyResumeTheCurrentLaunch() = runBlocking {
+        val work = LaunchWork()
+        val ticket = work.begin()
+        var ended = 0
+        val launch = SaveLaunchContinuation.Launch("player")
+        val cancel = SaveLaunchContinuation.Cancel
+        assertEquals(launch, work.awaitSaveOffer(ticket, { ended++ }) { launch })
+        assertEquals(0, ended)
+        assertEquals(cancel, work.awaitSaveOffer(ticket, { ended++ }) { cancel })
+        assertEquals(1, ended)
+        assertEquals(cancel, work.awaitSaveOffer(ticket, { ended++ }) { work.begin(); launch })
+        assertEquals(2, ended)
+        assertEquals(cancel, work.awaitSaveOffer(ticket, { ended++ }) { error("stale prompt") })
+        assertEquals(3, ended)
+    }
+
     @Test
     fun cancellationFromEitherDisplayStopsWorkAndInvalidatesLateResults() = runBlocking {
         val work = LaunchWork()

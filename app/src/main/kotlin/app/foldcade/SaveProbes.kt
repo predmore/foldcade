@@ -203,7 +203,7 @@ internal class SaveProbes(
         else -> null
     }
 
-    internal fun retroArchFiles(pkg: String, grants: List<SaveFolderGrant> = android.grants(emptyList())) =
+    private fun retroArchFiles(pkg: String, grants: List<SaveFolderGrant> = android.grants(emptyList())) =
         RetroArchSaveFiles(grants, context.packageName, pkg, saves.docs, rommMedia())
 
     private fun retroArchSnapshot(player: RetroArchPlayer, game: Game?, pkg: String, installedAt: Long, target: LaunchTarget.SharedFile?,

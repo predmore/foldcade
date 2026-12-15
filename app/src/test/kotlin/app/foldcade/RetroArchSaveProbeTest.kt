@@ -1,7 +1,5 @@
 package app.foldcade
 
-import app.foldcade.localfolder.FolderGame
-import app.foldcade.localfolder.FolderScan
 import app.foldcade.plugins.retroarch.RetroArchConfigFile
 import app.foldcade.plugins.retroarch.RetroArchPlayer
 import app.foldcade.plugins.retroarch.SHARED_STORAGE
@@ -14,48 +12,6 @@ class RetroArchSaveProbeTest {
     private val app = "app.foldcade"
     private val parent = "$SHARED_STORAGE/Android/data/$pkg/files"
     private val config = RetroArchPlayer.configPath(pkg)
-
-    @Test fun oldLayoutIncludesContentAndCoreFoldersAndRequiresReadableListings() {
-        var nested: List<SaveChild>? = null
-        val docs = object : ProbeDocuments() {
-            override fun children(folderUri: String, path: String): List<SaveChild>? = when (folderUri) {
-                "games" -> listOf(SaveChild("nes", "content", true, 0))
-                "content" -> listOf(SaveChild("fceumm", "core", true, 0))
-                "core" -> nested
-                else -> error(folderUri)
-            }
-        }
-        assertFalse(docs.noSavesIn("games", "", ContentSaves.Retro))
-        nested = listOf(SaveChild("Game.SRM", "save", false, 10))
-        assertFalse(docs.noSavesIn("games", "", ContentSaves.Retro))
-        for (suffix in "srm sav dsv bkr bcr mcr brm eep sra fla mpk rtc".split(" ")) {
-            nested = listOf(SaveChild("Game.${suffix.uppercase()}", "save", false, 10))
-            assertFalse(suffix, docs.noSavesIn("games", "", ContentSaves.Retro))
-        }
-        nested = listOf(SaveChild("Game.custom", "save", false, 10))
-        assertTrue(docs.noSavesIn("games", "", ContentSaves.Retro))
-        assertFalse(docs.noSavesIn("games", ""))
-        nested = emptyList()
-        assertTrue(docs.noSavesIn("games", ""))
-        assertTrue(docs.noSavesIn("games", "", ContentSaves.Retro))
-    }
-
-    @Test fun downloadsOrUnrelatedPlatformsCannotProveLocalCoverage() {
-        val docs = object : ProbeDocuments() {
-            override fun children(folderUri: String, path: String): List<SaveChild> {
-                assertEquals("ds", folderUri)
-                return emptyList()
-            }
-        }
-        val ds = FolderGame("game", "game.nds", "Game", "nintendo-ds", systemUri = "ds")
-        val unrelated = FolderScan(listOf(ds.copy(platformId = "other", systemUri = "other")), emptyList())
-        val both = unrelated.copy(games = unrelated.games + ds)
-        fun clear(scan: FolderScan?) = docs.localContentClear(scan, setOf(ds.platformId), ContentSaves.Melon)
-        assertFalse(clear(null))
-        assertFalse(clear(unrelated))
-        assertFalse(clear(both.copy(cancelled = true)))
-        assertTrue(clear(both))
-    }
 
     @Test fun onlyTheSelectedPackagesProviderCanReachItsConfigWithAReadOnlyGrant() {
         val current = treeUri("$pkg.documents", parent)
