@@ -200,6 +200,7 @@ enum class DialogKind {
     RommSignOut,
     ThorSetup,
     RestoreThorSetup,
+    SettingFix,
 
     /** Once: ROM folders were seen, and Allow opens Android's all-files access. Opens on Allow. */
     FindGames,
@@ -214,6 +215,7 @@ enum class DialogKind {
 enum class DialogButton {
     UseVersion, PlayVersion, PlayWithoutPack, PlayWithoutPacks,
     ChangeApp,
+    ApplyFix, ReapplyFix, AskRestoreFix, RestoreFix, CloseApplyFix, CloseReapplyFix, CloseRestoreFix,
     ApplyThorSetup, RestoreThorSetup, ThorAppInfo, ThorFileAccess, CloseEden, CloseAzahar, CloseAzaharRestore,
     ChooseSaveFolder,
     ChooseRomFolder,
@@ -294,6 +296,11 @@ enum class DialogButton {
 
 /** The words a dialog button shows. [subject] is [DialogState.subject], which names the player to open. */
 fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = when (button) {
+    DialogButton.ApplyFix -> Copy.setUp
+    DialogButton.ReapplyFix -> "Set up again"
+    DialogButton.AskRestoreFix, DialogButton.RestoreFix -> ThorSetupCopy.restore
+    DialogButton.CloseApplyFix, DialogButton.CloseReapplyFix -> "Close and set up"
+    DialogButton.CloseRestoreFix -> "Close and restore"
     DialogButton.ApplyThorSetup -> ThorSetupCopy.apply
     DialogButton.RestoreThorSetup -> ThorSetupCopy.restore
     DialogButton.ThorAppInfo -> ThorSetupCopy.appInfo
@@ -1203,6 +1210,7 @@ sealed interface Row {
 
     /** One-time setup in the player, such as firmware, before a game can start. */
     data class PlayerSetup(val playerId: String) : Row
+    data class SaveSetting(val pkg: String) : Row
     data class ThorSetup(val playerId: String) : Row
 
     /** Whether Foldcade can see RetroArch's cores. A shows them. */
@@ -1864,7 +1872,7 @@ fun panelHints(model: PickerModel): List<HintKey>? {
             val notice = model.notices.firstOrNull { it.id == row.id } ?: return null
             buildList {
                 val roles = actionFaces(model.faceMap)
-                if (notice.id.startsWith(ThorSetupCopy.noticePrefix)) {
+                if (notice.id.startsWith(ThorSetupCopy.noticePrefix) || notice.id.startsWith(SettingFixCopy.prefix)) {
                     add(HintKey(promptKeyOf(model.faceMap.confirmKey) ?: PromptKey.FaceA, NoticeCopy.open))
                 } else if (notice.savePlayerId != null || notice.settingsCategory != null || notice.firmwarePlayerId != null) {
                     add(HintKey(promptKeyOf(model.faceMap.confirmKey) ?: PromptKey.FaceA, Copy.setUp))
@@ -2196,6 +2204,8 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
         }
         RowText(setting?.saveSyncLabel ?: Copy.memoryCard, state)
     }
+    is Row.SaveSetting -> RowText(SettingFixCopy.title, model.fixStatuses[row.pkg]?.label(
+        model.playerSaves.firstOrNull { row.pkg in it.packages }?.label.orEmpty()).orEmpty())
     is Row.ThorSetup -> RowText(ThorSetupCopy.title, model.playerSaves.firstOrNull { it.playerId == row.playerId }?.thorSetup?.status?.let(ThorSetupCopy::status).orEmpty())
     is Row.PlayerSetup -> {
         val setting = model.playerSaves.firstOrNull { it.playerId == row.playerId }
@@ -2419,6 +2429,7 @@ sealed interface Effect {
 
     /** What the player needs once before it can start a game. */
     data class ShowPlayerSetup(val playerId: String) : Effect
+    data class ShowSaveSetting(val pkg: String) : Effect
     data class ShowThorSetup(val playerId: String) : Effect
 
     /** Opens the player, as Open on the memory-card dialog does. */
@@ -2734,6 +2745,7 @@ data class PickerModel(
     val apkPlugins: List<ApkPluginSetting> = emptyList(),
     /** The granted device plugin's state. Null without one, or before it has answered: no device control shows. */
     val device: DeviceState? = null,
+    val fixStatuses: Map<String, FixStatus> = emptyMap(),
     /** Each [PluginRegistry] plugin's catalog state, by package. Read it with [pluginCatalog]. */
     val pluginCatalogs: Map<String, PluginCatalogSetting> = emptyMap(),
     val uninstallAsk: InstallAsk? = null,
@@ -2815,7 +2827,7 @@ fun reduce(
     if (dialog != null) {
         // Asks that open by themselves, or under a held press, take only a fresh one.
         if (dialog.kind in setOf(DialogKind.Backup, DialogKind.RestoreBackup, DialogKind.BackupDone, DialogKind.PlayHistory, DialogKind.RommSignOut,
-                DialogKind.SaveFolderFine, DialogKind.SaveProtection, DialogKind.StorageSaveRestore, DialogKind.AddGames, DialogKind.FindGames, DialogKind.RetroArchCores, DialogKind.ThorSetup, DialogKind.RestoreThorSetup, DialogKind.RecompSetup, DialogKind.EmulatorReplace) && repeatCount > 0 &&
+                DialogKind.SaveFolderFine, DialogKind.SaveProtection, DialogKind.StorageSaveRestore, DialogKind.AddGames, DialogKind.FindGames, DialogKind.RetroArchCores, DialogKind.SettingFix, DialogKind.ThorSetup, DialogKind.RestoreThorSetup, DialogKind.RecompSetup, DialogKind.EmulatorReplace) && repeatCount > 0 &&
             meaning in setOf(Meaning.Activate, Meaning.ActivateBottom, Meaning.Back, Meaning.Dismiss)) return coerced to null
         if (dialog.kind in setOf(DialogKind.CloseGame, DialogKind.OpenWithWithoutSync, DialogKind.OlderVersion, DialogKind.MissingDlc) && repeatCount > 0 &&
             (meaning == Meaning.Activate || meaning == Meaning.ActivateBottom)) return coerced to null
@@ -3920,6 +3932,7 @@ private fun activateRow(
                 else -> model.copy(panel = panel) to null
             }
         }
+        is Row.SaveSetting -> model.copy(panel = panel) to Effect.ShowSaveSetting(row.pkg)
         is Row.ThorSetup -> model.copy(panel = panel) to Effect.ShowThorSetup(row.playerId)
         // Over the page it was asked from: Not now goes back to this row.
         is Row.PlayerSetup -> model.copy(panel = panel) to Effect.ShowPlayerSetup(row.playerId)
@@ -4072,10 +4085,12 @@ private fun openNotice(model: PickerModel, panel: SidePanel, id: String): Pair<P
     notice.settingsCategory?.let { category ->
         return model.openSettings(model.layout.pageScreen, category, panel.grid) to null
     }
-    if (notice.id.startsWith(ThorSetupCopy.noticePrefix)) {
-        val playerId = notice.id.removePrefix(ThorSetupCopy.noticePrefix)
+    if (notice.id.startsWith(ThorSetupCopy.noticePrefix) || notice.id.startsWith(SettingFixCopy.prefix)) {
+        val pkg = notice.id.removePrefix(SettingFixCopy.prefix).takeIf { it != notice.id }
+        val playerId = if (pkg == null) notice.id.removePrefix(ThorSetupCopy.noticePrefix)
+            else model.playerSaves.firstOrNull { pkg in it.packages }?.playerId.orEmpty()
         val inner = SettingsInner.Emulator(playerId)
-        val row = settingsInnerRows(inner, model).indexOf(Row.ThorSetup(playerId))
+        val row = settingsInnerRows(inner, model).indexOf(if (pkg == null) Row.ThorSetup(playerId) else Row.SaveSetting(pkg))
         val opened = model.openSettings(model.layout.pageScreen, SettingsCategory.Players, panel.grid)
         return if (row < 0) opened to null else
             opened.copy(settings = opened.settings?.copy(inner = inner, onRows = true, row = row)) to null

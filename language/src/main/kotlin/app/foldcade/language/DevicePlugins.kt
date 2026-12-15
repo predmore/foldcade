@@ -79,6 +79,7 @@ enum class DeviceCapability(val id: String) {
     GameFan("gameFan"),
     Saves("saves"),
     Apps("apps"),
+    Settings("settings"),
     ;
 
     companion object {
@@ -115,6 +116,7 @@ data class DeviceState(
     val rootSettings: Boolean = false,
     val saveRoots: Set<String> = emptySet(),
     val savePackages: Set<String> = emptySet(),
+    val settingFixes: Set<String> = emptySet(),
 ) {
     fun has(capability: DeviceCapability): Boolean = capability in capabilities
 }
@@ -149,6 +151,8 @@ fun parseDeviceState(packageName: String, values: Map<String, Any?>): DeviceStat
     val screens = DeviceScreens.fromId(values["screens"] as? String)?.takeIf { DeviceCapability.Screens in listed }
     val roots = (values["saveRoots"] as? Array<*>)?.filterIsInstance<String>()?.toSet()
         ?.takeIf { DeviceCapability.Saves in listed }.orEmpty()
+    val fixes = (values["settingFixes"] as? Array<*>)?.filterIsInstance<String>()?.toSet()
+        ?.takeIf { DeviceCapability.Settings in listed }.orEmpty()
     val capabilities = listed.filterTo(mutableSetOf()) {
         when (it) {
             DeviceCapability.Fan -> fan != null
@@ -159,6 +163,7 @@ fun parseDeviceState(packageName: String, values: Map<String, Any?>): DeviceStat
             DeviceCapability.GameFan -> fan != null
             DeviceCapability.Saves -> roots.isNotEmpty()
             DeviceCapability.Apps -> true
+            DeviceCapability.Settings -> fixes.isNotEmpty()
         }
     }
     return DeviceState(
@@ -169,6 +174,7 @@ fun parseDeviceState(packageName: String, values: Map<String, Any?>): DeviceStat
         saveRoots = roots,
         savePackages = (values["savePackages"] as? Array<*>)?.filterIsInstance<String>()?.toSet()
             ?.takeIf { DeviceCapability.Saves in capabilities }.orEmpty(),
+        settingFixes = fixes,
         fan = fan,
         fanBaseline = fan?.let { FanTier.fromId(values["fanBaseline"] as? String) ?: it },
         fanGame = fan?.let { FanTier.fromId(values["fanGame"] as? String)?.takeIf { tier -> tier != FanTier.Stock } },
@@ -301,7 +307,7 @@ object DeviceCopy {
     /** Settings' category for the device's controls, named for the device. */
     const val thor = "Thor"
     const val controlDevice = "Control this device"
-    const val consent = "It can set the fan, lights and screens, link emulator saves, grant app access and close emulators on request. It sees when games with fan settings start and stop."
+    const val consent = "It can set the fan, lights and screens, see when games with fan settings start and stop, link saves, set up and close emulators, install verified apps and grant app access on request."
     const val fan = "Fan"
     const val quiet = "Quiet"
     const val balanced = "Balanced"

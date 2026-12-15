@@ -453,22 +453,24 @@ object SaveProtectionCopy {
             else -> "$name used this folder $whenChecked."
         }
     }
-    fun locationSteps(key: String): String? = when (key.substringBefore('.')) {
+    private fun exLaunchStep(automatic: Boolean) = if (automatic) SettingFixCopy.automatic
+        else "Options › System › Launch Mode › Main Slot (No State)."
+    fun locationSteps(key: String, automaticLaunchMode: Boolean = false): String? = when (key.substringBefore('.')) {
         "azahar" -> "1. In Azahar, choose Select User Folder.\n2. Choose the folder that should keep your saves, then Use this folder › Allow."
         "melonds" -> "1. Settings › Save Files › Save next to ROM file: Off.\n2. Save file directory › choose your saves folder."
         "armsx2" -> "1. ☰ › Setup / Change Folders › App Data Folder.\n2. Choose the folder that holds bios and memcards."
         "ppsspp" -> "1. Settings › System › Memory Stick Folder.\n2. Create or Choose a PSP folder › choose your PSP folder."
         "retroarch" -> "1. In Settings › Directory › Save Files, choose the folder Foldcade watches.\n2. In Settings › Saving, turn on sorting by core. Turn off sorting by content directory and writing saves to content directory.\n3. Check Quick Menu › Overrides for the game, its content directory and its core. Save your configuration."
-        "gba-emu", "gbc-emu", "nes-emu", "snes9x-ex", "md-emu" -> "1. Options › File Paths › Saves › Select Folder.\n2. Options › System › Launch Mode › Main Slot (No State)."
+        "gba-emu", "gbc-emu", "nes-emu", "snes9x-ex", "md-emu" -> "1. Options › File Paths › Saves › Select Folder.\n2. ${exLaunchStep(automaticLaunchMode)}"
         "dolphin" -> "1. Settings › Config › GameCube › GameCube Slot A Device › GCI Folder.\n2. Check the game’s Game Settings for its own card."
         "eden" -> "1. Settings › Advanced settings › Custom Paths › Save Data Directory.\n2. Settings › Profile Manager: check the user you play as."
         else -> null
     }
-    fun besideLocationSteps(incident: SaveIncident): String? {
-        val folder = incident.bound?.label ?: return locationSteps(incident.playerKey)
+    fun besideLocationSteps(incident: SaveIncident, automaticLaunchMode: Boolean = false): String? {
+        val folder = incident.bound?.label ?: return locationSteps(incident.playerKey, automaticLaunchMode)
         return if (incident.playerKey == "melonds")
             "1. Settings › Save Files › Save next to ROM file: Off.\n2. Save file directory › choose $folder."
-        else "1. Options › File Paths › Saves › Select Folder. Choose $folder to switch away from Same As Content. If this game has its own save folder, change that too.\n2. Options › System › Launch Mode › Main Slot (No State)."
+        else "1. Options › File Paths › Saves › Select Folder. Choose $folder to switch away from Same As Content. If this game has its own save folder, change that too.\n2. ${exLaunchStep(automaticLaunchMode)}"
     }
     fun title(incident: SaveIncident): String = with(incident) { when (kind) {
         IncidentKind.WrongFolder -> when {

@@ -3480,7 +3480,16 @@ class ShellController(
         // R1's Top slider writes the default display's level: split only where that display is the top panel.
         val shown = state?.let { app.foldcade.language.brightnessFor(it, defaultDisplayIsTop = store.session.defaultDisplayIsTop) }
         if (model.device == shown) return
-        publish(model.copy(device = shown))
+        val same = model.device?.packageName == shown?.packageName && model.device?.settingFixes == shown?.settingFixes
+        publish(model.copy(device = shown, fixStatuses = if (same) model.fixStatuses else emptyMap()))
+    }
+
+    internal fun setFixStatus(pkg: String, status: app.foldcade.language.FixStatus?) {
+        // A refused call keeps the manual steps available until a successful read.
+        val shown = status ?: app.foldcade.language.FixStatus(app.foldcade.language.FixState.Unknown,
+            app.foldcade.language.FixPhase.Failed, false)
+        val next = model.fixStatuses + (pkg to shown)
+        if (next != model.fixStatuses) publish(model.copy(fixStatuses = next))
     }
 
     /** A drag on R1's bottom-screen slider, to [position] from 0 to 100. The plugin applies the newest. */

@@ -126,6 +126,19 @@ class DeviceControlTest {
         main.close()
     }
 
+    @Test fun settingsRequireConsentCapabilityAndListedFix() = runBlocking {
+        val device = control()
+        val pkg = "com.explusalpha.GbcEmu"
+        device.setting(pkg, FixRequest.Launch)
+        device.started()
+        device.setting(pkg, FixRequest.Launch)
+        plugin.capabilities = arrayOf("settings")
+        device.check()
+        device.awaitIdle()
+        device.setting(pkg, FixRequest.Launch)
+        assertTrue(plugin.calls.none { it.startsWith("settings.") })
+    }
+
     @Test fun appActionsNeedCapabilityAndAnExplicitAnswerFromTheCurrentPlugin() = runBlocking {
         val device = control()
         device.started()

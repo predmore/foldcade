@@ -106,6 +106,7 @@ data class SetupTile(
      */
     val onHome: Boolean = false,
     val verified: Boolean = false,
+    val automaticLaunchMode: Boolean = false,
 ) {
     /** The step to do now, or null once everything is done. */
     val step: SetupStep? get() = steps.firstOrNull { !it.done }
@@ -181,6 +182,7 @@ fun saveSetupTiles(model: PickerModel, page: SaveSetupPage): List<SetupTile> {
             entry.key, entry.label, entry.packageName, setupSteps(entry, model),
             model.playerSaves.firstOrNull { it.playerId == entry.key }?.foundIn,
             onHome = entry.key in model.boardEmulators || model.playerSaves.firstOrNull { it.playerId == entry.key }?.incident != null,
+            automaticLaunchMode = model.automaticLaunchMode(entry.packageName),
             verified = model.playerSaves.firstOrNull { it.playerId == entry.key }?.location is LocationFact.Verified,
         )
     }.sortedWith(compareBy({ page.order.indexOf(it.key).let { at -> if (at < 0) Int.MAX_VALUE else at } }, { saveSetupRank(it.onHome, !it.done) }))
@@ -553,8 +555,7 @@ object SaveSetupCopy {
     /** The step's words. Find saves, once allowed, says what it found, after [checking] is over. */
     fun stepBody(tile: SetupTile, checking: Boolean = false): String? {
         val body = stepBodyWithoutNote(tile, checking)
-        // These stable table IDs now live in the EX save plugin. Its private
-        // launch mode cannot be read here, so keep the required setup visible.
+        if (tile.automaticLaunchMode) return listOfNotNull(body, SettingFixCopy.automatic).joinToString("\n")
         val ex = tile.key.substringBefore('.') in setOf("gba-emu", "gbc-emu", "nes-emu", "snes9x-ex", "md-emu")
         // Two things to do, so two numbered steps: the one A does, then the one in the emulator.
         if (!ex) return body

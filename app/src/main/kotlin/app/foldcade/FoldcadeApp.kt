@@ -37,6 +37,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import app.foldcade.language.settingFix
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
 import app.foldcade.language.fullPageOn
@@ -1607,6 +1608,16 @@ class FoldcadeApp : Application() {
         artChoices.adopt(shell.sameGroups()).takeIf { it != artChoices }?.let(::saveArtChoices)
         plays.onChanged = shell::notePlayChanged
         shell.onGameFanChanged = { if (shell.model.device != null) deviceControl.reconcile() }
+        scope.launch(Dispatchers.Main.immediate) {
+            snapshotFlow {
+                val model = shell.model
+                val key = (model.settings?.inner as? app.foldcade.language.SettingsInner.Emulator)?.key?.takeIf { homeShownNow }
+                val pkg = model.playerSaves.firstOrNull { it.playerId == key }?.packages?.firstOrNull { model.device.settingFix(it) != null }
+                pkg to model.device?.packageName
+            }.collectLatest { (pkg, _) ->
+                if (pkg != null) shell.setFixStatus(pkg, deviceControl.setting(pkg, FixRequest.Status).status)
+            }
+        }
         shell.onHokkaidoOpened = { scope.launch(Dispatchers.Main) { liveHome()?.showHokkaidoLink() } }
         shell.onRightOpened = { if (shell.model.device != null) deviceControl.refresh() }
         commandCenter = CommandCenter(

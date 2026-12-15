@@ -260,7 +260,9 @@ Sync covers the in-game saves in that Slot A folder. Wii, RVZ, and shared memory
 
 ### Other emulators
 
-GBA.emu, GBC.emu, NES.emu, Snes9x EX+, and MD.emu can sync supported in-game saves. Choose the same shared save folder in the emulator and Foldcade. In the emulator, use **Options › File Paths › Saves › Select Folder** and set **Options › System › Launch Mode** to **Main Slot (No State)**.
+GBA.emu, GBC.emu, NES.emu, Snes9x EX+, and MD.emu can sync supported in-game saves. Choose the same shared save folder in the emulator and Foldcade. In the emulator, use **Options › File Paths › Saves › Select Folder**. Foldcade Thor sets Launch Mode for you on first play. Without it, set **Options › System › Launch Mode** to **Main Slot (No State)**.
+
+To undo the change, go to **Settings › Emulators**, choose the emulator, then **RomM saves setup › Restore original**. If you change Launch Mode yourself, Foldcade leaves it alone.
 
 RetroArch has its own [save setup](retroarch.md#saves). Flycast, M64Plus, and Pizza Boy keep their saves in their own apps. Save states stay with the emulator.
 
