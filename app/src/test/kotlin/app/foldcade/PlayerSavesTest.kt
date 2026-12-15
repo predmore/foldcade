@@ -440,6 +440,10 @@ class PlayerSavesTest {
             }
         }
         val flow = PlayerSaves(documents, marks, backups, backups.resolve("handover"), bridge = bridge, gameFile = { reader })
+        assertTrue(flow.hasFlycastCard(target))
+        docs.names[ROM_URI] = "game.chd"
+        assertFalse(flow.hasFlycastCard(target))
+        docs.names[ROM_URI] = "game.gdi"
         assertTrue(flow.spots(player, game, target).isEmpty())
         docs.library[config] = "[AB 123]\nconfig.Dreamcast.AutoLoadState = yes".toByteArray()
         assertTrue(flow.spots(player, game, target, forLaunch = true).isEmpty())

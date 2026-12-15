@@ -57,9 +57,9 @@ class FractalEntry : PluginEntry {
  * On the Thor it starts on the primary display and takes both. Seen with a running game
  * on 0.3-beta: the GamePad's screen is off until the user turns on Show GamePad screen in
  * Fractal's Game menu (Back during a game); Fractal then shows it on the bottom display and
- * keeps the setting. Foldcade doesn't change Fractal's settings, so [firstPlayNote] says how,
- * once, and [bottomScreenHint] says it again on Foldcade's backdrop on the bottom display,
- * which is all that shows there until the GamePad screen covers it.
+ * keeps the setting. Unless Foldcade Thor verifies the GamePad is on the second screen,
+ * [firstPlayNote] explains the switch once and [bottomScreenHint] repeats it on the
+ * bottom display until the GamePad screen covers it.
  *
  * Its data folder is `Android/data/dev.dfd.fractal/files`, or a folder the user
  * chose in Fractal, which it publishes as the root, `root`, of its documents

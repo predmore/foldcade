@@ -33,17 +33,17 @@ class ContainerSettingTest {
         for (fix in SettingFix.entries.filter { it.container }) {
             assertNull(fix.checkLaunchSetting(false) { error("unexpected launch request") })
         }
-        val result = SettingFix.ExLaunch.checkLaunchSetting(false) {
-            launch(SettingFix.ExLaunch)
+        for (fix in listOf(SettingFix.ExLaunch, SettingFix.Fractal)) {
+            val result = fix.checkLaunchSetting(false) { launch(fix) }
+            assertTrue(result!!.appliedNow)
         }
-        assertTrue(result!!.appliedNow)
     }
 
     @Test fun automaticApplyOnlyAttestsCompletedHostChecks() {
         for (fix in SettingFix.entries - setOf(SettingFix.Melon, SettingFix.Retro)) {
             probes = 0
             assertTrue(launch(fix).appliedNow)
-            val host = fix !in setOf(SettingFix.Dolphin, SettingFix.ExLaunch)
+            val host = fix in setOf(SettingFix.Duck, SettingFix.Arms)
             assertEquals(if (host) 1 else 0, probes)
             assertEquals(if (host) true else null, writes.last()["hostChecked"])
             assertFalse("again" in writes.last())

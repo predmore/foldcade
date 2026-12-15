@@ -34,6 +34,20 @@ class SettingFixesTest {
         assertFalse(base.copy(fixStatuses = mapOf(pkg to FixStatus(FixState.Wrong, FixPhase.Restored, false))).automaticLaunchMode(pkg))
     }
 
+    @Test fun gamePadSetupAndRestoreDescribeTheDisplay() {
+        val fix = SettingFix.Fractal
+        val pkg = fix.packages.single()
+        val notice = SettingFixCopy.notice(pkg, "Fractal", 1)
+        assertEquals("Fractal set up for the bottom screen", notice.title)
+        assertTrue(notice.body.contains("Show GamePad screen"))
+        val status = FixStatus(FixState.Right, FixPhase.Applied, true)
+        val dialog = SettingFixCopy.dialog(pkg, "Fractal", fix, status, HostScreen.Top)
+        assertEquals("GamePad screen", dialog.title)
+        assertTrue(dialog.body.contains("GamePad on the second screen"))
+        assertEquals(DialogButton.AskRestoreFix, dialog.buttons.first())
+        assertTrue(SettingFixCopy.confirmRestore(pkg, "Fractal", HostScreen.Top).body.contains("GamePad"))
+    }
+
     @Test fun backDismissesTheWarningWithoutChoosingNotNow() {
         val warning = SettingFixCopy.launchWarning("Dolphin", SettingFix.Dolphin, HostScreen.Top, "launch")
         val model = PickerModel(count = 2, rowsPerPage = 2, dialog = warning)

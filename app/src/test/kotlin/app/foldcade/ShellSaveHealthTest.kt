@@ -4,6 +4,11 @@ import app.foldcade.api.plugin.*
 import app.foldcade.host.PluginHost
 import app.foldcade.language.*
 import app.foldcade.localfolder.LocalFolderEntry
+import app.foldcade.plugins.emulators.EmulatorsEntry
+import app.foldcade.plugins.emulators.FlycastPlayer
+import app.foldcade.plugins.emulators.flycastSetup
+import app.foldcade.plugins.fractal.FractalEntry
+import app.foldcade.plugins.fractal.FractalPlayer
 import app.foldcade.plugins.melonds.MelonDsEntry
 import app.foldcade.plugins.retroarch.RetroArchEntry
 import app.foldcade.plugins.armsx2.ArmsX2Entry
@@ -17,6 +22,68 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ShellSaveHealthTest {
+    @Test fun onlyVerifiedGamePadSetupHidesBothFractalPrompts() {
+        val plugins = PluginHost(Dispatchers.Unconfined, MemoryCredentialStore())
+        plugins.register(FractalEntry())
+        val player = plugins.player(FractalPlayer.ID)!!
+        val pkg = FractalPlayer.PACKAGE
+        val shell = ShellController(SessionStore(MemoryPrefs()), plugins)
+        shell.setInstalledApps(emptyList(), setOf(pkg), setOf(pkg))
+        fun prompts(shown: Boolean) {
+            assertEquals(if (shown) player.firstPlayNote else null, player.firstPlayNote(shell.model))
+            assertEquals(if (shown) player.bottomScreenHint else null, player.bottomScreenHint(shell.model))
+        }
+        prompts(true)
+        shell.setDevice(parseDeviceState("thor", mapOf("root" to "granted", "device" to DEVICE_THOR,
+            "capabilities" to arrayOf("settings"), "settingFixes" to arrayOf("fractal.gamepadScreen"))))
+        assertTrue(Row.SaveSetting(pkg) in emulatorShelf(shell.model).single().rows)
+        prompts(true)
+        for (state in FixState.entries) {
+            shell.setFixStatus(pkg, FixStatus(state, FixPhase.Kept, false))
+            prompts(state != FixState.Right)
+        }
+        shell.setFixStatus(pkg, FixStatus(FixState.Right, FixPhase.Applied, true))
+        prompts(false)
+        shell.setDevice(null)
+        prompts(true)
+        assertFalse(Row.SaveSetting(pkg) in emulatorShelf(shell.model).single().rows)
+    }
+
+    @Test fun flycastHasOnlyTheBridgeSettingAndOffersItForFullyCoveredGateReasons() {
+        val plugins = PluginHost(Dispatchers.Unconfined, MemoryCredentialStore())
+        plugins.register(EmulatorsEntry())
+        val player = plugins.player(FlycastPlayer.ID) as FlycastPlayer
+        val pkg = FlycastPlayer.PACKAGE
+        player.bindBridge("content://test/tree/data")
+        val shell = ShellController(SessionStore(MemoryPrefs()), plugins)
+        shell.setInstalledApps(emptyList(), setOf(pkg), setOf(pkg))
+        assertTrue(emulatorShelf(shell.model).isEmpty())
+        shell.setDevice(parseDeviceState("thor", mapOf("root" to "granted", "device" to DEVICE_THOR,
+            "capabilities" to arrayOf("settings"), "settingFixes" to arrayOf("flycast.vmuPerGame"))))
+        assertEquals(listOf(Row.SaveSetting(pkg)), emulatorShelf(shell.model).single().rows)
+        val game = Game("romm", "12", player.platformId, Availability.Cached, "Dreamcast game")
+        shell.ingestLibrary("romm", listOf(GridEntry(game.remoteKey, game.label, "", game.platformId, null, false, game)), emptyList())
+        val id = homeGameId(game.backendId, game.remoteKey)
+        val target = SavePickerTarget(id, game.backendId, game.remoteKey, player.id)
+        shell.presentSavePicker(SavePickerState(target, game.label, player.displayName, shell.saveHealthOf(id)))
+        fun check(config: String, state: FixState, covered: Boolean) {
+            val reason = flycastSetup(("[config]\n" + config).toByteArray(), "TEST")!!
+            shell.noteSaveReachable(game, player.id, false, SpotFact.Unresolved(SpotIssue.PlayerSetup, reason))
+            shell.setFixStatus(pkg, FixStatus(state, FixPhase.None, false))
+            val health = shell.model.savePicker!!.health as SaveStatus.NotSyncing
+            assertEquals(if (covered) pkg else null, health.settingPackage)
+            assertEquals(if (covered) SettingFix.Flycast.option else reason, health.detail)
+            assertEquals(if (covered) Effect.ShowSaveSetting(pkg) else Effect.OpenPlayer(player.id), shell.savePickerFix(target))
+        }
+        val flags = listOf("PerGameVmu = no", "UsePhysicalVmuMemory = yes", "Dreamcast.AutoLoadState = yes")
+        for (flag in flags) check(flag, FixState.Wrong, true)
+        check(flags.joinToString("\n"), FixState.Wrong, true)
+        check("Dreamcast.VMUPath = custom", FixState.Unknown, false)
+        check("PerGameVmu = no\nDreamcast.VMUPath = custom", FixState.Wrong, false)
+        check("PerGameVmu = no", FixState.Unknown, false)
+        assertNotNull(shell.model.openSettingPlayer(pkg))
+    }
+
     @Test fun saveFixPollAndRepairUseOnlyInstalledAlternatesIncludingSharedRows() {
         val plugins = PluginHost(Dispatchers.Unconfined, MemoryCredentialStore())
         plugins.register(MelonDsEntry())

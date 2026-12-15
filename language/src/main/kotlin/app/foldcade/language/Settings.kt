@@ -374,12 +374,14 @@ fun emulatorShelf(model: PickerModel): List<EmulatorShelfEntry> {
     val eden = model.eden?.takeIf { _ -> model.signedIn.any { it.pluginId == "romm" } }
     val retroArchOwner = retroArch?.packageName?.let { name -> players.firstOrNull { name in it.packages } }
     val edenOwner = eden?.packageName?.let { name -> players.firstOrNull { name in it.packages } }
-    val entries = players.map { setting ->
+    val entries = players.mapNotNull { setting ->
+        val fixPackage = setting.packages.firstOrNull { model.device.settingFix(it) != null }
+        if (setting.settingOnly && fixPackage == null) return@mapNotNull null
         EmulatorShelfEntry(
             key = setting.playerId,
             label = setting.label,
             packageName = setting.packages.firstOrNull(),
-            rows = buildList {
+            rows = if (setting.settingOnly) listOf(Row.SaveSetting(requireNotNull(fixPackage))) else buildList {
                 // The save row the player must act on comes first: a hosted player's own folder only holds its BIOS.
                 if (setting.hostedTitle != null) add(Row.HostedSaves(setting.playerId))
                 add(Row.PlayerSave(setting.playerId))
@@ -390,7 +392,7 @@ fun emulatorShelf(model: PickerModel): List<EmulatorShelfEntry> {
                 // The player's own setup before the saves it starts: the action comes before its result.
                 if (setting.setupSteps != null) add(Row.PlayerSetup(setting.playerId))
                 if (setting.playerId != PEANUTS_ID && (setting.saveSyncing || setting.saveSyncSteps != null)) add(Row.SaveSync(setting.playerId))
-                setting.packages.firstOrNull { model.device.settingFix(it) != null }?.let { add(Row.SaveSetting(it)) }
+                fixPackage?.let { add(Row.SaveSetting(it)) }
                 if (setting.thorSetup != null) add(Row.ThorSetup(setting.playerId))
                 if (setting === retroArchOwner) add(Row.RetroArchCores)
                 if (setting === edenOwner) {
