@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.emulators.M64PlusPlayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.edit
 import android.app.Activity
@@ -3492,7 +3493,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val id = gameId ?: return
         if (!foldcade.shell.isPaused(id) || !foldcade.canCloseGame(id)) return
         val running = foldcade.runningOn(id) ?: return
-        val closable = running.copy(companions = running.companions.filter { canClearPlayerTask(it.packageName) })
+        val closable = running.copy(companions = running.companions.filter { foldcade.canClearTask(it.packageName) })
         val title = running.title.takeIf { foldcade.deviceControl.apps && running.deviceClosable() }
         if (foldcade.shell.present(closeGameDialog(hostScreen(), closable.companions.map { it.title }, title))) {
             foldcade.closeGameAsk = closable
@@ -3513,9 +3514,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             var stopRefused = false
             try {
                 foldcade.saveFlow.withLock {
+                    foldcade.refreshStopPolicy(running.packageName)
                     val closed = withContext(Dispatchers.Main.immediate) {
                         val current = foldcade.runningGames.forPackage(running.packageName)
-                        if (current?.startedAtMillis != asked.startedAtMillis || !foldcade.shell.isPaused(running.tileId)) return@withContext false
+                        if (current?.startedAtMillis != asked.startedAtMillis || !foldcade.shell.isPaused(running.tileId) ||
+                            !foldcade.canClearTask(running.packageName)) return@withContext false
                         val assignment = displays.assignment(foldcade.store.session.defaultDisplayIsTop)
                         val displayId = if (running.panel == Panel.Top) assignment.topDisplayId else assignment.bottomDisplayId
                         val companions = asked.companions.filter { named -> current.companions.any { it.packageName == named.packageName } }
@@ -3567,7 +3570,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     /** Task identity stays with its creator. A task first created by the player's menu on another screen can take this clear. */
     private fun clearBehindHome(playerPackage: String, displayId: Int): Boolean {
-        if (!canClearPlayerTask(playerPackage)) return false
+        if (!foldcade.canClearTask(playerPackage)) return false
         val front = packageManager.getLaunchIntentForPackage(playerPackage) ?: return false
         val home = foldcade.homeOnDisplay(displayId) ?: return false
         front.flags = CLOSE_FLAGS
@@ -3946,7 +3949,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         val playerPackage = intent.component?.packageName
         val replacing = !resume && foldcade.runningGames.mayHold(playerPackage)
-        if (replacing && playerPackage != null && canClearPlayerTask(playerPackage)) intent.flags = replaceFlags(intent.flags)
+        if (replacing && playerPackage != null && foldcade.canClearTask(playerPackage)) intent.flags = replaceFlags(intent.flags)
         // Only a Home press after this start says the game was left open.
         foldcade.homeRecalledOn = null
         // Before the play is noted: noting it can reorder a Recent folder under the cursor.
@@ -5006,6 +5009,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.scope.launch {
             try {
                 foldcade.saveFlow.withLock {
+                    foldcade.refreshStopPolicy(name)
                     val closed = withContext(Dispatchers.Main.immediate) {
                         val trackedApp = foldcade.store.repairPlayerOpenedAt(name) != null
                         if (foldcade.launchWork.active || !(foldcade.runningGames.mayHold(name) || trackedApp) ||
@@ -5570,9 +5574,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     /** Keep a later launch behind the stop and save read-back, even if this launch gets cancelled. */
     private suspend fun stopForSetup(name: String, generation: Int? = null): Boolean = foldcade.saveFlow.withLock {
+        foldcade.refreshStopPolicy(name)
         withContext(Dispatchers.Main.immediate + NonCancellable) {
             if (generation != null && !launchCurrent(generation)) return@withContext false
-            if (isDestroyed || isFinishing || !foldcade.closingPlayers.add(name)) return@withContext false
+            if (isDestroyed || isFinishing || !foldcade.canClearTask(name) || !foldcade.closingPlayers.add(name)) return@withContext false
             try {
                 val game = foldcade.runningGames.forPackage(name)
                 game?.saves?.let { foldcade.store.setPendingSaveReturn(it.storeKey, it.encode()) }
@@ -7132,6 +7137,12 @@ internal fun returnSpots(saves: PlayerSaves, pending: LibraryReturn): List<SaveS
             saveLocation(pending.player, current) == saveLocation(pending.player, spot.folderUri)) spot.copy(folderUri = current)
         else spot
     }
+    if (pending.player is M64PlusPlayer) {
+        if (stored.isEmpty()) return emptyList()
+        val target = LaunchTarget.ContentUri(pending.targetUri ?: throw ReturnSpotUnavailable())
+        if (saves.spots(pending.player, pending.game, target) != stored) throw ReturnSpotUnavailable()
+        return stored
+    }
     // Never attribute a newly selected VMU to an earlier session. Retry if the disc or settings are unavailable.
     if (pending.player is app.foldcade.plugins.emulators.FlycastPlayer) {
         if (stored.isEmpty()) return emptyList()
@@ -7240,6 +7251,7 @@ internal fun LibraryReturn.encode(): String = JSONObject().apply {
                     put("slot", spot.slot)
                     put("folder", spot.folderUri)
                     put("file", spot.fileName)
+                    spot.m64Package?.let { put("m64Package", it) }
                     if (spot.requiresFilter || spot.filter != null) put("requiresFilter", true)
                     if (spot.folders.isNotEmpty()) {
                         put("parts", JSONArray(spot.folders.map { part ->
@@ -7305,7 +7317,7 @@ private fun decodeLibraryReturn(json: JSONObject, player: Player): LibraryReturn
                 else -> false
             }
             SaveSpot(spot.getString("slot"), spot.getString("folder"), spot.getString("file"), folders, search,
-                requiresFilter = requiresFilter)
+                requiresFilter = requiresFilter, m64Package = spot.optString("m64Package").takeIf { it.isNotEmpty() })
         },
         targetUri = json.optString("target", "").takeIf { it.isNotEmpty() },
         baseline = json.optJSONObject("baseline")?.let { runCatching { snapshotFromJson(it) }.getOrNull() },

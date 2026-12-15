@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.emulators.M64PlusPlayer
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.LaunchTarget
@@ -169,7 +170,7 @@ internal class LaunchSaves(
             // No known incoming save: allow first-run setup or unsupported-image offline play.
             // Return discovery can hand over a resolved save without a baseline from this launch.
             if (resolvedSpots.isEmpty() && (player.usesSwitchAccounts || player is PpssppPlayer || player is DolphinPlayer ||
-                    player is ExPlusPlayer || player is FlycastPlayer))
+                    player is ExPlusPlayer || player is FlycastPlayer || player is M64PlusPlayer))
                 return PreparedLaunch(local, emptyList(), route.saves, edenSession = edenSession)
         }
         var chosen: Negotiated? = null

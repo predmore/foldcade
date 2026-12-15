@@ -6,10 +6,12 @@ import app.foldcade.plugins.duckstation.DuckStationPlayer
 import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.fractal.FractalPlayer
 
+internal fun savePlaceId(path: String) = if (':' in path.substringBefore('/')) path else "primary:$path"
+
 internal data class SaveFolderGrant(val uri: String, val read: Boolean, val write: Boolean, val allFiles: Boolean = false,
     val bridgePackages: Set<String> = emptySet()) {
     val bridge get() = bridgePackages.isNotEmpty()
-    fun serves(id: String) = dataPackage(id) in bridgePackages
+    fun serves(id: String) = containsFolder(folderTreeId(uri), id) && dataPackage(id) in bridgePackages
 }
 /** [placeStart] is a place that is there; [startingFolder] falls back to hints that may not be. */
 internal data class SaveFolderFind(val folder: String?, val startingFolder: String?, val candidates: List<String>, val placeStart: String? = null)
@@ -66,11 +68,12 @@ internal class SaveFolderFinder(
 
     fun find(holder: SaveFolderHolder, player: Player? = holder as? Player): SaveFolderFind {
         val places = holder.saveFolderPlaces.distinct().map { path ->
-            val id = "primary:$path"
+            val id = savePlaceId(path)
             val uri = existing(id)
             val exists = uri != null
-            val inPlayer = playerGrant(id)
-            Place(path, uri, exists || placeExists(path), exists && fits(holder, uri!!) && (!holder.saveFolderPickedInPlayer || inPlayer), inPlayer)
+            val inPlayer = !id.startsWith(APP_DATA_ID) && playerGrant(id)
+            val onDisk = exists || id.startsWith("primary:") && placeExists(id.removePrefix("primary:"))
+            Place(id, uri, onDisk, uri != null && fits(holder, uri) && (!holder.saveFolderPickedInPlayer || inPlayer), inPlayer)
         }
         val counting = places.filter { it.counts }
         // A player given two of its places keeps one of them, and its grants cannot say which.
@@ -101,7 +104,7 @@ internal class SaveFolderFinder(
                 if (player is EdenPlayer && id.removePrefix("primary:") !in holder.saveFolderPlaces ||
                     provider != null && saveLocation(player, provider) == id ||
                     player is FractalPlayer && grants.any { !it.bridge && providerSaveRootPackage(player, it.uri) == pkg } ||
-                    counting.any { "primary:${it.path}" == id }) return@mapNotNull null
+                    counting.any { it.path == id }) return@mapNotNull null
                 grants.firstOrNull { it.serves(id) && it.read && it.write }?.let { folderDocumentUri(it.uri, id) }
                     ?.takeIf { isDirectory(it) && fits(holder, it) }
             }
@@ -113,10 +116,11 @@ internal class SaveFolderFinder(
             provider != null -> provider.takeIf { counting.isEmpty() }
             else -> selected?.uri
         }
-        val start = (counting.firstOrNull() ?: places.firstOrNull { it.exists })?.let { primaryFolderDocument(it.path) }
+        fun Place.pickerStart() = path.takeUnless { it.startsWith(APP_DATA_ID) }?.let(::storageFolderDocument)
+        val start = (counting.firstOrNull() ?: places.firstOrNull { it.exists })?.pickerStart()
         return SaveFolderFind(
             chosen,
-            start ?: holder.suggestedSaveFolder ?: places.firstOrNull()?.let { primaryFolderDocument(it.path) },
+            start ?: holder.suggestedSaveFolder ?: places.firstOrNull()?.pickerStart(),
             candidates,
             start,
         )
@@ -144,7 +148,7 @@ internal class SaveFolderFinder(
         if (holder.saveFolderMarkers.isNotEmpty() && fits(holder, picked)) return picked
         val inside = SaveFolderFinder(listOf(SaveFolderGrant(picked, true, true)), isDirectory, childNames, playerGrant, placeExists)
         val contained = object : SaveFolderHolder by holder {
-            override val saveFolderPlaces = holder.saveFolderPlaces.filter { containsFolder(folderDocumentId(picked), "primary:$it") }
+            override val saveFolderPlaces = holder.saveFolderPlaces.filter { containsFolder(folderDocumentId(picked), savePlaceId(it)) }
         }
         val result = inside.find(contained)
         if (result.folder != null) return result.folder

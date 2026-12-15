@@ -82,7 +82,7 @@ internal fun activeSaveLocation(
         "$id/PSP" else id)
 }
 
-private fun settingDocumentId(value: String): String? {
+internal fun settingDocumentId(value: String): String? {
     val path = if (value.startsWith("content:")) {
         val uri = runCatching { URI(value) }.getOrNull() ?: return null
         if (uri.rawAuthority != SharedPaths.EXTERNAL_STORAGE_AUTHORITY || uri.rawQuery != null || uri.rawFragment != null ||
@@ -96,7 +96,7 @@ private fun settingDocumentId(value: String): String? {
     return "${volume.groupValues[1]}:${volume.groupValues[2]}"
 }
 
-private fun preferences(bytes: ByteArray): Map<String, String> {
+internal fun preferences(bytes: ByteArray): Map<String, String> {
     val text = bytes.decodeToString(throwOnInvalidSequence = true)
     require("<!DOCTYPE" !in text)
     val root = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(InputSource(StringReader(text))).documentElement
@@ -105,7 +105,8 @@ private fun preferences(bytes: ByteArray): Map<String, String> {
         for (i in 0 until root.childNodes.length) {
             val element = root.childNodes.item(i) as? Element ?: continue
             val key = element.getAttribute("name")
-            if (key !in setOf("CITRA_DIRECTORY", "systemDir", "sram_dir", "use_rom_dir")) continue
+            if (key !in setOf("CITRA_DIRECTORY", "systemDir", "sram_dir", "use_rom_dir",
+                    "gameDataStorageType", "gameDataStoragePath", "useFlatGameDataPath")) continue
             val value = when (element.tagName) {
                 "boolean" -> element.getAttribute("value")
                 "string" -> element.textContent

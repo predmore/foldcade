@@ -26,11 +26,11 @@ private val saveAuthorities = setOf(RELEASE_SAVES, DEBUG_SAVES)
 private val dataTrees = saveAuthorities.map { treeUri(it, DATA_ID) }
 private val appDataTrees = saveAuthorities.map { treeUri(it, APP_DATA_ID) }
 
-internal fun isDataBridge(uri: String) = uri.substringBefore("/document/") in dataTrees
-internal fun isBridgeTree(uri: String) = isHokkaidoTree(uri.substringBefore("/document/")) || isDataBridge(uri) ||
-    uri in appDataTrees
-internal fun dataPackage(id: String): String? = id.takeIf { it.startsWith("$DATA_ID/") }
-    ?.removePrefix("$DATA_ID/")?.substringBefore('/')?.takeIf { it.isNotEmpty() }
+internal fun isAppDataBridge(uri: String) = uri.substringBefore("/document/") in appDataTrees
+internal fun isDataBridge(uri: String) = uri.substringBefore("/document/") in dataTrees || isAppDataBridge(uri) && "/document/" in uri
+internal fun isBridgeTree(uri: String) = isHokkaidoTree(uri.substringBefore("/document/")) || isDataBridge(uri) || uri in appDataTrees
+internal fun dataPackage(id: String): String? = id.takeIf { it.startsWith("$DATA_ID/") || it.startsWith(APP_DATA_ID) }
+    ?.removePrefix("$DATA_ID/")?.removePrefix(APP_DATA_ID)?.substringBefore('/')?.takeIf { it.isNotEmpty() }
 
 internal fun offeredDataTree(state: DeviceState?, authorized: String?, root: String = DATA_ROOT): String? {
     if (state == null || state.packageName != authorized || state.device != DEVICE_THOR ||
@@ -102,6 +102,26 @@ internal data class BridgeActivity(val running: Boolean, val runningTitle: Strin
 internal class SaveBridge(private val transport: DeviceTransport, private val linked: (String) -> Boolean) {
     fun holds(uri: String) = linked(uri)
 
+    fun checkExternal(pkg: String, plugin: String): BridgeActivity {
+        val reply = try {
+            transport.call(plugin + DevicePluginProtocol.AUTHORITY_SUFFIX, "app.status", pkg, emptyMap())
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+          catch (_: Exception) { null }
+        if (reply?.get("ok") != true || reply["running"] !is Boolean) throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+        if (reply["running"] == true) throw HokkaidoNotPlaced("Close the emulator before syncing saves.")
+        // AE 246 runs its core under a shared process name that app.status cannot identify.
+        // Ask for package activity separately from the private working copy check.
+        val activity = try {
+            transport.call("$plugin.saves", "saves.status", pkg, emptyMap())
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+          catch (_: Exception) { null }
+        when (bridgeStatus(activity)) {
+            BridgeStatus.Ready -> return BridgeActivity(false, null, false)
+            BridgeStatus.Busy -> throw HokkaidoNotPlaced("Close the emulator before syncing saves.")
+            else -> throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+        }
+    }
+
     fun check(spot: SaveSpot, writing: Boolean, document: String? = null): BridgeActivity {
         if (isDataBridge(spot.folderUri)) {
             if (!holds(spot.folderUri)) throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
@@ -117,6 +137,7 @@ internal class SaveBridge(private val transport: DeviceTransport, private val li
             when (bridgeStatus(reply, "title" in extras)) {
                 BridgeStatus.Ready -> Unit
                 BridgeStatus.Busy -> {
+                    if (isAppDataBridge(spot.folderUri)) throw HokkaidoNotPlaced("Close the game before syncing saves.")
                     if (pkg == FlycastPlayer.PACKAGE && reply?.get("open") == true)
                         throw HokkaidoNotPlaced("Close the game in Flycast before syncing.")
                     if (writing) throw HokkaidoNotPlaced("Close the game in the emulator before restoring this save.")

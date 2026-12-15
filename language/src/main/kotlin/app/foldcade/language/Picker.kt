@@ -1503,6 +1503,7 @@ data class PlayerSaveSetting(
     val saveConfigReadable: Boolean? = null,
     /** False reads Ready, not Syncing, once the check proves the slot: Unleashed Recomp's game files. */
     val saveSyncUsesCard: Boolean = true,
+    val automaticFolder: Boolean = false,
 )
 
 /**
@@ -2162,6 +2163,7 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
         val setting = model.playerSaves.firstOrNull { it.playerId == row.playerId }
         val chosen = when {
             setting?.incident != null && setting.hostedTitle == null -> saveFolderState(setting.incident)
+            setting?.automaticFolder == true -> setting.foundIn ?: Copy.savesNotSyncing
             row.playerId == "hokkaido" -> if (setting?.chosen == true) "Linked" else "This device only"
             row.playerId == PEANUTS_ID && setting?.chosen == true && !setting.saveSyncing -> Copy.notSyncing
             // Checked or not, the row names the folder. Only the check beside it says it was proven.
@@ -3914,7 +3916,9 @@ private fun activateRow(
         is Row.SaveCheck -> model.copy(panel = panel) to (model.playerSaves.firstOrNull { it.playerId == row.playerId }?.incident
             ?.let { Effect.OpenSaveFix(it.id) } ?: Effect.ShowSaveCheck(row.playerId))
         is Row.SaveConfig -> model to null
-        is Row.PlayerSave -> model.copy(panel = panel) to (model.playerSaves.firstOrNull { it.playerId == row.playerId && it.hostedTitle == null }?.incident
+        is Row.PlayerSave -> if (model.playerSaves.any { it.playerId == row.playerId && it.automaticFolder })
+            model.copy(panel = null, focus = panel.grid) to Effect.OpenPlayer(row.playerId)
+        else model.copy(panel = panel) to (model.playerSaves.firstOrNull { it.playerId == row.playerId && it.hostedTitle == null }?.incident
             ?.takeUnless { it.besideGame }
             ?.let { Effect.OpenSaveFix(it.id) } ?: Effect.ChoosePlayerSave(row.playerId))
         is Row.HostedSaves -> model.copy(panel = null, focus = panel.grid) to

@@ -488,6 +488,9 @@ fun settingsRowCaption(row: Row, model: PickerModel, dateStyle: DateStyle = Date
         if (it.playerId == "hokkaido") {
             if (it.chosen) null else model.hokkaidoSetupMessage()
         }
+        else if (it.automaticFolder) {
+            if (it.chosen) "Linked by Foldcade Thor" else "Foldcade can’t read the save folder. Open ${it.label} and check its storage settings."
+        }
         else if (it.thorLinked) "Linked by Foldcade Thor"
         else if (it.playerId != PEANUTS_ID) null
         else if (it.saveSyncing) it.saveSyncScopeCaption ?: it.saveSyncScope else it.saveSyncSteps ?: it.saveSyncScopePending
@@ -855,7 +858,7 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
     -> value?.takeIf { it.isNotEmpty() }?.let { RowControl.Value(it, attention = emulatorRowAttention(row, model, it), opens = true, healthy = emulatorRowHealthy(row, model)) }
         ?: RowControl.Opens
     else -> value?.takeIf { it.isNotEmpty() }?.let {
-        RowControl.Value(it, attention = it == Copy.notSyncing &&
+        RowControl.Value(it, attention = (it == Copy.notSyncing || it == Copy.savesNotSyncing) &&
             (row is Row.PlayerSave || row is Row.HostedSaves || row is Row.SaveSync || row is Row.PlayerSetup || row == Row.EdenUser || row == Row.EdenFolder))
     } ?: RowControl.None
 }
@@ -870,7 +873,7 @@ private fun emulatorRowAttention(row: Row, model: PickerModel, value: String): B
     is Row.ThorSetup -> false
     is Row.PlayerSetup -> value == Copy.notDone || value == Copy.notSyncing
     // An incident lights the folder and what the check found, each in its own words.
-    is Row.PlayerSave, is Row.HostedSaves, is Row.SaveCheck -> value == Copy.notSyncing ||
+    is Row.PlayerSave, is Row.HostedSaves, is Row.SaveCheck -> value == Copy.notSyncing || value == Copy.savesNotSyncing ||
         model.playerSaves.firstOrNull { it.playerId == emulatorRowPlayer(row) }?.incident != null
     else -> value == Copy.notSyncing
 }

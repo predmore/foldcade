@@ -58,15 +58,24 @@ val EMULATORS: List<Emulator> = listOf(
     ),
 
     // Nintendo home consoles.
+    // Each edition has its own preferences, storage grants and private working saves.
+    Emulator(
+        id = "m64plus-fz-pro",
+        displayName = "M64Plus FZ Pro",
+        platformIds = listOf(N64),
+        activities = mapOf("org.mupen64plusae.v3.fzurita.pro" to MUPEN_SPLASH),
+    ),
     Emulator(
         id = "m64plus-fz",
         displayName = "M64Plus FZ",
         platformIds = listOf(N64),
-        activities = listOf(
-            "org.mupen64plusae.v3.fzurita.pro",
-            "org.mupen64plusae.v3.fzurita",
-            "org.mupen64plusae.v3.fzurita.amazon",
-        ).associateWith { MUPEN_SPLASH },
+        activities = mapOf("org.mupen64plusae.v3.fzurita" to MUPEN_SPLASH),
+    ),
+    Emulator(
+        id = "m64plus-fz-amazon",
+        displayName = "M64Plus FZ Amazon",
+        platformIds = listOf(N64),
+        activities = mapOf("org.mupen64plusae.v3.fzurita.amazon" to MUPEN_SPLASH),
     ),
     Emulator(
         id = "mupen64plus-ae",

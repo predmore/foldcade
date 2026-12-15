@@ -1,5 +1,9 @@
 package app.foldcade
 
+import app.foldcade.plugins.emulators.M64PlusPlayer
+import app.foldcade.plugins.emulators.M64Location
+import app.foldcade.plugins.emulators.M64Rom
+import app.foldcade.plugins.emulators.m64Rom
 import app.foldcade.plugins.emulators.FlycastPlayer
 import app.foldcade.plugins.emulators.flycastCard
 import app.foldcade.plugins.emulators.flycastSetup
@@ -89,6 +93,7 @@ internal data class SaveSpot(
     val filter: SaveArchiveFilter? = null,
     /** Pending returns can remember that a filter was used, but cannot store the filter itself. */
     val requiresFilter: Boolean = filter != null,
+    val m64Package: String? = null,
 ) {
     val missingFilter: Boolean get() = requiresFilter && filter == null
 }
@@ -139,6 +144,9 @@ internal interface SaveDocumentRead : java.io.Closeable {
 
 /** Content-resolver work [PlayerSaves] needs, so its decisions run on the JVM in tests. */
 internal interface SaveDocuments {
+    /** Size and modification time in nanoseconds, when the provider exposes a regular file. */
+    fun fileVersion(uri: String): Pair<Long, Long>? = null
+
     /** Display name of the document at [uri], or null. */
     fun displayName(uri: String): String?
 
@@ -292,6 +300,8 @@ internal class PlayerSaves(
     private val edenRoot: () -> String? = { null },
     private val peanutsInstall: () -> Long? = { 0L },
     private val bridge: SaveBridge? = null,
+    private val m64Name: (String, M64Rom) -> String? = { _, _ -> null },
+    private val m64Route: (String) -> Pair<M64Location, String>? = { null },
     private val gameFile: (String) -> GameFileReader = { _ -> UnreadableGameFile },
 ) {
     /**
@@ -334,7 +344,7 @@ internal class PlayerSaves(
         val header by lazy {
             if (player.romHeaderSize > 0) docs.head(uri, player.romHeaderSize) ?: ByteArray(0) else ByteArray(0)
         }
-        return resolveSpots(player, game, romName, { header }, gameFile(uri), forLaunch, changed, eden)
+        return resolveSpots(player, game, romName, { header }, gameFile(uri), forLaunch, changed, eden, uri)
     }
 
     private fun flycastIssue(folder: String, product: String): String? {
@@ -512,9 +522,23 @@ internal class PlayerSaves(
     fun spotsForFileName(player: Player, game: Game, romName: String, eden: EdenSaveAccess? = null, root: String? = null): List<SaveSpot> =
         resolveSpots(root?.let { playerAtSaveRoot(player, it) } ?: player, game, romName, { ByteArray(0) }, UnreadableGameFile, false, null, eden)
 
+    // Save flows are serialized. Keep only successful identities, never ROM bytes.
+    private val m64Identities = LinkedHashMap<Triple<String, Long, Long>, M64Rom>(32, 0.75f, true)
+
+    private fun m64Identity(uri: String, reader: GameFileReader): M64Rom? {
+        val version = docs.fileVersion(uri) ?: return m64Rom(reader)
+        val key = Triple(uri, version.first, version.second)
+        m64Identities[key]?.let { return it }
+        val rom = m64Rom(reader) ?: return null
+        if (docs.fileVersion(uri) != version) return null
+        if (m64Identities.size >= 32) m64Identities.remove(m64Identities.keys.first())
+        m64Identities[key] = rom
+        return rom
+    }
+
     private fun resolveSpots(
         player: Player, game: Game, romName: String, header: () -> ByteArray, reader: GameFileReader,
-        forLaunch: Boolean, changed: MutableList<String>?, eden: EdenSaveAccess? = null,
+        forLaunch: Boolean, changed: MutableList<String>?, eden: EdenSaveAccess? = null, romUri: String? = null,
     ): List<SaveSpot> {
         val namedReader = object : GameFileReader by reader {
             override val fileName: String = romName
@@ -532,9 +556,23 @@ internal class PlayerSaves(
             val zipName = romName.substringBeforeLast('.').ifEmpty { romName } + ".zip"
             return parts?.let { listOf(SaveSpot(EdenPlayer.SLOT, ready.save.uri, zipName, it)) }.orEmpty()
         }
+        val original = (player as? AtSaveRoot)?.original ?: player
+        if (original is M64PlusPlayer) {
+            val location = original.location ?: return emptyList()
+            if (player.saveDeclarations(game).firstOrNull()?.locationUri != location.uri) return emptyList()
+            if (m64Route(location.pkg)?.first != location) return emptyList()
+            val rom = m64Identity(romUri ?: return emptyList(), namedReader) ?: return emptyList()
+            val name = m64Name(location.pkg, rom) ?: return emptyList()
+            return location.spots(rom, name) { path ->
+                try {
+                    readableChildren(location.uri, path)
+                } catch (_: SaveNotPlaced) {
+                    null
+                }
+            }
+        }
         return player.saveDeclarations(game).mapNotNull { declaration ->
             val folder = declaration.locationUri ?: return@mapNotNull null
-            val original = (player as? AtSaveRoot)?.original ?: player
             if (original is FlycastPlayer) {
                 val card = flycastCard(namedReader) ?: return@mapNotNull null
                 if (flycastIssue(folder, card.product) != null) return@mapNotNull null
@@ -612,7 +650,7 @@ internal class PlayerSaves(
                 // is what's synced, and the corrected split goes up as progress.
                 pending != null && snapshot.physical != null && snapshot.fragment == marks.mark(placingImageKey(key)) -> {
                     settle(key, pending)
-                    val capturedUri = if (stageSnapshot || uri == null) stage(key, bytes) else uri
+                    val capturedUri = if (stageSnapshot || uri == null || spot.m64Package != null) stage(key, bytes) else uri
                     ObservedSlot(spot.slot, hash, player.id, capturedUri).also { onChanged?.invoke(spot, it, bytes) }
                 }
                 hash == marks.mark(key) -> null
@@ -627,7 +665,7 @@ internal class PlayerSaves(
                     null
                 }
                 else -> {
-                    val capturedUri = if (stageSnapshot || uri == null) stage(key, bytes) else uri
+                    val capturedUri = if (stageSnapshot || uri == null || spot.m64Package != null) stage(key, bytes) else uri
                     ObservedSlot(spot.slot, hash, player.id, capturedUri).also { onChanged?.invoke(spot, it, bytes) }
                 }
             }
@@ -708,11 +746,24 @@ internal class PlayerSaves(
         placed: List<PlacedSave>,
         changed: MutableList<String>? = null,
     ): Boolean {
+        // Keep the small N64 files together so a rejected later slot cannot leave a partial restore.
+        val m64 = if (player is M64PlusPlayer) buildMap<String, ByteArray> {
+            for (save in placed) {
+                if (save.slot in this || spots.none { it.slot == save.slot }) return false
+                val bytes = docs.readBounded(save.contentUri, 128 * 1024) ?: return false
+                if (!player.canPlaceSave(save.slot, bytes) || md5Hex(bytes) != save.contentHash) return false
+                put(save.slot, bytes)
+            }
+        } else null
+        // A crash can strand some private working copies after others were exported. Check every
+        // slot before writing the first, so a refusal never leaves shared storage half-updated.
+        if (m64 != null) for (spot in spots) if (spot.slot in m64) checkBridge(spot, writing = true)
         for (spot in spots) {
             val save = placed.firstOrNull { it.slot == spot.slot } ?: continue
             val key = key(libraryId, game, player, spot)
-            val bytes = docs.read(save.contentUri) ?: return false
-            if (md5Hex(bytes) != save.contentHash) return false
+            val bytes = m64?.getValue(spot.slot)
+                ?: docs.read(save.contentUri)?.takeIf { md5Hex(it) == save.contentHash }
+                ?: return false
             if (player is FlycastPlayer && !player.canPlaceSave(spot.slot, bytes)) return false
             val eden = spot.peanutsAccountId()?.let { programMatches(spot, it) }.orEmpty()
             if (player is HokkaidoPlayer) {
@@ -956,6 +1007,7 @@ internal class PlayerSaves(
     fun canPlaceSave(spots: List<SaveSpot>, slot: String, bytes: ByteArray, conflicts: MutableSet<String>? = null): Boolean {
         val spot = spots.singleOrNull { it.slot == slot } ?: return false
         if (spot.missingFilter) return false
+        if (spot.m64Package != null) return M64PlusPlayer.validSize(slot, bytes.size)
         return if (spot.folders.isNotEmpty() || spot.search != null) incomingFolderEntries(spot, bytes, conflicts) != null else true
     }
 
@@ -1284,14 +1336,15 @@ internal class PlayerSaves(
             if (entries.values.none { it != null }) return null
             return Snapshot(saveZip(entries), null, held.physical)
         }
-        if (isDataBridge(spot.folderUri)) {
+        if (isDataBridge(spot.folderUri) || spot.m64Package != null) {
             fun file() = readableChildren(spot.folderUri, spot.fileName.substringBeforeLast('/', ""))
                 ?.singleOrNull { it.name == spot.fileName.substringAfterLast('/') }
             return guardedRead(spot, ::file) {
                 val child = file() ?: return@guardedRead null
                 if (child.isFolder) throw SaveNotPlaced()
                 val bytes = readSave(child.uri, limit) ?: throw SaveNotPlaced()
-                if (bytes.size.toLong() != child.size) throw SaveNotPlaced()
+                if ((child.size >= 0 || isDataBridge(spot.folderUri)) && bytes.size.toLong() != child.size) throw SaveNotPlaced()
+                if (spot.m64Package != null && !M64PlusPlayer.validSize(spot.slot, bytes.size)) throw SaveNotPlaced()
                 if (spot.slot == FlycastPlayer.SLOT && bytes.size != FlycastPlayer.CARD_SIZE) throw SaveNotPlaced()
                 Snapshot(bytes, child.uri)
             }
@@ -1581,6 +1634,28 @@ internal class PlayerSaves(
     }
 
     fun checkBridge(spot: SaveSpot, writing: Boolean): BridgeActivity? {
+        if (spot.slot.startsWith("m64-") || isAppDataBridge(spot.folderUri)) {
+            val pkg = spot.m64Package ?: throw SaveNotPlaced()
+            val (location, plugin) = m64Route(pkg) ?: throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+            if (location.pkg != pkg || location.uri != spot.folderUri || !spot.fileName.startsWith(location.prefix) ||
+                location.flat != ('/' !in spot.fileName.removePrefix(location.prefix)))
+                throw HokkaidoNotPlaced("The emulator’s save folder changed. Check its settings.")
+            if (!isAppDataBridge(spot.folderUri)) {
+                val bridge = bridge ?: throw SaveNotPlaced()
+                val activity = bridge.checkExternal(pkg, plugin)
+                // A crash can strand the working copy. The next import skips existing files,
+                // then shutdown exports them over any newer save in shared storage.
+                val files = folderDocumentUri(treeUri("$plugin.saves", APP_DATA_ID), "$APP_DATA_ID$pkg/files")
+                if (!bridge.holds(files)) throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+                val path = "GameData/" + spot.fileName.removePrefix(location.prefix)
+                val privateFiles = readableChildren(files, path.substringBeforeLast('/'))
+                if (privateFiles == null || privateFiles.any { it.name == path.substringAfterLast('/') }) {
+                    val emulator = if (pkg == M64PlusPlayer.AE) "Mupen64Plus AE" else "M64Plus FZ"
+                    throw HokkaidoNotPlaced("Open the game in $emulator and exit it from its menu to finish saving.")
+                }
+                return activity
+            }
+        }
         if (!isBridgeTree(spot.folderUri)) return null
         val bridge = bridge ?: throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
         if (isHokkaidoTree(spot.folderUri)) return bridge.check(spot, writing).also { hokkaidoPrograms(spot) }
@@ -1846,7 +1921,11 @@ internal class PlayerSaves(
 
         // A different Peanuts root may hold independent progress for the same game.
         private fun markedFileName(playerId: String, spot: SaveSpot) =
-            if (playerId == PEANUTS_PLAYER) "${peanutsFolderKey(spot.folderUri)}\u0000${spot.fileName}" else spot.fileName
+            when {
+                playerId == PEANUTS_PLAYER -> "${peanutsFolderKey(spot.folderUri)}\u0000${spot.fileName}"
+                spot.m64Package != null -> "${spot.m64Package}\u0000${folderDocumentId(spot.folderUri)}\u0000${spot.fileName}"
+                else -> spot.fileName
+            }
 
         private fun key(libraryId: String, remoteKey: String, playerId: String, slot: String, fileName: String): String =
             sha256("$libraryId\u0000$remoteKey\u0000$playerId\u0000$slot\u0000$fileName")
@@ -2163,6 +2242,14 @@ internal class AndroidSaveDocuments(private val resolver: ContentResolver) : Sav
         stream.close()
         return null
     }
+
+    override fun fileVersion(uri: String): Pair<Long, Long>? = try {
+        resolver.openFileDescriptor(Uri.parse(uri), "r")?.use {
+            val stat = android.system.Os.fstat(it.fileDescriptor)
+            if (!android.system.OsConstants.S_ISREG(stat.st_mode) || stat.st_size <= 0 || stat.st_mtim.tv_sec <= 0) null
+            else stat.st_size to stat.st_mtim.tv_sec * 1_000_000_000L + stat.st_mtim.tv_nsec
+        }
+    } catch (_: Exception) { null }
 
     override fun absolutePath(uri: String): String? = try {
         resolver.openFileDescriptor(uri.toUri(), "r")?.use {

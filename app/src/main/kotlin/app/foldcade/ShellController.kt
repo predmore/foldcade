@@ -3,6 +3,7 @@ package app.foldcade
 import app.foldcade.language.settingGuidance
 import app.foldcade.language.settingFix
 import app.foldcade.language.setupPackage
+import app.foldcade.plugins.emulators.M64PlusPlayer
 import app.foldcade.language.playScreen
 import app.foldcade.language.HomeUndo
 import app.foldcade.language.pluginCatalog
@@ -5284,6 +5285,15 @@ class ShellController(
     private fun readPlayerSaveSettings(): List<PlayerSaveSetting> =
         plugins.playerIds().mapNotNull { id ->
             val player = plugins.player(id) ?: return@mapNotNull null
+            if (player is M64PlusPlayer && player.offered) {
+                val location = player.location
+                val packages = player.packageNames.filter(installedPlayers::contains)
+                return@mapNotNull player.id to PlayerSaveSetting(
+                    player.id, player.displayName, chosen = location != null, installed = packages.isNotEmpty(),
+                    packages = packages, location = saveLocations[player.id].takeIf { location != null },
+                    automaticFolder = true, foundIn = location?.label(),
+                )
+            }
             if (player !is SaveFolderHolder) return@mapNotNull null
             val sync = saveSync[player.id]
             player.saveFolderId() to PlayerSaveSetting(
