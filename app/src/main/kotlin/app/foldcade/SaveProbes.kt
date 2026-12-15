@@ -12,7 +12,6 @@ import app.foldcade.plugins.aps3e.readAps3eSavePath
 import app.foldcade.plugins.armsx2.ArmsX2CardConfig
 import app.foldcade.plugins.armsx2.ArmsX2Player
 import app.foldcade.plugins.duckstation.DuckStationPlayer
-import app.foldcade.plugins.duckstation.readDuckStationCardSettings
 import app.foldcade.plugins.dolphin.DolphinCard
 import app.foldcade.plugins.dolphin.DolphinPlayer
 import app.foldcade.plugins.dolphin.gameCubeDisc
@@ -648,10 +647,7 @@ internal class SaveProbes(
 
     fun readDuckStationConfig(dataUri: String, player: DuckStationPlayer): Pair<Long, DuckStationSaveEvidence>? {
         val access = saves.folderAccess(player, dataUri, allowWrite = false)
-        val at = access.modifiedAtMillis("settings.ini") ?: return null
-        val effective = readDuckStationCardSettings(access) ?: return null
-        if (access.modifiedAtMillis("settings.ini") != at) return null
-        return at to DuckStationSaveEvidence(effective, dataUri, context.packageName)
+        return readStableDuckStationConfig(access, dataUri, context.packageName)
     }
 
     private fun confirmedDuckStationBoot(target: LaunchTarget?, caller: HostedCardCaller, start: Long, end: Long): Boolean {

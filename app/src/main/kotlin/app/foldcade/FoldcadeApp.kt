@@ -2552,9 +2552,10 @@ class FoldcadeApp : Application() {
                     SaveBinding(chosen, chosen?.uri?.takeIf(::held))
                 }
                 val bridge = grants.firstOrNull { it.bridge }
-                val cardRoot = if (player is DuckStationPlayer && bridge != null && DuckStationPlayer.PACKAGE in bridge.bridgePackages) {
-                    val data = folderDocumentUri(bridge.uri, bridgePlace(player, DuckStationPlayer.PACKAGE))
-                    saveProbes.readDuckStationConfig(data, player)?.second?.ownCardRoot()
+                val cardBridge = bridge?.takeIf { DuckStationPlayer.PACKAGE in it.bridgePackages }
+                val cardConfig = if (player is DuckStationPlayer && cardBridge != null) {
+                    val data = folderDocumentUri(cardBridge.uri, bridgePlace(player, DuckStationPlayer.PACKAGE))
+                    saveProbes.readDuckStationConfig(data, player)?.second
                 } else null
                 val next = decision.saved
                 val bound = decision.active != null
@@ -2564,7 +2565,7 @@ class FoldcadeApp : Application() {
                     if (store.playerSaveFolder(key) != stored?.uri || store.playerSaveFolderFound(key) != (stored?.found == true)) return@withContext
                     if (active != null && (appData != linkedAppData() || packages != deviceControl.state?.savePackages)) return@withContext
                     if ((player is DuckStationPlayer || decision.active?.let(::isDataBridge) == true) && bridge != knownDataGrant) return@withContext
-                    if (player is DuckStationPlayer) player.cardDataRoot = cardRoot
+                    if (player is DuckStationPlayer) player.updateCardRoot(cardBridge != null, cardConfig)
                     if (next != saved) {
                         val healing = saved != null && (active != null || next != null && isDataBridge(next.uri))
                         if (saved != null && active != null && storageIdentity(saved.uri, packageName) != active.identity) {

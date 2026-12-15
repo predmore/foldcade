@@ -1,13 +1,33 @@
 package app.foldcade
 
+import app.foldcade.api.plugin.SaveFolderAccess
 import app.foldcade.language.FolderRef
 import app.foldcade.language.SAVE_START_CHECK_MIN_MILLIS
 import app.foldcade.plugins.duckstation.DuckStationCardSettings
 import app.foldcade.plugins.duckstation.DuckStationPlayer
+import app.foldcade.plugins.duckstation.readDuckStationCardSettings
 import java.net.URI
 import java.nio.file.Paths
 
 internal const val DUCKSTATION_SHARED_CARD_1 = "shared_card_1.mcd"
+
+internal fun readStableDuckStationConfig(
+    access: SaveFolderAccess,
+    dataUri: String,
+    packageName: String,
+): Pair<Long, DuckStationSaveEvidence>? {
+    val at = access.modifiedAtMillis("settings.ini") ?: return null
+    val effective = readDuckStationCardSettings(access) ?: return null
+    if (access.modifiedAtMillis("settings.ini") != at) return null
+    return at to DuckStationSaveEvidence(effective, dataUri, packageName)
+}
+
+/** A missing or changing settings.ini gives no new evidence. Keep the last confirmed
+ * route until a consistent read replaces it or the bridge is disconnected. */
+internal fun DuckStationPlayer.updateCardRoot(bridgeAvailable: Boolean, config: DuckStationSaveEvidence?) {
+    if (!bridgeAvailable) cardDataRoot = null
+    else if (config != null) cardDataRoot = config.ownCardRoot()
+}
 
 internal class DuckStationSaveEvidence(
     private val settings: List<DuckStationCardSettings>,

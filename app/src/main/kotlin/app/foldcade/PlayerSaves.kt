@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import app.foldcade.api.plugin.Availability
+import app.foldcade.api.plugin.FirmwareBytes
 import app.foldcade.api.plugin.FirmwareOffer
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.GameFileReader
@@ -777,8 +778,17 @@ internal class PlayerSaves(
         } catch (_: Exception) {
             return emptyList()
         }
+        return placeSelectedFirmware(player, into, named.zip(offers).filter { (_, offer) -> offer in chosen }, onWrite)
+    }
+
+    internal fun placeSelectedFirmware(
+        player: Player,
+        into: String,
+        selected: List<Pair<FirmwareBytes, FirmwareOffer>>,
+        onWrite: () -> Unit,
+    ): List<String> {
         val destinations = try {
-            named.zip(offers).filter { (_, offer) -> offer in chosen }.mapNotNull { (file, offer) ->
+            selected.mapNotNull { (file, offer) ->
                 player.firmwareDestination(offer)?.takeIf { savePathParts(it) != null }?.let { Triple(file, it, offer.header) }
             }.distinctBy { it.second }
         } catch (_: Exception) { return emptyList() }
@@ -788,7 +798,11 @@ internal class PlayerSaves(
                     if (findFirmwareFile(docs, into, name) == null) onWrite()
                     if (player is DuckStationPlayer && isDataBridge(into)) {
                         if (bridge?.holds(into) != true) return@synchronized false
-                        publishDuckStationBios(docs, into, name, file.contentUri, header)
+                        // DuckStation hashes the entire offer and requests one byte beyond
+                        // the largest BIOS. Reject a source replaced since selection.
+                        val image = docs.readBounded(file.contentUri, player.firmwareHeaderSize - 1) ?: return@synchronized false
+                        if (!image.contentEquals(header)) return@synchronized false
+                        publishDuckStationBios(docs, into, name, image)
                     } else placeFirmwareFile(into, name, file.contentUri, header)
                 }) name else null
             } catch (cancelled: CancellationException) {
@@ -2462,13 +2476,12 @@ private fun findFirmwareFile(docs: SaveDocuments, folder: String, name: String):
     return current
 }
 
-/** Thor stages the write and atomically creates the final name on close. No placeholder or rename.
- * DuckStation selects an image by its full contents, so recheck that exact image before opening it. */
-internal fun publishDuckStationBios(docs: SaveDocuments, folder: String, name: String, source: String, image: ByteArray): Boolean {
+/** Thor stages the write and atomically creates the final name on close. No placeholder or rename. */
+private fun publishDuckStationBios(docs: SaveDocuments, folder: String, name: String, image: ByteArray): Boolean {
     val root = folderDocumentId(DuckStationPlayer.DATA_FOLDER)
     if (!isDataBridge(folder) || folderDocumentId(folder) != root ||
         savePathParts(name)?.let { it.size == 2 && it.first() == DuckStationPlayer.BIOS } != true) return false
-    if (findFirmwareFile(docs, folder, name) != null || image.isEmpty() || docs.firmwareMd5(source) != md5Hex(image)) return false
+    if (findFirmwareFile(docs, folder, name) != null || image.isEmpty()) return false
     checkFirmwareCancellation()
     if (!docs.createFolder(folder, DuckStationPlayer.BIOS)) return false
     val target = folderDocumentUri(folder, "$root/$name")

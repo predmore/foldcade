@@ -2,6 +2,7 @@ package app.foldcade
 
 import app.foldcade.api.plugin.Availability
 import app.foldcade.api.plugin.FirmwareBytes
+import app.foldcade.api.plugin.FirmwareOffer
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.LaunchRequest
 import app.foldcade.api.plugin.LaunchTarget
@@ -81,6 +82,53 @@ class PlayerSavesTest {
         }
     }
 
+    @Test fun failedConfigReadsCannotSwitchToAnOldHostedCard() {
+        val player = DuckStationPlayer()
+        val hosted = treeUri("app.foldcade.saves", "foldcade:duckstation")
+        player.bindHostedFolder(hosted, true)
+        val ini = "settings.ini"
+        var modified = 1L
+        var changing = false
+        val documents = object : SaveDocuments by docs {
+            override fun children(folderUri: String, path: String): List<SaveChild> {
+                val file = docs.find(folderUri, ini) ?: return emptyList()
+                return listOf(SaveChild(ini, file, false, docs.bytes(folderUri, ini)!!.size.toLong(), modified))
+            }
+            override fun readBounded(uri: String, limit: Int): ByteArray? {
+                if (changing) modified++
+                return docs.readBounded(uri, limit)
+            }
+        }
+        val access = DocumentSaveFolder(documents, duckRoot, allowWrite = false) { _, _ -> error("No writes") }
+        fun scan() {
+            val config = readStableDuckStationConfig(access, duckRoot, "app.foldcade")
+            player.updateCardRoot(true, config?.second)
+        }
+        fun folder() = saves.spotsForFileName(player, GAME, "Crash.chd").single().folderUri
+
+        scan()
+        assertNull(player.cardDataRoot)
+        docs.put(duckRoot, ini, "[MemoryCards]\nCard1Type=PerGameTitle")
+        scan()
+        assertEquals(duckRoot, folder())
+        docs.put(duckRoot, ini, "[MemoryCards]\nDirectory=$hosted")
+        changing = true
+        scan()
+        assertEquals(duckRoot, folder())
+        changing = false
+        docs.unreadable.add("$duckRoot/$ini")
+        scan()
+        assertEquals(duckRoot, folder())
+        docs.unreadable.clear()
+        scan()
+        assertEquals(hosted, folder())
+        docs.put(duckRoot, ini, "[MemoryCards]")
+        scan()
+        assertEquals(duckRoot, folder())
+        player.updateCardRoot(false, null)
+        assertNull(player.cardDataRoot)
+    }
+
     @Test fun bridgeAndHostedCardsShareSlotAndTitleButOnlyBridgeUsesMemcards() {
         val player = DuckStationPlayer()
         val hosted = treeUri("app.foldcade.saves", "foldcade:duckstation")
@@ -134,20 +182,30 @@ class PlayerSavesTest {
 
     @Test fun bridgeBiosPublishesTheSelectedBytesAtTheirFinalNameOnlyOnce() {
         val name = "bios/scph.bin"
-        val image = byteArrayOf(1, 2, 3)
+        val image = ByteArray(512 * 1024) { it.toByte() }
         val target = folderDocumentUri(duckRoot, "$duckId/$name")
         val documents = object : SaveDocuments by docs {
             override fun createFolder(folderUri: String, name: String) = folderUri == duckRoot && name == "bios"
             override fun create(folderUri: String, name: String): String = error("No placeholder")
         }
-        fun publish() = publishDuckStationBios(documents, duckRoot, name, ROM_URI, image)
-        docs.library[ROM_URI] = byteArrayOf(0)
-        assertFalse(publish())
+        val player = DuckStationPlayer()
+        val bridge = SaveBridge(DeviceTransport { _, _, _, _ -> error("Unexpected status call") }) { it == duckRoot }
+        val sync = PlayerSaves(documents, marks, backups, backups.resolve("handover"), bridge = bridge)
+        val file = FirmwareBytes("scph.bin", ROM_URI)
+        // Stand in for a known BIOS after hash selection without shipping a BIOS fixture.
+        fun publish(selected: ByteArray = image) = sync.placeSelectedFirmware(
+            player, duckRoot, listOf(file to FirmwareOffer(file.name, selected)), {}
+        )
+        val oversized = ByteArray(player.firmwareHeaderSize)
+        docs.library[ROM_URI] = oversized
+        assertTrue(publish(oversized).isEmpty())
+        docs.library[ROM_URI] = image.copyOf().apply { this[lastIndex]++ }
+        assertTrue(publish().isEmpty())
         docs.library[ROM_URI] = image
-        assertTrue(publish())
+        assertEquals(listOf(name), publish())
         assertArrayEquals(image, docs.read(target))
         docs.put(duckRoot, name, "existing")
-        assertFalse(publish())
+        assertTrue(publish().isEmpty())
         assertEquals(1, docs.writes)
     }
 
