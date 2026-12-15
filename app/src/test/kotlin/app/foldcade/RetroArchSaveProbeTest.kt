@@ -36,6 +36,22 @@ class RetroArchSaveProbeTest {
         assertEquals(RetroArchConfigFile.Unreadable, denied.config(config))
     }
 
+    @Test fun bridgeReadsOnlyTheSelectedPackagesGlobalConfig() {
+        val tree = treeUri(DEBUG_SAVES, DATA_ID)
+        val grant = SaveFolderGrant(tree, true, true, bridgePackages = setOf(pkg))
+        val text = "sort_savefiles_enable = true"
+        val docs = object : ProbeDocuments() {
+            override fun read(uri: String): ByteArray {
+                assertEquals(folderDocumentUri(tree, "$DATA_ID/$pkg/files/retroarch.cfg"), uri)
+                return text.toByteArray()
+            }
+        }
+        val files = RetroArchSaveFiles(listOf(grant), app, pkg, docs, null)
+        assertEquals(RetroArchConfigFile.Read(text), files.config(config))
+        assertEquals(RetroArchConfigFile.Unreadable, files.config("$parent/mGBA.cfg"))
+        assertFalse(RetroArchSaveFiles(listOf(grant), app, "com.retroarch", docs, null).hasConfigGrant())
+    }
+
     @Test fun aBroadStorageGrantCannotEstablishAbsenceInsideAndroidData() {
         val uri = treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, "primary:")
         val files = RetroArchSaveFiles(listOf(SaveFolderGrant(uri, true, true)), app, pkg, ProbeDocuments(), null)

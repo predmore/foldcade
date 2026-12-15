@@ -79,8 +79,8 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830�
 | `root` | String | `granted`, `denied` (the root manager refused this app), or `absent` (no `su`). |
 | `capabilities` | String[] | Which of `fan`, `lights`, `brightness`, `screens`, `gameFan`, `saves`, `apps`, `settings`, `install` work now. Empty unless `root` is `granted`. |
 | `settingFixes` | String[] | Fix IDs with at least one eligible installed emulator. Requires `settings`. |
-| `saveRoots` | String[] | Roots available with `saves`. Foldcade Thor 0.2.0 offers `hokkaido`. Version 0.4.0 adds `android-data`. |
-| `savePackages` | String[] | Installed packages served now (0.4.0). A missing list disables Android/data discovery. |
+| `saveRoots` | String[] | Roots available with `saves`. Foldcade Thor 0.2.0 offers `hokkaido`. Version 0.4.0 adds `android-data` and 0.7.0 adds `appdata`. |
+| `savePackages` | String[] | Installed packages served by any available tree (0.4.0). A package can have only private settings. Android/data discovery requires the tree and a reachable directory. |
 | `fan` | String | Present with `fan`. The tier in force: `quiet`, `balanced`, `performance`, or `default` (stock trip points). |
 | `fanBaseline` | String | Present with `fan`. The tier the user chose: equal to `fan`, except during a game override, when it is the tier `game.end` restores. |
 | `fanGame` | String | Present only while a game override is active: its tier. |
@@ -104,9 +104,13 @@ Both flags default to false. Writes require the emulator to have exited. With `c
 
 Foldcade Thor 0.2.0 adds a separate, authenticated Android `DocumentsProvider` at `<plugin package>.saves`. The supported packages are `app.foldcade.thor` and `app.foldcade.thor.debug`. Device protocol 1 stays unchanged. The catalog follows the newest full release of the pinned repository and verifies the APK signer. The host checks the capability and root list at runtime.
 
-With 0.4.0, Home asks for missing trees when no game is open. It starts `app.foldcade.thor.LinkSavesActivity` for a result with a `roots` string array containing `android-data` and, when needed, `hokkaido`. The first URI is in data and all are in ClipData, in order. Foldcade verifies the caller’s current authorization, exact trees, flags and provider package, then persists both read/write prefix grants. Turning off **Control this device** releases them.
+With 0.4.0, Home asks for missing trees when no game is open. It starts `app.foldcade.thor.LinkSavesActivity` for a result with a `roots` string array containing the missing roots from `android-data`, `appdata` (0.7.0) and `hokkaido`. The first URI is in data and all are in ClipData, in order. Foldcade verifies the caller’s current authorization, exact trees, flags and provider package, then persists each read/write prefix grant. Turning off **Control this device** releases them.
 
-The new tree is `content://<plugin package>.saves/tree/primary%3AAndroid%2Fdata`. Document IDs mirror Android storage, for example `primary:Android/data/aenu.aps3e/files/aps3e`. Only advertised packages and allowed paths appear. A working folder stays put. An expired grant can heal only to the same location. If several places fit, Foldcade still asks. The plugin never appears in the picker.
+The Android/data tree is `content://<plugin package>.saves/tree/primary%3AAndroid%2Fdata`. Document IDs mirror Android storage, for example `primary:Android/data/aenu.aps3e/files/aps3e`. Only advertised packages and allowed paths appear. A working manual choice stays put. An expired grant can heal only to the same location. If several places fit, Foldcade still asks. The plugin never appears in the picker.
+
+From 0.7.0, `content://<plugin package>.saves/tree/appdata%3A` exposes read-only settings for Android user 0, even with a write grant. Document IDs are `appdata:<package>/<relative path>`. Azahar and melonDS expose `shared_prefs/<package>_preferences.xml`, ARMSX2 exposes `shared_prefs/ARMSX2.xml`, PPSSPP exposes `files/memstick_dir.txt` and the EX family exposes binary `files/config`. The plugin removes credential entries from preferences and passes through the path and binary files. RetroArch exposes `files/retroarch.cfg` under its package in `android-data`, with credential, streaming key and achievement settings removed. Reads are limited to 1 MiB.
+
+Foldcade checks the installed player’s setting before choosing among copies and rechecks automatically found folders. It still needs an existing, reachable save directory with the expected markers. The settings tree never supplies a save destination.
 
 Foldcade calls `saves.status` with the package name and a `document` ID inside the save unit where one is known. Omitting it checks all the package’s units. Switch titles also take `title`. A game activity or lock (`game`), open save file (`open`), journal or busy title blocks placement. A menu alone (`activity`) does not. The provider repeats the checks on writes. Foldcade compares listings and status around capture and reads writes back after close.
 

@@ -47,15 +47,26 @@ internal class SaveFolderFinder(
             }.firstOrNull { it != stored && isDirectory(it) && fits(holder, it) }
     }
 
+    // A broad SAF tree may hide Android/data. Require a real directory through either route.
+    private fun existing(id: String): String? {
+        val preferred = reachable(id)
+        return preferred?.takeIf(isDirectory) ?: grants.firstOrNull {
+            it.read && it.write && it.serves(id) && preferred?.let(::isDataBridge) != true
+        }?.let { folderDocumentUri(it.uri, id) }?.takeIf(isDirectory)
+    }
+
+    /** The emulator identified one place, including its own files where it needs no SAF grant. */
+    fun findActive(holder: SaveFolderHolder, location: ActiveSaveLocation): SaveFolderFind {
+        val id = location.id ?: return SaveFolderFind(null, null, emptyList())
+        val uri = existing(id)?.takeIf { fits(holder, it) }
+        val start = storageFolderDocument(id)
+        return SaveFolderFind(uri, start, listOfNotNull(uri), start)
+    }
+
     fun find(holder: SaveFolderHolder, player: Player? = holder as? Player): SaveFolderFind {
         val places = holder.saveFolderPlaces.distinct().map { path ->
             val id = "primary:$path"
-            // A broadly granted SAF tree may still hide Android/data. Fall through
-            // to a held bridge for the same document only when SAF cannot open it.
-            val preferred = reachable(id)
-            val uri = preferred?.takeIf(isDirectory) ?: grants.firstOrNull {
-                it.read && it.write && it.serves(id) && preferred?.let(::isDataBridge) != true
-            }?.let { folderDocumentUri(it.uri, id) }?.takeIf(isDirectory)
+            val uri = existing(id)
             val exists = uri != null
             val inPlayer = playerGrant(id)
             Place(path, uri, exists || placeExists(path), exists && fits(holder, uri!!) && (!holder.saveFolderPickedInPlayer || inPlayer), inPlayer)
@@ -149,12 +160,13 @@ internal data class SaveBinding(val saved: SavedSaveFolder?, val active: String?
 /** A momentary I/O failure can change the route for this operation, never the stored choice.
  * A lost grant can be healed permanently only to the same location on the bridge. */
 internal fun SaveFolderFinder.binding(player: Player, holder: SaveFolderHolder, saved: SavedSaveFolder?,
-    discover: () -> String?, held: (String) -> Boolean, reachable: (String) -> Boolean, heal: Boolean): SaveBinding {
+    discover: () -> String?, held: (String) -> Boolean, reachable: (String) -> Boolean, heal: Boolean,
+    active: ActiveSaveLocation? = null, appPackage: String? = null): SaveBinding {
     fun detected(): SaveBinding {
         val next = detectedSaveFolder(saved, discover)
         return SaveBinding(next, next?.uri)
     }
-    if (saved == null) return detected()
+    if (saved == null || saved.found && active != null && storageIdentity(saved.uri, appPackage) != active.id) return detected()
     val granted = held(saved.uri)
     if (granted && reachable(saved.uri)) return SaveBinding(saved, saved.uri)
     val replacement = alternate(player, holder, saved.uri, lostGrant = heal && !granted)

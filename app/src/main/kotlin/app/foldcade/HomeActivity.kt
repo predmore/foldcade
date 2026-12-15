@@ -253,6 +253,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     private fun missingTrees(): Map<String, String> = buildMap {
         if (foldcade.dataGrant() == null) foldcade.offeredData()?.let { put(DATA_ROOT, it) }
+        if (foldcade.linkedAppData() == null) foldcade.offeredAppData()?.let { put(APP_DATA_ROOT, it) }
         if (foldcade.linkedHokkaidoTree() == null) foldcade.offeredHokkaidoTree()?.let { put(HokkaidoPlayer.ID, it) }
     }
 
@@ -260,7 +261,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     internal suspend fun linkSaveTrees(): Boolean {
         if (bridgeResult != null || isFinishing || isDestroyed) return false
         val expected = missingTrees()
-        if (DATA_ROOT !in expected) return false
+        if (DATA_ROOT !in expected && APP_DATA_ROOT !in expected) return false
         val pkg = foldcade.deviceControl.pluginPackage ?: return false
         val pending = CompletableDeferred<ActivityResult?>()
         bridgeResult = pending

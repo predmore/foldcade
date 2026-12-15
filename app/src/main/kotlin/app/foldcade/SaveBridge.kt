@@ -18,19 +18,25 @@ import java.net.URI
 internal const val RELEASE_SAVES = "app.foldcade.thor.saves"
 internal const val DEBUG_SAVES = "app.foldcade.thor.debug.saves"
 internal const val DATA_ROOT = "android-data"
+internal const val APP_DATA_ROOT = "appdata"
+internal const val APP_DATA_ID = "appdata:"
 internal const val DATA_ID = "primary:Android/data"
-private val dataTrees = setOf(treeUri(RELEASE_SAVES, DATA_ID), treeUri(DEBUG_SAVES, DATA_ID))
+private val saveAuthorities = setOf(RELEASE_SAVES, DEBUG_SAVES)
+private val dataTrees = saveAuthorities.map { treeUri(it, DATA_ID) }
+private val appDataTrees = saveAuthorities.map { treeUri(it, APP_DATA_ID) }
 
 internal fun isDataBridge(uri: String) = uri.substringBefore("/document/") in dataTrees
-internal fun isBridgeTree(uri: String) = isHokkaidoTree(uri.substringBefore("/document/")) || isDataBridge(uri)
+internal fun isBridgeTree(uri: String) = isHokkaidoTree(uri.substringBefore("/document/")) || isDataBridge(uri) ||
+    uri in appDataTrees
 internal fun dataPackage(id: String): String? = id.takeIf { it.startsWith("$DATA_ID/") }
     ?.removePrefix("$DATA_ID/")?.substringBefore('/')?.takeIf { it.isNotEmpty() }
 
-internal fun offeredDataTree(state: DeviceState?, authorized: String?): String? {
+internal fun offeredDataTree(state: DeviceState?, authorized: String?, root: String = DATA_ROOT): String? {
     if (state == null || state.packageName != authorized || state.device != DEVICE_THOR ||
-        state.root != DeviceRoot.Granted || !state.has(DeviceCapability.Saves) || DATA_ROOT !in state.saveRoots ||
+        state.root != DeviceRoot.Granted || !state.has(DeviceCapability.Saves) || root !in state.saveRoots ||
         state.savePackages.none { it != HokkaidoPlayer.PACKAGE }) return null
-    return treeUri("$authorized.saves", DATA_ID).takeIf { it in dataTrees }
+    if ("$authorized.saves" !in saveAuthorities) return null
+    return treeUri("$authorized.saves", if (root == APP_DATA_ROOT) APP_DATA_ID else DATA_ID)
 }
 
 internal fun acceptsSaveLink(expected: List<String>, offered: List<String>, data: String?, clip: List<String?>, flags: Int) =

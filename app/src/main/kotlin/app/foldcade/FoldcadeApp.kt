@@ -2492,7 +2492,8 @@ class FoldcadeApp : Application() {
         if (player !is SaveFolderHolder || player is HokkaidoPlayer || player is PeanutsRecompPlayer) return
         val saved = if (player is EdenPlayer) installedEdenPackage(player, ::packageInstalled)?.let(store::edenFolder)
             ?: store.playerSaveFolder(player.saveFolderId()) else store.playerSaveFolder(player.saveFolderId())
-        if (saved != null && (isDataBridge(saved) || dataGrant()?.bridgePackages?.any { it in player.packageNames } == true))
+        if (saved?.let(::isDataBridge) == true || player.packageNames.any { it in deviceControl.state?.savePackages.orEmpty() } &&
+            (linkedAppData() != null || saved != null && dataGrant() != null))
             findPlayerSaveFolders(player)
     }
 
@@ -2504,6 +2505,8 @@ class FoldcadeApp : Application() {
                 .filter { it is SaveFolderHolder }.distinctBy { it.saveFolderId() }
             val android = AndroidSaveFolderFinder(this@FoldcadeApp)
             val grants = android.grants(players.filterIsInstance<SaveFolderHolder>())
+            val appData = linkedAppData()
+            val packages = deviceControl.state?.savePackages.orEmpty()
             val newlyFound = mutableListOf<Pair<String, String>>()
             var firstFound: String? = null
             for (player in players) {
@@ -2527,15 +2530,18 @@ class FoldcadeApp : Application() {
                 val stored = store.playerSaveFolder(key)?.let { SavedSaveFolder(it, store.playerSaveFolderFound(key)) }
                 val saved = edenChoice?.let { SavedSaveFolder(it, false) } ?: stored
                 val finder = android.finder(player, grants)
-                val useBridge = only != null || bridgeAvailable || saved?.uri?.let(::isDataBridge) == true || saveRoutes.containsKey(key)
+                val active = if (saved?.found == false || player.packageNames.none { it in packages }) null else
+                    player.packageNames.firstOrNull(::packageInstalled)?.let { android.activeLocation(player, it, grants) }
+                val useBridge = active != null || only != null || bridgeAvailable || saved?.uri?.let(::isDataBridge) == true || saveRoutes.containsKey(key)
                 fun discover(): String? {
-                    if (only != null) return null
-                    val result = finder.find(holder, player)
+                    if (only != null && active == null) return null
+                    val result = if (active != null) finder.findActive(holder, active) else finder.find(holder, player)
                     if (result.placeStart != null) saveFolderStarts[key] = result.placeStart else saveFolderStarts.remove(key)
                     return result.folder
                 }
                 fun held(uri: String) = android.holdsGrant(uri, grants)
-                val decision = if (useBridge) finder.binding(player, holder, saved, ::discover, ::held, android::isDirectory, heal = only == null)
+                val decision = if (useBridge) finder.binding(player, holder, saved, ::discover, ::held, android::isDirectory, heal = only == null,
+                    active = active, appPackage = packageName)
                 else {
                     val folder = discover()
                     val chosen = if (saved != null && providerSaveRootPackage(player, saved.uri) != null) saved
@@ -2548,10 +2554,13 @@ class FoldcadeApp : Application() {
                 withContext(Dispatchers.Main.immediate) {
                     if (edenPackage?.let(store::edenFolder) != edenChoice) return@withContext
                     if (store.playerSaveFolder(key) != stored?.uri || store.playerSaveFolderFound(key) != (stored?.found == true)) return@withContext
+                    if (active != null && (appData != linkedAppData() || packages != deviceControl.state?.savePackages)) return@withContext
                     if (decision.active?.let(::isDataBridge) == true && grants.firstOrNull { it.bridge } != knownDataGrant) return@withContext
                     if (next != saved) {
-                        val healing = saved != null && next != null && isDataBridge(next.uri)
-                        if (saved != null && next != null && isDataBridge(next.uri)) {
+                        val healing = saved != null && (active != null || next != null && isDataBridge(next.uri))
+                        if (saved != null && active != null && storageIdentity(saved.uri, packageName) != active.id) {
+                            saveProtection.rebound(key)
+                        } else if (saved != null && next != null && isDataBridge(next.uri)) {
                             val old = app.foldcade.language.FolderRef(storageIdentity(saved.uri, packageName), folderPathLabel(saved.uri))
                             val pkg = providerSaveRootPackage(player, next.uri)
                             val installed = pkg?.let { try { packageManager.getPackageInfo(it, 0) } catch (_: PackageManager.NameNotFoundException) { null } }
@@ -3012,7 +3021,8 @@ class FoldcadeApp : Application() {
         )
     }
 
-    private var attemptedLink: Pair<String, Set<String>>? = null
+    private var attemptedLink: Pair<List<String>, Set<String>>? = null
+    private var knownAppData: String? = null
     private var knownDataGrant: SaveFolderGrant? = null
     private var linking = false
 
@@ -3020,7 +3030,9 @@ class FoldcadeApp : Application() {
      * and don't loop when the result itself resumes Home after a refusal. */
     internal fun refreshSaveBridge() {
         val grant = dataGrant()
-        if (knownDataGrant != grant) {
+        val appData = linkedAppData()
+        if (knownDataGrant != grant || knownAppData != appData) {
+            knownAppData = appData
             knownDataGrant = grant
             // A full health sweep can be hashing an entire library. Bind the new
             // grant as soon as discovery is free, before waiting on that sweep.
@@ -3030,8 +3042,8 @@ class FoldcadeApp : Application() {
                 refreshSaveFolderNotes()
             }
         }
-        val offered = offeredData()
-        if (offered == null || grant != null) {
+        val offered = listOfNotNull(offeredData().takeIf { grant == null }, offeredAppData().takeIf { appData == null })
+        if (offered.isEmpty()) {
             attemptedLink = null
             return
         }
@@ -3042,12 +3054,16 @@ class FoldcadeApp : Application() {
         linking = true
         scope.launch(Dispatchers.Main.immediate) {
             try {
-                if (home.linkSaveTrees() && dataGrant() == null) attemptedLink = key
+                if (home.linkSaveTrees() && offered.any { !holdsTree(it) }) attemptedLink = key
             } finally { linking = false }
         }
     }
 
     internal fun offeredData(): String? = offeredDataTree(deviceControl.state, authorizedSavePlugin())
+
+    internal fun offeredAppData(): String? = offeredDataTree(deviceControl.state, authorizedSavePlugin(), APP_DATA_ROOT)
+
+    internal fun linkedAppData(): String? = offeredAppData()?.takeIf(::holdsTree)
 
     internal fun dataGrant(): SaveFolderGrant? {
         val state = deviceControl.state ?: return null

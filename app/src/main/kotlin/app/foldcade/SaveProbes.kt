@@ -60,6 +60,8 @@ internal class SaveProbes(
             try { context.packageManager.getPackageInfo(name, 0) } catch (_: PackageManager.NameNotFoundException) { null }
         }
         val resolved = if (resolvedPackage == null) installed.firstOrNull() else installed.firstOrNull { it.packageName == resolvedPackage }
+        val configured = if (probe?.saveConfigPrivate == true && resolved != null)
+            android.activeLocation(player, resolved.packageName, grants) else null
         val key = player.saveFolderId()
         val arms = (player as? ArmsX2Player)?.let { ArmsX2SaveProbe(it, saves, target.takeIf { readSpots && game != null }?.let(::armsGameFile)) }
         val dolphinDisc = if (player is DolphinPlayer && game != null) target?.let(::armsGameFile)?.let(::gameCubeDisc) else null
@@ -121,7 +123,7 @@ internal class SaveProbes(
                 signal.perStart) },
                 hashes.takeIf { it.isNotEmpty() }?.sorted()?.joinToString("\n")?.toByteArray()?.let(::md5Hex), readable,
                 if (children == null || holder.saveFolderMarkers.isEmpty()) null else children.any { child -> holder.saveFolderMarkers.any { it.equals(child.name, true) } },
-                if (holder.saveFolderPickedInPlayer) android.playerHolds(player, folderDocumentId(uri)) else null,
+                if (holder.saveFolderPickedInPlayer) configured?.id == ref.identity || android.playerHolds(player, folderDocumentId(uri)) else null,
                 store.hadMarkers(key, ref), hasKnownSave,
                 // Hosted trees are inside our process and need no persisted grant of our own.
                 (player is HostedSaveFolder || held), spotFile = spotFile)
@@ -166,7 +168,7 @@ internal class SaveProbes(
             resolved?.packageName?.let { providerSaveRootPackage(player, boundUri) == it && ownsSaveProvider(boundUri, it) } == true) else null
         return ProbeSnapshot(System.currentTimeMillis(), resolved?.firstInstallTime, resolved?.packageName ?: player.packageNames.firstOrNull().orEmpty(),
             listOf(bound) + adjacent + roots, outside ?: dolphinPath,
-            configUnavailable = probe?.saveConfigPrivate == true || arms != null && armsConfig?.nativeReadable != true ||
+            configUnavailable = probe?.saveConfigPrivate == true && configured == null || arms != null && armsConfig?.nativeReadable != true ||
                 player is DolphinPlayer && (dolphinCard == null || dolphinCard == DolphinCard.Unknown) || aps3eSavePath == Aps3eSavePath.Unreadable,
             configDetail = if (player is Aps3ePlayer && aps3eSavePath != Aps3eSavePath.Unreadable) aps3eSaveConfigDetail(aps3eSavePath) else null)
     }

@@ -106,3 +106,12 @@ private fun String?.asConfigBool(default: Boolean): Boolean? = when (this) {
     "false", "0" -> false
     else -> null
 }
+
+/** The shared binding describes <core>/<game>.srm. Other layouts need the per-game probe. */
+fun retroArchSaveDirectory(text: String): String? {
+    val settings = parseSaveConfig(text) ?: return null
+    if (settings["savefiles_in_content_dir"].asConfigBool(false) != false ||
+        settings["sort_savefiles_by_content_enable"].asConfigBool(false) != false ||
+        settings["sort_savefiles_enable"].asConfigBool(true) != true) return null
+    return settings["savefile_directory"]?.let(::absoluteRetroArchPath)
+}
