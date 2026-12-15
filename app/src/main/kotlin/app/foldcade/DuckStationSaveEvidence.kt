@@ -17,6 +17,18 @@ internal class DuckStationSaveEvidence(
     val hasPersistentCard1: Boolean get() = settings.any { it.card1Type != "None" && it.card1Type != "NonPersistent" }
     val mayHaveDisabledCard1: Boolean get() = settings.any { it.card1Type == "None" || it.card1Type == "NonPersistent" }
 
+    /** Only a confirmed default across the global INI and every override can use the bridge. */
+    fun ownCardRoot(): String? {
+        val id = folderDocumentId(DuckStationPlayer.DATA_FOLDER)
+        if (!isDataBridge(dataUri) || folderDocumentId(dataUri) != id || settings.isEmpty()) return null
+        return dataUri.takeIf {
+            settings.all { setting ->
+                val path = setting.directory
+                path == null || folder(path)?.identity == "$id/${DuckStationPlayer.MEMCARDS}"
+            }
+        }
+    }
+
     /** All possible game settings must name the same root before it can stop a launch. */
     fun directory(): FolderRef? {
         val roots = settings.map { it.directory?.let(::folder) }

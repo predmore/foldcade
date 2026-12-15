@@ -28,6 +28,7 @@ import app.foldcade.language.SpotIssue
 import app.foldcade.language.homeGameId
 import app.foldcade.language.homeGameKey
 import app.foldcade.plugins.dolphin.DolphinPlayer
+import app.foldcade.plugins.duckstation.DuckStationPlayer
 import app.foldcade.plugins.dolphin.DolphinCard
 import app.foldcade.plugins.dolphin.gameCubeDisc
 import app.foldcade.plugins.dolphin.readDolphinCard
@@ -554,7 +555,9 @@ internal class PlayerSaves(
                 return@mapNotNull SaveSpot(declaration.slot, folder, zipName, folders, filter = filter)
             }
             val name = player.saveFileName(declaration.slot, romName) ?: return@mapNotNull null
-            SaveSpot(declaration.slot, folder, name)
+            // Keep the data root so a first restore can create a missing memcards directory.
+            val path = if (player.id == DuckStationPlayer.ID && isDataBridge(folder)) "${DuckStationPlayer.MEMCARDS}/$name" else name
+            SaveSpot(declaration.slot, folder, path)
         }
     }
 
@@ -783,7 +786,10 @@ internal class PlayerSaves(
             try {
                 if (synchronized(SaveFileLock) {
                     if (findFirmwareFile(docs, into, name) == null) onWrite()
-                    placeFirmwareFile(into, name, file.contentUri, header)
+                    if (player is DuckStationPlayer && isDataBridge(into)) {
+                        if (bridge?.holds(into) != true) return@synchronized false
+                        publishDuckStationBios(docs, into, name, file.contentUri, header)
+                    } else placeFirmwareFile(into, name, file.contentUri, header)
                 }) name else null
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -2454,6 +2460,20 @@ private fun findFirmwareFile(docs: SaveDocuments, folder: String, name: String):
         current = docs.children(current, "")?.firstOrNull { it.name.equals(part, true) }?.uri ?: return null
     }
     return current
+}
+
+/** Thor stages the write and atomically creates the final name on close. No placeholder or rename.
+ * DuckStation selects an image by its full contents, so recheck that exact image before opening it. */
+internal fun publishDuckStationBios(docs: SaveDocuments, folder: String, name: String, source: String, image: ByteArray): Boolean {
+    val root = folderDocumentId(DuckStationPlayer.DATA_FOLDER)
+    if (!isDataBridge(folder) || folderDocumentId(folder) != root ||
+        savePathParts(name)?.let { it.size == 2 && it.first() == DuckStationPlayer.BIOS } != true) return false
+    if (findFirmwareFile(docs, folder, name) != null || image.isEmpty() || docs.firmwareMd5(source) != md5Hex(image)) return false
+    checkFirmwareCancellation()
+    if (!docs.createFolder(folder, DuckStationPlayer.BIOS)) return false
+    val target = folderDocumentUri(folder, "$root/$name")
+    docs.write(target, image)
+    return docs.read(target)?.contentEquals(image) == true
 }
 
 /** Publishes only a complete, checked new image. The player's existing image always wins. */

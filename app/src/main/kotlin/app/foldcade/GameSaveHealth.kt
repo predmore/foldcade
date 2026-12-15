@@ -15,9 +15,15 @@ import app.foldcade.plugins.recomp.PeanutsRecompPlayer
 import app.foldcade.plugins.retroarch.RetroArchPlayer
 import kotlin.coroutines.cancellation.CancellationException
 
+/** A bridge card declaration needs none of the hosted-folder setup. */
+internal val Player.hostedSetup: HostedSaveFolder?
+    get() = (this as? HostedSaveFolder)?.takeUnless {
+        this is app.foldcade.plugins.duckstation.DuckStationPlayer && usesOwnCards
+    }
+
 /** Player-level setup, independent of the file format or a particular game's slots. */
 internal fun playerSaveIssue(player: Player?, sync: SaveSyncState?, setup: String?): SaveIssue? = when {
-    player is HostedSaveFolder && !player.hostedFolderInUse() -> SaveIssue.HostedFolder
+    player?.hostedSetup?.hostedFolderInUse() == false -> SaveIssue.HostedFolder
     player is SaveFolderHolder && player !is HostedSaveFolder && !player.hasSaveFolder() -> SaveIssue.NoFolder
     player is PeanutsRecompPlayer && sync != SaveSyncState.Syncing -> SaveIssue.NeedsSetup
     sync is SaveSyncState.NeedsSetup || setup != null -> SaveIssue.NeedsSetup

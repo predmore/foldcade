@@ -2584,7 +2584,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 throw cancelled
             }
         }
-        if (first is HostedSaveFolder) foldcade.refreshHostedFolders()
+        if (first is HostedSaveFolder) {
+            foldcade.refreshHostedFolders()
+            foldcade.routeSaveFolder(first)
+        }
         if (first is SaveFolderHolder && first.checksProviderSaveRoot &&
             !first.hasSaveFolder() && saveSyncForLaunch(first, saveSyncDeclinedFor)) {
             // A revoked provider grant is a Fix, even before the generic folder offer or ROM download.
@@ -6753,7 +6756,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 // Keep both the return record and the durable per-game latch. A later launch must stage it before placement.
                 return@reconcilePendingSaveReturn false
             }
-            val regressionContext = returnRegressionContext(pending.baseline, after, pending.player is HostedSaveFolder,
+            val regressionContext = returnRegressionContext(pending.baseline, after, pending.player is HostedSaveFolder && spots.none { isDataBridge(it.folderUri) },
                 null, null, // Eden profile changes are handled by the frozen Backup-only return above.
                 reinstalled, openBeforeJudgement || hasOpenFolderIncident())
             val (observed, returned) = when {

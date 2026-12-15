@@ -47,7 +47,7 @@ internal class SaveProbes(
         edenSpots: List<SaveSpot>? = null, launchReading: ProbeSnapshot? = null): ProbeSnapshot? {
         val holder = player as? SaveFolderHolder ?: return null
         if (player is EdenPlayer && !edenReadsAllowed()) return null
-        // DuckStation's data folder holds firmware; its actual saves are hosted.
+        // DuckStation's BIOS and card grants can differ.
         val boundUri = if (player is HostedSaveFolder) player.saveDeclarations(game ?: Game("", "", player.platformId, Availability.LocalOnly, "")).firstOrNull()?.locationUri
             else folder(player)
         boundUri ?: return null
@@ -126,7 +126,7 @@ internal class SaveProbes(
                 if (holder.saveFolderPickedInPlayer) configured?.identity == ref.identity || android.playerHolds(player, folderDocumentId(uri)) else null,
                 store.hadMarkers(key, ref), hasKnownSave,
                 // Hosted trees are inside our process and need no persisted grant of our own.
-                (player is HostedSaveFolder || held), spotFile = spotFile)
+                (player is HostedSaveFolder && !isDataBridge(uri) || held), spotFile = spotFile)
         }
         val bound = readRoot(boundUri)
         if (player is DuckStationPlayer) {
@@ -635,7 +635,7 @@ internal class SaveProbes(
 
     private fun duckStationConfig(player: DuckStationPlayer): Pair<Long, DuckStationSaveEvidence>? {
         duckStationConfigReadable = false
-        val dataUri = folder(player) ?: return null
+        val dataUri = player.cardDataRoot ?: folder(player) ?: return null
         // A picked BIOS folder can also be a copy. Only the installed app's data root can prove its settings.
         if (storageIdentity(dataUri, context.packageName) != storageIdentity(player.suggestedSaveFolder, context.packageName)) return null
         val hasGrant = if (isDataBridge(dataUri)) android.holdsGrant(dataUri, android.grants(emptyList()))
@@ -643,11 +643,14 @@ internal class SaveProbes(
             permission.isReadPermission && folderGrantUri(permission.uri.toString()) == folderGrantUri(dataUri)
         }
         if (!hasGrant) return null
+        return readDuckStationConfig(dataUri, player).also { duckStationConfigReadable = it != null }
+    }
+
+    fun readDuckStationConfig(dataUri: String, player: DuckStationPlayer): Pair<Long, DuckStationSaveEvidence>? {
         val access = saves.folderAccess(player, dataUri, allowWrite = false)
         val at = access.modifiedAtMillis("settings.ini") ?: return null
         val effective = readDuckStationCardSettings(access) ?: return null
         if (access.modifiedAtMillis("settings.ini") != at) return null
-        duckStationConfigReadable = true
         return at to DuckStationSaveEvidence(effective, dataUri, context.packageName)
     }
 
@@ -669,7 +672,9 @@ internal class SaveProbes(
         val live = evidence.directory() ?: return RootVerdict.NoNews
         val incident = duckStationFolderIncident(player)
         val boundAt = (stored as? LocationFact.Bound)?.setAtMillis
-        if (live.identity == bound.identity) {
+        val cardIdentity = if (bound.identity == folderDocumentId(DuckStationPlayer.DATA_FOLDER))
+            "${bound.identity}/${DuckStationPlayer.MEMCARDS}" else bound.identity
+        if (live.identity == cardIdentity) {
             if (incident != null && at > incident.openedAtMillis && (boundAt == null || at >= boundAt)) {
                 store.bound(player.saveFolderId(), bound, reading.packageName, reading.installFirstMillis, at, clearHostedCards = true)
                 store.close(incident.id)
@@ -709,6 +714,7 @@ internal class SaveProbes(
         gameReached: () -> Boolean = { false },
     ) {
         val spot = spots.singleOrNull { it.slot == DuckStationPlayer.CARD_SLOT } ?: return
+        if (isDataBridge(spot.folderUri)) return
         val bound = reading.roots.single().root
         if (storageIdentity(spot.folderUri, context.packageName) != bound.identity) return
         val rootId = folderDocumentId(spot.folderUri)
@@ -770,6 +776,7 @@ internal class SaveProbes(
         } ?: return
         val live = incident.live ?: return
         val spot = spots.singleOrNull { it.slot == DuckStationPlayer.CARD_SLOT } ?: return
+        if (isDataBridge(spot.folderUri)) return
         val expected = folderDocumentUri(spot.folderUri, HostedFolders.childId(folderDocumentId(spot.folderUri), spot.fileName))
         if (storageIdentity(expected, context.packageName) != incident.bound?.identity) return
         val alternate = spot.copy(fileName = HostedSavesProvider.plainName(live.label))

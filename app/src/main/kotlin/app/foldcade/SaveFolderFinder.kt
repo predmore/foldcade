@@ -2,6 +2,7 @@ package app.foldcade
 
 import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.api.plugin.Player
+import app.foldcade.plugins.duckstation.DuckStationPlayer
 import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.fractal.FractalPlayer
 
@@ -131,7 +132,12 @@ internal class SaveFolderFinder(
         ?.let { if (folderTreeId(it.uri) == documentId) folderGrantUri(it.uri) else folderDocumentUri(it.uri, documentId) }
 
     fun fits(holder: SaveFolderHolder, uri: String): Boolean = holder.saveFolderMarkers.isEmpty() ||
-        childNames(uri)?.any { name -> holder.saveFolderMarkers.any { it.equals(name, ignoreCase = true) } } == true
+        childNames(uri)?.any { name ->
+            holder.saveFolderMarkers.any { it.equals(name, ignoreCase = true) } ||
+                // Neither bios nor memcards has to exist before the first restore.
+                holder is DuckStationPlayer && name == "settings.ini" && isDataBridge(uri) &&
+                    folderDocumentId(uri) == folderDocumentId(DuckStationPlayer.DATA_FOLDER)
+        } == true
 
     /** A broad pick can contain a known place or one unambiguous child with the player's markers. */
     fun narrow(holder: SaveFolderHolder, picked: String): String? {
