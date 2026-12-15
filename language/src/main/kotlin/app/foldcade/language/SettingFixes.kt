@@ -1,7 +1,7 @@
 package app.foldcade.language
 
 /** Only known fixes on their exact emulator packages can be requested. */
-enum class SettingFix(val id: String, val packages: Set<String>, val option: String, val oldSlot: String? = null, val hostProbe: Boolean = false) {
+enum class SettingFix(val id: String, val packages: Set<String>, val option: String, val oldSlot: String? = null, val hostProbe: Boolean = false, val launch: Boolean = false) {
     ExLaunch("ex.launchNoState", setOf("GbaEmu", "GbcEmu", "NesEmu", "Snes9xPlus", "MdEmu")
         .mapTo(mutableSetOf()) { "com.explusalpha.$it" }, "Launch Mode · Main Slot (No State)"),
     Fractal("fractal.gamepadScreen", setOf("dev.dfd.fractal"),
@@ -17,16 +17,20 @@ enum class SettingFix(val id: String, val packages: Set<String>, val option: Str
     Retro("retroarch.saveSorting", setOf("com.retroarch.aarch64", "com.retroarch", "com.retroarch.ra32"),
         "Save files · Sort by core only, outside the game folder", "in the old save folders", true),
     Arms("armsx2.perGameCardOff", setOf("com.armsx2", "com.armsx2.nightly"),
-        "Per-Game Memory Cards · Off", "on each game’s own card", true);
+        "Per-Game Memory Cards · Off", "on each game’s own card", true),
+    Analytics("dolphin.analyticsAsked", setOf("org.dolphinemu.dolphinemu"), "Usage statistics", launch = true),
+    EdenUpdates("eden.updateChecksOff", setOf("dev.eden.eden_emulator"), "Update checks", launch = true),
+    HokkaidoUpdates("hokkaido.updateChecksOff", setOf("dev.lichii.android"), "Update checks", launch = true),
+    PspUpdates("ppsspp.updateCheckOff", setOf("org.ppsspp.ppsspp"), "Update checks", launch = true);
 
     val container get() = oldSlot != null
     fun declinedFor(install: Long, declined: Long) = container && install == declined
     fun warning(name: String) = "Games in $name will stop seeing any progress $oldSlot. It stays there, and Restore original in Settings brings it back. Set up for RomM saves?"
 }
 
-fun DeviceState?.settingFix(pkg: String?): SettingFix? {
+fun DeviceState?.settingFix(pkg: String?, launch: Boolean = false): SettingFix? {
     if (this == null || !has(DeviceCapability.Settings)) return null
-    return SettingFix.entries.firstOrNull { it.id in settingFixes && pkg in it.packages }
+    return SettingFix.entries.firstOrNull { it.launch == launch && it.id in settingFixes && pkg in it.packages }
 }
 
 fun PickerModel.automaticLaunchMode(pkg: String?): Boolean =
@@ -165,4 +169,25 @@ fun PickerModel.settingGuidance(status: SaveStatus, pkg: String?, steps: String?
         return status.copy(detail = "A game has its own setting.\n${status.detail ?: steps}")
     val setup = setupPackage(pkg, cause) ?: return status
     return status.copy(detail = cause.option, settingPackage = setup)
+}
+
+/** Separate from the save setting, even when the emulator has both. */
+object LaunchFixCopy {
+    const val prefix = "launch:"
+    fun dialog(pkg: String, name: String, fix: SettingFix, status: FixStatus?, screen: HostScreen): DialogState {
+        if (status?.restore != true) return playerNotice(fix.option, when {
+            status == null || status.state !in setOf(FixState.Right, FixState.Wrong) -> "Check this in $name."
+            status.phase == FixPhase.Restored -> "Restored"
+            else -> "Foldcade left your setting alone."
+        }, screen)
+        val body = if (fix == SettingFix.Analytics) "Foldcade declined usage statistics in $name."
+            else "Foldcade turned off update checks in $name because Foldcade handles updates."
+        return DialogState(DialogKind.SettingFix, fix.option, body,
+            listOf(DialogButton.AskRestoreFix, DialogButton.Ok), 1, 1, screen, subject = prefix + pkg)
+    }
+
+    fun confirm(pkg: String, name: String, screen: HostScreen) = DialogState(
+        DialogKind.SettingFix, ThorSetupCopy.restore,
+        "Put back $name’s original setting? Foldcade won’t set it again.",
+        listOf(DialogButton.RestoreFix, DialogButton.NotNow), 1, 1, screen, subject = prefix + pkg)
 }

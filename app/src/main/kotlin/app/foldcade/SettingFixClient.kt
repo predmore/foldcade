@@ -90,3 +90,9 @@ internal class SettingFixClient(
         }
     }
 }
+
+internal fun updaterRequest(installer: String?, host: String, managed: Boolean, restoreOnly: Boolean): FixRequest? = when {
+    installer != host || !managed -> FixRequest.Restore
+    restoreOnly -> null
+    else -> FixRequest.Launch
+}

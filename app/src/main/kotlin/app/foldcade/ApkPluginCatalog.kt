@@ -839,6 +839,8 @@ internal class ApkPluginCatalog(
 
     private fun installedSignerMatches(): Boolean? = installedInfo()?.let { signersMatch(source, it.signerDigests()) }
 
+    fun managesEmulatorUpdates() = verifiedApp?.emulator != null && autoUpdateEnabled() && installedSignerMatches() == true
+
     fun canReplaceEmulator(): Boolean = verifiedApp?.emulator != null && installedSignerMatches() == false
 
     private fun PluginRelease.holdUntil(): Long? = verifiedReleaseHoldUntil(this, System.currentTimeMillis())
