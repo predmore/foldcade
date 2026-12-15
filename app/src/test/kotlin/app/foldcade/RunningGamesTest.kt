@@ -23,7 +23,7 @@ class RunningGamesTest {
         assertTrue(CloseResult.RestartBlocked.readBack)
         assertFalse(CloseResult.RestartBlocked.canRestart)
         assertTrue(CloseResult.Closed.canRestart)
-        for (result in listOf(CloseResult.Failed, CloseResult.Explained)) {
+        for (result in listOf(CloseResult.Failed, CloseResult.Cancelled, CloseResult.Explained)) {
             assertFalse(result.readBack)
             assertFalse(result.canRestart)
         }
@@ -163,6 +163,33 @@ class RunningGamesTest {
         assertFalse(dolphinReady(true, false) { error("no verified quiet card") })
         assertFalse(dolphinReady(true, true) { false })
         assertTrue(dolphinReady(true, true) { true })
+    }
+
+    @Test fun anUnverifiableDolphinCardGetsOneGracePeriodBeforeTheFallbackStop() = kotlinx.coroutines.runBlocking {
+        val events = mutableListOf<String>()
+        val ready = dolphinShutdownWindow(false, { events += "wait $it" }) { error("no card") }
+        assertTrue(dolphinReady(true, ready) { events += "stop"; true })
+        assertEquals(listOf("wait 5000", "stop"), events)
+        val busy = dolphinShutdownWindow(true, { error("never time out a folder card") }) { false }
+        assertFalse(dolphinReady(true, busy) { error("still writing") })
+    }
+
+    @Test fun resumingOrLosingPermissionCancelsBeforeCallingClearOrStop() {
+        val run = game("game", "player")
+        assertTrue(run.canStillClose(run, paused = true, clearable = true))
+        assertFalse(run.canStillClose(run, paused = false, clearable = true))
+        assertFalse(run.canStillClose(run, paused = true, clearable = false))
+        assertFalse(run.canStillClose(run.copy(startedAtMillis = 1), paused = true, clearable = true))
+    }
+
+    @Test fun exitDuringStopKeepsOnlyTheCompanionsStillPresentAtRevalidation() {
+        val app = GameCompanion("app", "Notes", Panel.Top)
+        val moved = app.copy(panel = Panel.Bottom)
+        val asked = game("game", "player").copy(companions = listOf(app))
+        val changed = asked.copy(companions = listOf(moved))
+        assertEquals(listOf(app), asked.companionsToClose(asked, null))
+        assertTrue(asked.companionsToClose(changed, null).isEmpty())
+        assertTrue(asked.companionsToClose(asked, changed).isEmpty())
     }
 
     @Test fun onlyImmediateWritesAllowAProcessStop() {

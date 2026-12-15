@@ -57,7 +57,7 @@ Press **A** on a game still running to return to it. **Y › Restart** starts a 
 
 With [Foldcade Thor](../thor.md) 0.3.0 or later on a rooted Thor, Foldcade checks for closed players when you return Home. Save in the game before **Y › Close** or **Restart**. Unsaved progress is lost. The plugin also handles All files access for the players below.
 
-Close and Restart give the emulator time to finish saving. This can take a few seconds in Dolphin and melonDS. Restart reads back your save before launching the game again.
+Close and Restart give the emulator time to finish saving. This can take a few seconds in Dolphin and melonDS. Restart checks your save before it starts the game again.
 
 If Foldcade says **Dolphin is still saving**, wait a few seconds, then choose **Y › Close** before you play again.
 
@@ -278,7 +278,7 @@ With Foldcade Thor 0.7.0 or later on a rooted Thor, Foldcade sets **GameCube Slo
 
 For official Dolphin and ISO or GCM games, use the default **GameCube Slot A Device: GCI Folder**. With Foldcade Thor 0.4.0 or later, the save folder links automatically. Otherwise, choose **Settings › Emulators › Dolphin › Save folder**. Open Dolphin’s entry in Android’s picker if needed, then tap **Use this folder** and **Allow** before opening any folder inside it. If you reinstall Dolphin, allow its folder again.
 
-Sync covers the in-game saves in that Slot A folder. Wii, RVZ, and shared memory card files stay with Dolphin.
+Sync covers the in-game saves in that Slot A folder. Wii, RVZ, and shared memory card files stay with Dolphin. When Foldcade can’t check a GameCube folder card or you’re playing a Wii game, it gives Dolphin five seconds to finish saving before stopping it.
 
 ### Nintendo 64
 

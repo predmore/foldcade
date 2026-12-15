@@ -43,7 +43,7 @@ class CloseGameTest {
         val dialog = quitFlycastDialog(HostScreen.Bottom)
         val failed = quitFlycastDialog(HostScreen.Bottom, checkFailed = true)
         assertEquals(dialog.copy(title = "Couldn’t check Flycast’s memory card",
-            body = "To keep your save safe, close the game from Flycast’s menu: choose Resume, press Back, then choose Close Game."), failed)
+            body = "To keep your save safe, close the game from Flycast’s menu: choose Resume, press Back, then choose Close Game. After that your save is safe, even if Foldcade asks again."), failed)
         assertEquals(HostScreen.Bottom, dialog.screen)
         assertEquals("Close the game in Flycast", dialog.title)
         assertEquals("Flycast finishes saving your memory card when the game closes. Choose Resume, press Back for Flycast’s menu, then choose Close Game. Then press Home and try again.", dialog.body)

@@ -3532,10 +3532,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         foldcade.deviceControl.running(running.packageName) != false
                     val result = withContext(Dispatchers.Main.immediate) {
                         val current = foldcade.runningGames.forPackage(running.packageName)
-                        if (current?.startedAtMillis != asked.startedAtMillis || !foldcade.shell.isPaused(running.tileId) ||
-                            !foldcade.canClearTask(running.packageName)) return@withContext CloseResult.Failed
+                        if (current == null || !running.canStillClose(current, foldcade.shell.isPaused(running.tileId),
+                                foldcade.canClearTask(running.packageName))) return@withContext CloseResult.Cancelled
                         if (vmuBusy) {
-                            if (!foldcade.shell.present(app.foldcade.language.quitFlycastDialog(hostScreen(), checkFailed = vmu == VmuStatus.Unverified))) return@withContext CloseResult.Failed
+                            if (!foldcade.shell.present(app.foldcade.language.quitFlycastDialog(hostScreen(), checkFailed = vmu == VmuStatus.Unverified))) return@withContext CloseResult.Cancelled
                             pendingGameResume = {
                                 // Flycast shares its launcher and game activity. Bring back its task
                                 // without sending a new disc or asking to restart the open game.
@@ -3547,7 +3547,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         }
                         val assignment = displays.assignment(foldcade.store.session.defaultDisplayIsTop)
                         val displayId = if (running.panel == Panel.Top) assignment.topDisplayId else assignment.bottomDisplayId
-                        if (!deviceStop && displayId == null) return@withContext CloseResult.Failed
+                        if (!deviceStop && displayId == null) return@withContext CloseResult.Cancelled
                         // Persist after revalidation and before touching the player.
                         running.saves?.let { foldcade.store.setPendingSaveReturn(it.storeKey, it.encode()) }
                         if (deviceStop) {
@@ -3560,8 +3560,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         val latest = foldcade.runningGames.forPackage(running.packageName)
                         // Process exit can remove the run during stop. Only a replacement owns the tile now.
                         if (running.replacedBy(latest)) return@withContext CloseResult.Superseded
-                        for (app in asked.companions) {
-                            if (app !in latest?.companions.orEmpty()) continue
+                        for (app in asked.companionsToClose(current, latest)) {
                             val appDisplay = if (app.panel == Panel.Top) assignment.topDisplayId else assignment.bottomDisplayId
                             if (appDisplay != null && clearBehindHome(app.packageName, appDisplay)) {
                                 val appId = "android:${app.packageName}"
@@ -3587,20 +3586,26 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         delay(CLOSE_SETTLE_MS)
                         val readBack = running.saves?.let {
                             Log.i("Foldcade", "game-close read-back ${running.packageName} after ${CLOSE_SETTLE_MS}ms")
-                            reconcileLocked(it, settleSince = clearedAt, quietMillis = policy.readBackQuietMillis(),
-                                verifyCard = result == CloseResult.RestartBlocked).also { read ->
+                            reconcileLocked(it, settleSince = clearedAt, quietMillis = policy.readBackQuietMillis()).also { read ->
                                 Log.i("Foldcade", "game-close read-back finished=${read.done} ${running.packageName}")
                             }
                         }
-                        finished = result.canRestart || (result == CloseResult.RestartBlocked && withContext(Dispatchers.Main.immediate) {
-                            val ready = finishDolphinClose(running, readBack?.quietCard == true)
-                            if (running.replacedBy(foldcade.runningGames.forPackage(running.packageName))) return@withContext false
-                            if (ready) foldcade.runningGames.noteHolding(running.packageName, closed = true)
-                            ready
-                        })
-                        if (!finished && result == CloseResult.RestartBlocked && ticket != null) {
+                        val busyCard = readBack?.settlement == ReturnSettlement.BusyCard
+                        finished = when {
+                            busyCard -> false
+                            result != CloseResult.RestartBlocked -> result.canRestart
+                            else -> withContext(Dispatchers.Main.immediate) {
+                                val ready = finishDolphinClose(running, readBack?.settlement == ReturnSettlement.QuietCard)
+                                if (running.replacedBy(foldcade.runningGames.forPackage(running.packageName))) return@withContext false
+                                if (ready) foldcade.runningGames.noteHolding(running.packageName, closed = true)
+                                ready
+                            }
+                        }
+                        if (!finished && (busyCard || result == CloseResult.RestartBlocked)) {
                             withContext(Dispatchers.Main.immediate) {
-                                if (shellVisible && launchCurrent(ticket)) foldcade.shell.present(app.foldcade.language.dolphinClosePendingDialog(hostScreen()))
+                                if (shellVisible && (ticket == null || launchCurrent(ticket)) && !running.replacedBy(foldcade.runningGames.forPackage(running.packageName))) {
+                                    foldcade.shell.present(app.foldcade.language.dolphinClosePendingDialog(hostScreen()))
+                                }
                             }
                         }
                     }
@@ -3619,18 +3624,17 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
-    /**
-     * Dolphin can leave the disc open after CLEAR_TASK, blocking the next launch. Only a
-     * resolved GameCube folder card has the independent writer and a verifiable quiet period.
-     * Never escalate for Wii, raw/custom cards, missing access or an unresponsive bridge.
-     */
     private suspend fun finishDolphinClose(game: RunningGame, readBackQuiet: Boolean? = null): Boolean {
         val pending = game.saves
-        val quiet = readBackQuiet ?: (pending != null && pending.hasGameCubeFolderCard() && withContext(Dispatchers.IO) {
-            awaitReturnSavesSettled(System.currentTimeMillis(),
-                { foldcade.playerSaves.settleFingerprint(pending.spots, strict = true) }, quietMillis = BACKGROUND_WRITE_MS)
-        })
-        return dolphinReady(foldcade.deviceControl.running(game.packageName), quiet) {
+        val folderCard = pending?.hasGameCubeFolderCard() == true
+        val shutdownComplete = if (readBackQuiet != null) !folderCard || readBackQuiet
+        else dolphinShutdownWindow(folderCard) {
+            withContext(Dispatchers.IO) {
+                awaitReturnSavesSettled(System.currentTimeMillis(),
+                    { foldcade.playerSaves.settleFingerprint(requireNotNull(pending).spots, strict = true) }, quietMillis = BACKGROUND_WRITE_MS)
+            }
+        }
+        return dolphinReady(foldcade.deviceControl.running(game.packageName), shutdownComplete) {
             foldcade.runningGames.forPackage(game.packageName)?.startedAtMillis == game.startedAtMillis &&
                 foldcade.shell.isPaused(game.tileId) && shellVisible && foldcade.deviceControl.stop(game.packageName)
         }
@@ -6863,7 +6867,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
-    private data class ReadBack(val done: Boolean, val quietCard: Boolean)
+    private data class ReadBack(val done: Boolean, val settlement: ReturnSettlement)
 
     /**
      * The caller holds saveFlow, including any shutdown settling time before this read.
@@ -6871,9 +6875,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      */
     private suspend fun reconcileLocked(
         pending: LibraryReturn, settleSince: Long? = null, quietMillis: Long = RETURN_SETTLE_POLL_MS,
-        verifyCard: Boolean = false,
     ): ReadBack {
-        var quietCard = false
+        var settlement = ReturnSettlement.BestEffort
         var quarantined = false
         val done = reconcilePendingSaveReturn(foldcade.store, pending, unreachable = { issue ->
             withContext(Dispatchers.Main.immediate) {
@@ -6900,12 +6903,16 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             if (pending.player is PeanutsRecompPlayer || pending.player.usesSwitchAccounts) {
                 saves.seedSwitchLayout(foldcade.plugins.library(pending.libraryId), pending.game, pending.player, spots)
             }
-            if (settleSince != null && spots.isNotEmpty()) {
-                // Some players (GBC.emu) flush their save from onStop, after Home is back. Read the finished file.
-                val strict = verifyCard && pending.hasGameCubeFolderCard(spots)
-                val settled = awaitReturnSavesSettled(settleSince, { saves.settleFingerprint(spots, strict) }, quietMillis = quietMillis)
-                quietCard = strict && settled
+            // Home, Close and recovery can all reach the same GCI while Dolphin is writing.
+            // Keep the durable return for retry before judging, capturing or publishing any bytes.
+            val strict = pending.hasGameCubeFolderCard(spots)
+            if (strict || (settleSince != null && spots.isNotEmpty())) {
+                val quiet = if (strict) BACKGROUND_WRITE_MS else quietMillis
+                val settled = awaitReturnSavesSettled(settleSince ?: endedAtMillis,
+                    { saves.settleFingerprint(spots, strict) }, quietMillis = quiet)
                 Log.i("Foldcade", "return read-back ${pending.game.remoteKey} settled=$settled after ${System.currentTimeMillis() - endedAtMillis}ms")
+                settlement = returnSettlement(strict, settled)
+                if (settlement == ReturnSettlement.BusyCard) return@reconcilePendingSaveReturn false
             }
             val reachable = spots.isNotEmpty() && pending.player.saveDeclarations(pending.game).all { declaration -> spots.any { it.slot == declaration.slot } }
             val probeTarget = pending.targetUri?.let { LaunchTarget.ContentUri(it) }
@@ -7011,7 +7018,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             true
         }
         if (done && quarantined) foldcade.resumeSaveRepairs()
-        return ReadBack(done, quietCard)
+        return ReadBack(done, settlement)
     }
 
 }

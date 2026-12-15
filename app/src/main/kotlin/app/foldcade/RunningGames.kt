@@ -86,12 +86,37 @@ internal fun LibraryReturn.hasGameCubeFolderCard(readBack: List<SaveSpot> = spot
     val current = readBack.singleOrNull() ?: return false
     // Resolving the disc again can create a fresh filter object for the same folder.
     return current.filter != null && current.copy(filter = card.filter) == card &&
-        player is app.foldcade.plugins.dolphin.DolphinPlayer && card.slot == app.foldcade.plugins.dolphin.DolphinPlayer.SLOT && card.filter != null && card.folders.isNotEmpty()
+        player is app.foldcade.plugins.dolphin.DolphinPlayer && card.slot == app.foldcade.plugins.dolphin.DolphinPlayer.SLOT && card.requiresFilter && card.folders.isNotEmpty()
 }
 
-// A quiet folder card is the only proof that permits stopping a live Dolphin process.
-internal suspend fun dolphinReady(running: Boolean?, quietFolderCard: Boolean, stop: suspend () -> Boolean): Boolean =
-    running == false || (running == true && quietFolderCard && stop())
+// CLEAR_TASK opens the launcher, which can keep both the process and the disc alive.
+// Wii NAND writes use fwrite until close. Give shutdown time to close those files and
+// raw or unresolved cards before falling back to a stop. This is a grace period, not
+// proof of a flush. A resolved GCI folder has a separate writer we can actually check.
+// https://github.com/dolphin-emu/dolphin/blob/a33da0457293a4eafff6f7f2aabd86c739f4b58c/Source/Core/Core/IOS/FS/HostBackend/File.cpp#L110-L164
+// https://github.com/dolphin-emu/dolphin/blob/a33da0457293a4eafff6f7f2aabd86c739f4b58c/Source/Core/Common/IOFile.h#L70-L95
+// https://github.com/dolphin-emu/dolphin/blob/a33da0457293a4eafff6f7f2aabd86c739f4b58c/Source/Core/Core/HW/GCMemcard/GCMemcardDirectory.cpp#L261-L287
+internal suspend fun dolphinShutdownWindow(
+    folderCard: Boolean,
+    pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+    awaitQuiet: suspend () -> Boolean,
+): Boolean {
+    if (folderCard) return awaitQuiet()
+    pause(5_000L)
+    return true
+}
+
+internal enum class ReturnSettlement { BestEffort, QuietCard, BusyCard }
+
+internal fun returnSettlement(strict: Boolean, settled: Boolean): ReturnSettlement =
+    when {
+        !strict -> ReturnSettlement.BestEffort
+        settled -> ReturnSettlement.QuietCard
+        else -> ReturnSettlement.BusyCard
+    }
+
+internal suspend fun dolphinReady(running: Boolean?, shutdownComplete: Boolean, stop: suspend () -> Boolean): Boolean =
+    running == false || (running == true && shutdownComplete && stop())
 
 internal const val BACKGROUND_WRITE_MS = 3_000L
 
@@ -101,11 +126,18 @@ internal fun ClosePolicy?.readBackQuietMillis(): Long =
 /** Once Android cleared the game, the optional Dolphin stop only gates relaunch. */
 internal enum class CloseResult(val readBack: Boolean, val canRestart: Boolean) {
     Failed(false, false),
+    Cancelled(false, false),
     Explained(false, false),
     Closed(true, true),
     RestartBlocked(true, false),
     Superseded(true, false),
 }
+
+internal fun RunningGame.canStillClose(current: RunningGame, paused: Boolean, clearable: Boolean): Boolean =
+    !replacedBy(current) && paused && clearable
+
+internal fun RunningGame.companionsToClose(current: RunningGame, latest: RunningGame?): List<GameCompanion> =
+    companions.filter { it in (latest ?: current).companions }
 
 internal fun RunningGame.replacedBy(latest: RunningGame?): Boolean =
     latest != null && (latest.startedAtMillis != startedAtMillis || latest.tileId != tileId)
