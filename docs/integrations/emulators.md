@@ -225,7 +225,7 @@ Hokkaido needs your own keys, firmware and games, dumped from your own console. 
 
 Before your first Switch 2 game, Foldcade reminds you once:
 
-1. Add keys and firmware dumped from your own console. With Foldcade Thor, put them in RomM, and Foldcade adds them whenever you start a game with Hokkaido closed. If this is Hokkaido’s first start, close Hokkaido once it opens, then start the game again. Without Foldcade Thor, add them in Hokkaido.
+1. Add keys and firmware dumped from your own console. With Foldcade Thor, put them in RomM, and Foldcade adds any that are missing when you start a game with Hokkaido closed. If this is Hokkaido’s first start, close Hokkaido once it opens, then start the game again. Without Foldcade Thor, add them in Hokkaido.
 2. Without Foldcade Thor, give Hokkaido All files access in Android’s settings. Game folders and games set to Banana Native need it.
 3. If games look wrong, try another graphics driver in Hokkaido’s settings.
 
