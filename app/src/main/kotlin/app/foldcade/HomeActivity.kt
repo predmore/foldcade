@@ -3510,33 +3510,44 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (running.startedAtMillis != asked.startedAtMillis || !foldcade.shell.isPaused(running.tileId) || !foldcade.canCloseGame(running.tileId)) return
         if (!foldcade.closingPlayers.add(running.packageName)) return
         cancelLaunches()
-        val deviceStop = foldcade.deviceControl.apps && running.deviceClosable()
+        val policy = running.player?.takeIf { foldcade.deviceControl.apps && running.deviceClosable() }
+            ?.closePolicy() ?: ClosePolicy.ClearTask
+        val deviceStop = policy == ClosePolicy.StopProcess
         val ticket = restart?.let { beginLaunch() }
         // This job belongs to the application, never to a launch that a newer press may cancel.
         foldcade.scope.launch {
             var finished = false
-            // A refused stop leaves the game as it was; Restart then falls back to the player's own fresh start.
-            var stopRefused = false
             try {
                 foldcade.saveFlow.withLock {
+                    if (policy == ClosePolicy.WaitForWriter || policy == ClosePolicy.GameCubeCard) delay(BACKGROUND_WRITE_MS)
                     foldcade.refreshStopPolicy(running.packageName)
+                    val vmuBusy = policy == ClosePolicy.CheckVmu &&
+                        !foldcade.playerSaves.flycastCardClosed(running.saves?.spots.orEmpty()) &&
+                        foldcade.deviceControl.running(running.packageName) != false
                     val closed = withContext(Dispatchers.Main.immediate) {
                         val current = foldcade.runningGames.forPackage(running.packageName)
                         if (current?.startedAtMillis != asked.startedAtMillis || !foldcade.shell.isPaused(running.tileId) ||
                             !foldcade.canClearTask(running.packageName)) return@withContext false
+                        if (vmuBusy) {
+                            foldcade.shell.present(app.foldcade.language.quitFlycastDialog(hostScreen()))
+                            return@withContext false
+                        }
                         val assignment = displays.assignment(foldcade.store.session.defaultDisplayIsTop)
                         val displayId = if (running.panel == Panel.Top) assignment.topDisplayId else assignment.bottomDisplayId
-                        val companions = asked.companions.filter { named -> current.companions.any { it.packageName == named.packageName } }
                         if (!deviceStop && displayId == null) return@withContext false
                         // Persist after revalidation and before touching the player.
                         running.saves?.let { foldcade.store.setPendingSaveReturn(it.storeKey, it.encode()) }
                         if (deviceStop) {
-                            if (!foldcade.deviceControl.stop(running.packageName)) {
-                                stopRefused = true
-                                return@withContext false
-                            }
-                        } else if (!clearBehindHome(running.packageName, requireNotNull(displayId))) return@withContext false
-                        for (app in companions) {
+                            if (!foldcade.deviceControl.stop(running.packageName)) return@withContext false
+                        } else {
+                            if (!clearBehindHome(running.packageName, requireNotNull(displayId))) return@withContext false
+                            if (policy == ClosePolicy.GameCubeCard && !finishGameCubeClose(running)) return@withContext false
+                        }
+                        // A bridge call can suspend while Home changes on either panel.
+                        val latest = foldcade.runningGames.forPackage(running.packageName)
+                        if (latest?.startedAtMillis != asked.startedAtMillis) return@withContext false
+                        for (app in asked.companions) {
+                            if (app !in latest.companions) continue
                             val appDisplay = if (app.panel == Panel.Top) assignment.topDisplayId else assignment.bottomDisplayId
                             if (appDisplay != null && clearBehindHome(app.packageName, appDisplay)) {
                                 val appId = "android:${app.packageName}"
@@ -3550,10 +3561,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     }
                     if (closed) {
                         // Android sends destroy asynchronously. Keep new save handovers behind the shutdown flush.
+                        val clearedAt = System.currentTimeMillis()
                         delay(CLOSE_SETTLE_MS)
                         running.saves?.let {
                             Log.i("Foldcade", "game-close read-back ${running.packageName} after ${CLOSE_SETTLE_MS}ms")
-                            val returned = reconcileLocked(it)
+                            val returned = reconcileLocked(it, settleSince = clearedAt)
                             Log.i("Foldcade", "game-close read-back finished=$returned ${running.packageName}")
                         }
                         finished = true
@@ -3566,11 +3578,36 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             } finally {
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
                     foldcade.closingPlayers.remove(running.packageName)
-                    if ((finished || stopRefused) && !isDestroyed && !isFinishing && ticket != null && launchCurrent(ticket)) restart?.invoke()
+                    if (finished && !isDestroyed && !isFinishing && ticket != null && launchCurrent(ticket)) restart?.invoke()
                 }
                 foldcade.resumeSaveRepairs()
             }
         }
+    }
+
+    /**
+     * Dolphin can leave the disc open after CLEAR_TASK, blocking the next launch. Only a
+     * resolved GameCube folder card has the independent writer and a verifiable quiet period.
+     * Never escalate for Wii, raw/custom cards, missing access or an unresponsive bridge.
+     */
+    private suspend fun finishGameCubeClose(game: RunningGame): Boolean {
+        val pending = game.saves ?: return true
+        val card = pending.spots.singleOrNull() ?: return true
+        if (card.slot != DolphinPlayer.SLOT || card.filter == null || card.folders.isEmpty()) return true
+        val quiet = withContext(Dispatchers.IO) {
+            awaitReturnSavesSettled(System.currentTimeMillis(),
+                { foldcade.playerSaves.settleFingerprint(pending.spots, strict = true) }, quietMillis = BACKGROUND_WRITE_MS)
+        }
+        val running = foldcade.deviceControl.running(game.packageName)
+        if (running == false) return true
+        if (foldcade.runningGames.forPackage(game.packageName)?.startedAtMillis != game.startedAtMillis ||
+            !foldcade.shell.isPaused(game.tileId) || !shellVisible) return false
+        if (quiet && running == true) {
+            Log.i("Foldcade", "game-close Dolphin still running after quiet card")
+            if (foldcade.deviceControl.stop(game.packageName)) return true
+        }
+        foldcade.shell.present(app.foldcade.language.dolphinClosePendingDialog(hostScreen()))
+        return false
     }
 
     /** Task identity stays with its creator. A task first created by the player's menu on another screen can take this clear. */

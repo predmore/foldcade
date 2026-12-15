@@ -8,7 +8,7 @@ Evidence comes from the user's Thor (LineageOS 24, read-only root inspection of 
 
 | Rank | Area | What the player gets | Risk | Status of evidence |
 | --- | --- | --- | --- | --- |
-| 1 | [Safe Close](#1-safe-close) | **Y › Close** never loses a save the game already made | Fixes a save-loss risk | Source-verified per emulator; device repro needed |
+| 1 | [Safe Close](#1-safe-close) | **Y › Close** never loses a save the game already made | Fixes a save-loss risk | Implemented. Thor checks below. No confirmed save-loss repro. |
 | 2 | [No first-run dialogs](#2-no-first-run-dialogs) | First game in a fresh emulator starts without wizards or prompts | Low with one-time journaled edits | Keys confirmed in source and on device |
 | 3 | [Emulator self-updaters off](#3-emulator-self-updaters-off) | No update prompts at launch; updates stay verified and held | Low | Keys confirmed on device for Eden, Hokkaido, PPSSPP |
 | 4 | [Firmware, keys and BIOS for the rest](#4-firmware-keys-and-bios-for-the-rest) | Switch 2, DSi, Wii U disc and Saturn games start without manual file placement | Medium (create-once writes) | Paths partly verified |
@@ -22,14 +22,14 @@ Evidence comes from the user's Thor (LineageOS 24, read-only root inspection of 
 
 ## 1. Safe Close
 
-**Problem.** With Foldcade Thor, **Y › Close** and **Restart** force-stop the emulator (`app.stop`, `am force-stop`). The guide tells players "save in the game first: unsaved progress is lost", which implies an in-game save is safe. For several emulators it isn't: the game has finished saving, but the bytes are still in the emulator's memory. Close runs while the emulator sits paused behind Foldcade, and several emulators stop their flush timer while paused. A force-stop then drops the save, or leaves a half-written card that the next sync uploads to RomM.
+**Original risk.** With Foldcade Thor, **Y › Close** and **Restart** used to force-stop the emulator (`app.stop`, `am force-stop`). A game can finish saving while bytes are still in the emulator’s memory. Close runs while the emulator sits paused behind Foldcade, and several emulators stop their flush timer while paused. A force-stop then drops the save, or leaves a half-written card that the next sync uploads to RomM.
 
-Today `canClearPlayerTask` refuses to force-stop RetroArch, which turns out to be the one emulator that flushes before it pauses. Every other device-closable player is force-stopped.
+**Close policy.** Close and Restart share the same decision for a tracked emulator. Foldcade clears the task behind Home so Android can call the game activity’s shutdown code. It keeps new launches behind save read-back. A live process alone cannot tell us whether a game is still running. DuckStation’s menu can stay alive after the game activity is destroyed.
 
 | Emulator | When an in-game save reaches disk | Force-stop risk after the game says "saved" | Hook another app can use |
 | --- | --- | --- | --- |
 | Flycast | `fwrite` per VMU block, no `fflush` until the game unloads ([maple_devs.cpp](https://github.com/flyinghead/flycast/blob/3ca60892cc2d852cec41a49f9398ec0cf22ed15b/core/hw/maple/maple_devs.cpp#L692-L710)) | **High.** The last block stays in stdio until unload. A partial VMU is plausible | None |
-| DuckStation | 5 emulated seconds after the first dirty sector ([memory_card.cpp](https://github.com/stenzek/duckstation/blob/4e65f1d5d0a66c3708d8f732c720891be109061a/src/core/memory_card.cpp#L509-L517)); the timer stops while paused | **High if the Android build pauses in the background.** The Android app's source isn't public, so its pause behavior is UNVERIFIED | None |
+| DuckStation | 5 emulated seconds after the first dirty sector ([memory_card.cpp](https://github.com/stenzek/duckstation/blob/4e65f1d5d0a66c3708d8f732c720891be109061a/src/core/memory_card.cpp#L509-L517)); the timer stops while paused | **High if the Android build pauses in the background.** On the Thor, CPU time stopped advancing behind Home. Android shutdown and flush behavior remain unverified | None |
 | ARMSX2 | 2 emulated frames after the last write; pausing the VM freezes the countdown ([MemoryCardFolder.cpp](https://github.com/ARMSX2/ARMSX2/blob/cac1c8fa6393fd60d6086fde5d243c8cafc7fac2/pcsx2/SIO/Memcard/MemoryCardFolder.cpp#L1123-L1135)); Android `onPause` pauses the VM | Low (about 33 ms window) but real | In-process `FlushNow` only |
 | Azahar | `fflush` only when the guest asks or closes the file ([disk_archive.cpp](https://github.com/azahar-emu/azahar/blob/6d60f10b92ba2988eb34b0053fca799b21f7f748/src/core/file_sys/disk_archive.cpp#L30-L40)) | Medium: the stdio tail until close | None |
 | Eden | `fwrite`; the guest `Flush` is a no-op ([fs_i_file.h](https://github.com/eden-emulator/mirror/blob/66dd75087d4d148507c84179130379a35e0884e7/src/core/file_sys/fsa/fs_i_file.h#L143-L146)) | Medium: until the file closes. Commit-based games likely close first (UNVERIFIED) | None |
@@ -37,14 +37,18 @@ Today `canClearPlayerTask` refuses to force-stop RetroArch, which turns out to b
 | Dolphin (Wii NAND) | `fwrite` until the game closes the file | Medium (not synced today) | None |
 | melonDS | Saver thread 2 s after the frame that dirties SRAM, also while paused ([SaveManager.cpp](https://github.com/rafaelvcaetano/melonDS-android/blob/909647ba95ce903797e0112fedae570732bfd9cc/app/src/main/cpp/SaveManager.cpp#L145-L161)) | Low: safe after about 2 s | None |
 | PPSSPP | `write()` during the guest write | None | None |
-| EX family | 127 frames, or at once from the background hook ([EmuApp.cc](https://github.com/Rakashazi/emu-ex-plus-alpha/blob/1c12fac5ce49badaadff2e2f210dcc30b89f4943/EmuFramework/src/EmuApp.cc#L318-L323)) | Low if the Android activity fires the hook (UNVERIFIED) | None |
+| EX family | 127 frames, or at once from the background hook ([EmuApp.cc](https://github.com/Rakashazi/emu-ex-plus-alpha/blob/1c12fac5ce49badaadff2e2f210dcc30b89f4943/EmuFramework/src/EmuApp.cc#L318-L323)) | Low. NES.emu wrote the test battery file on background on the Thor | None |
 | RetroArch | 10 s Android autosave, plus a full SRAM write before `onPause` returns ([android_input.c](https://github.com/libretro/RetroArch/blob/08c8fd9e6b8f78c0514263d181cdddd1e6b1e8a9/input/drivers/android_input.c#L815-L837)) | None after backgrounding | UDP `SAVE_FILES`, `QUIT` on port 55355 when `network_cmd_enable` is on (default off) |
 
-**Proposal.**
+**Exceptions and timing**
 
-1. Reproduce first. On the Thor: save in a Flycast GDI game and a DuckStation game, press Home at once, choose **Y › Close**, then compare the card's hash before and after with a clean in-emulator exit. This decides whether item 1 is a bug fix or a precaution.
-2. Give each player a close policy instead of one flag: *force-stop safe* (PPSSPP, RetroArch once backgrounded), *safe after a quiet period* (Dolphin GC, melonDS; the bridge already sees the save files, so wait until their mtime is at least 3 s old), and *quit in the emulator* (Flycast, and DuckStation, Azahar or Eden if the repro confirms). For the last group, Close should explain how to quit in the emulator instead of force-stopping. The bridge's existing `open` check already sees Flycast's VMU descriptor, so this can be enforced, not just advised.
-3. Optionally give RetroArch a real Close: a setting fix that turns on `network_cmd_enable`, then `SAVE_FILES` followed by `QUIT`. Before building this, check which address RetroArch binds. If it listens on every interface, anyone on the same Wi-Fi could send commands, including memory writes, so this needs a localhost-only bind or should be dropped.
+- **Flycast** needs an unloaded VMU. If the save bridge cannot confirm the bound card is closed and the process may still be running, both actions leave the game alone and point to **Close Game** in Flycast. This includes games without a linked card.
+- **Dolphin GameCube and melonDS** get three seconds before task clearing so their background writers can run. Only Dolphin with a resolved folder card gets a fallback stop. Foldcade samples the game’s save bytes for three quiet seconds after task clearing, within the eight-second settling limit. Any change or unreadable sample resets the quiet period. The same run must still be paused, Home visible and the plugin must confirm the process is alive. Wii and raw or custom cards never use that fallback.
+- **PPSSPP** keeps the direct stop. **DuckStation, ARMSX2, Azahar, Eden, EX, Wii and other players** use task clearing without a forced stop. The existing RetroArch and external-storage N64 exclusions still apply.
+
+**Thor checks, 15 December 2026.** Castlevania in DuckStation stopped accumulating CPU time behind Home. Android called `EmulationActivity.onDestroy` on task clear. Restart created a new activity in the same process. A folder mismatch prevented a synced card test. An original NES.emu test program wrote a signature and boot counter to SRAM. Restart preserved the first save and the second boot incremented the counter. Close preserved the second file byte for byte. A test GDI in Flycast kept its VMU descriptor open through both refused actions. **Close Game** released it and Foldcade could then close the task. A test GameCube image left Dolphin holding the disc after a task clear. The quiet-card fallback let Restart open a fresh process. While a test writer kept changing a matching GCI file, Restart left Dolphin running. After the writer stopped, Close preserved the final hash and modification time.
+
+These tests establish lifecycle behavior and local file preservation. They did not reproduce lost progress from a completed commercial game save or verify a new RomM upload. The remaining players rely on the source evidence above.
 
 ## 2. No first-run dialogs
 

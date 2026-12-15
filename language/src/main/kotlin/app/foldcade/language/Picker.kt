@@ -637,6 +637,18 @@ fun closeBothPanelDialog(screen: HostScreen, running: String? = null): DialogSta
     holdsLaunch = true,
 )
 
+fun dolphinClosePendingDialog(screen: HostScreen): DialogState = playerNotice(
+    "Couldn’t close Dolphin",
+    "Give Dolphin time to finish saving. Then try again.",
+    screen,
+)
+
+fun quitFlycastDialog(screen: HostScreen): DialogState = playerNotice(
+    "Quit in Flycast",
+    "To finish saving, close the game from Flycast’s menu. Then come back to Foldcade.",
+    screen,
+)
+
 /** Closing loses what was not saved, so it opens on Not now, and Back keeps the game too. */
 fun closeGameDialog(screen: HostScreen, companions: List<String> = emptyList(), game: String? = null): DialogState = DialogState(
     kind = DialogKind.CloseGame,

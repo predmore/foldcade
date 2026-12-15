@@ -459,7 +459,11 @@ class PlayerSavesTest {
         val card = ByteArray(FlycastPlayer.CARD_SIZE) { 1 }
         docs.library["incoming"] = card
         val placed = listOf(PlacedSave(FlycastPlayer.SLOT, "incoming", md5Hex(card)))
+        assertFalse(flow.flycastCardClosed(emptyList()))
+        assertFalse(saves.flycastCardClosed(spots))
+        assertTrue(flow.flycastCardClosed(spots))
         open = true
+        assertFalse(flow.flycastCardClosed(spots))
         org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) { flow.place("romm", game, player, spots, placed) }
         assertEquals(0, docs.writes)
         open = false

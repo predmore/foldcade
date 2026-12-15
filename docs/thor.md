@@ -10,7 +10,7 @@ Turn on one switch and Foldcade handles these for you:
 - **Emulators are set up for RomM saves.** Before the first game that needs it, Foldcade changes the emulator option that save sync depends on, such as EX launch mode, melonDS saving beside the ROM, DuckStation and Flycast memory cards, Dolphin's Slot A, RetroArch save sorting and Fractal's GamePad screen. If a change would hide progress already on this Thor, Foldcade asks first. **Restore original** in **Settings › Emulators** puts any change back.
 - **Installs and updates need no confirmation.** Verified emulators install and update without Android's prompt. [Install and update emulators](integrations/emulators.md#install-and-update-emulators)
 - **No permission pages.** Foldcade gives itself and your emulators the access they need, such as usage access, brightness and All files access.
-- **Close and Restart work everywhere.** **Y › Close** and **Restart** close the emulator for you, and your saves still sync. Save in the game first: unsaved progress is lost. RetroArch still quits through its own menu.
+- **Close and Restart give saves time to finish.** Save in the game first. **Y › Close** and **Restart** can take a few seconds while the emulator finishes writing. In Flycast, choose **Close Game** from its menu before returning Home. Quit RetroArch and N64 games using external storage through the emulator’s menu too.
 - **Fan, lights and screens.** See [Use the controls](#use-the-controls).
 
 Keep Foldcade Thor up to date from **Settings › Plugins › Thor**. Older versions do less, and Foldcade only uses what the installed version offers.

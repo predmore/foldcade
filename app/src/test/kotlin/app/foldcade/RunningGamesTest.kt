@@ -127,6 +127,25 @@ class RunningGamesTest {
         assertNull(games.forTile("first"))
     }
 
+    @Test fun onlyImmediateWritesAllowAProcessStop() {
+        val flycast = app.foldcade.plugins.emulators.EmulatorsEntry().players
+            .filterIsInstance<app.foldcade.plugins.emulators.FlycastPlayer>().single()
+        assertEquals(ClosePolicy.CheckVmu, flycast.closePolicy())
+        assertEquals(ClosePolicy.StopProcess, app.foldcade.plugins.ppsspp.PpssppPlayer().closePolicy())
+        assertEquals(ClosePolicy.GameCubeCard, app.foldcade.plugins.dolphin.DolphinPlayer().closePolicy())
+        assertEquals(ClosePolicy.WaitForWriter, app.foldcade.plugins.melonds.MelonDsPlayer().closePolicy())
+        assertTrue(BACKGROUND_WRITE_MS > 2_000)
+        for (player in listOf(
+            app.foldcade.plugins.dolphin.DolphinLaunchPlayer("wii"),
+            app.foldcade.plugins.duckstation.DuckStationPlayer(),
+            app.foldcade.plugins.azahar.AzaharPlayer(),
+            app.foldcade.plugins.armsx2.ArmsX2Player(),
+            app.foldcade.plugins.eden.EdenPlayer(),
+            app.foldcade.plugins.explus.ExPlusEntry().players.first(),
+            app.foldcade.plugins.hokkaido.HokkaidoPlayer(),
+        )) assertEquals(player.id, ClosePolicy.ClearTask, player.closePolicy())
+    }
+
     @Test fun onlyTheLaunchedEmulatorPackageGetsDeviceClose() {
         val player = app.foldcade.plugins.hokkaido.HokkaidoPlayer()
         val run = game("first", player.packageNames.first())

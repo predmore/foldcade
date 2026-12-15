@@ -347,6 +347,16 @@ internal class PlayerSaves(
         return resolveSpots(player, game, romName, { header }, gameFile(uri), forLaunch, changed, eden, uri)
     }
 
+    /** An absent, unlinked or unreadable card cannot establish that Flycast unloaded it. */
+    fun flycastCardClosed(spots: List<SaveSpot>): Boolean {
+        val card = spots.singleOrNull()?.takeIf { it.slot == FlycastPlayer.SLOT } ?: return false
+        return try {
+            checkBridge(card, writing = false)?.open == false
+        } catch (_: SaveNotPlaced) {
+            false
+        }
+    }
+
     fun hasFlycastCard(target: LaunchTarget): Boolean {
         val uri = (target as? LaunchTarget.ContentUri)?.uri ?: (target as? LaunchTarget.SharedFile)?.uri ?: return false
         return try { namedGameFile(uri)?.let(::flycastCard) != null }
@@ -684,14 +694,14 @@ internal class PlayerSaves(
      * What [spots] hold right now, only to tell whether a player is still writing them. Never stages or marks anything.
      * Null when a spot can't be read: a read that fails proves nothing has settled.
      */
-    fun settleFingerprint(spots: List<SaveSpot>): String? = buildString {
+    fun settleFingerprint(spots: List<SaveSpot>, strict: Boolean = false): String? = buildString {
         for (spot in spots) {
             val hash = try {
                 // Settling compares physical bytes only. No program attribution or Eden calls.
                 if (spot.peanutsAccountId() != null) {
                     val held = readFolders(spot, strict = true, limit = Long.MAX_VALUE, physical = true)
                     (held as? Held.Found)?.save?.entries?.let { md5Hex(saveZip(it)) } ?: "-"
-                } else readSpot(spot)?.first?.let(::md5Hex) ?: "-"
+                } else readSpot(spot, strict = strict)?.first?.let(::md5Hex) ?: "-"
             } catch (_: Exception) {
                 return null
             }

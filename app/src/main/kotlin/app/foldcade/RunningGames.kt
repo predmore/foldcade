@@ -46,12 +46,42 @@ internal data class RunningGame(
     val canResume: Boolean = true,
 )
 
-/** RetroArch writes SRAM only as content unloads, so it is never force-stopped; it quits through its own menu. */
+/** Only a known emulator package can use the device plugin for Close. */
 internal fun app.foldcade.api.plugin.Player.emulatesIn(packageName: String): Boolean =
     needsLocalFile && packageName in packageNames && canClearPlayerTask(packageName, this) &&
         (this !is app.foldcade.plugins.recomp.RecompPlayer || this is app.foldcade.plugins.recomp.PeanutsRecompPlayer)
 
 internal fun RunningGame.deviceClosable(): Boolean = player?.emulatesIn(packageName) == true
+
+internal enum class ClosePolicy { ClearTask, WaitForWriter, GameCubeCard, CheckVmu, StopProcess }
+
+/**
+ * A launcher task clear lets Android deliver onDestroy. A menu may keep the process alive
+ * (observed on DuckStation), so a live PID after a timeout is never a reason to kill it.
+ * Paused emulation stops the card timers in DuckStation and ARMSX2. Azahar and Eden can
+ * hold buffered files until shutdown. EX flushes on background. Default to normal teardown.
+ * https://github.com/stenzek/duckstation/blob/4e65f1d5d0a66c3708d8f732c720891be109061a/src/core/memory_card.cpp#L509-L517
+ * https://github.com/ARMSX2/ARMSX2/blob/cac1c8fa6393fd60d6086fde5d243c8cafc7fac2/pcsx2/SIO/Memcard/MemoryCardFolder.cpp#L1123-L1135
+ * https://github.com/azahar-emu/azahar/blob/6d60f10b92ba2988eb34b0053fca799b21f7f748/src/core/file_sys/disk_archive.cpp#L30-L40
+ * https://github.com/eden-emulator/mirror/blob/66dd75087d4d148507c84179130379a35e0884e7/src/core/file_sys/fsa/fs_i_file.h#L143-L146
+ * https://github.com/Rakashazi/emu-ex-plus-alpha/blob/1c12fac5ce49badaadff2e2f210dcc30b89f4943/EmuFramework/src/EmuApp.cc#L318-L323
+ */
+internal fun Player.closePolicy(): ClosePolicy = when (this) {
+    // VMU blocks can stay in stdio until unload. A quiet file proves nothing.
+    // https://github.com/flyinghead/flycast/blob/3ca60892cc2d852cec41a49f9398ec0cf22ed15b/core/hw/maple/maple_devs.cpp#L692-L710
+    is app.foldcade.plugins.emulators.FlycastPlayer -> ClosePolicy.CheckVmu
+    // Background threads flush GC folder cards after 1 s and DS SRAM after 2 s, even paused.
+    // https://github.com/dolphin-emu/dolphin/blob/a33da0457293a4eafff6f7f2aabd86c739f4b58c/Source/Core/Core/HW/GCMemcard/GCMemcardDirectory.cpp#L261-L287
+    // https://github.com/rafaelvcaetano/melonDS-android/blob/909647ba95ce903797e0112fedae570732bfd9cc/app/src/main/cpp/SaveManager.cpp#L145-L161
+    is app.foldcade.plugins.dolphin.DolphinPlayer -> ClosePolicy.GameCubeCard
+    is app.foldcade.plugins.melonds.MelonDsPlayer -> ClosePolicy.WaitForWriter
+    // PPSSPP issues write() during the guest write. No deferred card buffer.
+    // https://github.com/hrydgard/ppsspp/blob/3bc60270eae3069f13dfbfdb7292a7e1375de6f6/Core/Dialog/SavedataParam.cpp
+    is app.foldcade.plugins.ppsspp.PpssppPlayer -> ClosePolicy.StopProcess
+    else -> ClosePolicy.ClearTask
+}
+
+internal const val BACKGROUND_WRITE_MS = 3_000L
 
 internal data class GameCompanion(val packageName: String, val title: String, val panel: Panel)
 
@@ -380,8 +410,8 @@ internal const val RETURN_SETTLE_CAP_MS = 8_000L
  * Waits until a returning player's saves have stopped changing. Some players (EX Plus emulators
  * such as GBC.emu) flush their battery save from onStop, after Home is already back, so a read
  * at resume can catch the bytes from before the flush. The wait is at least [CLOSE_SETTLE_MS]
- * after [endedAtMillis], the same allowance Close gives, and then lasts until two readings of
- * [fingerprint] taken [RETURN_SETTLE_POLL_MS] apart agree, or [RETURN_SETTLE_CAP_MS] passes. A null reading
+ * after [endedAtMillis], the same allowance Close gives, and then lasts until readings of
+ * [fingerprint] taken [RETURN_SETTLE_POLL_MS] apart agree for [quietMillis], or [RETURN_SETTLE_CAP_MS] passes. A null reading
  * (unreadable) never agrees.
  * Returns true when the saves settled, false when the cap was reached.
  */
@@ -391,6 +421,7 @@ internal suspend fun awaitReturnSavesSettled(
     now: () -> Long = System::currentTimeMillis,
     pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
     elapsed: () -> Long = android.os.SystemClock::elapsedRealtime,
+    quietMillis: Long = RETURN_SETTLE_POLL_MS,
 ): Boolean {
     // Only the session's end is wall-clock time. The opening delay is clamped to the Close allowance, so a clock
     // change can shorten or skip it but never stretch it, and the cap runs on the monotonic clock.
@@ -398,11 +429,13 @@ internal suspend fun awaitReturnSavesSettled(
     val started = elapsed()
     if (first > 0) pause(first)
     var last = fingerprint()
+    var quietSince = elapsed()
     while (elapsed() - started < RETURN_SETTLE_CAP_MS) {
         pause(RETURN_SETTLE_POLL_MS)
         val next = fingerprint()
         // An unreadable reading (null) never matches, not even another one.
-        if (next != null && next == last) return true
+        if (next == null || next != last) quietSince = elapsed()
+        else if (elapsed() - quietSince >= quietMillis) return true
         last = next
     }
     return false

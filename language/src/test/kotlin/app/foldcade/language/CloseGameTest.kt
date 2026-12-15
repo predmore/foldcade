@@ -29,6 +29,22 @@ class CloseGameTest {
         assertEquals("Notes and Music close too.", Copy.companionCloseLine(listOf("Notes", "Music")))
     }
 
+    @Test fun anUnconfirmedDolphinCloseDoesNotOfferToForceStop() {
+        val dialog = dolphinClosePendingDialog(HostScreen.Top)
+        assertEquals(HostScreen.Top, dialog.screen)
+        assertEquals(listOf(DialogButton.Ok), dialog.buttons)
+        assertEquals(DialogKind.Ok, dialog.kind)
+    }
+
+    @Test fun flycastKeepsTheGameOpenAndPointsToItsMenu() {
+        val dialog = quitFlycastDialog(HostScreen.Bottom)
+        assertEquals(HostScreen.Bottom, dialog.screen)
+        assertEquals("Quit in Flycast", dialog.title)
+        assertTrue(dialog.body.contains("Flycast’s menu"))
+        assertEquals(listOf(DialogButton.Ok), dialog.buttons)
+        assertEquals(DialogKind.Ok, dialog.kind)
+    }
+
     @Test fun closeIgnoresXAndRepeatingConfirmation() {
         val model = PickerModel(count = 1, rowsPerPage = 1, dialog = closeGameDialog(HostScreen.Top).copy(index = 0))
         assertEquals(model, reduce(model, Meaning.ActivateBottom, repeatCount = 0).first)
