@@ -44,8 +44,9 @@ internal data class RunningGame(
     val canResume: Boolean = true,
 )
 
+/** RetroArch writes SRAM only as content unloads, so it is never force-stopped; it quits through its own menu. */
 internal fun app.foldcade.api.plugin.Player.emulatesIn(packageName: String): Boolean =
-    needsLocalFile && packageName in packageNames &&
+    needsLocalFile && packageName in packageNames && canClearPlayerTask(packageName) &&
         (this !is app.foldcade.plugins.recomp.RecompPlayer || this is app.foldcade.plugins.recomp.PeanutsRecompPlayer)
 
 internal fun RunningGame.deviceClosable(): Boolean = player?.emulatesIn(packageName) == true

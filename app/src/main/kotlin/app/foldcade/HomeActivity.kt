@@ -3399,6 +3399,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // This job belongs to the application, never to a launch that a newer press may cancel.
         foldcade.scope.launch {
             var finished = false
+            // A refused stop leaves the game as it was; Restart then falls back to the player's own fresh start.
+            var stopRefused = false
             try {
                 foldcade.saveFlow.withLock {
                     val closed = withContext(Dispatchers.Main.immediate) {
@@ -3411,7 +3413,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         // Persist after revalidation and before touching the player.
                         running.saves?.let { foldcade.store.setPendingSaveReturn(it.storeKey, it.encode()) }
                         if (deviceStop) {
-                            if (!foldcade.deviceControl.stop(running.packageName)) return@withContext false
+                            if (!foldcade.deviceControl.stop(running.packageName)) {
+                                stopRefused = true
+                                return@withContext false
+                            }
                         } else if (!clearBehindHome(running.packageName, requireNotNull(displayId))) return@withContext false
                         for (app in companions) {
                             val appDisplay = if (app.panel == Panel.Top) assignment.topDisplayId else assignment.bottomDisplayId
@@ -3443,7 +3448,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             } finally {
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
                     foldcade.closingPlayers.remove(running.packageName)
-                    if (finished && !isDestroyed && !isFinishing && ticket != null && launchCurrent(ticket)) restart?.invoke()
+                    if ((finished || stopRefused) && !isDestroyed && !isFinishing && ticket != null && launchCurrent(ticket)) restart?.invoke()
                 }
                 foldcade.resumeSaveRepairs()
             }
@@ -3483,6 +3488,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.launchWork.job = foldcade.scope.launch {
             // SameStartResumes may boot a closed game, so finish its preceding save return first.
             foldcade.saveFlow.withLock {
+                // A status check still in flight could otherwise end the run Move is about to start.
+                foldcade.playerCheck(running.packageName)?.join()
                 whenLit({ startPanels(running.occupiesBoth, requested = target) }) {
                     withContext(Dispatchers.Main.immediate) {
                         // A save choice may have committed while Move waited for the flow. The same

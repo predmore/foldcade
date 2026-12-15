@@ -53,7 +53,7 @@ See [RetroArch systems and cores](retroarch.md#systems-and-cores) for more syste
 
 ## Resume and Move on the Thor
 
-Press **A** on a game still running to return to it. **Y › Restart** starts a fresh session. If you change emulators, use **Y › Close** where offered or quit from the emulator itself. Moving a running game to the other screen is available only where Foldcade supports it. Without Foldcade Thor, quit RetroArch through its own menu.
+Press **A** on a game still running to return to it. **Y › Restart** starts a fresh session. If you change emulators, use **Y › Close** where offered or quit from the emulator itself. Moving a running game to the other screen is available only where Foldcade supports it. Quit RetroArch through its own menu.
 
 With [Foldcade Thor](../thor.md) 0.3.0 or later on a rooted Thor, Foldcade checks for closed players when you return Home. Save in the game before **Y › Close** or **Restart**. Unsaved progress is lost. The plugin also handles All files access for the players below.
 
