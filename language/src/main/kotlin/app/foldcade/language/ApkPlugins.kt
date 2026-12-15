@@ -59,12 +59,12 @@ object PluginRegistry {
         signers = setOf(FOLDCADE_RELEASE_SIGNER),
     )
 
-    /** A device plugin ([docs/device-plugins.md]): the fan, stick lights and screens on the AYN Thor. */
+    /** A device plugin ([docs/device-plugins.md]): device controls and emulator care on a rooted AYN Thor. */
     val thor = PluginSource(
         packageName = "app.foldcade.thor",
         label = "Foldcade Thor",
         name = "Thor",
-        detail = "Control the fan, lights and screens, link saves, set up and close emulators, grant access and install verified apps.",
+        detail = "Fan, lights and screens, plus emulators that sync with RomM and set themselves up.",
         mark = "clamshell",
         repository = "predmore/foldcade-thor",
         asset = "foldcade-thor.apk",

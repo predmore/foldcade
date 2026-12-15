@@ -308,7 +308,7 @@ object DeviceCopy {
     /** Settings' category for the device's controls, named for the device. */
     const val thor = "Thor"
     const val controlDevice = "Control this device"
-    const val consent = "It can set the fan, lights and screens, see when games with fan settings start and stop, link saves, set up and close emulators, install verified apps and grant app access on request."
+    const val consent = "It can set the fan, lights and screens, and look after your emulators: link their saves for RomM, set them up, install and update them, give them access and close them when you ask. It sees when games with their own fan setting start and stop."
     const val fan = "Fan"
     const val quiet = "Quiet"
     const val balanced = "Balanced"
