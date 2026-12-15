@@ -42,7 +42,7 @@ internal fun hokkaidoStatus(reply: Map<String, Any?>?): BridgeStatus = when {
     else -> BridgeStatus.Ready
 }
 
-internal class HokkaidoNotPlaced(val detail: String) : SaveNotPlaced()
+internal open class HokkaidoNotPlaced(val detail: String) : SaveNotPlaced()
 
 internal fun isHokkaidoTree(uri: String) = uri == HokkaidoPlayer.RELEASE_TREE || uri == HokkaidoPlayer.DEBUG_TREE
 

@@ -59,6 +59,12 @@ Press **A** on a game still running to return to it. **Y › Restart** starts a 
 
 With [Foldcade Thor](../thor.md) 0.3.0 or later on a rooted Thor, Foldcade checks for closed players when you return Home. Save in the game before **Y › Close** or **Restart**. Unsaved progress is lost. The plugin also handles All files access for the players below.
 
+Close and Restart give the emulator time to finish saving. This can take a few seconds in Dolphin and melonDS. Restart checks your save before it starts the game again.
+
+If Foldcade says **Dolphin is still saving**, wait a few seconds, then choose **Y › Close** before you play again. If the game already left its tile, press **A**. Foldcade syncs your save when Dolphin is done.
+
+For Dreamcast, see [Flycast](#flycast-dreamcast). For N64 games on external storage, quit from the emulator’s menu.
+
 If Android closes an emulator such as Azahar in the background to free memory, Foldcade can still show **Resume**. Android doesn’t tell Foldcade. Press **A** anyway: Foldcade starts the game again through the save check, so your saved progress is safe.
 
 If an emulator closes within a minute of the start, on its own or after you dismiss its message, as when it refuses a game or is missing your keys, Foldcade doesn’t offer **Resume**: **A** starts the game again. If you force-stop an emulator yourself, Foldcade can still show **Resume**, since Android doesn’t tell it. Whenever **A** opens the emulator’s own menu instead of your game, use **Y › Restart**.
@@ -274,7 +280,7 @@ With Foldcade Thor 0.7.0 or later on a rooted Thor, Foldcade sets **GameCube Slo
 
 For official Dolphin and ISO or GCM games, use the default **GameCube Slot A Device: GCI Folder**. With Foldcade Thor 0.4.0 or later, the save folder links automatically. Otherwise, choose **Settings › Emulators › Dolphin › Save folder**. Open Dolphin’s entry in Android’s picker if needed, then tap **Use this folder** and **Allow** before opening any folder inside it. If you reinstall Dolphin, allow its folder again.
 
-Sync covers the in-game saves in that Slot A folder. Wii, RVZ, and shared memory card files stay with Dolphin.
+Sync covers the in-game saves in that Slot A folder. Wii, RVZ, and shared memory card files stay with Dolphin. When Foldcade can’t check a GameCube folder card or you’re playing a Wii game, it gives Dolphin five seconds to finish saving before stopping it.
 
 ### Nintendo 64
 
@@ -292,7 +298,11 @@ With Foldcade Thor 0.10.0 or later, Foldcade sets up the VMU for you before you 
 
 To set it up yourself in Flycast, turn on **Per Game VMU A1**, turn off **Use Physical VMU Storage** and **Auto Load State**, and keep the default VMU folder.
 
-Close the game from Flycast’s menu before returning to Foldcade. Opening the menu alone leaves the card in use. Check **Y › Saves** for the game’s status. Other disc formats, shared cards and other VMU slots stay on the device. Without the save bridge, Flycast keeps its own saves.
+If Foldcade says **Close the game in Flycast**, choose **Resume**, press Back to open Flycast’s menu and choose **Close Game**. Opening the menu alone keeps the memory card in use. Then press Home and choose **Y › Close** or **Restart** again. Check **Y › Saves** for the game’s status.
+
+If Foldcade says **Couldn’t check Flycast’s memory card**, close the game the same way. Your save is then safe. If Foldcade asks again, choose **Not now** and start the game from Flycast’s list.
+
+Other disc formats, shared cards and other VMU slots stay on the device. Without the save bridge, Flycast keeps its own saves.
 
 ### Other emulators
 

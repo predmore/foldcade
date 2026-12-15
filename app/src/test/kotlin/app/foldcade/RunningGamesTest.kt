@@ -9,6 +9,33 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RunningGamesTest {
+    @Test fun anExitDuringStopDoesNotCountAsAReplacement() {
+        val asked = game("a", "player", 1)
+        assertFalse(asked.replacedBy(null))
+        assertFalse(asked.replacedBy(asked))
+        assertTrue(asked.replacedBy(game("b", "player", 1)))
+        assertTrue(asked.replacedBy(game("a", "player", 2)))
+        assertTrue(CloseResult.Superseded.readBack)
+        assertFalse(CloseResult.Superseded.canRestart)
+    }
+
+    @Test fun aClearedGameStillReturnsSavesWhenDolphinCannotStop() {
+        assertTrue(CloseResult.RestartBlocked.readBack)
+        assertFalse(CloseResult.RestartBlocked.canRestart)
+        assertTrue(CloseResult.Closed.canRestart)
+        for (result in listOf(CloseResult.Failed, CloseResult.Cancelled, CloseResult.Explained)) {
+            assertFalse(result.readBack)
+            assertFalse(result.canRestart)
+        }
+    }
+
+    @Test fun onlyDeviceTaskClearsExtendReadBackForShutdownWrites() {
+        assertEquals(RETURN_SETTLE_POLL_MS, null.readBackQuietMillis())
+        assertEquals(RETURN_SETTLE_POLL_MS, ClosePolicy.StopProcess.readBackQuietMillis())
+        assertEquals(BACKGROUND_WRITE_MS, ClosePolicy.ClearTask.readBackQuietMillis())
+        assertEquals(BACKGROUND_WRITE_MS, ClosePolicy.Dolphin.readBackQuietMillis())
+    }
+
     @Test
     fun azaharTracksOnlyItsGameActivityInBothDistributions() {
         val game = app.foldcade.plugins.azahar.EMULATION_ACTIVITY
@@ -125,6 +152,62 @@ class RunningGamesTest {
         assertEquals(next, games.forTile("first"))
         assertTrue(games.confirmExit(next, false))
         assertNull(games.forTile("first"))
+    }
+
+    @Test fun dolphinRequiresExitOrAConfirmedStopAfterAQuietFolderCard() = kotlinx.coroutines.runBlocking {
+        assertEquals(ClosePolicy.Dolphin, app.foldcade.plugins.dolphin.DolphinLaunchPlayer("wii").closePolicy())
+        for (quiet in listOf(false, true)) {
+            assertTrue(dolphinReady(false, quiet) { error("already gone") })
+            assertFalse(dolphinReady(null, quiet) { error("unknown status") })
+        }
+        assertFalse(dolphinReady(true, false) { error("no verified quiet card") })
+        assertFalse(dolphinReady(true, true) { false })
+        assertTrue(dolphinReady(true, true) { true })
+    }
+
+    @Test fun anUnverifiableDolphinCardGetsOneGracePeriodBeforeTheFallbackStop() = kotlinx.coroutines.runBlocking {
+        val events = mutableListOf<String>()
+        val ready = dolphinShutdownWindow(false, { events += "wait $it" }) { error("no card") }
+        assertTrue(dolphinReady(true, ready) { events += "stop"; true })
+        assertEquals(listOf("wait 5000", "stop"), events)
+        val busy = dolphinShutdownWindow(true, { error("never time out a folder card") }) { false }
+        assertFalse(dolphinReady(true, busy) { error("still writing") })
+    }
+
+    @Test fun resumingOrLosingPermissionCancelsBeforeCallingClearOrStop() {
+        val run = game("game", "player")
+        assertTrue(run.canStillClose(run, paused = true, clearable = true))
+        assertFalse(run.canStillClose(run, paused = false, clearable = true))
+        assertFalse(run.canStillClose(run, paused = true, clearable = false))
+        assertFalse(run.canStillClose(run.copy(startedAtMillis = 1), paused = true, clearable = true))
+    }
+
+    @Test fun exitDuringStopKeepsOnlyTheCompanionsStillPresentAtRevalidation() {
+        val app = GameCompanion("app", "Notes", Panel.Top)
+        val moved = app.copy(panel = Panel.Bottom)
+        val asked = game("game", "player").copy(companions = listOf(app))
+        val changed = asked.copy(companions = listOf(moved))
+        assertEquals(listOf(app), asked.companionsToClose(asked, null))
+        assertTrue(asked.companionsToClose(changed, null).isEmpty())
+        assertTrue(asked.companionsToClose(asked, changed).isEmpty())
+    }
+
+    @Test fun onlyImmediateWritesAllowAProcessStop() {
+        val flycast = app.foldcade.plugins.emulators.EmulatorsEntry().players
+            .filterIsInstance<app.foldcade.plugins.emulators.FlycastPlayer>().single()
+        assertEquals(ClosePolicy.CheckVmu, flycast.closePolicy())
+        assertEquals(ClosePolicy.StopProcess, app.foldcade.plugins.ppsspp.PpssppPlayer().closePolicy())
+        assertEquals(ClosePolicy.Dolphin, app.foldcade.plugins.dolphin.DolphinPlayer().closePolicy())
+        assertEquals(ClosePolicy.WaitForWriter, app.foldcade.plugins.melonds.MelonDsPlayer().closePolicy())
+        assertTrue(BACKGROUND_WRITE_MS > 2_000)
+        for (player in listOf(
+            app.foldcade.plugins.duckstation.DuckStationPlayer(),
+            app.foldcade.plugins.azahar.AzaharPlayer(),
+            app.foldcade.plugins.armsx2.ArmsX2Player(),
+            app.foldcade.plugins.eden.EdenPlayer(),
+            app.foldcade.plugins.explus.ExPlusEntry().players.first(),
+            app.foldcade.plugins.hokkaido.HokkaidoPlayer(),
+        )) assertEquals(player.id, ClosePolicy.ClearTask, player.closePolicy())
     }
 
     @Test fun onlyTheLaunchedEmulatorPackageGetsDeviceClose() {

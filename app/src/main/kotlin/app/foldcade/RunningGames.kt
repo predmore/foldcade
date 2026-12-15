@@ -46,12 +46,101 @@ internal data class RunningGame(
     val canResume: Boolean = true,
 )
 
-/** RetroArch writes SRAM only as content unloads, so it is never force-stopped; it quits through its own menu. */
+/** Only a known emulator package can use the device plugin for Close. */
 internal fun app.foldcade.api.plugin.Player.emulatesIn(packageName: String): Boolean =
     needsLocalFile && packageName in packageNames && canClearPlayerTask(packageName, this) &&
         (this !is app.foldcade.plugins.recomp.RecompPlayer || this is app.foldcade.plugins.recomp.PeanutsRecompPlayer)
 
 internal fun RunningGame.deviceClosable(): Boolean = player?.emulatesIn(packageName) == true
+
+internal enum class ClosePolicy { ClearTask, WaitForWriter, Dolphin, CheckVmu, StopProcess }
+
+/**
+ * A launcher task clear lets Android deliver onDestroy. A menu may keep the process alive
+ * (observed on DuckStation), so a live PID after a timeout is never a reason to kill it.
+ * Paused emulation stops the card timers in DuckStation and ARMSX2. Azahar and Eden can
+ * hold buffered files until shutdown. EX flushes on background. Default to normal teardown.
+ * https://github.com/stenzek/duckstation/blob/4e65f1d5d0a66c3708d8f732c720891be109061a/src/core/memory_card.cpp#L509-L517
+ * https://github.com/ARMSX2/ARMSX2/blob/cac1c8fa6393fd60d6086fde5d243c8cafc7fac2/pcsx2/SIO/Memcard/MemoryCardFolder.cpp#L1123-L1135
+ * https://github.com/azahar-emu/azahar/blob/6d60f10b92ba2988eb34b0053fca799b21f7f748/src/core/file_sys/disk_archive.cpp#L30-L40
+ * https://github.com/eden-emulator/mirror/blob/66dd75087d4d148507c84179130379a35e0884e7/src/core/file_sys/fsa/fs_i_file.h#L143-L146
+ * https://github.com/Rakashazi/emu-ex-plus-alpha/blob/1c12fac5ce49badaadff2e2f210dcc30b89f4943/EmuFramework/src/EmuApp.cc#L318-L323
+ */
+internal fun Player.closePolicy(): ClosePolicy = when (this) {
+    // VMU blocks can stay in stdio until unload. A quiet file proves nothing.
+    // https://github.com/flyinghead/flycast/blob/3ca60892cc2d852cec41a49f9398ec0cf22ed15b/core/hw/maple/maple_devs.cpp#L692-L710
+    is app.foldcade.plugins.emulators.FlycastPlayer -> ClosePolicy.CheckVmu
+    // Background threads flush GC folder cards after 1 s and DS SRAM after 2 s, even paused.
+    // https://github.com/dolphin-emu/dolphin/blob/a33da0457293a4eafff6f7f2aabd86c739f4b58c/Source/Core/Core/HW/GCMemcard/GCMemcardDirectory.cpp#L261-L287
+    // https://github.com/rafaelvcaetano/melonDS-android/blob/909647ba95ce903797e0112fedae570732bfd9cc/app/src/main/cpp/SaveManager.cpp#L145-L161
+    is app.foldcade.plugins.dolphin.DolphinLaunchPlayer -> ClosePolicy.Dolphin
+    is app.foldcade.plugins.melonds.MelonDsPlayer -> ClosePolicy.WaitForWriter
+    // PPSSPP issues write() during the guest write. No deferred card buffer.
+    // https://github.com/hrydgard/ppsspp/blob/3bc60270eae3069f13dfbfdb7292a7e1375de6f6/Core/Dialog/SavedataParam.cpp
+    is app.foldcade.plugins.ppsspp.PpssppPlayer -> ClosePolicy.StopProcess
+    else -> ClosePolicy.ClearTask
+}
+
+internal fun LibraryReturn.hasGameCubeFolderCard(readBack: List<SaveSpot> = spots): Boolean {
+    val card = spots.singleOrNull() ?: return false
+    val current = readBack.singleOrNull() ?: return false
+    // Resolving the disc again can create a fresh filter object for the same folder.
+    return current.filter != null && current.copy(filter = card.filter) == card &&
+        player is app.foldcade.plugins.dolphin.DolphinPlayer && card.slot == app.foldcade.plugins.dolphin.DolphinPlayer.SLOT && card.requiresFilter && card.folders.isNotEmpty()
+}
+
+// CLEAR_TASK opens the launcher, which can keep both the process and the disc alive.
+// Wii NAND writes use fwrite until close. Give shutdown time to close those files and
+// raw or unresolved cards before falling back to a stop. This is a grace period, not
+// proof of a flush. A resolved GCI folder has a separate writer we can actually check.
+// https://github.com/dolphin-emu/dolphin/blob/a33da0457293a4eafff6f7f2aabd86c739f4b58c/Source/Core/Core/IOS/FS/HostBackend/File.cpp#L110-L164
+// https://github.com/dolphin-emu/dolphin/blob/a33da0457293a4eafff6f7f2aabd86c739f4b58c/Source/Core/Common/IOFile.h#L70-L95
+// https://github.com/dolphin-emu/dolphin/blob/a33da0457293a4eafff6f7f2aabd86c739f4b58c/Source/Core/Core/HW/GCMemcard/GCMemcardDirectory.cpp#L261-L287
+internal suspend fun dolphinShutdownWindow(
+    folderCard: Boolean,
+    pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+    awaitQuiet: suspend () -> Boolean,
+): Boolean {
+    if (folderCard) return awaitQuiet()
+    pause(5_000L)
+    return true
+}
+
+internal enum class ReturnSettlement { BestEffort, QuietCard, BusyCard }
+
+internal fun returnSettlement(strict: Boolean, settled: Boolean): ReturnSettlement =
+    when {
+        !strict -> ReturnSettlement.BestEffort
+        settled -> ReturnSettlement.QuietCard
+        else -> ReturnSettlement.BusyCard
+    }
+
+internal suspend fun dolphinReady(running: Boolean?, shutdownComplete: Boolean, stop: suspend () -> Boolean): Boolean =
+    running == false || (running == true && shutdownComplete && stop())
+
+internal const val BACKGROUND_WRITE_MS = 3_000L
+
+internal fun ClosePolicy?.readBackQuietMillis(): Long =
+    if (this == null || this == ClosePolicy.StopProcess) RETURN_SETTLE_POLL_MS else BACKGROUND_WRITE_MS
+
+/** Once Android cleared the game, the optional Dolphin stop only gates relaunch. */
+internal enum class CloseResult(val readBack: Boolean, val canRestart: Boolean) {
+    Failed(false, false),
+    Cancelled(false, false),
+    Explained(false, false),
+    Closed(true, true),
+    RestartBlocked(true, false),
+    Superseded(true, false),
+}
+
+internal fun RunningGame.canStillClose(current: RunningGame, paused: Boolean, clearable: Boolean): Boolean =
+    !replacedBy(current) && paused && clearable
+
+internal fun RunningGame.companionsToClose(current: RunningGame, latest: RunningGame?): List<GameCompanion> =
+    companions.filter { it in (latest ?: current).companions }
+
+internal fun RunningGame.replacedBy(latest: RunningGame?): Boolean =
+    latest != null && (latest.startedAtMillis != startedAtMillis || latest.tileId != tileId)
 
 internal data class GameCompanion(val packageName: String, val title: String, val panel: Panel)
 
@@ -380,8 +469,8 @@ internal const val RETURN_SETTLE_CAP_MS = 8_000L
  * Waits until a returning player's saves have stopped changing. Some players (EX Plus emulators
  * such as GBC.emu) flush their battery save from onStop, after Home is already back, so a read
  * at resume can catch the bytes from before the flush. The wait is at least [CLOSE_SETTLE_MS]
- * after [endedAtMillis], the same allowance Close gives, and then lasts until two readings of
- * [fingerprint] taken [RETURN_SETTLE_POLL_MS] apart agree, or [RETURN_SETTLE_CAP_MS] passes. A null reading
+ * after [endedAtMillis], the same allowance Close gives, and then lasts until readings of
+ * [fingerprint] taken [RETURN_SETTLE_POLL_MS] apart agree for [quietMillis], or [RETURN_SETTLE_CAP_MS] passes. A null reading
  * (unreadable) never agrees.
  * Returns true when the saves settled, false when the cap was reached.
  */
@@ -391,6 +480,7 @@ internal suspend fun awaitReturnSavesSettled(
     now: () -> Long = System::currentTimeMillis,
     pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
     elapsed: () -> Long = android.os.SystemClock::elapsedRealtime,
+    quietMillis: Long = RETURN_SETTLE_POLL_MS,
 ): Boolean {
     // Only the session's end is wall-clock time. The opening delay is clamped to the Close allowance, so a clock
     // change can shorten or skip it but never stretch it, and the cap runs on the monotonic clock.
@@ -398,11 +488,13 @@ internal suspend fun awaitReturnSavesSettled(
     val started = elapsed()
     if (first > 0) pause(first)
     var last = fingerprint()
+    var quietSince = elapsed()
     while (elapsed() - started < RETURN_SETTLE_CAP_MS) {
         pause(RETURN_SETTLE_POLL_MS)
         val next = fingerprint()
         // An unreadable reading (null) never matches, not even another one.
-        if (next != null && next == last) return true
+        if (next == null || next != last) quietSince = elapsed()
+        else if (elapsed() - quietSince >= quietMillis) return true
         last = next
     }
     return false

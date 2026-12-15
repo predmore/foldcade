@@ -36,6 +36,16 @@ class ReturnSettleTest {
     }
 
     @Test
+    fun gameCubeNeedsAFullQuietWindowAfterTheLastChangeOrReadFailure() = runBlocking {
+        val clock = Clock(0)
+        val readings = ArrayDeque(listOf("a", "a", null, "a", "b"))
+        assertTrue(awaitReturnSavesSettled(0, { if (readings.isEmpty()) "b" else readings.removeFirst() },
+            clock::millis, clock::pause, clock::millis, BACKGROUND_WRITE_MS))
+        assertEquals(CLOSE_SETTLE_MS + 4 * RETURN_SETTLE_POLL_MS + BACKGROUND_WRITE_MS, clock.millis)
+        assertFalse(awaitReturnSavesSettled(clock.millis, { null }, clock::millis, clock::pause, clock::millis, BACKGROUND_WRITE_MS))
+    }
+
+    @Test
     fun aLongAgoReturnOnlyChecksOnce() = runBlocking {
         val clock = Clock(100_000)
         assertTrue(awaitReturnSavesSettled(1_000, { "same" }, clock::millis, clock::pause, clock::millis))

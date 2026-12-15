@@ -29,6 +29,33 @@ class CloseGameTest {
         assertEquals("Notes and Music close too.", Copy.companionCloseLine(listOf("Notes", "Music")))
     }
 
+    @Test fun anUnconfirmedDolphinCloseDoesNotOfferToForceStop() {
+        assertEquals("Couldn’t close DuckStation", closeFailure("DuckStation"))
+        val dialog = dolphinClosePendingDialog(HostScreen.Top)
+        assertEquals("Dolphin is still saving", dialog.title)
+        assertEquals("Wait a few seconds, then choose Y › Close before you play again.", dialog.body)
+        assertEquals(HostScreen.Top, dialog.screen)
+        assertEquals(listOf(DialogButton.Ok), dialog.buttons)
+        assertEquals(DialogKind.Ok, dialog.kind)
+        // Once the tile is gone there is no Y › Close to point at.
+        assertEquals("Wait a few seconds, then press A to play again. Foldcade syncs your save when Dolphin is done.",
+            dolphinClosePendingDialog(HostScreen.Top, closed = true).body)
+    }
+
+    @Test fun flycastKeepsTheGameOpenAndPointsToItsMenu() {
+        val dialog = quitFlycastDialog(HostScreen.Bottom)
+        val failed = quitFlycastDialog(HostScreen.Bottom, checkFailed = true)
+        assertEquals(dialog.copy(title = "Couldn’t check Flycast’s memory card",
+            body = "Foldcade can’t tell when Flycast is done with your memory card. Choose Resume, press Back, then choose Close Game. Your save is then safe. If Foldcade asks again, choose Not now."), failed)
+        assertEquals(HostScreen.Bottom, dialog.screen)
+        assertEquals("Close the game in Flycast", dialog.title)
+        assertEquals("Flycast finishes saving your memory card when the game closes. Choose Resume, press Back for Flycast’s menu, then choose Close Game. Press Home and try again.", dialog.body)
+        assertEquals(listOf("Resume", "Not now"), dialog.buttons.map { dialogButtonLabel(it) })
+        val model = PickerModel(count = 1, rowsPerPage = 1, dialog = dialog)
+        assertEquals(Effect.DialogChoice(DialogButton.Resume, DialogKind.ResumeGame), reduce(model, Meaning.Activate).second)
+        assertEquals(Effect.DialogChoice(DialogButton.NotNow, DialogKind.ResumeGame), reduce(model, Meaning.Back).second)
+    }
+
     @Test fun closeIgnoresXAndRepeatingConfirmation() {
         val model = PickerModel(count = 1, rowsPerPage = 1, dialog = closeGameDialog(HostScreen.Top).copy(index = 0))
         assertEquals(model, reduce(model, Meaning.ActivateBottom, repeatCount = 0).first)

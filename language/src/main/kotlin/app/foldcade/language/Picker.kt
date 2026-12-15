@@ -238,6 +238,7 @@ enum class DialogButton {
     UseAsHome,
     NotNow,
     ContinueGrant,
+    Resume,
     Allow,
     Ok,
     Storage,
@@ -328,6 +329,7 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.ChangeApp -> "Change app"
     DialogButton.NotNow -> Copy.notNow
     DialogButton.ContinueGrant -> Copy.continueGrant
+    DialogButton.Resume -> Copy.hintResume
     DialogButton.Allow -> Copy.allowUsage
     DialogButton.Ok -> Copy.ok
     DialogButton.Storage -> StorageCopy.title
@@ -636,6 +638,27 @@ fun closeBothPanelDialog(screen: HostScreen, running: String? = null): DialogSta
     screen = screen,
     holdsLaunch = true,
 )
+
+/** [closed]: the game already left the tile, so there's no Y › Close to choose; its save syncs on the next return Home. */
+fun dolphinClosePendingDialog(screen: HostScreen, closed: Boolean = false): DialogState = playerNotice(
+    "Dolphin is still saving",
+    if (closed) "Wait a few seconds, then press A to play again. Foldcade syncs your save when Dolphin is done."
+    else "Wait a few seconds, then choose Y › Close before you play again.",
+    screen,
+)
+
+fun quitFlycastDialog(screen: HostScreen, checkFailed: Boolean = false): DialogState = DialogState(
+    kind = DialogKind.ResumeGame,
+    title = if (checkFailed) "Couldn’t check Flycast’s memory card" else "Close the game in Flycast",
+    body = if (checkFailed) "Foldcade can’t tell when Flycast is done with your memory card. Choose Resume, press Back, then choose Close Game. Your save is then safe. If Foldcade asks again, choose Not now."
+        else "Flycast finishes saving your memory card when the game closes. Choose Resume, press Back for Flycast’s menu, then choose Close Game. Press Home and try again.",
+    buttons = listOf(DialogButton.Resume, DialogButton.NotNow),
+    index = 0,
+    safeIndex = 1,
+    screen = screen,
+)
+
+fun closeFailure(name: String) = "Couldn’t close $name"
 
 /** Closing loses what was not saved, so it opens on Not now, and Back keeps the game too. */
 fun closeGameDialog(screen: HostScreen, companions: List<String> = emptyList(), game: String? = null): DialogState = DialogState(

@@ -351,6 +351,25 @@ class LibraryReturnTest {
         assertTrue(store.pendingSaveReturns().isEmpty())
     }
 
+    @Test fun busyFolderCardStaysPendingUntilTheNextQuietRead() = runBlocking {
+        val store = SessionStore(MemoryPrefs())
+        val game = Game("romm", "37", "gamecube", Availability.Cached, "Card test")
+        val pending = LibraryReturn("romm", game, app.foldcade.plugins.dolphin.DolphinPlayer())
+        var published = 0
+        suspend fun read(settled: Boolean) = reconcilePendingSaveReturn(store, pending, { error("reachable") }) {
+            if (returnSettlement(strict = true, settled) == ReturnSettlement.BusyCard) return@reconcilePendingSaveReturn false
+            published++
+            true
+        }
+        assertFalse(read(false))
+        assertEquals(0, published)
+        assertEquals(1, store.pendingSaveReturns().size)
+        assertTrue(read(true))
+        assertEquals(1, published)
+        assertTrue(store.pendingSaveReturns().isEmpty())
+        assertEquals(ReturnSettlement.BestEffort, returnSettlement(strict = false, settled = false))
+    }
+
     @Test fun anOlderReturnThatWaitedForTheLockLeavesANewerLaunchsRecord() = runBlocking {
         val store = SessionStore(MemoryPrefs())
         val returning = BatteryReturn("game.sav")

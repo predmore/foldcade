@@ -11,7 +11,7 @@ Turn on one switch and Foldcade handles these for you:
 - **Fewer prompts at launch.** From 0.12.0, Foldcade Thor answers No to Dolphin's usage statistics question if you haven't answered it. It also turns off Hokkaido's and PPSSPP's own update checks while **Update automatically** is on for them. Open the emulator's page under **Settings › Emulators** to undo either change.
 - **Installs and updates need no confirmation.** Verified emulators install and update without Android's prompt. [Install and update emulators](integrations/emulators.md#install-and-update-emulators)
 - **No permission pages.** Foldcade gives itself and your emulators the access they need, such as usage access, brightness and All files access.
-- **Close and Restart work everywhere.** **Y › Close** and **Restart** close the emulator for you, and your saves still sync. Save in the game first: unsaved progress is lost. RetroArch still quits through its own menu.
+- **Close and Restart give saves time to finish.** Save in the game first. **Y › Close** and **Restart** can take a few seconds while the emulator finishes writing. See [Flycast](integrations/emulators.md#flycast-dreamcast) for Dreamcast. Quit RetroArch, and N64 games on external storage, from the emulator’s own menu.
 - **Fan, lights and screens.** See [Use the controls](#use-the-controls).
 
 Keep Foldcade Thor up to date from **Settings › Plugins › Thor**. Older versions do less, and Foldcade only uses what the installed version offers.

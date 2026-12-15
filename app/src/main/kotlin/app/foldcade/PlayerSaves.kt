@@ -262,6 +262,10 @@ internal interface SaveMarks {
     fun clearMark(key: String)
 }
 
+internal class FlycastCardOpen : HokkaidoNotPlaced("Close the game in Flycast before syncing.")
+
+internal enum class VmuStatus { Clear, Open, Unverified }
+
 /**
  * Moves a library's saves into the player's save folder before a launch, and
  * reads them back after the player returns. The shell touches only the one
@@ -345,6 +349,20 @@ internal class PlayerSaves(
             if (player.romHeaderSize > 0) docs.head(uri, player.romHeaderSize) ?: ByteArray(0) else ByteArray(0)
         }
         return resolveSpots(player, game, romName, { header }, gameFile(uri), forLaunch, changed, eden, uri)
+    }
+
+    /** Only a bound VMU needs verification. A failed check of that card must block teardown. */
+    fun flycastCardStatus(spots: List<SaveSpot>): VmuStatus {
+        val card = spots.firstOrNull { it.slot == FlycastPlayer.SLOT } ?: return VmuStatus.Clear
+        return try {
+            if (checkBridge(card, writing = false)?.open == true) VmuStatus.Open else VmuStatus.Clear
+        } catch (_: FlycastCardOpen) {
+            VmuStatus.Open
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            VmuStatus.Unverified
+        }
     }
 
     fun hasFlycastCard(target: LaunchTarget): Boolean {
@@ -684,14 +702,14 @@ internal class PlayerSaves(
      * What [spots] hold right now, only to tell whether a player is still writing them. Never stages or marks anything.
      * Null when a spot can't be read: a read that fails proves nothing has settled.
      */
-    fun settleFingerprint(spots: List<SaveSpot>): String? = buildString {
+    fun settleFingerprint(spots: List<SaveSpot>, strict: Boolean = false): String? = buildString {
         for (spot in spots) {
             val hash = try {
                 // Settling compares physical bytes only. No program attribution or Eden calls.
                 if (spot.peanutsAccountId() != null) {
                     val held = readFolders(spot, strict = true, limit = Long.MAX_VALUE, physical = true)
                     (held as? Held.Found)?.save?.entries?.let { md5Hex(saveZip(it)) } ?: "-"
-                } else readSpot(spot)?.first?.let(::md5Hex) ?: "-"
+                } else readSpot(spot, strict = strict)?.first?.let(::md5Hex) ?: "-"
             } catch (_: Exception) {
                 return null
             }
