@@ -213,7 +213,7 @@ class HokkaidoPlayerTest {
         assertTrue(note, "experimental" in note)
         assertTrue(note, "keys and firmware" in note)
         assertTrue(note, "your own console" in note)
-        assertTrue(note, "If this is Hokkaido’s first start, close it afterwards and start the game again." in note)
+        assertTrue(note, "If this is Hokkaido’s first start, close Hokkaido once it opens, then start the game again." in note)
         // Steps the dialog numbers, after its lead.
         assertTrue(note.lines()[1].startsWith("1. "))
         assertTrue(note.lines()[2].startsWith("2. "))

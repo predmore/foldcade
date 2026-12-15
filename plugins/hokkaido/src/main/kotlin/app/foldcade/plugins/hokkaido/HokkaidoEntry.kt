@@ -158,9 +158,9 @@ class HokkaidoPlayer : Player, SaveFolderHolder {
 
         const val FIRST_PLAY_NOTE: String =
             "Hokkaido is experimental and untested on the AYN Thor. A game’s first start can take a while.\n" +
-                "1. Add keys and firmware dumped from your own console. With Foldcade Thor, put them in RomM, and Foldcade adds them whenever you start a game with Hokkaido closed. If this is Hokkaido’s first start, close it afterwards and start the game again. Otherwise, add them in Hokkaido.\n" +
+                "1. Add keys and firmware dumped from your own console. With Foldcade Thor, put them in RomM, and Foldcade adds them whenever you start a game with Hokkaido closed. If this is Hokkaido’s first start, close Hokkaido once it opens, then start the game again. Without Foldcade Thor, add them in Hokkaido.\n" +
                 "2. Give Hokkaido All files access in Android’s settings. Game folders and games set to Banana Native need it.\n" +
-                "3. If games look wrong, try another GPU driver in Hokkaido’s settings."
+                "3. If games look wrong, try another graphics driver in Hokkaido’s settings."
     }
 }
 
