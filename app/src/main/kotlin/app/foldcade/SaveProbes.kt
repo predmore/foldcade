@@ -123,7 +123,7 @@ internal class SaveProbes(
                 signal.perStart) },
                 hashes.takeIf { it.isNotEmpty() }?.sorted()?.joinToString("\n")?.toByteArray()?.let(::md5Hex), readable,
                 if (children == null || holder.saveFolderMarkers.isEmpty()) null else children.any { child -> holder.saveFolderMarkers.any { it.equals(child.name, true) } },
-                if (holder.saveFolderPickedInPlayer) configured?.id == ref.identity || android.playerHolds(player, folderDocumentId(uri)) else null,
+                if (holder.saveFolderPickedInPlayer) configured?.identity == ref.identity || android.playerHolds(player, folderDocumentId(uri)) else null,
                 store.hadMarkers(key, ref), hasKnownSave,
                 // Hosted trees are inside our process and need no persisted grant of our own.
                 (player is HostedSaveFolder || held), spotFile = spotFile)

@@ -166,7 +166,10 @@ internal fun SaveFolderFinder.binding(player: Player, holder: SaveFolderHolder, 
         val next = detectedSaveFolder(saved, discover)
         return SaveBinding(next, next?.uri)
     }
-    if (saved == null || saved.found && active != null && storageIdentity(saved.uri, appPackage) != active.id) return detected()
+    if (saved == null) return detected()
+    // Only full discovery can retire a found folder without a new configured location.
+    if (saved.found && active != null && (heal || active.id != null) &&
+        storageIdentity(saved.uri, appPackage) != active.identity) return detected()
     val granted = held(saved.uri)
     if (granted && reachable(saved.uri)) return SaveBinding(saved, saved.uri)
     val replacement = alternate(player, holder, saved.uri, lostGrant = heal && !granted)

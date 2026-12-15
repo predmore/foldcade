@@ -65,7 +65,7 @@ If an emulator closes within a minute of the start, on its own or after you dism
 
 Open **Settings › Emulators › Set up saves** when available. Each emulator may need its own folder. Open **Y › Saves** on a game to see whether its setup needs attention. [How RomM save sync works](romm.md#save-sync)
 
-On a rooted AYN Thor, give [Foldcade Thor](../thor.md) **0.7.0** or later root access and turn on **Control this device**. Foldcade follows the folder set in Azahar, melonDS, PPSSPP, the .emu apps, ARMSX2 and RetroArch. A folder you chose yourself in Foldcade stays selected. For shared folders, allow Foldcade access to all files.
+On a rooted AYN Thor, give [Foldcade Thor](../thor.md) **0.8.0** or later root access and turn on **Control this device**. Foldcade follows the folder set in Azahar, melonDS, PPSSPP, the .emu apps, ARMSX2 and RetroArch. A folder you chose yourself in Foldcade stays selected. For shared folders, allow Foldcade access to all files.
 
 If you need to choose a folder manually, some emulators have their own entry in the picker. Android 17 blocks ordinary picks under `Android/data`. If the picker blocks your folder, move it to shared storage in the emulator first, then choose the same folder in Foldcade.
 
@@ -81,7 +81,7 @@ Azahar uses both Thor screens. For Azahar 2126.2, **Settings › Emulators › A
 
 ### melonDS: Nintendo DS and DSi
 
-Set up the two screens in melonDS. For RomM saves, turn off **Save next to ROM file** in melonDS. Without automatic linking, choose the same save folder in melonDS and in **Settings › Emulators › melonDS** in Foldcade. Use the same game filename on each Thor.
+Set up the two screens in melonDS. For RomM saves, turn off **Save next to ROM file** and choose a save folder in melonDS. Without automatic linking, choose that folder in Foldcade under **Settings › Emulators › melonDS**. Use the same game filename on each Thor.
 
 ### DuckStation: PlayStation
 
@@ -105,7 +105,7 @@ Progress on a shared card or a card with a different name stays there. To load a
 
 ### ARMSX2: PlayStation 2
 
-Finish ARMSX2’s own setup once and use your own PlayStation 2 BIOS. Foldcade Thor 0.7.0 or later follows the **App Data Folder** you set in ARMSX2. Versions 0.4.0 through 0.6.x link only the default folder. For manual setup, choose your build’s data folder in **Settings › Emulators › ARMSX2**.
+Finish ARMSX2’s own setup once and use your own PlayStation 2 BIOS. Foldcade Thor 0.8.0 or later follows the **App Data Folder** you set in ARMSX2. Versions 0.4.0 through 0.7.x link only the default folder. For manual setup, choose your build’s data folder in **Settings › Emulators › ARMSX2**.
 
 If Android blocks a manual pick, open ARMSX2’s **☰ › Setup / Change Folders › App Data Folder** and choose the shared folder that will hold its data. Keep a copy of your existing cards before switching. Once ARMSX2 uses the shared folder, select that same folder in Foldcade.
 

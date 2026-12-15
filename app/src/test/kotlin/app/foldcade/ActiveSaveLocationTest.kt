@@ -45,7 +45,7 @@ class ActiveSaveLocationTest {
         assertNull(finder.find(azahar).folder)
         val old = SavedSaveFolder(folderDocumentUri(all.uri, "primary:saves/Azahar"), true)
         fun bind(saved: SavedSaveFolder, location: ActiveSaveLocation) = finder.binding(azahar, azahar, saved,
-            { finder.findActive(azahar, location).folder }, { true }, { true }, false, location, "app.foldcade")
+            { finder.findActive(azahar, location).folder }, { true }, { true }, true, location, "app.foldcade")
         val chosen = old.copy(found = false)
         assertEquals(chosen, bind(chosen, active).saved)
         assertEquals("primary:Azahar", folderDocumentId(bind(old, active).active!!))
@@ -58,8 +58,29 @@ class ActiveSaveLocationTest {
             <set name="sram_dir"><string>content://$external/tree/primary%3Asaves%2Fnds</string></set></map>"""
         assertEquals("primary:saves/nds", setting(melon, xml)?.id)
         assertEquals(ActiveSaveLocation(null), setting(melon, xml.replace("false", "true")))
+        assertEquals(ActiveSaveLocation(null), setting(melon, xml.replaceBefore("<set", "<map>")))
+        assertEquals(ActiveSaveLocation(null), setting(melon, xml.substringBefore("<string>") + "</set></map>"))
+        assertEquals(ActiveSaveLocation(null), setting(melon, """<map><boolean name="use_rom_dir" value="false"/></map>"""))
+    }
+
+    @Test fun routeKeepsTheFoundFolderUntilDiscoveryOrAConfirmedMove() {
+        val player = PpssppPlayer()
+        val finder = SaveFolderFinder(emptyList(), { true }, { emptyList() }, { false }, { false })
+        val saved = SavedSaveFolder(treeUri(external, "1a2b-3c4d:PSP"), true)
+        fun route(location: ActiveSaveLocation?) = finder.binding(player, player, saved,
+            { error("unexpected discovery") }, { true }, { true }, heal = false, active = location)
+        assertEquals(SaveBinding(saved, saved.uri), route(null))
+        assertEquals(SaveBinding(saved, saved.uri), route(ActiveSaveLocation(null)))
+        assertEquals(SaveBinding(saved, saved.uri), route(ActiveSaveLocation("1A2B-3C4D:PSP")))
+        val moved = treeUri(external, "1A2B-3C4D:Games/PSP")
+        assertEquals(moved, finder.binding(player, player, saved, { moved }, { true }, { true },
+            heal = false, active = ActiveSaveLocation("1A2B-3C4D:Games/PSP")).active)
+    }
+
+    @Test fun explicitlyConfiguredPrivateFolderMustExist() {
         val pkg = melon.packageNames.first()
-        val active = setting(melon, """<map><boolean name="use_rom_dir" value="false"/></map>""")!!
+        val active = setting(melon, """<map><boolean name="use_rom_dir" value="false"/>
+            <set name="sram_dir"><string>/sdcard/Android/data/$pkg/files/saves</string></set></map>""")!!
         assertEquals("$DATA_ID/$pkg/files/saves", active.id)
         val grant = SaveFolderGrant(dataTree, true, true, bridgePackages = setOf(pkg))
         fun find(exists: Boolean) = SaveFolderFinder(listOf(grant), { exists }, { emptyList() }, { false }, { false }).findActive(melon, active)
@@ -112,6 +133,7 @@ class ActiveSaveLocationTest {
         val bytes = prefix + record(57, folderDocumentUri(tree, "primary:saves/GBA.emu"))
         assertEquals("primary:saves/GBA.emu", parse(bytes)?.id)
         assertEquals("$DATA_ID/com.explusalpha.GbaEmu/files/EmuEx/GBA/saves", parse(prefix + record(57, ":DEFAULT:"))?.id)
+        for (size in 0..3) assertNull(parse(bytes.copyOf(size)))
         assertNull(parse(bytes.copyOf(bytes.size - 1)))
         assertEquals(ActiveSaveLocation(null), parse(prefix))
     }
@@ -127,6 +149,13 @@ class ActiveSaveLocationTest {
                 sort_savefiles_by_content_enable = "$content"
             """.toByteArray()
         }
+        fun config(text: String) = activeSaveLocation(player, pkg, null, grant) { text.toByteArray() }
+        assertNull(config(""))
+        assertNull(config("sort_savefiles_enable = true"))
+        assertNull(config("savefile_directory = \"/sdcard/My"))
+        assertNull(config("savefile_directory = /sdcard/Saves\nsort_savefiles_enable = tr"))
+        assertEquals(ActiveSaveLocation(null), config("savefile_directory = default"))
+        assertEquals(ActiveSaveLocation(null), config("savefile_directory = /sdcard/Saves\nsavefiles_in_content_dir = true"))
         assertEquals("primary:My Saves", parse(true, false)?.id)
         assertEquals(ActiveSaveLocation(null), parse(false, false))
         assertEquals(ActiveSaveLocation(null), parse(true, true))

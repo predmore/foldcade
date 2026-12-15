@@ -2558,7 +2558,7 @@ class FoldcadeApp : Application() {
                     if (decision.active?.let(::isDataBridge) == true && grants.firstOrNull { it.bridge } != knownDataGrant) return@withContext
                     if (next != saved) {
                         val healing = saved != null && (active != null || next != null && isDataBridge(next.uri))
-                        if (saved != null && active != null && storageIdentity(saved.uri, packageName) != active.id) {
+                        if (saved != null && active != null && storageIdentity(saved.uri, packageName) != active.identity) {
                             saveProtection.rebound(key)
                         } else if (saved != null && next != null && isDataBridge(next.uri)) {
                             val old = app.foldcade.language.FolderRef(storageIdentity(saved.uri, packageName), folderPathLabel(saved.uri))

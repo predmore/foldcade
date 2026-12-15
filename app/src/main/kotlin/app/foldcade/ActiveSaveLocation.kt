@@ -19,7 +19,9 @@ import org.w3c.dom.Element
 import org.xml.sax.InputSource
 
 /** A known layout without a fixed, supported folder must not fall back to an old copy. */
-internal data class ActiveSaveLocation(val id: String?)
+internal data class ActiveSaveLocation(val id: String?) {
+    val identity = id?.let { storageIdentity(storageFolderDocument(it)) }
+}
 
 internal fun activeSaveLocation(
     player: Player, pkg: String, appData: String?, data: SaveFolderGrant?,
@@ -50,17 +52,18 @@ internal fun activeSaveLocation(
                 else -> value
             }
             is PpssppPlayer -> bytes.decodeToString(throwOnInvalidSequence = true).trimEnd('\r', '\n')
-            is RetroArchPlayer -> retroArchSaveDirectory(bytes.decodeToString(throwOnInvalidSequence = true))
-                ?: return ActiveSaveLocation(null)
+            is RetroArchPlayer -> {
+                val directory = retroArchSaveDirectory(bytes.decodeToString(throwOnInvalidSequence = true)) ?: return null
+                directory.path ?: return ActiveSaveLocation(null)
+            }
             else -> {
                 val prefs = preferences(bytes)
                 when (player) {
                     is AzaharPlayer -> prefs["CITRA_DIRECTORY"]
                     is ArmsX2Player -> prefs["systemDir"]
-                    else -> when (prefs["use_rom_dir"]) {
-                        "true" -> return ActiveSaveLocation(null)
-                        "false", null -> prefs["sram_dir"] ?: return ActiveSaveLocation("$own/saves")
-                        else -> return ActiveSaveLocation(null)
+                    else -> {
+                        if (prefs["use_rom_dir"] != "false") return ActiveSaveLocation(null)
+                        prefs["sram_dir"] ?: return ActiveSaveLocation(null)
                     }
                 }
             }
@@ -108,8 +111,8 @@ private fun preferences(bytes: ByteArray): Map<String, String> {
                 "string" -> element.textContent
                 "set" -> {
                     val entries = element.getElementsByTagName("string")
-                    require(entries.length == 1)
-                    entries.item(0).textContent
+                    require(entries.length == 1 || key == "sram_dir" && entries.length == 0)
+                    entries.item(0)?.textContent.orEmpty()
                 }
                 else -> error("Unsupported preference")
             }
@@ -120,6 +123,7 @@ private fun preferences(bytes: ByteArray): Map<String, String> {
 
 // EmuFramework/src/configFile.ccm and include/emuframework/EmuOptions.hh (1c12fac5): CFGKEY_SAVE_PATH = 57.
 private fun exSavePath(bytes: ByteArray): String? {
+    if (bytes.size < 4) return null
     val input = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
     if (input.get().toInt() != 2) return null
     var path: String? = null

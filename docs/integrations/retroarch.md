@@ -53,7 +53,7 @@ Some cores need a BIOS from your own console. Foldcade can place yours from [a l
 
 ## Saves
 
-On a rooted AYN Thor with [Foldcade Thor](../thor.md) 0.7.0 or later and **Control this device** on, choose **Settings › Directory › Save Files** in RetroArch and skip to step 3. Foldcade follows that folder unless you already chose one manually. For other setups, start at step 1.
+On a rooted AYN Thor with [Foldcade Thor](../thor.md) 0.8.0 or later and **Control this device** on, choose **Settings › Directory › Save Files** in RetroArch and skip to step 3. Foldcade follows that folder unless you already chose one manually. For other setups, start at step 1.
 
 1. In Foldcade, open **Settings › Emulators › RetroArch** and allow the save folder. If the picker opens at `RetroArch`, tap **Use this folder** so Foldcade can use its `saves` folder.
 2. In **RetroArch Settings › Directory › Save Files**, choose the same saves folder.
