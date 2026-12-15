@@ -19,11 +19,21 @@ fun gameNativeShortcut(packageName: String, id: String, label: String?, pinned: 
  * An unambiguous pin/export match keeps the existing tile's identity, Steam art and Home
  * history while launching the pin's actual publisher. Never infer store from id alone.
  */
-fun mergeGameNativeGames(pins: List<CatalogGame>, files: List<CatalogGame>): List<CatalogGame> {
+fun mergeGameNativeGames(
+    pins: List<CatalogGame>,
+    files: List<CatalogGame>,
+    installed: List<CatalogGame> = emptyList(),
+): List<CatalogGame> {
     val mergedPins = HashSet<String>()
-    val exports = files.map { file ->
-        val pin = pins.singleOrNull { sameGame(it, file) }
-        if (pin == null || files.filter { sameGame(pin, it) }.map { it.gameSource }.distinct().size != 1) file else {
+    // Keep both names for matching a hidden-source pin even if the export was renamed.
+    val games = (files + installed).groupBy { it.remoteKey }
+    val matches = pins.associateWith { pin ->
+        games.filterValues { aliases -> aliases.any { sameGame(pin, it) } }.keys.singleOrNull()
+    }
+    val exports = games.map { (key, aliases) ->
+        val file = aliases.last()
+        val pin = pins.singleOrNull { matches[it] == key }
+        if (pin == null) file else {
             mergedPins += pin.remoteKey
             file.copy(title = pin.title, shortcutPackage = pin.shortcutPackage, stableKey = pin.stableKey)
         }
@@ -32,8 +42,8 @@ fun mergeGameNativeGames(pins: List<CatalogGame>, files: List<CatalogGame>): Lis
 }
 
 private fun sameGame(pin: CatalogGame, file: CatalogGame): Boolean =
-    pin.appId == file.appId && exportTitleKey(pin.title) == exportTitleKey(file.title) &&
-        (pin.gameSource == "SHORTCUT" || pin.gameSource == file.gameSource)
+    pin.appId == file.appId && (pin.gameSource == file.gameSource ||
+        (pin.gameSource == "SHORTCUT" && exportTitleKey(pin.title) == exportTitleKey(file.title)))
 
 /** A live pin keeps the identity and store previously learned for the same publisher, id and name. */
 fun restoreGameNativePins(live: List<CatalogGame>?, stored: List<CatalogGame>): List<CatalogGame> =

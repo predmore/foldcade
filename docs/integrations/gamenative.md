@@ -1,6 +1,8 @@
 # Add games from GameNative
 
-Foldcade can read GameNative’s Home shortcuts and the small launch files it exports. Your installed games and saves stay with GameNative. GameNative keeps its full library private, so add each game you want with a shortcut or an export.
+With [Foldcade Thor](../thor.md) 0.14.0 or later and root access, return to Home after installing a Steam, GOG or Epic game in GameNative. Open the **GameNative** folder to play it. Foldcade reads the store, game ID and title from a temporary copy of the library. Your games, accounts and saves stay with GameNative.
+
+For other stores, GameNative Gold or a device without the plugin, use a shortcut or an export. These also work if GameNative changes its database format.
 
 ## Add one game
 

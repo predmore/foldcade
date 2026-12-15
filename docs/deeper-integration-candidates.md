@@ -13,7 +13,7 @@ Evidence comes from the user's Thor (LineageOS 24, read-only root inspection of 
 | 3 | [Emulator self-updaters off](#3-emulator-self-updaters-off) | No update prompts at launch; updates stay verified and held | Low | Keys confirmed on device for Eden, Hokkaido, PPSSPP |
 | 4 | [Firmware, keys and BIOS for the rest](#4-firmware-keys-and-bios-for-the-rest) | Switch 2, DSi, Wii U disc and Saturn games start without manual file placement | Medium (create-once writes) | Paths partly verified |
 | 5 | [GPU drivers](#5-gpu-drivers) | Switch 2 and other heavy games run on a driver that works on the Thor | Medium (supply chain) | Paths verified; no signed upstream source |
-| 6 | [Full GameNative library](#6-full-gamenative-and-droiddeck-libraries) | Every installed PC game appears without per-game exports | Low (read-only) | Database confirmed on device |
+| 6 | [Full GameNative library](#6-full-gamenative-and-droiddeck-libraries) | Installed Steam, GOG and Epic games appear without exports | Low (read-only) | Implemented for GameNative |
 | 7 | [RetroAchievements sign-in once](#7-retroachievements-sign-in-once) | One sign-in covers RetroArch, PPSSPP, Dolphin, Flycast and ARMSX2 | Medium (credential handling) | Keys verified in source |
 | 8 | [Saves root can now reach](#8-saves-root-can-now-reach) | Sync for Swap2-Native, Pizza Boy, My Boy!, Redream, Yaba Sanshiro and private-storage recomps | Medium per emulator | Needs on-device probes |
 | 9 | [Dual-screen layouts](#9-dual-screen-layouts) | melonDS puts the touch screen on the bottom panel automatically | Low | Storage location UNVERIFIED |
@@ -113,7 +113,7 @@ Proposal: a Foldcade driver catalog with one Thor-tested Turnip per emulator, pi
 
 ## 6. Full GameNative and DroidDeck libraries
 
-GameNative keeps its library private, so players add games one at a time through shortcuts or exports. With root, `/data/data/app.gamenative/databases/pluvia.db` (on the Thor now) lists installed games: Steam in `steam_app` joined to `app_info` with `is_downloaded = 1`, GOG in `gog_games`, Epic in `epic_games` ([SteamAppDao.kt](https://github.com/utkarshdalal/GameNative/blob/69ae9509994f04cac69a52db950adf03813077ce/app/src/main/java/app/gamenative/db/dao/SteamAppDao.kt#L153-L154)). Read a copy of the database, never the live file. The per-game launch intent behind `gamenative://run` is UNVERIFIED and must be confirmed before this ships. Treat the schema as private and version-gated, as with the setting fixes.
+Foldcade Thor 0.14.0 adds `library.gamenative`. It queries a private copy of GameNative’s Room database and sidecars on schema versions 30 and 31. The host merges installed Steam, GOG and Epic games with shortcuts and exports and uses the explicit [shortcut launch intent](https://github.com/utkarshdalal/GameNative/blob/69ae9509994f04cac69a52db950adf03813077ce/app/src/main/java/app/gamenative/utils/ShortcutUtils.kt#L88-L154). Other stores and unknown schemas keep the [manual paths](integrations/gamenative.md).
 
 DroidDeck has no database. Installed games are Steam `appmanifest_<appid>.acf` files, launched with `steam://rungameid/<id>` ([Library.kt](https://github.com/Droid-Deck/DroidDeck/blob/1121c0c801596c9f0cd1d5e24188a224ce0fa643/app/src/main/java/com/droiddeck/launcher/frontend/Library.kt#L151-L162)). Root is needed only if those manifests are in private storage.
 
