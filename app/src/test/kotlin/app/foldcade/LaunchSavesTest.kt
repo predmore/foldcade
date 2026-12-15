@@ -74,7 +74,7 @@ class LaunchSavesTest {
         for (end in listOf(null, 123L)) {
             val record = LibraryReturn("romm", game, player, emptyList(), "content://previous", sessionEndedAtMillis = end).encode()
             store.rememberFlycastReturn("server\u000012", record)
-            if (store.canChangeFlycastVmu(running = false)) error("must not offer or switch cards")
+            if (store.canAutoApplyFlycastVmu(running = false)) error("must not offer or switch cards")
             val prepared = launch.prepare(GameRoute("next", next, next), player, local)
             assertEquals(local, prepared.target)
             assertTrue(prepared.spots.isEmpty())
@@ -85,10 +85,10 @@ class LaunchSavesTest {
     @Test
     fun flycastSetupResumesWhenIdleEvenWithAnotherPlayersReturn() {
         val store = SessionStore(MemoryPrefs())
-        assertFalse(store.canChangeFlycastVmu(running = true))
-        assertTrue(store.canChangeFlycastVmu(running = false))
+        assertFalse(store.canAutoApplyFlycastVmu(running = true))
+        assertTrue(store.canAutoApplyFlycastVmu(running = false))
         store.setPendingSaveReturn("other", """{"player":"other"}""")
-        assertTrue(store.canChangeFlycastVmu(running = false))
+        assertTrue(store.canAutoApplyFlycastVmu(running = false))
     }
 
     @Test
@@ -97,9 +97,21 @@ class LaunchSavesTest {
         val record = """{"player":"${FlycastPlayer.ID}"}"""
         store.rememberFlycastReturn("server\u000012", record)
         var message = ""
-        val allowed = store.canChangeFlycastVmu(running = false) { message = it }
+        val allowed = store.canChangeFlycastVmu(running = false, saveFlowLocked = false) { message = it }
         assertFalse(allowed)
         assertTrue(message.contains("Finish your last game"))
+        assertEquals(listOf(record), store.pendingSaveReturns())
+    }
+
+    @Test
+    fun finishedFlycastReturnAllowsIdleSettingsButDefersAutomaticSetup() {
+        val store = SessionStore(MemoryPrefs())
+        val record = """{"player":"${FlycastPlayer.ID}","sessionEndedAtMillis":123}"""
+        store.rememberFlycastReturn("server\u000012", record)
+        assertFalse(store.canAutoApplyFlycastVmu(running = false))
+        assertFalse(store.canChangeFlycastVmu(running = true, saveFlowLocked = false) {})
+        assertFalse(store.canChangeFlycastVmu(running = false, saveFlowLocked = true) {})
+        assertTrue(store.canChangeFlycastVmu(running = false, saveFlowLocked = false) { error(it) })
         assertEquals(listOf(record), store.pendingSaveReturns())
     }
 

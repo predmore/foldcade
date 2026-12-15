@@ -3806,7 +3806,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (slotReady && player is FlycastPlayer && player.bridgeLinked && saveSyncForLaunch(player, declinedFor)) {
             withContext(Dispatchers.Main.immediate) {
                 val running = foldcade.runningGames.forPackage(FlycastPlayer.PACKAGE) != null
-                if (!foldcade.store.canChangeFlycastVmu(running)) return@withContext
+                if (!foldcade.store.canAutoApplyFlycastVmu(running)) return@withContext
                 applySaveSetting(player, resolvedPackage, declinedFor, route.servers.isNotEmpty(), disc = local)
             }
         }
@@ -6151,7 +6151,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.scope.launch(Dispatchers.Main.immediate) {
             if (fix == SettingFix.Flycast && request != FixRequest.Status) {
                 val running = foldcade.runningGames.forPackage(pkg) != null
-                val allowed = foldcade.store.canChangeFlycastVmu(running) { message ->
+                val allowed = foldcade.store.canChangeFlycastVmu(running, foldcade.saveFlow.isLocked) { message ->
                     shell.present(playerNotice("Finish syncing your save", message, hostScreen()))
                 }
                 if (!allowed) return@launch
@@ -7081,11 +7081,19 @@ internal data class LibraryReturn(
     val firstLink: FirstLinkSession? = null,
 )
 
-/** Only the normal return flow knows when a game ended and its card is safe to release. */
-internal fun SessionStore.canChangeFlycastVmu(running: Boolean, blocked: (String) -> Unit = {}): Boolean {
-    val busy = running || pendingSaveReturns().any { stored ->
-        runCatching { JSONObject(stored).optString("player") }.getOrNull() == FlycastPlayer.ID
-    }
+private fun SessionStore.hasFlycastReturn(openOnly: Boolean): Boolean = pendingSaveReturns().any { stored ->
+    val json = runCatching { JSONObject(stored) }.getOrNull() ?: return@any false
+    json.optString("player") == FlycastPlayer.ID &&
+        (!openOnly || runCatching { json.nullableLong("sessionEndedAtMillis") }.getOrNull() == null)
+}
+
+/** Defer automatic setup to a later launch if any card still awaits read-back. */
+internal fun SessionStore.canAutoApplyFlycastVmu(running: Boolean): Boolean =
+    !running && !hasFlycastReturn(openOnly = false)
+
+/** Settings can recover a failed return. Changing PerGameVmu leaves the shared card intact. */
+internal fun SessionStore.canChangeFlycastVmu(running: Boolean, saveFlowLocked: Boolean, blocked: (String) -> Unit): Boolean {
+    val busy = running || saveFlowLocked || hasFlycastReturn(openOnly = true)
     if (!busy) return true
     blocked("Finish your last game and let Foldcade sync its save before changing Flycast’s VMU setting.")
     return false
