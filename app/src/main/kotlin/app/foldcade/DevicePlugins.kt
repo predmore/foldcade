@@ -22,6 +22,8 @@ import app.foldcade.language.HostScreen
 import app.foldcade.language.PluginRegistry
 import app.foldcade.language.StickLights
 import app.foldcade.language.gameFanCall
+import app.foldcade.language.SettingFix
+import app.foldcade.language.launchFixes
 import app.foldcade.language.settingFix
 import app.foldcade.language.lights
 import app.foldcade.language.parseDeviceReply
@@ -116,9 +118,10 @@ internal class ProviderTransport(private val context: Context) : DeviceTransport
             }
         }
         fun send() = context.contentResolver.call(authority, method, arg, bundle)?.let(::bundleValues)
-        val apk = extras["apk"] as? File ?: return send()
-        return ParcelFileDescriptor.open(apk, ParcelFileDescriptor.MODE_READ_ONLY).use {
-            checkNotNull(bundle).putParcelable("apk", it)
+        // An APK or a driver goes as a read-only descriptor, never as a path.
+        val (key, file) = extras.entries.firstOrNull { it.value is File }?.let { it.key to it.value as File } ?: return send()
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use {
+            checkNotNull(bundle).putParcelable(key, it)
             send()
         }
     }
@@ -259,6 +262,26 @@ internal class DeviceControl(
         }
     }
 
+    /**
+     * Places a pinned driver in its emulator's own driver folder. The plugin checks the bytes against its own pin,
+     * refuses while the emulator runs, and never replaces a file already there. True once it is in place.
+     */
+    suspend fun installDriver(pkg: String, driver: PinnedDriver, file: File): Boolean {
+        val gen = generation
+        val plugin = target ?: return false
+        if (driver.packageName != pkg || confirmed.value.launchFixes(pkg).none { it == SettingFix.HokkaidoDriver }) return false
+        val request = scope.async(worker) {
+            if (gen != generation || releasing != null) null
+            else call(gen, plugin, "driver.install", driver.id, mapOf("driver" to file, "sha256" to driver.sha256))
+        }
+        return try {
+            // Staging and checking a few megabytes, and starting the root worker if it isn't running.
+            withTimeoutOrNull(DRIVER_TIMEOUT_MS) { request.await() }?.ok == true
+        } finally {
+            request.cancel()
+        }
+    }
+
     suspend fun grant(access: AppAccess, packageName: String): Boolean =
         appCall("app.grant", access.id, mapOf("package" to packageName))?.get("granted") == true
 
@@ -290,11 +313,14 @@ internal class DeviceControl(
     }.asCoroutineDispatcher()
     private val probing = ConcurrentHashMap.newKeySet<String>()
 
-    suspend fun setting(pkg: String, request: FixRequest, closeIdle: Boolean = false, launchFix: Boolean = false, hostClear: suspend () -> Boolean = { false }): FixResult {
+    /** The emulator's save setting, or [launchFix] when it names one of its launch settings. */
+    suspend fun setting(pkg: String, request: FixRequest, closeIdle: Boolean = false, launchFix: SettingFix? = null, hostClear: suspend () -> Boolean = { false }): FixResult {
         val gen = generation
         val plugin = target ?: return FixResult()
-        val fix = confirmed.value.settingFix(pkg, launchFix) ?: return FixResult()
-        fun authorized() = gen == generation && releasing == null && confirmed.value.settingFix(pkg, launchFix) == fix
+        fun current() = if (launchFix == null) confirmed.value.settingFix(pkg)
+            else launchFix.takeIf { it in confirmed.value.launchFixes(pkg) }
+        val fix = current() ?: return FixResult()
+        fun authorized() = gen == generation && releasing == null && current() == fix
         if (!authorized()) return FixResult()
         // Each plugin call owns its queue budget. A slow SAF listing cannot consume the write window.
         return SettingFixClient(fix, pkg) { method, id, extras ->
@@ -699,7 +725,8 @@ internal class DeviceControl(
         val reply = parseDeviceReply(plugin.packageName, values)
         if (!reply.ok) Log.w(TAG, "Device plugin $method: ${reply.error} ${values["message"] ?: ""}")
         // A reply from a plugin let go, or taken up anew, since the call began means nothing now.
-        if (method.startsWith("app.") || method.startsWith("settings.") || method.startsWith("library.")) return reply.takeIf { gen == generation }
+        if (method.startsWith("app.") || method.startsWith("settings.") || method.startsWith("library.") ||
+            method.startsWith("driver.")) return reply.takeIf { gen == generation }
         if (!underGeneration(gen) { reply.state?.let { confirmed.value = it } }) return null
         return reply
     }
@@ -746,6 +773,7 @@ internal class DeviceControl(
         /** How long a start waits for its panel to light. */
         const val LIGHT_TIMEOUT_MS = 2_500L
         private const val APP_TIMEOUT_MS = 4_000L
+        private const val DRIVER_TIMEOUT_MS = 30_000L
         const val RELEASE_TIMEOUT_MS = 8_000L
         private const val WAKE_SETTLE_MS = 1_500L
 

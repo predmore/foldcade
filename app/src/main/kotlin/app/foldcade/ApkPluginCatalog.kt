@@ -841,6 +841,9 @@ internal class ApkPluginCatalog(
 
     fun managesEmulatorUpdates() = verifiedApp?.emulator != null && autoUpdateEnabled() && installedSignerMatches() == true
 
+    /** The catalog's own build of this emulator: its pinned signer, whoever installed it. */
+    fun installedFromCatalog() = verifiedApp?.emulator != null && installedSignerMatches() == true
+
     fun canReplaceEmulator(): Boolean = verifiedApp?.emulator != null && installedSignerMatches() == false
 
     private fun PluginRelease.holdUntil(): Long? = verifiedReleaseHoldUntil(this, System.currentTimeMillis())

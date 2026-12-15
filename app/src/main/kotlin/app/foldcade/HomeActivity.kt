@@ -1822,7 +1822,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val device = foldcade.deviceControl.state
         // A Gold build or fork listed first must not hide the package Foldcade can set up.
         val fixPackage = player.packageNames.firstOrNull {
-            (device.settingFix(it) != null || device.settingFix(it, launch = true) != null) && packageInstalled(it)
+            (device.settingFix(it) != null || device.launchFixes(it).isNotEmpty()) && packageInstalled(it)
         }
         if (fixPackage != null || foldcade.deviceControl.apps && player.needsFileAccess()) {
             foldcade.launchWork.job = foldcade.scope.launch {
@@ -6206,12 +6206,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private fun installation(pkg: String): Long? =
         runCatching { packageManager.getPackageInfo(pkg, 0).firstInstallTime }.getOrNull()
 
-    private fun launchSetting(pkg: String, button: DialogButton?) {
+    private fun launchSetting(subject: String, button: DialogButton?) {
         val shell = foldcade.shell
         val control = foldcade.deviceControl
-        val fix = control.state.settingFix(pkg, launch = true) ?: return
+        val (fix, pkg) = LaunchFixCopy.parse(subject) ?: return
         fun current() = shell.model.settings?.inner == SettingsInner.EmulatorApp(pkg) &&
-            control.state.settingFix(pkg, launch = true) == fix
+            fix in control.state.launchFixes(pkg)
         if (!current()) return
         val name = shell.model.emulatorApp(pkg)?.shortTitle ?: return
         val request = when (button) {
@@ -6224,7 +6224,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             else -> return
         }
         foldcade.scope.launch(Dispatchers.Main.immediate) {
-            val result = control.setting(pkg, request, launchFix = true)
+            val result = control.setting(pkg, request, launchFix = fix)
             if (!current()) return@launch
             shell.setFixStatus(fix.id, result.status)
             if (request == FixRequest.Restore && result.status?.phase == FixPhase.Restored) return@launch
@@ -6235,7 +6235,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     private fun saveSetting(pkg: String, button: DialogButton? = null) {
-        if (pkg.startsWith(LaunchFixCopy.prefix)) return launchSetting(pkg.removePrefix(LaunchFixCopy.prefix), button)
+        if (pkg.startsWith(LaunchFixCopy.prefix)) return launchSetting(pkg, button)
         val shell = foldcade.shell
         val entry = shell.model.openSettingPlayer(pkg, shell::saveNoticePlayerId) ?: return
         val control = foldcade.deviceControl
