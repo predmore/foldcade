@@ -1,0 +1,150 @@
+# Deeper integration candidates for rooted Thors (15 December 2026)
+
+Goal: a player browses their RomM library, presses **A** and plays, saves sync, and nothing in between asks them to configure anything. This audit lists what Foldcade Thor could still take off their hands, ranked by how directly it serves that flow and how safely it can be done. It builds on the shipped plugin (0.11.0: save bridge, setting fixes, silent installs, app access, process stop) and doesn't repeat it.
+
+Evidence comes from the user's Thor (LineageOS 24, read-only root inspection of installed emulators on 15 December) and from upstream source pinned to commits. **UNVERIFIED** marks claims that weren't confirmed in source or on device. Each item still needs its own source audit and device QA before it ships, as with [the save-sync candidates](save-sync-candidates.md).
+
+## Summary
+
+| Rank | Area | What the player gets | Risk | Status of evidence |
+| --- | --- | --- | --- | --- |
+| 1 | [Safe Close](#1-safe-close) | **Y › Close** never loses a save the game already made | Fixes a save-loss risk | Source-verified per emulator; device repro needed |
+| 2 | [No first-run dialogs](#2-no-first-run-dialogs) | First game in a fresh emulator starts without wizards or prompts | Low with one-time journaled edits | Keys confirmed in source and on device |
+| 3 | [Emulator self-updaters off](#3-emulator-self-updaters-off) | No update prompts at launch; updates stay verified and held | Low | Keys confirmed on device for Eden, Hokkaido, PPSSPP |
+| 4 | [Firmware, keys and BIOS for the rest](#4-firmware-keys-and-bios-for-the-rest) | Switch 2, DSi, Wii U disc and Saturn games start without manual file placement | Medium (create-once writes) | Paths partly verified |
+| 5 | [GPU drivers](#5-gpu-drivers) | Switch 2 and other heavy games run on a driver that works on the Thor | Medium (supply chain) | Paths verified; no signed upstream source |
+| 6 | [Full GameNative library](#6-full-gamenative-and-droiddeck-libraries) | Every installed PC game appears without per-game exports | Low (read-only) | Database confirmed on device |
+| 7 | [RetroAchievements sign-in once](#7-retroachievements-sign-in-once) | One sign-in covers RetroArch, PPSSPP, Dolphin, Flycast and ARMSX2 | Medium (credential handling) | Keys verified in source |
+| 8 | [Saves root can now reach](#8-saves-root-can-now-reach) | Sync for Swap2-Native, Pizza Boy, My Boy!, Redream, Yaba Sanshiro and private-storage recomps | Medium per emulator | Needs on-device probes |
+| 9 | [Dual-screen layouts](#9-dual-screen-layouts) | melonDS puts the touch screen on the bottom panel automatically | Low | Storage location UNVERIFIED |
+
+[Not recommended](#not-recommended) lists ideas that were checked and rejected.
+
+## 1. Safe Close
+
+**Problem.** With Foldcade Thor, **Y › Close** and **Restart** force-stop the emulator (`app.stop`, `am force-stop`). The guide tells players "save in the game first: unsaved progress is lost", which implies an in-game save is safe. For several emulators it isn't: the game has finished saving, but the bytes are still in the emulator's memory. Close runs while the emulator sits paused behind Foldcade, and several emulators stop their flush timer while paused. A force-stop then drops the save, or leaves a half-written card that the next sync uploads to RomM.
+
+Today `canClearPlayerTask` refuses to force-stop RetroArch, which turns out to be the one emulator that flushes before it pauses. Every other device-closable player is force-stopped.
+
+| Emulator | When an in-game save reaches disk | Force-stop risk after the game says "saved" | Hook another app can use |
+| --- | --- | --- | --- |
+| Flycast | `fwrite` per VMU block, no `fflush` until the game unloads ([maple_devs.cpp](https://github.com/flyinghead/flycast/blob/3ca60892cc2d852cec41a49f9398ec0cf22ed15b/core/hw/maple/maple_devs.cpp#L692-L710)) | **High.** The last block stays in stdio until unload. A partial VMU is plausible | None |
+| DuckStation | 5 emulated seconds after the first dirty sector ([memory_card.cpp](https://github.com/stenzek/duckstation/blob/4e65f1d5d0a66c3708d8f732c720891be109061a/src/core/memory_card.cpp#L509-L517)); the timer stops while paused | **High if the Android build pauses in the background.** The Android app's source isn't public, so its pause behavior is UNVERIFIED | None |
+| ARMSX2 | 2 emulated frames after the last write; pausing the VM freezes the countdown ([MemoryCardFolder.cpp](https://github.com/ARMSX2/ARMSX2/blob/cac1c8fa6393fd60d6086fde5d243c8cafc7fac2/pcsx2/SIO/Memcard/MemoryCardFolder.cpp#L1123-L1135)); Android `onPause` pauses the VM | Low (about 33 ms window) but real | In-process `FlushNow` only |
+| Azahar | `fflush` only when the guest asks or closes the file ([disk_archive.cpp](https://github.com/azahar-emu/azahar/blob/6d60f10b92ba2988eb34b0053fca799b21f7f748/src/core/file_sys/disk_archive.cpp#L30-L40)) | Medium: the stdio tail until close | None |
+| Eden | `fwrite`; the guest `Flush` is a no-op ([fs_i_file.h](https://github.com/eden-emulator/mirror/blob/66dd75087d4d148507c84179130379a35e0884e7/src/core/file_sys/fsa/fs_i_file.h#L143-L146)) | Medium: until the file closes. Commit-based games likely close first (UNVERIFIED) | None |
+| Dolphin (GC folder) | Flush thread 1 s after the last block write ([GCMemcardDirectory.cpp](https://github.com/dolphin-emu/dolphin/blob/a33da0457293a4eafff6f7f2aabd86c739f4b58c/Source/Core/Core/HW/GCMemcard/GCMemcardDirectory.cpp#L261-L287)) | Low: safe after about 1 s with the process alive | None |
+| Dolphin (Wii NAND) | `fwrite` until the game closes the file | Medium (not synced today) | None |
+| melonDS | Saver thread 2 s after the frame that dirties SRAM, also while paused ([SaveManager.cpp](https://github.com/rafaelvcaetano/melonDS-android/blob/909647ba95ce903797e0112fedae570732bfd9cc/app/src/main/cpp/SaveManager.cpp#L145-L161)) | Low: safe after about 2 s | None |
+| PPSSPP | `write()` during the guest write | None | None |
+| EX family | 127 frames, or at once from the background hook ([EmuApp.cc](https://github.com/Rakashazi/emu-ex-plus-alpha/blob/1c12fac5ce49badaadff2e2f210dcc30b89f4943/EmuFramework/src/EmuApp.cc#L318-L323)) | Low if the Android activity fires the hook (UNVERIFIED) | None |
+| RetroArch | 10 s Android autosave, plus a full SRAM write before `onPause` returns ([android_input.c](https://github.com/libretro/RetroArch/blob/08c8fd9e6b8f78c0514263d181cdddd1e6b1e8a9/input/drivers/android_input.c#L815-L837)) | None after backgrounding | UDP `SAVE_FILES`, `QUIT` on port 55355 when `network_cmd_enable` is on (default off) |
+
+**Proposal.**
+
+1. Reproduce first. On the Thor: save in a Flycast GDI game and a DuckStation game, press Home at once, choose **Y › Close**, then compare the card's hash before and after with a clean in-emulator exit. This decides whether item 1 is a bug fix or a precaution.
+2. Give each player a close policy instead of one flag: *force-stop safe* (PPSSPP, RetroArch once backgrounded), *safe after a quiet period* (Dolphin GC, melonDS; the bridge already sees the save files, so wait until their mtime is at least 3 s old), and *quit in the emulator* (Flycast, and DuckStation, Azahar or Eden if the repro confirms). For the last group, Close should explain how to quit in the emulator instead of force-stopping. The bridge's existing `open` check already sees Flycast's VMU descriptor, so this can be enforced, not just advised.
+3. Optionally give RetroArch a real Close: a setting fix that turns on `network_cmd_enable`, then `SAVE_FILES` followed by `QUIT`. Before building this, check which address RetroArch binds. If it listens on every interface, anyone on the same Wi-Fi could send commands, including memory writes, so this needs a localhost-only bind or should be dropped.
+
+## 2. No first-run dialogs
+
+Fresh installs show wizards and prompts that stand between **A** and the game. Foldcade already does the real work several of them exist for (All files access, BIOS, save folders), so the remaining dialogs are only flags. Each edit would be a one-time, journaled `settingFixes` entry like the existing ones, applied only when the wizard's work is already done.
+
+| Emulator | Interruption on a direct game launch | Flag that records it as done | Notes |
+| --- | --- | --- | --- |
+| Dolphin | Usage-statistics prompt. Foldcade launches through `TvMainActivity`, which runs `StartupHandler` | `Config/Dolphin.ini` `[Analytics]` `PermissionAsked=True`, `Enabled=False` ([Analytics.kt](https://github.com/dolphin-emu/dolphin/blob/a33da0457293a4eafff6f7f2aabd86c739f4b58c/Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/utils/Analytics.kt#L20-L34)) | Choose "no" for the player; never opt them in |
+| Azahar | Setup fragment (user folder, games folder) | Default prefs `FirstApplicationLaunch=false` ([MainActivity.kt](https://github.com/azahar-emu/azahar/blob/6d60f10b92ba2988eb34b0053fca799b21f7f748/src/android/app/src/main/java/org/citra/citra_emu/ui/main/MainActivity.kt#L322-L328)) | The user folder is a SAF grant the wizard creates. Skip only once a user folder exists. Otherwise the folder prompt follows anyway |
+| ARMSX2 | Onboarding (BIOS, ROM folder, renderer) | `ARMSX2.xml` `setupComplete=true`, `bios=<path>`. It is adopted automatically when a real BIOS is present ([MainActivityRuntime.kt](https://github.com/ARMSX2/ARMSX2/blob/cac1c8fa6393fd60d6086fde5d243c8cafc7fac2/platforms/android/app/src/main/java/com/armsx2/runtime/MainActivityRuntime.kt#L2054-L2094)) | Placing the RomM BIOS before the first launch is enough. No pref edit needed |
+| Eden, Hokkaido | Setup fragment, then a missing-keys dialog | `FirstApplicationLaunch=false`; keys from item 4 | Whether a game intent bypasses setup is UNVERIFIED |
+| Fractal | Welcome route blocks the game list | `files/datastore/appSettings.json` `guiSettings.onboardingCompleted=true` | Reuses the JSON writer from `fractal.gamepadScreen` |
+| Swap2-Native | First-run guide | `tutorial` prefs `introduced_v1=true` | Skipped anyway once its library has a game |
+| RetroArch | Welcome and asset download | `rgui_show_start_screen = "false"` | Not shown on content launches; skip |
+
+Runtime permissions are a second source of prompts. On the Thor, Eden, Hokkaido, melonDS, Azahar, Fractal, Xendroid+ and RetroArch all lack `POST_NOTIFICATIONS`, and Eden, Hokkaido and Xendroid+ lack `BLUETOOTH_CONNECT`. The research found these requested on demand, not at game start, so `pm grant` is worth doing only for prompts a device run actually shows during a launch. Never grant camera, microphone or location blindly.
+
+## 3. Emulator self-updaters off
+
+Foldcade installs verified builds with a two-day hold. Emulators' own updaters skip both checks, and their prompts interrupt launches.
+
+| Emulator | On the Thor today | Off switch |
+| --- | --- | --- |
+| Eden | `enable_update_checks=true` | `config/config.ini` `enable_update_checks=false` ([android_settings.h](https://github.com/eden-emulator/mirror/blob/66dd75087d4d148507c84179130379a35e0884e7/src/android/app/src/main/jni/android_settings.h#L64-L65)) |
+| Hokkaido | `enable_update_checks=true` | Same key and file |
+| PPSSPP | `CheckForNewVersion = True` | `ppsspp.ini` `[General]` `CheckForNewVersion=False` |
+| Xendroid+ | Update sheet at cold start, skipped when a game launch is being handed off | No switch. Ask upstream |
+| Fractal | Notification, at most every 6 h, doesn't block | No switch. Ask upstream |
+| Swap2-Native | Dialog on every cold start; "Later" doesn't persist | No switch. Ask upstream for a persistent "Later" |
+
+Only switch these off while Foldcade is managing the emulator's updates. Show it on the emulator's page and restore it when the player turns Foldcade's updates off.
+
+## 4. Firmware, keys and BIOS for the rest
+
+Foldcade already places firmware for DuckStation, ARMSX2, aPS3e (`PS3UPDAT.PUP`), Eden and RetroArch. The gaps:
+
+- **Hokkaido:** `prod.keys` and firmware. The guide says Foldcade doesn't add these, yet Switch 2 games need them before anything starts. The bridge already maps Hokkaido's root and reads `keys/prod.keys`. Add create-once writes for `keys/prod.keys` and the firmware NCA folder, sourced from RomM's Switch 2 firmware with the same size and checksum checks as Peanuts. Never overwrite existing files.
+- **melonDS:** a blocking dialog when BIOS or firmware is missing (`BIOS9_MISSING`, DSi variants) ([EmulatorActivity.kt](https://github.com/rafaelvcaetano/melonDS-android/blob/909647ba95ce903797e0112fedae570732bfd9cc/app/src/main/java/me/magnum/melonds/ui/emulator/EmulatorActivity.kt#L977-L988)). Place RomM's DS/DSi files where `bios_dir` and `dsi_bios_dir` point (empty on the Thor today, so DSi games can't start).
+- **Fractal:** disc keys in `keys.txt` for `.wux`, `.wud` and `.iso`. Only if RomM stores them as firmware. Append missing lines, never rewrite.
+- **Flycast** (`dc_boot.bin`, `dc_flash.bin`) and **Yaba Sanshiro / Saturn.emu** (Saturn BIOS): optional for most games, so lower priority.
+- **aPS3e:** the PUP is placed, but installing it still runs in aPS3e. Don't fake `dev_flash/.installed`: that only hides the toast, and games still won't boot.
+
+## 5. GPU drivers
+
+In December 2026 QA, Hokkaido crashed Switch 2 games on the Thor's stock Qualcomm driver (512.676.53) within seconds and ran them only on Mesa Turnip. The Thor already holds a hand-installed Turnip for Hokkaido and a per-game Turnip in ARMSX2. All of these emulators accept AdrenoTools packages (`meta.json` plus a `.so`, [ADPKG.md](https://github.com/bylaws/libadrenotools/blob/8fae8ce254dfc1344527e05301e43f37dea2df80/tools/ADPKG.md#L10-L21)), but each stores and selects them differently:
+
+| Emulator | Installed driver | Selection |
+| --- | --- | --- |
+| Hokkaido | Zip in `Android/data/…/files/gpu_drivers/`, unpacked privately | `launcher.xml` `gpu_driver` (global), `gpu_driver@<titleId>` (per game) |
+| Eden | Zip in user dir `gpu_drivers/`, active one extracted to private `files/gpu_driver/` | `driver_path` (global or per-game config) |
+| ARMSX2 | Private `files/drivers/<id>/` | `customDriverId` in `config.global` or per-game JSON |
+| aPS3e | `<dataDir>/aps3e/aps3e/driver/<name>/` | `config.yml` `Use Custom Driver`, `Custom Driver Library Path` |
+| Xendroid+ | Directory with `meta.json` | `Vulkan|vulkan_lib_path`, global and per game |
+| Fractal | `customDrivers/<uuid>/` | `settings.xml` `custom_driver_path`; per-title key UNVERIFIED |
+| Azahar | Private `files/gpu_driver/` only, no selection key | Installing replaces the directory |
+
+Proposal: a Foldcade driver catalog with one Thor-tested Turnip per emulator, pinned by SHA-256 in Foldcade's own catalog because the usual source ([K11MCH1/AdrenoToolsDrivers](https://github.com/K11MCH1/AdrenoToolsDrivers)) publishes unsigned repacks. Start with Hokkaido per game, only for titles that crash on the stock driver. A driver is executable code loaded into the emulator, so this needs the same supply-chain care as APK installs. Never replace a driver the player chose.
+
+## 6. Full GameNative and DroidDeck libraries
+
+GameNative keeps its library private, so players add games one at a time through shortcuts or exports. With root, `/data/data/app.gamenative/databases/pluvia.db` (on the Thor now) lists installed games: Steam in `steam_app` joined to `app_info` with `is_downloaded = 1`, GOG in `gog_games`, Epic in `epic_games` ([SteamAppDao.kt](https://github.com/utkarshdalal/GameNative/blob/69ae9509994f04cac69a52db950adf03813077ce/app/src/main/java/app/gamenative/db/dao/SteamAppDao.kt#L153-L154)). Read a copy of the database, never the live file. The per-game launch intent behind `gamenative://run` is UNVERIFIED and must be confirmed before this ships. Treat the schema as private and version-gated, as with the setting fixes.
+
+DroidDeck has no database. Installed games are Steam `appmanifest_<appid>.acf` files, launched with `steam://rungameid/<id>` ([Library.kt](https://github.com/Droid-Deck/DroidDeck/blob/1121c0c801596c9f0cd1d5e24188a224ce0fa643/app/src/main/java/com/droiddeck/launcher/frontend/Library.kt#L151-L162)). Root is needed only if those manifests are in private storage.
+
+## 7. RetroAchievements sign-in once
+
+RomM already links the player's RetroAchievements username, and Foldcade shows their progress. Signing in once in Foldcade (RA `login2`, which returns a token) could sign in every supported emulator:
+
+| Emulator | Store | Writable token | Hardcore default |
+| --- | --- | --- | --- |
+| RetroArch | `retroarch.cfg` `cheevos_username`, `cheevos_token` | Yes | On |
+| PPSSPP | `ppsspp.ini` `[Achievements]` `AchievementsUserName`, `AchievementsToken` | Yes | On |
+| Dolphin | `RetroAchievements.ini` `Username`, `ApiToken` | Yes | On |
+| Flycast | `achievements` `UserName`, `Token` | Yes | Off |
+| ARMSX2 | `[Achievements]` `Username`, `Token` (moved to a secrets layer on start) | Yes, before migration | Off |
+| DuckStation | Token encrypted with a username-derived key | No | Off |
+
+This reverses the plugin's current stance: it filters credentials out of everything it exposes. It needs an explicit opt-in, a new create-only write path for credential keys, and a decision on hardcore mode. Hardcore turns off save states and cheats in three of these emulators. Rank it below the save and launch items.
+
+## 8. Saves root can now reach
+
+The [save-sync audit](save-sync-candidates.md) parked several emulators because their saves couldn't be reached or their format couldn't be verified. Root changes the first part and makes the second checkable on device:
+
+- **Swap2-Native:** saves are in private storage that "no other app can reach". The bridge can expose them like Hokkaido's.
+- **Pizza Boy GBA/GBC/SC, My Boy!, My OldBoy!, Redream, Yaba Sanshiro 2:** no public source. A read-only root probe after a known in-game save can establish the active folder, file names and RTC companions. That is the evidence the audit required before declaring a format.
+- **Recomps with private saves** (Phantom Hourglass, Spirit Tracks): same approach, one port at a time.
+- Non-root gaps still open: Dolphin Wii NAND and RVZ, Flycast CHD/CDI/CUE, DuckStation serial-named cards.
+
+## 9. Dual-screen layouts
+
+Azahar and Fractal already get a Thor layout. melonDS still says "set up the two screens" yourself. Where melonDS Android 2.x stores layouts (shared prefs or its Room database) is UNVERIFIED and needs a source check before a setting fix can be written.
+
+## Not recommended
+
+- **Battery-optimization exemptions and standby buckets.** Several emulators sit in the *restricted* bucket on the Thor, but buckets limit jobs and alarms, not foreground play, and don't stop the low-memory killer that ends paused emulators. No benefit for the flow.
+- **Syncing save states.** They are tied to emulator versions and override restored in-game saves, the same failure EX Launch Mode and Flycast Auto Load State already had to be fixed for.
+- **Controller remapping.** The Thor's pad reports as an Xbox Wireless Controller, and Dolphin already bound it on its own. DuckStation's README says an external controller needs mapping. Check that on device before doing anything.
+- **Faking updater "skip" prefs** in Xendroid+ or Swap2-Native. Brittle. Ask upstream for a switch instead.
+- **Faking aPS3e's firmware marker.** See item 4.
+
+## Small fixes found along the way
+
+- [recomps.md](integrations/recomps.md) still says Android asks before installing port updates. Recomps go through the same catalog as emulators, which installs through Foldcade Thor without a prompt. Check on device and update the guide.
