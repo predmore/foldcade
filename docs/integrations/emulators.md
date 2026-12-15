@@ -170,12 +170,14 @@ Foldcade syncs the saves of the profile signed in as player 1, for disc images (
 
 Fractal is experimental, and every release so far is a beta. Many Wii U games don’t run yet, and some that start have glitches. Foldcade installs its beta APK from GitHub, checks its signing key, and holds each new release for two days. Fractal also has its own updater, which can install newer betas. Updates taken there don’t come through Foldcade.
 
-Fractal starts with the Wii U GamePad’s screen off, so nothing from the game shows on the Thor’s bottom screen. Foldcade doesn’t change Fractal’s settings. Before your first Wii U game, Foldcade tells you once:
+On a rooted Thor with Foldcade Thor 0.10.0 or later, Foldcade sets up the GamePad on the bottom screen for you before you play. You can undo the change in **Settings › Emulators › Fractal › GamePad screen**.
+
+If Foldcade can’t confirm the GamePad is on, it shows these steps once before your first Wii U game:
 
 1. In a game, press Back to open Fractal’s **Game menu**.
 2. Turn on **Show GamePad screen** to see it on the bottom screen.
 
-While a Wii U game runs with the GamePad screen off, Foldcade shows the same steps on the bottom screen. They go away when the GamePad screen comes on.
+In that case, the same steps appear on the bottom screen until the GamePad covers them.
 
 Fractal keeps the setting. If the GamePad’s screen shows beside the game on the top screen instead, check that **GamePad on the second screen** is on in the same menu.
 
@@ -282,7 +284,11 @@ If Foldcade can’t read the settings or reach the folder, you can still play. S
 
 ### Flycast: Dreamcast
 
-On a rooted Thor with Foldcade Thor 0.9.0 or later, Foldcade can sync the A1 memory card for each GDI game with RomM. Keep the track files beside the GDI file. In Flycast, turn on **Per Game VMU A1**, turn off **Use Physical VMU Storage** and **Auto Load State**, and keep the default VMU folder.
+On a rooted Thor with Foldcade Thor 0.9.0 or later, Foldcade can sync the A1 memory card for each GDI game with RomM. Keep the track files beside the GDI file.
+
+With Foldcade Thor 0.10.0 or later, Foldcade sets up the VMU for you before you play a GDI game from RomM. If your shared A1 card holds saves, Foldcade asks first. The saves stay on the shared card. To switch back, choose **Settings › Emulators › Flycast › RomM saves setup › Restore original**.
+
+To set it up yourself in Flycast, turn on **Per Game VMU A1**, turn off **Use Physical VMU Storage** and **Auto Load State**, and keep the default VMU folder.
 
 Close the game from Flycast’s menu before returning to Foldcade. Opening the menu alone leaves the card in use. Check **Y › Saves** for the game’s status. Other disc formats, shared cards and other VMU slots stay on the device. Without the save bridge, Flycast keeps its own saves.
 

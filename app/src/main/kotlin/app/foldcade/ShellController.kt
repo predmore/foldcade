@@ -5294,6 +5294,11 @@ class ShellController(
                     automaticFolder = true, foundIn = location?.label(),
                 )
             }
+            if (player is app.foldcade.plugins.emulators.FlycastPlayer) {
+                val packages = player.packageNames.filter(installedPlayers::contains)
+                return@mapNotNull player.id to PlayerSaveSetting(player.id, player.displayName, chosen = player.bridgeLinked,
+                    installed = packages.isNotEmpty(), packages = packages, settingOnly = true)
+            }
             if (player !is SaveFolderHolder) return@mapNotNull null
             val sync = saveSync[player.id]
             player.saveFolderId() to PlayerSaveSetting(

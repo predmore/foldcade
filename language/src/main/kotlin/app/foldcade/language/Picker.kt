@@ -1504,6 +1504,8 @@ data class PlayerSaveSetting(
     /** False reads Ready, not Syncing, once the check proves the slot: Unleashed Recomp's game files. */
     val saveSyncUsesCard: Boolean = true,
     val automaticFolder: Boolean = false,
+    /** The bridge owns the folder. Only show the advertised setup action. */
+    val settingOnly: Boolean = false,
 )
 
 /**
@@ -2206,7 +2208,7 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
         }
         RowText(setting?.saveSyncLabel ?: Copy.memoryCard, state)
     }
-    is Row.SaveSetting -> RowText(SettingFixCopy.title, model.fixStatuses[row.pkg]?.label(
+    is Row.SaveSetting -> RowText(SettingFixCopy.title(row.pkg), model.fixStatuses[row.pkg]?.label(
         model.playerSaves.firstOrNull { row.pkg in it.packages }?.label.orEmpty()).orEmpty())
     is Row.ThorSetup -> RowText(ThorSetupCopy.title, model.playerSaves.firstOrNull { it.playerId == row.playerId }?.thorSetup?.status?.let(ThorSetupCopy::status).orEmpty())
     is Row.PlayerSetup -> {

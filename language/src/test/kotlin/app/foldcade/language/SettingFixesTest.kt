@@ -34,6 +34,20 @@ class SettingFixesTest {
         assertFalse(base.copy(fixStatuses = mapOf(pkg to FixStatus(FixState.Wrong, FixPhase.Restored, false))).automaticLaunchMode(pkg))
     }
 
+    @Test fun gamePadSetupAndRestoreDescribeTheDisplay() {
+        val fix = SettingFix.Fractal
+        val pkg = fix.packages.single()
+        val notice = SettingFixCopy.notice(pkg, "Fractal", 1)
+        assertEquals("Fractal set up for the bottom screen", notice.title)
+        assertTrue(notice.body.contains("Show GamePad screen"))
+        val status = FixStatus(FixState.Right, FixPhase.Applied, true)
+        val dialog = SettingFixCopy.dialog(pkg, "Fractal", fix, status, HostScreen.Top)
+        assertEquals("GamePad screen", dialog.title)
+        assertTrue(dialog.body.contains("GamePad on the second screen"))
+        assertEquals(DialogButton.AskRestoreFix, dialog.buttons.first())
+        assertTrue(SettingFixCopy.confirmRestore(pkg, "Fractal", HostScreen.Top).body.contains("GamePad"))
+    }
+
     @Test fun backDismissesTheWarningWithoutChoosingNotNow() {
         val warning = SettingFixCopy.launchWarning("Dolphin", SettingFix.Dolphin, HostScreen.Top, "launch")
         val model = PickerModel(count = 2, rowsPerPage = 2, dialog = warning)
@@ -91,6 +105,30 @@ class SettingFixesTest {
             SettingFixCopy.busy(pkg, player.label, false, HostScreen.Top), SettingFixCopy.busy(pkg, player.label, true, HostScreen.Top))) {
             assertEquals(DialogButton.NotNow, ask.buttons[ask.index])
             assertEquals(ask.index, ask.safeIndex)
+        }
+    }
+
+    @Test fun flycastNeedsALinkedBridgeAndOnlyGetsASaveTileForAnActionableSetting() {
+        val flycast = SettingFix.Flycast
+        val app = flycast.packages.single()
+        val saves = PlayerSaveSetting("flycast", "Flycast", chosen = true, installed = true,
+            packages = listOf(app), settingOnly = true)
+        val wrong = FixStatus(FixState.Wrong, FixPhase.None, false)
+        val linked = PickerModel(count = 1, rowsPerPage = 1, device = device?.copy(settingFixes = setOf(flycast.id)),
+            playerSaves = listOf(saves), boardEmulators = setOf(saves.playerId), fixStatuses = mapOf(app to wrong))
+        val unlinked = linked.copy(playerSaves = listOf(saves.copy(chosen = false)))
+        assertTrue(emulatorShelf(unlinked).isEmpty())
+        assertTrue(saveSetupTiles(unlinked, SaveSetupPage()).isEmpty())
+        assertTrue(savesDueNotice(unlinked).isEmpty())
+
+        val tile = savesDueNotice(linked).single()
+        assertEquals(saves.playerId, tile.key)
+        assertEquals(SetupStep.InApp(saves.playerId, InAppStep.Setup, flycast.option, false, app), tile.step)
+        for (status in listOf(null, wrong.copy(busy = true), wrong.copy(state = FixState.Unknown),
+            wrong.copy(state = FixState.Shadowed), wrong.copy(state = FixState.Missing), wrong.copy(state = FixState.Right))) {
+            val model = linked.copy(fixStatuses = status?.let { mapOf(app to it) }.orEmpty())
+            assertEquals(listOf(Row.SaveSetting(app)), emulatorShelf(model).single().rows)
+            assertTrue(saveSetupTiles(model, SaveSetupPage()).isEmpty())
         }
     }
 

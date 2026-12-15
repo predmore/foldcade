@@ -89,6 +89,8 @@ import app.foldcade.language.PlayerChoiceCopy
 import app.foldcade.language.SignedInBackend
 import app.foldcade.language.DialogButton
 import app.foldcade.language.*
+import app.foldcade.plugins.emulators.FlycastPlayer
+import app.foldcade.plugins.fractal.FractalPlayer
 import app.foldcade.host.backup.*
 import app.foldcade.language.PlayCopy
 import app.foldcade.language.playHistoryDone
@@ -2562,6 +2564,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 return
             }
         }
+        // Fractal's first-play note explains the very setting we can turn on before play.
+        val gamePad = first is FractalPlayer
+        if (gamePad) applySaveSetting(first, installed.packageName, saveSyncDeclinedFor, route.servers.isNotEmpty())
         if (first != null && withContext(Dispatchers.Main.immediate) {
                 firstPlayHeld(first, generation, id) { launchBackendGame(title, platformId, route, fresh, saveSyncDeclinedFor, retryStorageRestore) }
             }) {
@@ -2612,7 +2617,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         // Prepared containers without a known title open by path and have no safe account mapping.
         val canSync = first !is PeanutsRecompPlayer || peanuts?.title != null
-        val setting = installed?.let {
+        val setting = installed?.takeUnless { gamePad }?.let {
             applySaveSetting(it.player, it.packageName, saveSyncDeclinedFor, route.servers.isNotEmpty())
         }
         val slotReady = foldcade.awaitSaveSlot(installed?.packageName)
@@ -2832,7 +2837,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             plan.player.occupiesBothDisplays,
                             installedIntent,
                             noteStart = { playerIntent?.let { foldcade.noteStarted(plan.player, it) } == true },
-                            bottomScreenHint = plan.player.bottomScreenHint,
+                            bottomScreenHint = plan.player.bottomScreenHint(foldcade.shell.model),
                         )
                         if (started) {
                             foldcade.launchProgress.step(LaunchStep.Opening, plan.player.displayName)
@@ -3327,7 +3332,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val started = rememberResume(running, continuing = false) {
             startExternal(tileId, title, platformId ?: running.platformId, running.occupiesBoth, front, resume = true,
                 primary = recomp != null, keepsBottomLit = recomp != null,
-                bottomScreenHint = running.player?.bottomScreenHint,
+                bottomScreenHint = running.player?.bottomScreenHint(foldcade.shell.model),
                 runningApp = recomp?.let { (launchSubject?.takeIf { it.title == title } ?: RunningApp(title))
                     .copy(packageName = running.packageName, recompGuidance = running.recompGuidance) },
             )
@@ -3797,6 +3802,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         slotReady: Boolean = true,
         slotPackage: String? = resolvedPackage,
     ): PreparedLaunch {
+        // Wait for the disc. A shared VMU should never switch for an image we cannot sync.
+        if (slotReady && player is FlycastPlayer && player.bridgeLinked && saveSyncForLaunch(player, declinedFor)) {
+            withContext(Dispatchers.Main.immediate) {
+                val running = foldcade.runningGames.forPackage(FlycastPlayer.PACKAGE) != null
+                if (!foldcade.store.canAutoApplyFlycastVmu(running)) return@withContext
+                applySaveSetting(player, resolvedPackage, declinedFor, route.servers.isNotEmpty(), disc = local)
+            }
+        }
         // A setup offer can switch the slot after the initial check. Never read back an unverified card.
         if (!slotReady || !foldcade.awaitSaveSlot(slotPackage)) {
             withContext(Dispatchers.Main.immediate) {
@@ -4054,7 +4067,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             Panel.Bottom -> assignment.bottomDisplayId ?: return
         }
         val external = ExternalApp(game.id, ready.occupiesBothDisplays,
-            bottomScreenHint = player.bottomScreenHint.takeIf { ready.occupiesBothDisplays })
+            bottomScreenHint = player.bottomScreenHint(foldcade.shell.model).takeIf { ready.occupiesBothDisplays })
         val running = foldcade.shell.runningApp(game)
         foldcade.commandCenter.note(game.id, running)
         // Before the play is noted: noting it can reorder a Recent folder under the cursor.
@@ -5415,7 +5428,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * the start goes ahead, and the note waits for the next one.
      */
     private fun firstPlayHeld(player: Player, generation: Int, returnTo: String, retry: () -> Unit): Boolean {
-        val note = player.firstPlayNote ?: return false
+        val note = player.firstPlayNote(foldcade.shell.model) ?: return false
         if (!launchCurrent(generation) || foldcade.store.firstPlayNoteSeen(player.id)) return false
         val shown = foldcade.shell.present(firstPlayDialog(player.displayName, setupCopy(player, note), hostScreen(), inGame = player.firstPlayNoteInGame))
         if (shown) firstPlayHold = FirstPlayHold(player.id, generation, returnTo, retry)
@@ -6052,19 +6065,25 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     /** Skip matching steps only after an explicit decline or a verified setting. */
-    private suspend fun applySaveSetting(player: Player, pkg: String?, declined: String?, onServer: Boolean): LaunchSetting? {
-        if (pkg == null || !saveSyncForLaunch(player, declined)) return null
+    private suspend fun applySaveSetting(
+        player: Player, pkg: String?, declined: String?, onServer: Boolean, disc: LaunchTarget? = null,
+    ): LaunchSetting? {
+        if (pkg == null) return null
         val control = foldcade.deviceControl
         val fix = control.state.settingFix(pkg) ?: return null
-        if (fix.container && player !is SaveFolderHolder) return null // e.g. Dolphin's Wii player
+        if (fix != SettingFix.Fractal && !saveSyncForLaunch(player, declined)) return null
+        if (fix == SettingFix.Flycast) {
+            if (disc == null || player !is FlycastPlayer || !player.bridgeLinked) return null
+        } else if (fix.container && player !is SaveFolderHolder) return null // e.g. Dolphin's Wii player
         return withContext(Dispatchers.Main.immediate) {
-            if (!foldcade.shell.model.needsLaunchSettingCheck(pkg)) return@withContext null
+            if (fix != SettingFix.Fractal && !foldcade.shell.model.needsLaunchSettingCheck(pkg)) return@withContext null
             val install = if (fix.container) installation(pkg) ?: return@withContext null else 0L
             val preferences = foldcade.getSharedPreferences("declined-save-settings", MODE_PRIVATE)
             if (fix.declinedFor(install, preferences.getLong(pkg, -1))) return@withContext null
-            val idle = foldcade.runningGames.forPackage(pkg) == null
             var result = fix.checkLaunchSetting(onServer) {
-                control.setting(pkg, FixRequest.Launch, closeIdle = idle) {
+                if (disc != null && !withContext(Dispatchers.IO) { foldcade.playerSaves.hasFlycastCard(disc) })
+                    return@checkLaunchSetting null
+                control.setting(pkg, FixRequest.Launch, closeIdle = foldcade.runningGames.forPackage(pkg) == null) {
                     foldcade.oldSlotClear(fix, player) && installation(pkg) == install
                 }
             } ?: return@withContext null
@@ -6130,8 +6149,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         val close = button == DialogButton.CloseApplyFix || button == DialogButton.CloseReapplyFix || button == DialogButton.CloseRestoreFix
         foldcade.scope.launch(Dispatchers.Main.immediate) {
+            if (fix == SettingFix.Flycast && request != FixRequest.Status) {
+                val running = foldcade.runningGames.forPackage(pkg) != null
+                val allowed = foldcade.store.canChangeFlycastVmu(running, foldcade.saveFlow.isLocked) { message ->
+                    shell.present(playerNotice("Finish syncing your save", message, hostScreen()))
+                }
+                if (!allowed) return@launch
+            }
             if (close && (!control.apps || !stopForSetup(pkg))) {
-                shell.model.openSettingPlayer(pkg, shell::saveNoticePlayerId)?.let { shell.present(SettingFixCopy.failed(it.label, hostScreen())) }
+                shell.model.openSettingPlayer(pkg, shell::saveNoticePlayerId)?.let { shell.present(SettingFixCopy.failed(it.label, hostScreen(), pkg)) }
                 return@launch
             }
             val idle = foldcade.runningGames.forPackage(pkg) == null
@@ -6149,7 +6175,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val dialog = when {
                 result.busy && control.apps && !close && request != FixRequest.Status ->
                     SettingFixCopy.busy(pkg, name, restore, hostScreen(), again = request == FixRequest.Again)
-                result.status == null && request != FixRequest.Status -> SettingFixCopy.failed(name, hostScreen())
+                result.status == null && request != FixRequest.Status -> SettingFixCopy.failed(name, hostScreen(), pkg)
                 else -> SettingFixCopy.dialog(pkg, name, fix, result.status, hostScreen())
             }
             shell.present(dialog)
@@ -6233,7 +6259,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     /** Kept on disk too, so a process that dies while the game runs still reads its saves back. */
     private fun rememberReturn(pending: LibraryReturn) {
         libraryReturn = pending
-        foldcade.scope.launch { foldcade.store.setPendingSaveReturn(pending.storeKey, pending.encode()) }
+        // Make the record visible to VMU setup immediately, even before the disk write finishes.
+        if (pending.player is FlycastPlayer) foldcade.store.rememberFlycastReturn(pending.storeKey, pending.encode())
+        else foldcade.scope.launch { foldcade.store.setPendingSaveReturn(pending.storeKey, pending.encode()) }
     }
 
     /**
@@ -7053,6 +7081,24 @@ internal data class LibraryReturn(
     val firstLink: FirstLinkSession? = null,
 )
 
+private fun SessionStore.hasFlycastReturn(openOnly: Boolean): Boolean = pendingSaveReturns().any { stored ->
+    val json = runCatching { JSONObject(stored) }.getOrNull() ?: return@any false
+    json.optString("player") == FlycastPlayer.ID &&
+        (!openOnly || runCatching { json.nullableLong("sessionEndedAtMillis") }.getOrNull() == null)
+}
+
+/** Defer automatic setup to a later launch if any card still awaits read-back. */
+internal fun SessionStore.canAutoApplyFlycastVmu(running: Boolean): Boolean =
+    !running && !hasFlycastReturn(openOnly = false)
+
+/** Settings can recover a failed return. Changing PerGameVmu leaves the shared card intact. */
+internal fun SessionStore.canChangeFlycastVmu(running: Boolean, saveFlowLocked: Boolean, blocked: (String) -> Unit): Boolean {
+    val busy = running || saveFlowLocked || hasFlycastReturn(openOnly = true)
+    if (!busy) return true
+    blocked("Finish your last game and let Foldcade sync its save before changing Flycast’s VMU setting.")
+    return false
+}
+
 /** Close can recover a task's saved return even after the original Home process is gone. */
 internal suspend fun reconcileClosedPlayerReturns(
     packageName: String, store: SessionStore, player: (String) -> Player?, reconcile: suspend (LibraryReturn) -> Boolean,
@@ -7144,7 +7190,7 @@ internal fun returnSpots(saves: PlayerSaves, pending: LibraryReturn): List<SaveS
         return stored
     }
     // Never attribute a newly selected VMU to an earlier session. Retry if the disc or settings are unavailable.
-    if (pending.player is app.foldcade.plugins.emulators.FlycastPlayer) {
+    if (pending.player is FlycastPlayer) {
         if (stored.isEmpty()) return emptyList()
         val target = LaunchTarget.ContentUri(pending.targetUri ?: throw ReturnSpotUnavailable())
         val fresh = saves.spots(pending.player, pending.game, target)

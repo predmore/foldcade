@@ -94,7 +94,7 @@ Error codes: `not_allowed` (caller check), `no_root`, `unsupported` (the capabil
 
 Foldcade Thor 0.5.0 offers `settings` to Android user 0 with root and a supported emulator. Foldcade requires both the capability and a known fix ID. The first fix, `ex.launchNoState`, sets Launch Mode to Main Slot (No State) in `com.explusalpha.{GbaEmu,GbcEmu,NesEmu,Snes9xPlus,MdEmu}` from versionCode 16010585. Every call names exactly one package. The plugin owns all paths, keys and values.
 
-Successful replies carry `state` (right, wrong, missing, shadowed or unknown), `phase` (none, kept, applied, restored or failed), booleans `running`, `canRestore`, `stranded` (false for EX), and `version` (long versionCode). The plugin keeps the original and the journal per fix, package and install. A missing config resets the journal. Restore reverses only the option changed by the latest setup.
+Successful replies carry `state` (right, wrong, missing, shadowed or unknown), `phase` (none, kept, applied, restored or failed), booleans `running`, `canRestore`, `stranded` (false for EX and Fractal), and `version` (long versionCode). The plugin keeps the original and the journal per fix, package and install. A missing config resets the journal. Restore reverses only the option changed by the latest setup.
 
 Settings reads status only. Before play Foldcade applies a new fix once, even if the current value only needs recording as kept. An actual change posts one R1 notice. **Settings › Emulators › RomM saves setup** offers **Restore original**. A later change or restore stands until the player chooses **Set up again** (`again=true`).
 
@@ -107,6 +107,11 @@ Foldcade Thor 0.7.0 adds five fixes that switch save locations. A per-game overr
 | `dolphin.slotAFolder` | The plugin checks raw Slot A cards |
 | `retroarch.saveSorting` | Ask before changing save sorting |
 | `armsx2.perGameCardOff` | Serial cards in the configured memory card folder |
+
+Foldcade Thor 0.10.0 adds two fixes. Neither sends `hostChecked`.
+
+- `fractal.gamepadScreen` (`dev.dfd.fractal`, versionCode 10 or later) turns on the GamePad on the second screen. This can run on local launches too. A `right` result skips the first-play reminder and bottom-screen hint. The setup and restore row is **GamePad screen**.
+- `flycast.vmuPerGame` (`com.flycast.emulator`, versionCode 3302 or later) enables Per Game VMU A1 and disables physical VMU storage and Auto Load State. Automatic setup requires a linked save bridge, a RomM destination and a readable GDI card ID. The plugin reports a nonempty shared `data/vmu_save_A1.bin` as `stranded`, a custom home or VMU path as `unknown`, and per-game overrides as `shadowed`.
 
 For the four host checks, only a clear result permits `hostChecked=true` on automatic apply. Dolphin and EX omit that flag. The host scan has its own time limit. A timeout counts as uncertain. Foldcade never sends `hostChecked=true` for melonDS or RetroArch. Both can open games outside the indexed folders and RomM downloads. If the plugin reports `stranded=true` or the host cannot rule out existing saves, Foldcade asks before switching for a RomM game. Without a RomM destination, the choice stays in Settings. **Not now** skips automatic setup for that install. Only an explicit **Set up** can pass `again=true` to switch anyway. No saves move.
 

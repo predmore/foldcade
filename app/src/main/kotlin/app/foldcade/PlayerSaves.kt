@@ -347,6 +347,13 @@ internal class PlayerSaves(
         return resolveSpots(player, game, romName, { header }, gameFile(uri), forLaunch, changed, eden, uri)
     }
 
+    fun hasFlycastCard(target: LaunchTarget): Boolean {
+        val uri = (target as? LaunchTarget.ContentUri)?.uri ?: (target as? LaunchTarget.SharedFile)?.uri ?: return false
+        return try { namedGameFile(uri)?.let(::flycastCard) != null }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { false }
+    }
+
     private fun flycastIssue(folder: String, product: String): String? {
         if (!isDataBridge(folder) || folderDocumentId(folder) != "$FLYCAST_HOME/data" || bridge?.holds(folder) != true)
             return HokkaidoCopy.unavailable

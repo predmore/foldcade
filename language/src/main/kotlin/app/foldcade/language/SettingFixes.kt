@@ -4,6 +4,10 @@ package app.foldcade.language
 enum class SettingFix(val id: String, val packages: Set<String>, val option: String, val oldSlot: String? = null, val hostProbe: Boolean = false) {
     ExLaunch("ex.launchNoState", setOf("GbaEmu", "GbcEmu", "NesEmu", "Snes9xPlus", "MdEmu")
         .mapTo(mutableSetOf()) { "com.explusalpha.$it" }, "Launch Mode · Main Slot (No State)"),
+    Fractal("fractal.gamepadScreen", setOf("dev.dfd.fractal"),
+        "Show GamePad screen · On\nGamePad on the second screen · On"),
+    Flycast("flycast.vmuPerGame", setOf("com.flycast.emulator"),
+        "Per Game VMU A1 · On\nUse Physical VMU Storage · Off\nAuto Load State · Off", "on your shared A1 VMU"),
     Melon("melonds.saveNotBesideRom", setOf("me.magnum.melonds", "me.magnum.melonds.nightly"),
         "Save next to ROM file · Off", "beside your game files", true),
     Duck("duckstation.cardPerGame", setOf("com.github.stenzek.duckstation"),
@@ -65,8 +69,9 @@ object SettingFixCopy {
     const val prefix = "foldcade:setting-fix:"
     const val automatic = "Foldcade Thor sets Launch Mode for you."
     private fun forPackage(pkg: String) = SettingFix.entries.first { pkg in it.packages }
+    fun title(pkg: String) = if (pkg in SettingFix.Fractal.packages) "GamePad screen" else title
     fun notice(pkg: String, name: String, now: Long) = FoldNotice(
-        prefix + pkg, "$name set up for RomM saves",
+        prefix + pkg, if (pkg in SettingFix.Fractal.packages) "$name set up for the bottom screen" else "$name set up for RomM saves",
         "Changed ${forPackage(pkg).option.substringBefore(" ·")} · Open to undo", postedMillis = now,
     )
 
@@ -75,16 +80,18 @@ object SettingFixCopy {
             current.settingFix(notice.id.removePrefix(prefix)) == null)
 
     fun dialog(pkg: String, name: String, fix: SettingFix, status: FixStatus?, screen: HostScreen): DialogState {
+        val title = title(pkg)
+        val purpose = if (fix == SettingFix.Fractal) "the bottom screen" else "RomM saves"
         val option = fix.option
         val body = when {
             status == null -> "Couldn’t check $name. Try again or check this in $name.\n\n$option"
             status.state == FixState.Shadowed -> "A game has its own setting. Check it in $name.\n\n$option"
-            status.restore -> "Foldcade set this once for RomM saves. Change it in $name any time. Foldcade won’t change it back.\n\n$option"
-            status.right -> "$name already uses this setting for RomM saves.\n\n$option"
+            status.restore -> "Foldcade set this once for $purpose. Change it in $name any time. Foldcade won’t change it back.\n\n$option"
+            status.right -> "$name already uses this setting for $purpose.\n\n$option"
             status.state != FixState.Wrong -> "Check this in $name.\n\n$option"
             fix.container -> "${fix.warning(name)}\n\n$option"
-            status.first -> "Set up $name for RomM saves?\n\n$option"
-            else -> "Foldcade left your setting alone. Set up $name again for RomM saves?\n\n$option"
+            status.first -> "Set up $name for $purpose?\n\n$option"
+            else -> "Foldcade left your setting alone. Set up $name again for $purpose?\n\n$option"
         }
         val action = when {
             status?.restore == true -> DialogButton.AskRestoreFix
@@ -107,7 +114,8 @@ object SettingFixCopy {
 
     fun confirmRestore(pkg: String, name: String, screen: HostScreen) = DialogState(
         DialogKind.SettingFix, ThorSetupCopy.restore,
-        if (forPackage(pkg).container) "Put back $name’s original setting? Games may use a different save slot. Foldcade won’t set it again."
+        if (pkg in SettingFix.Fractal.packages) "Put back $name’s original GamePad settings? Foldcade won’t set them again."
+        else if (forPackage(pkg).container) "Put back $name’s original setting? Games may use a different save slot. Foldcade won’t set it again."
         else "Put back $name’s original Launch Mode? It may load a save state instead of your RomM save. Foldcade won’t set it again.",
         listOf(DialogButton.RestoreFix, DialogButton.NotNow), 1, 1, screen, subject = pkg)
 
@@ -120,7 +128,7 @@ object SettingFixCopy {
         }, DialogButton.NotNow),
         1, 1, screen, subject = pkg)
 
-    fun failed(name: String, screen: HostScreen) = playerNotice(title, "Couldn’t change the setting. Close $name and try again.", screen)
+    fun failed(name: String, screen: HostScreen, pkg: String? = null) = playerNotice(pkg?.let(::title) ?: title, "Couldn’t change the setting. Close $name and try again.", screen)
 }
 
 /** Only replace the step that the advertised setting actually covers. Folder grants are separate. */
@@ -134,7 +142,10 @@ object SettingFixes {
         else -> null
     }
 
+    private val flycastSteps = setOf("Turn on Per Game VMU A1", "Turn off Use Physical VMU Storage", "Turn off Auto Load State")
+
     fun forCause(steps: String?): SettingFix? = when {
+        steps?.endsWith(".") == true && steps.dropLast(1).split(". ").all { it in flycastSteps } -> SettingFix.Flycast
         steps == Copy.dolphinFolderCard -> SettingFix.Dolphin
         steps?.startsWith("ARMSX2 may save this game to ") == true -> SettingFix.Arms
         else -> null
@@ -147,7 +158,7 @@ fun PickerModel.setupPackage(pkg: String?, fix: SettingFix?): String? =
 
 fun PickerModel.settingGuidance(status: SaveStatus, pkg: String?, steps: String?): SaveStatus {
     if (status !is SaveStatus.NotSyncing || status.needsRommSaveChoice ||
-        status.spot != SpotIssue.CardNotFolder && status.issue != SaveIssue.NeedsSetup) return status
+        status.spot != SpotIssue.CardNotFolder && status.spot != SpotIssue.PlayerSetup && status.issue != SaveIssue.NeedsSetup) return status
     val cause = SettingFixes.forCause(status.detail ?: steps) ?: return status
     if (device.settingFix(pkg) != cause) return status
     if (fixStatuses[pkg]?.state == FixState.Shadowed)

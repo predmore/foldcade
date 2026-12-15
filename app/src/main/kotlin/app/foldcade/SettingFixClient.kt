@@ -1,21 +1,33 @@
 package app.foldcade
 
-import app.foldcade.language.DialogButton
+import app.foldcade.api.plugin.Player
 import app.foldcade.language.DeviceReply
+import app.foldcade.language.DialogButton
 import app.foldcade.language.DialogState
-import app.foldcade.language.HostScreen
-import app.foldcade.language.SettingFixCopy
 import app.foldcade.language.FixPhase
 import app.foldcade.language.FixState
 import app.foldcade.language.FixStatus
+import app.foldcade.language.HostScreen
+import app.foldcade.language.PickerModel
 import app.foldcade.language.SettingFix
+import app.foldcade.language.SettingFixCopy
+import app.foldcade.language.settingFix
+import app.foldcade.plugins.fractal.FractalPlayer
+
+/** Keep both manual prompts unless the current plugin has verified the GamePad display. */
+private fun Player.gamePadReady(model: PickerModel): Boolean = this is FractalPlayer &&
+    model.device.settingFix(FractalPlayer.PACKAGE) == SettingFix.Fractal &&
+    model.fixStatuses[FractalPlayer.PACKAGE]?.right == true
+
+internal fun Player.firstPlayNote(model: PickerModel) = firstPlayNote.takeUnless { gamePadReady(model) }
+internal fun Player.bottomScreenHint(model: PickerModel) = bottomScreenHint.takeUnless { gamePadReady(model) }
 
 internal enum class FixRequest { Status, Launch, Apply, Again, Restore }
 
 /** A local launch must never switch save locations. */
 internal suspend fun SettingFix.checkLaunchSetting(
     onServer: Boolean,
-    check: suspend () -> FixResult,
+    check: suspend () -> FixResult?,
 ): FixResult? {
     if (container && !onServer) return null
     return check()
@@ -28,7 +40,7 @@ internal data class FixResult(val status: FixStatus? = null, val appliedNow: Boo
 
     fun confirmationReply(pkg: String, name: String, screen: HostScreen, canClose: Boolean): DialogState? = when {
         busy && canClose -> SettingFixCopy.busy(pkg, name, false, screen, again = true)
-        status?.right != true -> SettingFixCopy.failed(name, screen)
+        status?.right != true -> SettingFixCopy.failed(name, screen, pkg)
         else -> null
     }
 }
