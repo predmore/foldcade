@@ -121,7 +121,7 @@ DroidDeck has no database. Installed games are Steam `appmanifest_<appid>.acf` f
 
 ## 7. RetroAchievements sign-in once
 
-Implemented with Foldcade Thor 0.16.0 (`cheevos.*`). The player signs in once from **Settings › Library › RetroAchievements**, on a phone page or the form. Foldcade calls RA `login2` and keeps only the token. The plugin writes fixed keys before each launch and once after sign-in. An emulator signed in to another account is left alone. [How it works for players](thor.md#retroachievements)
+Implemented with Foldcade Thor 0.16.0 (`cheevos.*`). The player signs in once from **Settings › Library › RetroAchievements**, typed on the Thor. Foldcade calls RA `login2` over HTTPS and keeps only the token. A phone page was dropped: it would send the password over the Wi-Fi in the clear, and unlike an API key, a password can't be revoked. The plugin writes fixed keys before each launch and once after sign-in. An emulator signed in to another account is left alone. [How it works for players](thor.md#retroachievements)
 
 | Emulator | Store on the Thor | Hardcore default |
 | --- | --- | --- |
@@ -135,7 +135,7 @@ Implemented with Foldcade Thor 0.16.0 (`cheevos.*`). The player signs in once fr
 Device QA on 15 December wrote a fake account to all five, after a refused write while RetroArch was running.
 - **Starts:** each emulator still started. PPSSPP tried to sign in with the written token, which RA refused as expected.
 - **Restore:** every file came back byte for byte, with the same owner, mode, label and project ID. That includes the username ARMSX2 copies into `PCSX2-Android.ini`.
-- **Phone page:** sent a fake password to `login2` once and showed **Wrong username or password.**
+- **Sign-in form:** sent a fake password to `login2` once and showed **Wrong username or password.**
 
 ## 8. Saves root can now reach
 

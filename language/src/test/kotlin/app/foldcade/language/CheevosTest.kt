@@ -56,7 +56,7 @@ class CheevosTest {
         // Opens on Stay signed in, and Back stays too.
         assertEquals(DialogButton.StaySignedIn, dialog.buttons[dialog.index])
         assertEquals(DialogButton.StaySignedIn, dialog.buttons[dialog.safeIndex])
-        assertEquals(listOf("Sign out everywhere", "Only Foldcade", "Stay signed in"), dialog.buttons.map { dialogButtonLabel(it) })
+        assertEquals(listOf("Sign out everywhere", "Sign out of Foldcade only", "Stay signed in"), dialog.buttons.map { dialogButtonLabel(it) })
     }
 
     @Test
@@ -66,14 +66,18 @@ class CheevosTest {
         fun value(status: CheevosStatus?, user: String?) = rowText(row, model.copy(cheevosUser = user,
             cheevosStatuses = listOfNotNull(status?.let { dolphin to it }).toMap())).value
         assertEquals("Signed in as Player1", value(CheevosStatus(CheevosState.SignedIn, "player1"), "Player1"))
-        assertEquals("Signed in as Someone in Dolphin", value(CheevosStatus(CheevosState.SignedIn, "Someone"), "Player1"))
-        assertEquals("Signed in as Someone in Dolphin", value(CheevosStatus(CheevosState.SignedIn, "Someone"), null))
+        assertEquals("Signed in as Someone, not Player1", value(CheevosStatus(CheevosState.SignedIn, "Someone"), "Player1"))
+        assertEquals("Signed in as Someone", value(CheevosStatus(CheevosState.SignedIn, "Someone"), null))
         // Foldcade signed it in, then signed out only itself.
         assertEquals("Signed in as Player1", value(CheevosStatus(CheevosState.SignedIn, "Player1", canRestore = true), null))
         assertEquals("Signs in when you next play", value(CheevosStatus(CheevosState.SignedOut), "Player1"))
         assertEquals("Not signed in", value(CheevosStatus(CheevosState.SignedOut), null))
-        assertEquals("Signs in after its first start", value(CheevosStatus(CheevosState.Missing), "Player1"))
-        assertEquals("Sign in from Dolphin", value(CheevosStatus(CheevosState.Unknown), "Player1"))
+        // PPSSPP signed out keeps its name: that's signed out, never "Signed in as".
+        assertEquals("Signs in when you next play", value(CheevosStatus(CheevosState.SignedOut, "player1"), "Player1"))
+        assertEquals("Not signed in", value(CheevosStatus(CheevosState.SignedOut, "Player1"), null))
+        assertEquals("Sign in inside Dolphin", value(CheevosStatus(CheevosState.SignedOut, "Someone"), "Player1"))
+        assertEquals("Signs in after you open it once", value(CheevosStatus(CheevosState.Missing), "Player1"))
+        assertEquals("Sign in inside Dolphin", value(CheevosStatus(CheevosState.Unknown), "Player1"))
         assertEquals("", value(null, "Player1"))
         // A signs it in now when Foldcade can, and opens the sign-in when it can't.
         val page = model.copy(cheevosUser = "Player1").onSetting(row)
@@ -83,32 +87,61 @@ class CheevosTest {
 
     @Test
     fun repliesAreReadStrictly() {
-        assertEquals(CheevosStatus(CheevosState.SignedIn, "Player1", running = true, canRestore = true), parseCheevosStatus(mapOf(
-            "ok" to true, "state" to "signedIn", "user" to "Player1", "running" to true, "canRestore" to true)))
+        assertEquals(CheevosStatus(CheevosState.SignedIn, "Player1", running = true, canRestore = true, signedInByFoldcade = true),
+            parseCheevosStatus(mapOf("ok" to true, "state" to "signedIn", "user" to "Player1", "running" to true,
+                "canRestore" to true, "signedInByFoldcade" to true)))
         assertEquals(CheevosStatus(CheevosState.SignedOut), parseCheevosStatus(mapOf("ok" to true, "state" to "signedOut")))
+        // A name with no token is signed out, and keeps the name.
+        assertEquals(CheevosStatus(CheevosState.SignedOut, "Player1"), parseCheevosStatus(mapOf("ok" to true, "state" to "signedOut", "user" to "Player1")))
+        assertNull(parseCheevosStatus(mapOf("ok" to true, "state" to "signedIn")))
+        assertNull(parseCheevosStatus(mapOf("ok" to true, "state" to "signedOut", "user" to "bad name")))
         assertNull(parseCheevosStatus(mapOf("ok" to true, "state" to "signedIn", "user" to "bad name")))
         assertNull(parseCheevosStatus(mapOf("ok" to true, "state" to "other")))
         assertNull(parseCheevosStatus(mapOf("ok" to false, "error" to "busy")))
     }
 
+    private val ppsspp = "org.ppsspp.ppsspp"
+    private val flycast = "com.flycast.emulator"
+    private val armsx2 = "com.armsx2"
+
     @Test
-    fun thePhonesFormTakesAUsernameAndPasswordOnly() {
-        val login = readCheevosLogin(mapOf("user" to " Player1 ", "password" to " pass word "))!!
-        assertEquals("Player1", login.user)
-        // The password is taken exactly as typed, and never printed.
-        assertEquals(" pass word ", login.password)
-        assertFalse(login.toString().contains("pass"))
-        assertNull(readCheevosLogin(mapOf("user" to "Player1", "password" to "")))
-        assertNull(readCheevosLogin(mapOf("user" to "Player 1", "password" to "x")))
-        assertNull(readCheevosLogin(mapOf("user" to "Player1", "password" to "a\nb")))
-        assertNull(readCheevosLogin(mapOf("user" to "Player1")))
-        assertNull(readCheevosLogin(null))
-        val colors = KeyDropPage.Colors("#000000", "#111111", "#ffffff", "#888888", "#ff8800")
-        val page = CheevosPhonePage.form("/token", colors, "Player1")
-        assertTrue(page.contains("name=\"user\" value=\"Player1\""))
-        assertTrue(page.contains("name=\"password\" type=\"password\""))
-        assertFalse(page.contains("<script"))
-        // Only a valid username is ever placed in the page.
-        assertTrue(CheevosPhonePage.form("/token", colors, "\"><script>").contains("name=\"user\" value=\"\""))
+    fun signOutEverywhereNeedsEveryEmulatorFoldcadeSignedIn() {
+        val ours = CheevosStatus(CheevosState.SignedIn, "Player1", canRestore = true, signedInByFoldcade = true)
+        // A status call that failed, or one Foldcade signed in but can't read now: nothing is forgotten.
+        val failed = cheevosSignOutPlan(mapOf(dolphin to ours, ppsspp to null,
+            flycast to CheevosStatus(CheevosState.Unknown, signedInByFoldcade = true)))
+        assertEquals(listOf(ppsspp, flycast), failed.failed)
+        // An emulator Foldcade never signed in can be unreadable without stopping anything.
+        val fine = cheevosSignOutPlan(mapOf(dolphin to ours, flycast to CheevosStatus(CheevosState.Unknown),
+            ppsspp to CheevosStatus(CheevosState.SignedIn, "Other"), armsx2 to ours.copy(running = true)))
+        assertEquals(emptyList<String>(), fine.failed)
+        assertEquals(listOf(armsx2), fine.open)
+        assertEquals(listOf(dolphin), fine.restore)
+        // Signed in by Foldcade, but nothing left of it to undo: nothing to do.
+        assertEquals(CheevosSignOutPlan(emptyList(), emptyList(), emptyList()), cheevosSignOutPlan(mapOf(
+            dolphin to CheevosStatus(CheevosState.SignedOut, signedInByFoldcade = true))))
+    }
+
+    @Test
+    fun signOutNoticesNameEachEmulatorOnce() {
+        assertEquals("Dolphin", cheevosNames(listOf(dolphin)))
+        assertEquals("Dolphin and PPSSPP", cheevosNames(listOf(dolphin, ppsspp)))
+        assertEquals("RetroArch, Dolphin and PPSSPP", cheevosNames(listOf("com.retroarch.aarch64", dolphin, "com.retroarch", ppsspp)))
+        val open = cheevosCloseFirstNotice(HostScreen.Top, listOf(dolphin, ppsspp, flycast))
+        assertEquals("Close Dolphin, PPSSPP and Flycast first", open.title)
+        assertEquals("Foldcade can’t sign out an emulator while it’s open. You’re still signed in.", open.body)
+        val couldNot = cheevosCouldNotNotice(HostScreen.Top, listOf(ppsspp))
+        assertEquals("Couldn’t sign out PPSSPP", couldNot.title)
+        assertEquals("You’re still signed in.", couldNot.body)
+        assertEquals(listOf(DialogButton.Ok), couldNot.buttons)
+    }
+
+    @Test
+    fun theFormIsTypedOnlyAndSaysWhatItKeeps() {
+        assertEquals("One sign-in for your emulators", CheevosCopy.lead)
+        assertEquals("Type your sign-in", CheevosCopy.typeIt)
+        assertEquals("Foldcade keeps a sign-in token, never your password, and signs in RetroArch, PPSSPP, Dolphin, Flycast " +
+            "and ARMSX2. Hardcore mode stays as each has it. It’s on by default in RetroArch, PPSSPP and Dolphin, and turns " +
+            "off save states.", CheevosCopy.help)
     }
 }

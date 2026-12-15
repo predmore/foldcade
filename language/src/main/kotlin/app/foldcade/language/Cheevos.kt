@@ -19,21 +19,57 @@ enum class CheevosState(val id: String) {
     }
 }
 
-/** One emulator's sign-in, as Foldcade Thor read it. [user] is the emulator's own account, never a token. */
+/**
+ * One emulator's sign-in, as Foldcade Thor read it. [state] is [CheevosState.SignedIn] only with a token.
+ * [user] is the name the emulator holds, even signed out (PPSSPP keeps it), and never a token.
+ * [signedInByFoldcade] and [canRestore] are for the account Foldcade asked as.
+ */
 data class CheevosStatus(
     val state: CheevosState,
     val user: String? = null,
     val running: Boolean = false,
     val canRestore: Boolean = false,
+    val signedInByFoldcade: Boolean = false,
 )
 
 /** A `cheevos.*` reply, or null when it isn't one. */
 fun parseCheevosStatus(values: Map<String, Any?>): CheevosStatus? {
     if (values["ok"] != true) return null
     val state = CheevosState.fromId(values["state"] as? String) ?: return null
-    val user = (values["user"] as? String)?.takeIf { state == CheevosState.SignedIn && validCheevosUser(it) }
-    if (state == CheevosState.SignedIn && user == null) return null
-    return CheevosStatus(state, user, values["running"] == true, values["canRestore"] == true)
+    val named = values["user"] as? String
+    val user = named?.takeIf(::validCheevosUser)
+    if (named != null && user == null || state == CheevosState.SignedIn && user == null) return null
+    return CheevosStatus(state, user, values["running"] == true, values["canRestore"] == true, values["signedInByFoldcade"] == true)
+}
+
+/**
+ * What Sign out everywhere must do first, from each emulator's status (null where the call failed).
+ * Foldcade forgets the sign-in only once every emulator it signed in can be signed out.
+ */
+data class CheevosSignOutPlan(
+    /** Couldn't read, or can't sign out, an emulator Foldcade may have signed in. */
+    val failed: List<String>,
+    /** Signed in by Foldcade and open. */
+    val open: List<String>,
+    /** Signed in by Foldcade, closed, and ready to sign out. */
+    val restore: List<String>,
+)
+
+fun cheevosSignOutPlan(statuses: Map<String, CheevosStatus?>): CheevosSignOutPlan {
+    // A failed read can't say whether Foldcade signed it in. One Foldcade did, but can no longer read, stays signed in.
+    val failed = statuses.filter { (_, status) -> status == null || status.signedInByFoldcade && status.state == CheevosState.Unknown }.keys
+    val ours = statuses.filter { (pkg, status) -> pkg !in failed && status!!.canRestore }
+    return CheevosSignOutPlan(
+        failed = failed.toList(),
+        open = ours.filter { it.value!!.running }.keys.toList(),
+        restore = ours.filter { !it.value!!.running }.keys.toList(),
+    )
+}
+
+/** "A", "A and B", "A, B and C": each emulator once, by name. */
+fun cheevosNames(packages: List<String>): String {
+    val names = packages.map { CHEEVOS_EMULATORS[it] ?: it }.distinct()
+    return if (names.size <= 1) names.joinToString() else names.dropLast(1).joinToString(", ") + " and " + names.last()
 }
 
 /** RetroAchievements usernames: 2 to 20 letters and digits. */
@@ -44,19 +80,6 @@ fun validCheevosToken(token: String): Boolean = CHEEVOS_TOKEN.matches(token)
 
 private val CHEEVOS_USER = Regex("[A-Za-z0-9]{2,20}")
 private val CHEEVOS_TOKEN = Regex("[A-Za-z0-9]{16,31}")
-
-/** What the phone sent. Never printed. */
-class CheevosLogin(val user: String, val password: String) {
-    override fun toString(): String = "CheevosLogin(user=$user)"
-}
-
-/** The phone's form body, or null when it holds nothing usable. The password is taken as typed. */
-fun readCheevosLogin(fields: Map<String, String>?): CheevosLogin? {
-    val user = fields?.get("user")?.trim() ?: return null
-    val password = fields["password"] ?: return null
-    if (!validCheevosUser(user) || password.isEmpty() || password.length > 256 || password.any { it.isISOControl() }) return null
-    return CheevosLogin(user, password)
-}
 
 /** Each supported emulator's name, by package. Foldcade Thor decides which are installed and signable. */
 val CHEEVOS_EMULATORS: Map<String, String> = mapOf(
@@ -78,16 +101,16 @@ object CheevosCopy {
     const val title = "RetroAchievements"
     fun signedIn(user: String) = "Signed in as $user"
     const val notSignedIn = "Not signed in"
-    fun otherAccount(user: String, emulator: String) = "Signed in as $user in $emulator"
+    /** Another account in the emulator: named against Foldcade's when Foldcade has one. */
+    fun otherAccount(user: String, foldcadeUser: String?) =
+        if (foldcadeUser == null) signedIn(user) else "Signed in as $user, not $foldcadeUser"
     const val nextPlay = "Signs in when you next play"
-    const val firstStart = "Signs in after its first start"
-    fun signInThere(emulator: String) = "Sign in from $emulator"
+    const val firstStart = "Signs in after you open it once"
+    fun signInThere(emulator: String) = "Sign in inside $emulator"
 
-    // The connect form.
-    const val scan = "Scan on this Wi-Fi to sign in"
-    const val phoneHere = "Sign in on your phone"
-    const val sent = "Signing in…"
-    const val offline = "Join Wi-Fi to use your phone, or type here"
+    // The connect form. It's typed here only: a password never crosses the Wi-Fi to a phone page.
+    const val lead = "One sign-in for your emulators"
+    const val typeIt = "Type your sign-in"
     const val username = "Username"
     const val password = "Password"
     const val signIn = "Sign in"
@@ -95,22 +118,20 @@ object CheevosCopy {
     const val refused = "Wrong username or password."
     const val unverified = "Verify your email on RetroAchievements first."
     const val unreachable = "Couldn’t reach RetroAchievements. Try again."
-    const val help = "Foldcade keeps a sign-in token, never your password, and signs in RetroArch, PPSSPP, Dolphin, Flycast and ARMSX2. Each keeps its own hardcore setting."
-
-    // The phone's page.
-    const val pageTitle = "RetroAchievements for Foldcade"
-    const val pageHeading = "Sign in to RetroAchievements"
-    const val pageHint = "Foldcade keeps a sign-in token, never your password."
-    const val pageSent = "Sent. Foldcade is signing in."
+    const val help = "Foldcade keeps a sign-in token, never your password, and signs in RetroArch, PPSSPP, Dolphin, " +
+        "Flycast and ARMSX2. Hardcore mode stays as each has it. It’s on by default in RetroArch, PPSSPP and Dolphin, " +
+        "and turns off save states."
 
     // Sign out.
     const val signOutTitle = "Sign out of RetroAchievements?"
     const val signOutBody = "Foldcade forgets your sign-in. Sign out everywhere also signs out the emulators Foldcade signed in."
     const val signOutEverywhere = "Sign out everywhere"
-    const val signOutHere = "Only Foldcade"
+    const val signOutHere = "Sign out of Foldcade only"
     const val staySignedIn = "Stay signed in"
-    fun closeFirstTitle(names: List<String>) = "Close ${names.joinToString(" and ")} first"
+    fun closeFirstTitle(packages: List<String>) = "Close ${cheevosNames(packages)} first"
     const val closeFirstBody = "Foldcade can’t sign out an emulator while it’s open. You’re still signed in."
+    fun couldNotTitle(packages: List<String>) = "Couldn’t sign out ${cheevosNames(packages)}"
+    const val stillSignedIn = "You’re still signed in."
 }
 
 /** Settings › Library's row. */
@@ -118,43 +139,22 @@ fun cheevosValue(model: PickerModel): String =
     model.cheevosUser?.let(CheevosCopy::signedIn) ?: CheevosCopy.notSignedIn
 
 /** An emulator page's row, from the emulator's own sign-in and Foldcade's. */
-fun cheevosEmulatorValue(status: CheevosStatus?, foldcadeUser: String?, emulator: String): String = when (status?.state) {
+fun cheevosEmulatorValue(status: CheevosStatus?, foldcadeUser: String?, emulator: String): String {
     // The same account in another case is still this one, named as Foldcade spells it.
-    CheevosState.SignedIn -> if (foldcadeUser != null && status.user.equals(foldcadeUser, ignoreCase = true)) CheevosCopy.signedIn(foldcadeUser)
-        else if (foldcadeUser == null && status.canRestore) CheevosCopy.signedIn(status.user.orEmpty())
-        else CheevosCopy.otherAccount(status.user.orEmpty(), emulator)
-    CheevosState.SignedOut -> if (foldcadeUser != null) CheevosCopy.nextPlay else CheevosCopy.notSignedIn
-    CheevosState.Missing -> if (foldcadeUser != null) CheevosCopy.firstStart else CheevosCopy.notSignedIn
-    CheevosState.Unknown -> CheevosCopy.signInThere(emulator)
-    // Not read yet: nothing to claim.
-    null -> ""
-}
-
-/** The line under the phone's QR code. */
-fun cheevosDropLine(drop: KeyDrop?): String = when (drop) {
-    null -> KeyDropCopy.opening
-    KeyDrop.Offline -> CheevosCopy.offline
-    is KeyDrop.Open -> if (drop.phoneHere) CheevosCopy.phoneHere else CheevosCopy.scan
-    KeyDrop.Sent -> CheevosCopy.sent
-}
-
-/** The phone's page: username, prefilled when RomM or an earlier sign-in knows it, and password. No scripts. */
-object CheevosPhonePage {
-    fun form(action: String, colors: KeyDropPage.Colors, user: String?): String = KeyDropPage.page(colors, """
-        <h1>${CheevosCopy.pageHeading}</h1>
-        <form method="post" action="${KeyDropPage.escape(action)}">
-          <label for="user">${CheevosCopy.username}</label>
-          <input id="user" name="user" value="${KeyDropPage.escape(user?.takeIf(::validCheevosUser).orEmpty())}" required maxlength="20"
-                 autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false">
-          <label for="password">${CheevosCopy.password}</label>
-          <input id="password" name="password" type="password" required maxlength="256" autocomplete="current-password">
-          <button type="submit">${CheevosCopy.signIn}</button>
-        </form>
-        <p>${CheevosCopy.pageHint}</p>
-    """, CheevosCopy.pageTitle)
-
-    fun done(received: Boolean, colors: KeyDropPage.Colors): String = KeyDropPage.page(colors,
-        "<h1>${if (received) CheevosCopy.pageSent else KeyDropCopy.pageEmpty}</h1>", CheevosCopy.pageTitle)
+    val same = foldcadeUser != null && status?.user.equals(foldcadeUser, ignoreCase = true)
+    return when (status?.state) {
+        CheevosState.SignedIn -> if (same) CheevosCopy.signedIn(foldcadeUser!!) else CheevosCopy.otherAccount(status.user.orEmpty(), foldcadeUser)
+        // Signed out, though the emulator may keep its name. Another name is never replaced: that's done inside it.
+        CheevosState.SignedOut -> when {
+            foldcadeUser == null -> CheevosCopy.notSignedIn
+            status.user == null || same -> CheevosCopy.nextPlay
+            else -> CheevosCopy.signInThere(emulator)
+        }
+        CheevosState.Missing -> if (foldcadeUser != null) CheevosCopy.firstStart else CheevosCopy.notSignedIn
+        CheevosState.Unknown -> CheevosCopy.signInThere(emulator)
+        // Not read yet: nothing to claim.
+        null -> ""
+    }
 }
 
 /** Sign out opens on Stay signed in, and Back stays too. */
@@ -168,11 +168,18 @@ fun cheevosSignOutPrompt(screen: HostScreen): DialogState = DialogState(
     screen = screen,
 )
 
-/** Sign out everywhere stopped: [names] are open, and Foldcade kept the sign-in. */
-fun cheevosCloseFirstNotice(screen: HostScreen, names: List<String>): DialogState = DialogState(
+/** Sign out everywhere stopped: [packages] are open, and Foldcade kept the sign-in. */
+fun cheevosCloseFirstNotice(screen: HostScreen, packages: List<String>): DialogState =
+    cheevosNotice(screen, CheevosCopy.closeFirstTitle(packages), CheevosCopy.closeFirstBody)
+
+/** Sign out everywhere stopped: [packages] couldn't be read or signed out while closed. Foldcade kept the sign-in. */
+fun cheevosCouldNotNotice(screen: HostScreen, packages: List<String>): DialogState =
+    cheevosNotice(screen, CheevosCopy.couldNotTitle(packages), CheevosCopy.stillSignedIn)
+
+private fun cheevosNotice(screen: HostScreen, title: String, body: String) = DialogState(
     kind = DialogKind.CheevosSignOut,
-    title = CheevosCopy.closeFirstTitle(names),
-    body = CheevosCopy.closeFirstBody,
+    title = title,
+    body = body,
     buttons = listOf(DialogButton.Ok),
     index = 0,
     safeIndex = 0,

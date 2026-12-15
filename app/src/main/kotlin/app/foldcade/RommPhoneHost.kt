@@ -32,7 +32,7 @@ internal class RommPhoneHost(
         private set
     private var epoch = 0
     private var wanted = false
-    private var drop: LanDrop<String>? = null
+    private var drop: LanDrop? = null
     private var opening: Job? = null
 
     fun want(on: Boolean, retry: Boolean) {
@@ -61,7 +61,7 @@ internal class RommPhoneHost(
                 val opened = address?.let { address ->
                     runCatching {
                         // The listener never uses the server until Main has installed it below.
-                        LanDrop.open(address, object : LanDrop.Pages<String> {
+                        LanDrop.open(address, object : LanDrop.Pages {
                             override fun form(action: String) = RommPhonePage.form(action, pageColors)
                             override fun done(received: Boolean) = RommPhonePage.done(null, !received, pageColors)
                             override fun received(value: String?): String {
@@ -78,7 +78,7 @@ internal class RommPhoneHost(
                                 }
                                 return RommPhonePage.done(url, origin == null, pageColors)
                             }
-                        }, object : LanDrop.Listener<String> {
+                        }, object : LanDrop.Listener {
                             override fun visited() { scope.launch(main) {
                                 if (wanted && epoch == attempt) (state as? KeyDrop.Open)?.let { state = it.copy(phoneHere = true) }
                             } }

@@ -1668,11 +1668,6 @@ class FoldcadeApp : Application() {
                     keyDrop.checking(busy)
                 }
         }
-        // So does RetroAchievements' sign-in page.
-        scope.launch(Dispatchers.Main.immediate) {
-            snapshotFlow { (homeShownNow && shell.model.connectOpen && shell.model.connectKind == app.foldcade.language.ConnectKind.Cheevos) to shell.model.connectBusy }
-                .collect { (wanted, busy) -> cheevos.want(wanted, busy) }
-        }
         // The RomM address page follows the same visible-form lifetime as the key page.
         scope.launch(Dispatchers.Main.immediate) {
             snapshotFlow {
@@ -2122,7 +2117,6 @@ class FoldcadeApp : Application() {
                     accent = KeyDropHost.hex(theme.focus),
                 )
             },
-            page = KeyDropHost.KeyPage,
             onKey = { key ->
                 // The newest key wins: a different one retires a check of a typed key still running.
                 if (shell.model.connectOpen && shell.model.connectKind == app.foldcade.language.ConnectKind.ArtKey) {
@@ -2130,15 +2124,6 @@ class FoldcadeApp : Application() {
                     saveArtKey()
                 }
             },
-        )
-    }
-
-    /** The theme's colors for a phone page, as `#rrggbb`. */
-    internal fun phonePageColors(): app.foldcade.language.KeyDropPage.Colors {
-        val theme = paintFor(shell.model.themeIndex).theme
-        return app.foldcade.language.KeyDropPage.Colors(
-            KeyDropHost.hex(theme.background), KeyDropHost.hex(theme.surface), KeyDropHost.hex(theme.onBackground),
-            KeyDropHost.hex(theme.muted), KeyDropHost.hex(theme.focus),
         )
     }
 

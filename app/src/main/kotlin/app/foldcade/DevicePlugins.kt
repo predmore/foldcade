@@ -304,13 +304,18 @@ internal class DeviceControl(
 
     /**
      * One RetroAchievements call for [pkg]: `cheevos.status`, `cheevos.apply` with [user] and [token], or
-     * `cheevos.restore`. The token goes nowhere else and is never logged. Null when the plugin can't answer.
+     * `cheevos.restore`. [user] is Foldcade's account: a status or restore only covers that account's own
+     * sign-ins. The token goes nowhere else and is never logged. Null when the plugin can't answer.
      */
     suspend fun cheevos(method: String, pkg: String, user: String? = null, token: String? = null): DeviceReply? {
         val gen = generation
         val plugin = target ?: return null
-        if (pkg !in confirmed.value?.cheevosPackages.orEmpty() || (method == "cheevos.apply") != (token != null)) return null
-        val extras = if (token != null && user != null) mapOf("user" to user, "token" to token) else emptyMap()
+        if (pkg !in confirmed.value?.cheevosPackages.orEmpty() || (method == "cheevos.apply") != (token != null) ||
+            method != "cheevos.status" && user == null) return null
+        val extras = buildMap<String, Any?> {
+            if (user != null) put("user", user)
+            if (token != null) put("token", token)
+        }
         val request = scope.async(worker) {
             if (gen != generation || releasing != null) null else call(gen, plugin, method, pkg, extras)
         }

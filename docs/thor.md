@@ -38,14 +38,14 @@ Foldcade shows controls as the plugin makes them available. If one is missing, c
 ## RetroAchievements
 
 1. Open **Settings › Library › RetroAchievements**.
-2. Scan the QR code with a phone on the same Wi-Fi, then sign in there. If RomM knows your RetroAchievements username, it's already filled in. Without a phone, use **Or type it**.
+2. Type your username and password on the Thor. If RomM knows your RetroAchievements username, it's already filled in. There's no phone page: your password goes only to RetroAchievements, over HTTPS.
 3. Foldcade signs in each closed emulator now, and the rest before you next play them.
 
-Each emulator's page under **Settings › Emulators** shows its sign-in. Foldcade never replaces another account: an emulator signed in as someone else shows **Signed in as … in …** and stays that way. Foldcade keeps a sign-in token from RetroAchievements, never your password.
+Each emulator's page under **Settings › Emulators** shows its sign-in. Foldcade never replaces another account: an emulator signed in as someone else shows **Signed in as …, not …** and stays that way. If you sign in again inside an emulator, even with the same username, that sign-in is yours, and Foldcade leaves it alone. Foldcade keeps a sign-in token from RetroAchievements, never your password. PPSSPP and ARMSX2 (when its data folder is in shared storage) keep their token in shared storage, as they do when you sign in there yourself.
 
 Hardcore mode stays as each emulator has it. It's on by default in RetroArch, PPSSPP and Dolphin, where it turns off save states, and off in Flycast and ARMSX2.
 
-To sign out, press **A** on **RetroAchievements** again. **Sign out everywhere** also signs out the emulators Foldcade signed in, putting their settings back. Close them first. **Only Foldcade** leaves them signed in.
+To sign out, press **A** on **RetroAchievements** again. **Sign out everywhere** also signs out the emulators Foldcade signed in for you, putting their settings back. Close them first. If Foldcade can't read or sign out one of them, you stay signed in and it names the emulator, so you can try again. **Sign out of Foldcade only** leaves them signed in.
 
 DuckStation encrypts its sign-in, so sign in there yourself.
 

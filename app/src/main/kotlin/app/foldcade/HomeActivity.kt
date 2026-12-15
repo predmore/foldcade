@@ -1161,6 +1161,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         applySavesPreview(intent)
         applyShelfPreview(intent)
         applySettingsPreview(intent)
+        applyCheevosPreview(intent)
         applyStoragePreview(intent)
         applyIslandPreview(intent)
         if (launchesCompanion) {
@@ -1462,6 +1463,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         applySavesPreview(intent)
         applyShelfPreview(intent)
         applySettingsPreview(intent)
+        applyCheevosPreview(intent)
         applyStoragePreview(intent)
         // Home relaunches this activity before a debug capture intent arrives.
         applyIslandPreview(intent, replace = true)
@@ -1501,6 +1503,15 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
         val target = intent.getStringExtra(EXTRA_SETTINGS_PREVIEW) ?: return
         foldcade.shell.previewSettings(target.substringBefore('/'), target.substringAfter('/', "").ifEmpty { null })?.let(::dispatch)
+    }
+
+    /**
+     * Debug builds: `--es foldcade.cheevosQa signIn` signs in to RetroAchievements as Foldcade Thor's fake
+     * QA account without asking RetroAchievements, so sign-out can be checked with no real account.
+     */
+    private fun applyCheevosPreview(intent: Intent) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        if (intent.getStringExtra("foldcade.cheevosQa") == "signIn") foldcade.cheevos.debugSignIn()
     }
 
     /** Debug builds: `--es foldcade.saves lib:romm:2` opens that game's **Y › Saves** page, so a device check needs no key path. */

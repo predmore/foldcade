@@ -1,23 +1,17 @@
 package app.foldcade
 
-import android.net.ConnectivityManager
 import app.foldcade.api.plugin.Credential
 import app.foldcade.api.plugin.CredentialLookup
-import app.foldcade.language.CHEEVOS_EMULATORS
 import app.foldcade.language.CheevosCopy
-import app.foldcade.language.CheevosLogin
-import app.foldcade.language.CheevosPhonePage
 import app.foldcade.language.CheevosStatus
-import app.foldcade.language.ConnectKind
 import app.foldcade.language.HostScreen
-import app.foldcade.language.KeyDropPage
 import app.foldcade.language.cheevosCloseFirstNotice
+import app.foldcade.language.cheevosCouldNotNotice
 import app.foldcade.language.cheevosPackages
+import app.foldcade.language.cheevosSignOutPlan
 import app.foldcade.language.parseCheevosStatus
-import app.foldcade.language.readCheevosLogin
 import app.foldcade.language.validCheevosToken
 import app.foldcade.language.validCheevosUser
-import app.foldcade.net.LanDrop
 import app.foldcade.plugins.romm.RommAccount
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -27,9 +21,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * RetroAchievements, signed in once. The phone page (or the form) gives a username and password, which go
- * to RetroAchievements' `login2` and nowhere else. Foldcade keeps the returned token in the credential store
- * and hands it to Foldcade Thor for the emulators it supports, before each launch and once after sign-in.
+ * RetroAchievements, signed in once. The form, typed on the Thor only, gives a username and password, which
+ * go over HTTPS to RetroAchievements' `login2` and nowhere else. There's no phone page: a password must never
+ * cross the Wi-Fi in the clear. Foldcade keeps the returned token in the credential store and hands it to
+ * Foldcade Thor for the emulators it supports, before each launch and once after sign-in.
  * Main thread, except where it says.
  */
 internal class CheevosHost(private val app: FoldcadeApp) {
@@ -42,42 +37,12 @@ internal class CheevosHost(private val app: FoldcadeApp) {
     @Volatile
     private var token: String? = null
 
-    /** The phone's page. [user] is the form's username when the drop opened. */
-    private val page = object : KeyDropHost.Page<CheevosLogin> {
-        @Volatile
-        var user: String? = null
-        override fun form(action: String, colors: KeyDropPage.Colors) = CheevosPhonePage.form(action, colors, user)
-        override fun done(received: Boolean, colors: KeyDropPage.Colors) = CheevosPhonePage.done(received, colors)
-        override fun read(body: String) = readCheevosLogin(LanDrop.formFields(body))
-    }
-
-    val drop by lazy {
-        KeyDropHost(app.getSystemService(ConnectivityManager::class.java), app.scope, app::phonePageColors, page) { sent ->
-            val shell = app.shell
-            if (shell.model.connectOpen && shell.model.connectKind == ConnectKind.Cheevos) {
-                shell.editOrigin(sent.user)
-                shell.editToken(sent.password)
-                save()
-            }
-        }
-    }
-
-    /** The form is open on a shown screen, or not: the phone page follows. */
-    fun want(open: Boolean, busy: Boolean) {
-        if (open) page.user = app.shell.model.connectOrigin.trim().takeIf(::validCheevosUser)
-        drop.want(open)
-        drop.checking(busy)
-    }
-
     fun open() {
         app.shell.openCheevos(null)
         val visit = app.shell.connectVisit
         app.scope.launch {
             val user = withTimeoutOrNull(ROMM_HINT_MS) { RommAccount.retroAchievementsUser() }?.takeIf(::validCheevosUser) ?: return@launch
-            withContext(Dispatchers.Main.immediate) {
-                app.shell.prefillCheevosUser(visit, user)
-                // A page already open gets it when it next opens. The form shows it now.
-            }
+            withContext(Dispatchers.Main.immediate) { app.shell.prefillCheevosUser(visit, user) }
         }
     }
 
@@ -105,31 +70,47 @@ internal class CheevosHost(private val app: FoldcadeApp) {
                     }
                     return@launch
                 }
-                app.editCredentials {
-                    if (!withContext(Dispatchers.Main.immediate) { shell.setupValidationCurrent(ticket) }) return@editCredentials
-                    val saved = try {
-                        app.credentials.put(CheevosCredentials.ID, CheevosCredentials.USER, Credential.ApiToken(result.user))
-                        app.credentials.put(CheevosCredentials.ID, CheevosCredentials.TOKEN, Credential.ApiToken(result.token))
-                        true
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        false
-                    }
-                    if (saved) token = result.token
-                    withContext(Dispatchers.Main.immediate) {
-                        if (saved) shell.setCheevosUser(result.user)
-                        if (shell.setupValidationCurrent(ticket)) {
-                            if (saved) shell.closeConnect() else shell.showConnectNote(CheevosCopy.unreachable)
-                        }
+                val saved = keep(result.user, result.token) { shell.setupValidationCurrent(ticket) }
+                withContext(Dispatchers.Main.immediate) {
+                    if (saved != null && shell.setupValidationCurrent(ticket)) {
+                        if (saved) shell.closeConnect() else shell.showConnectNote(CheevosCopy.unreachable)
                     }
                 }
                 // Once now, for every emulator that's closed. The rest sign in before their next launch.
-                if (token != null) for (pkg in packages()) apply(pkg)
+                if (saved == true) for (pkg in packages()) apply(pkg)
             } finally {
                 withContext(NonCancellable + Dispatchers.Main.immediate) { shell.finishSetupValidation(ticket) }
             }
         }
+    }
+
+    /** Saves the account. Null when [current] said the form moved on first, else whether it saved. */
+    private suspend fun keep(user: String, newToken: String, current: () -> Boolean = { true }): Boolean? {
+        var outcome: Boolean? = null
+        app.editCredentials {
+            if (!withContext(Dispatchers.Main.immediate) { current() }) return@editCredentials
+            val saved = try {
+                app.credentials.put(CheevosCredentials.ID, CheevosCredentials.USER, Credential.ApiToken(user))
+                app.credentials.put(CheevosCredentials.ID, CheevosCredentials.TOKEN, Credential.ApiToken(newToken))
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+            if (saved) token = newToken
+            withContext(Dispatchers.Main.immediate) { if (saved) app.shell.setCheevosUser(user) }
+            outcome = saved
+        }
+        return outcome
+    }
+
+    /**
+     * Debug builds only: signs in as the fake account Foldcade Thor's QA buttons use, without asking
+     * RetroAchievements, so sign-out and each emulator's row can be checked with no real account.
+     */
+    fun debugSignIn() {
+        app.scope.launch { if (keep(DEBUG_USER, DEBUG_TOKEN) == true) for (pkg in packages()) apply(pkg) }
     }
 
     /** Off Main, under the credential gate. The saved account, or null. */
@@ -155,8 +136,12 @@ internal class CheevosHost(private val app: FoldcadeApp) {
 
     suspend fun refresh(pkg: String) {
         if (pkg !in packages()) return
-        show(pkg, app.deviceControl.cheevos("cheevos.status", pkg))
+        show(pkg, status(pkg))
     }
+
+    /** As Foldcade's account, so what it can undo is only that account's. */
+    private suspend fun status(pkg: String) =
+        app.deviceControl.cheevos("cheevos.status", pkg, withContext(Dispatchers.Main.immediate) { app.shell.model.cheevosUser })
 
     private suspend fun show(pkg: String, reply: app.foldcade.language.DeviceReply?): CheevosStatus? {
         // A refused write, such as a running emulator, says nothing new about its sign-in.
@@ -174,26 +159,26 @@ internal class CheevosHost(private val app: FoldcadeApp) {
     }
 
     /**
-     * Forgets the sign-in. [everywhere] first puts back each emulator Foldcade signed in. One still open
-     * stops it all, with a note, so a sign-out never leaves an emulator Foldcade can no longer sign out.
+     * Forgets the sign-in. [everywhere] first signs out each emulator Foldcade signed in for this account, and
+     * must read every one to know which. An emulator that can't be read, or is open, or doesn't sign out, stops
+     * it all with a note, and the player stays signed in: Foldcade never forgets a token an emulator still uses.
      */
     fun signOut(everywhere: Boolean, screen: HostScreen) {
         app.scope.launch {
             if (everywhere) {
-                val signed = packages().mapNotNull { pkg ->
-                    show(pkg, app.deviceControl.cheevos("cheevos.status", pkg))?.takeIf { it.canRestore }?.let { pkg to it }
+                val user = withContext(Dispatchers.Main.immediate) { app.shell.model.cheevosUser } ?: return@launch
+                val plan = cheevosSignOutPlan(packages().associateWith { pkg ->
+                    show(pkg, app.deviceControl.cheevos("cheevos.status", pkg, user))
+                })
+                val stopped = when {
+                    plan.failed.isNotEmpty() -> cheevosCouldNotNotice(screen, plan.failed)
+                    plan.open.isNotEmpty() -> cheevosCloseFirstNotice(screen, plan.open)
+                    else -> plan.restore.filter { pkg ->
+                        show(pkg, app.deviceControl.cheevos("cheevos.restore", pkg, user))?.canRestore != false
+                    }.takeIf { it.isNotEmpty() }?.let { cheevosCouldNotNotice(screen, it) }
                 }
-                val open = signed.filter { it.second.running }.map { CHEEVOS_EMULATORS[it.first] ?: it.first }.distinct()
-                if (open.isNotEmpty()) {
-                    withContext(Dispatchers.Main.immediate) { app.shell.showDialog(cheevosCloseFirstNotice(screen, open)) }
-                    return@launch
-                }
-                val stuck = signed.filter { (pkg, _) ->
-                    val reply = app.deviceControl.cheevos("cheevos.restore", pkg)
-                    show(pkg, reply)?.canRestore != false || reply?.ok != true
-                }.map { CHEEVOS_EMULATORS[it.first] ?: it.first }.distinct()
-                if (stuck.isNotEmpty()) {
-                    withContext(Dispatchers.Main.immediate) { app.shell.showDialog(cheevosCloseFirstNotice(screen, stuck)) }
+                if (stopped != null) {
+                    withContext(Dispatchers.Main.immediate) { app.shell.showDialog(stopped) }
                     return@launch
                 }
             }
@@ -215,5 +200,9 @@ internal class CheevosHost(private val app: FoldcadeApp) {
     private companion object {
         /** RomM's username is only a hint: the form never waits long for it. */
         const val ROMM_HINT_MS = 5_000L
+
+        /** Foldcade Thor's QA account. Never a real one. */
+        const val DEBUG_USER = "FoldcadeQA"
+        const val DEBUG_TOKEN = "FoldcadeQaToken0"
     }
 }

@@ -66,9 +66,9 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830�
 | `settings.status` | `arg` = fix ID, string extra `package` | Emulator setting and setup status below. |
 | `settings.apply` | Same, optional boolean extras `closeIdle`, `again`, `hostChecked` | Setup status after applying or keeping the current value. |
 | `settings.restore` | Same as status, optional boolean extra `closeIdle` | Setup status after undoing the latest change. |
-| `cheevos.status` | `arg` = a package in `cheevosPackages` | The emulator's RetroAchievements sign-in, below. |
-| `cheevos.apply` | Same, with exactly two string extras: `user` (2–20 letters and digits) and `token` (16–31 letters and digits) | Sign-in after writing, or keeping it. Never replaces another account. |
-| `cheevos.restore` | Same as status | Sign-in after putting back what the latest apply changed. |
+| `cheevos.status` | `arg` = a package in `cheevosPackages`, and optionally one string extra `user`: Foldcade's account | The emulator's RetroAchievements sign-in, below. |
+| `cheevos.apply` | Same, with exactly two string extras: `user` (2–20 letters and digits) and `token` (16–31 letters and digits) | Sign-in after writing, or keeping it. Never replaces another account, or a token Foldcade didn't write. |
+| `cheevos.restore` | Same, with exactly one string extra `user` | Sign-in after putting back what applies for `user` changed. Another account's are never undone. |
 | `fan.set` | `arg` = `quiet`, `balanced` or `performance` | The state bundle. |
 | `lights.set` | `arg` = `off`, `charge`, `breathe` or `usb` | The state bundle. |
 | `brightness.set` | `arg` = `top` or `bottom`; extras float `level`, 0–1 | `level` (float, as applied after clamping to 0.01–1). Kept small so a held D-pad can call it repeatedly. |
@@ -103,7 +103,18 @@ With root and `app.gamenative` enabled for user 0, `library.gamenative` returns 
 
 ### RetroAchievements sign-in
 
-Foldcade Thor 0.16.0 offers `cheevos` to Android user 0 with root and a supported emulator. Foldcade sends the token only with `cheevos.apply`, before a launch and once after sign-in. The plugin never returns or logs it. A reply has `ok`, `state` (`signedOut`, `signedIn`, `missing` before the emulator's first start, or `unknown` for settings it doesn't edit), `user` while `signedIn` (the emulator's own account), `running`, `changed` and `canRestore`. A running emulator makes `apply` and `restore` return `busy` when they would write. The plugin's README lists each emulator's files and keys.
+Foldcade Thor 0.16.0 offers `cheevos` to Android user 0 with root and a supported emulator. Foldcade sends the token only with `cheevos.apply`, before a launch and once after sign-in. The plugin never returns or logs it. A reply has these fields:
+- `ok`.
+- `state`:
+  - `signedIn`: a username and a token.
+  - `signedOut`: no token, even when a username is kept.
+  - `missing`: before the emulator's first start.
+  - `unknown`: settings it doesn't edit, or a token with no username that Foldcade didn't write.
+- `user`: the emulator's username, whenever it has one.
+- `running` and `changed`.
+- `signedInByFoldcade` and `canRestore`, for the `user` asking.
+
+**Sign out everywhere** forgets the token only once every status call succeeds, no emulator Foldcade signed in reads `unknown`, and each restore succeeds. A running emulator makes `apply` and `restore` return `busy` when they would write. The plugin's README lists each emulator's files and keys.
 
 ### Emulator settings
 

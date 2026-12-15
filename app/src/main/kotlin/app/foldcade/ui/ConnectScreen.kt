@@ -59,7 +59,6 @@ import androidx.compose.ui.unit.em
 import app.foldcade.FoldcadeApp
 import app.foldcade.language.CheevosCopy
 import app.foldcade.language.ConnectField
-import app.foldcade.language.cheevosDropLine
 import app.foldcade.language.ConnectKind
 import app.foldcade.language.Copy
 import app.foldcade.language.Effect
@@ -168,17 +167,15 @@ internal fun ConnectScreen(
                 horizontalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 32.dp),
             ) {
                 val side = Modifier.width(if (compact) PANE_COMPACT else PANE).fillMaxHeight()
-                // Both forms lead with the phone, the way in that needs no typing; the fields are its fallback.
+                // Both key forms lead with the phone, the way in that needs no typing; the fields are its fallback.
                 // A SteamGridDB key is 32 characters, the worst thing to type on a gamepad (review-A 27).
-                if (artKey) KeyDropSide(app.keyDrop.state, keyDropQr(app.keyDrop.state), keyDropLine(app.keyDrop.state), Copy.steamGridDb, theme, compact, side)
-                // No Wi-Fi, no phone page: RetroAchievements has no page of its own to send a sign-in from.
-                else if (cheevos) app.cheevos.drop.state.let { drop ->
-                    KeyDropSide(drop, (drop as? KeyDrop.Open)?.url, cheevosDropLine(drop), CheevosCopy.title, theme, compact, side)
-                }
+                if (artKey) KeyDropSide(app.keyDrop.state, theme, compact, side)
+                // A password never crosses the Wi-Fi to a phone page in the clear: RetroAchievements is typed here only.
+                else if (cheevos) CheevosSide(theme, compact, side)
                 else PairingSide(model, app.rommPhone.state, app.shell.connectToken.isNotBlank(), theme, compact, side)
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     BasicText(
-                        RommPhoneCopy.orType,
+                        if (cheevos) CheevosCopy.typeIt else RommPhoneCopy.orType,
                         modifier = Modifier.padding(start = 6.dp),
                         style = formStyle(theme.muted, design.type.hint, theme),
                         maxLines = 1,
@@ -424,18 +421,19 @@ private fun QrSquare(url: String, label: String, theme: Theme, modifier: Modifie
  * page, as after a refused key, rises in as RomM's next code does.
  */
 @Composable
-private fun KeyDropSide(drop: KeyDrop?, url: String?, line: String, label: String, theme: Theme, compact: Boolean, modifier: Modifier) {
+private fun KeyDropSide(drop: KeyDrop?, theme: Theme, compact: Boolean, modifier: Modifier) {
     val design = theme.style
     val scale = theme.motion.animatorScale(LocalContext.current.contentResolver)
+    val url = keyDropQr(drop)
     BoxWithConstraints(modifier) {
         val square = minOf(maxWidth, maxHeight * if (compact) 0.62f else 0.66f)
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
             SlideSwap(target = url, scale = scale, distance = 16.dp, vertical = true, direction = { _, _ -> 1 }) { shown ->
                 // While the page opens, or a sent key is checked, the square waits, breathing: no code shows that cannot answer.
-                if (shown == null) EmptySquare(theme, pulse = drop != KeyDrop.Offline, scale = scale, modifier = Modifier.size(square))
-                else QrSquare(shown, label, theme, Modifier.size(square))
+                if (shown == null) EmptySquare(theme, pulse = true, scale = scale, modifier = Modifier.size(square))
+                else QrSquare(shown, Copy.steamGridDb, theme, Modifier.size(square))
             }
-            SlideSwap(target = line, scale = scale, distance = 10.dp, vertical = true, direction = { _, _ -> 1 }) { line ->
+            SlideSwap(target = keyDropLine(drop), scale = scale, distance = 10.dp, vertical = true, direction = { _, _ -> 1 }) { line ->
                 // The page's QR leads the form, so its line is the form's instruction, as bold as RomM's.
                 val leads = drop is KeyDrop.Open
                 BasicText(
@@ -449,6 +447,39 @@ private fun KeyDropSide(drop: KeyDrop?, url: String?, line: String, label: Strin
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+    }
+}
+
+/**
+ * RetroAchievements' side of its form: no code to scan, since the sign-in is typed here. Its symbol where
+ * the other forms have a code, and the line that says what one sign-in does, as bold as their lead.
+ */
+@Composable
+private fun CheevosSide(theme: Theme, compact: Boolean, modifier: Modifier) {
+    val design = theme.style
+    BoxWithConstraints(modifier) {
+        val square = minOf(maxWidth, maxHeight * if (compact) 0.62f else 0.66f)
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
+            Box(
+                Modifier
+                    .size(square)
+                    .clip(RoundedCornerShape(design.shape.highlightCornerDp.dp))
+                    .background(theme.onBackground.copy(alpha = design.menu.quickTileAlpha)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.fillMaxSize(0.42f).aspectRatio(1f), contentAlignment = Alignment.Center) {
+                    SymbolIcon("star", 1f, theme.focus)
+                }
+            }
+            BasicText(
+                CheevosCopy.lead,
+                modifier = Modifier.fillMaxWidth(),
+                style = formStyle(theme.onBackground, design.type.menuRow, theme, bold = true).copy(textAlign = TextAlign.Center),
+                maxLines = 2,
+                autoSize = TextAutoSize.StepBased(minFontSize = design.type.hint, maxFontSize = design.type.menuRow),
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
