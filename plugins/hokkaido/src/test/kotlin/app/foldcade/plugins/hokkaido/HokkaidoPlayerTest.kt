@@ -221,7 +221,7 @@ class HokkaidoPlayerTest {
         // Setup first: keys and firmware, then All files access for game folders, then a tip.
         assertTrue(note.lines()[1], "keys and firmware" in note.lines()[1])
         assertEquals("2. Give Hokkaido All files access in Android’s settings. Game folders and games set to Banana Native need it.", note.lines()[2])
-        assertTrue(note.lines()[3], "GPU driver" in note.lines()[3])
+        assertTrue(note.lines()[3], "graphics driver" in note.lines()[3])
         for (word in listOf("http", "official", "download", "compatib", "plays ", "works")) {
             assertFalse(word, note.contains(word, ignoreCase = true))
         }
