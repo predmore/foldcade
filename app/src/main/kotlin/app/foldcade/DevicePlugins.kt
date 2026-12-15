@@ -235,16 +235,27 @@ internal class DeviceControl(
         }
     }
 
-    suspend fun gameNativeGames(): List<app.foldcade.plugins.gamenative.CatalogGame> {
+    // ContentResolver.call can outlive cancellation. Bound outstanding work to one IO lane
+    // without tying up the worker that restores screens and ends game overrides.
+    private val libraryWorker = Dispatchers.IO.limitedParallelism(1)
+
+    suspend fun gameNativeGames(): List<app.foldcade.plugins.gamenative.CatalogGame>? {
         val gen = generation
-        val plugin = target ?: return emptyList()
+        val plugin = target ?: return null
+        val state = confirmed.value ?: return null
+        if (gen != generation || releasing != null || state.root != DeviceRoot.Granted) return null
+        if (!state.has(DeviceCapability.GameNative)) return emptyList()
         fun enabled() = gen == generation && releasing == null &&
             confirmed.value?.has(DeviceCapability.GameNative) == true
-        if (!enabled()) return emptyList()
-        return withContext(worker) {
-            if (!enabled()) return@withContext emptyList()
-            val reply = call(gen, plugin, DeviceCapability.GameNative.id)
-            if (reply?.ok == true && enabled()) parseGameNativeGames(reply.values) else emptyList()
+        if (!enabled()) return null
+        val request = scope.async(libraryWorker) {
+            if (enabled()) call(gen, plugin, DeviceCapability.GameNative.id) else null
+        }
+        return try {
+            val reply = withTimeoutOrNull(10_000L) { request.await() }
+            if (reply?.ok == true && enabled()) parseGameNativeGames(reply.values) else null
+        } finally {
+            request.cancel()
         }
     }
 

@@ -39,13 +39,35 @@ import org.junit.Test
 class DeviceControlTest {
     @Test fun gameNativeRequiresItsOwnCapability() = runBlocking {
         val device = control().also { it.started() }
-        assertTrue(device.gameNativeGames().isEmpty())
+        assertTrue(device.gameNativeGames()?.isEmpty() == true)
         assertFalse("library.gamenative:" in plugin.calls)
         plugin.capabilities = arrayOf("library.gamenative")
         onMain { device.refresh() }
         withTimeout(10_000) { device.awaitIdle() }
-        assertEquals("EPIC_7", device.gameNativeGames().single().remoteKey)
+        assertEquals("EPIC_7", device.gameNativeGames()?.single()?.remoteKey)
         assertEquals(1, plugin.calls.count { it == "library.gamenative:" })
+        plugin.refusals["library.gamenative:"] = 1
+        assertNull(device.gameNativeGames())
+        plugin.throws["library.gamenative:"] = 1
+        assertNull(device.gameNativeGames())
+    }
+
+    @Test fun slowLibraryDoesNotBlockHomeDeviceRead() = runBlocking {
+        plugin.capabilities = arrayOf("library.gamenative")
+        val device = control()
+        assertNull(device.gameNativeGames())
+        device.started()
+        plugin.blocking = "library.gamenative"
+        val read = async(Dispatchers.IO) { device.gameNativeGames() }
+        try {
+            assertTrue(plugin.entered.await(5, TimeUnit.SECONDS))
+            onMain { device.onHomeResumed() }
+            withTimeout(5_000) { device.awaitIdle() }
+            assertFalse(read.isCompleted)
+        } finally {
+            plugin.unblock.countDown()
+        }
+        assertEquals("EPIC_7", read.await()?.single()?.remoteKey)
     }
 
     private class Plugin : DeviceTransport {

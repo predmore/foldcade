@@ -93,7 +93,7 @@ Error codes: `not_allowed` (caller check), `no_root`, `unsupported` (the capabil
 
 ### GameNative library
 
-With root and `app.gamenative` enabled for user 0, `library.gamenative` returns parallel arrays of up to 1,000 games. Each row has a store in `sources` (String[], STEAM, GOG or EPIC), a positive local launch ID in `ids` (int[]) and a title in `titles` (String[], at most 160 UTF-16 units each). Empty arrays mean no installed games. An unreadable or incompatible database returns `ok=false` and `error=unknown`. Shortcuts and exports remain available independently.
+With root and `app.gamenative` enabled for user 0, `library.gamenative` returns parallel arrays of up to 1,000 games. Each row has a store in `sources` (String[], STEAM, GOG or EPIC), a positive local launch ID in `ids` (int[]) and a title in `titles` (String[], at most 160 UTF-16 units each). Empty arrays mean no installed games. An unreadable or incompatible database returns `ok=false` and `error=unknown`. Foldcade restores the last successful list from `gamenative/installed.txt` before settling Home. Failed reads leave it intact. A confirmed empty list, a rooted plugin reporting no capability, or removal of the standard GameNative package clears it. Home normally checks at most every 30 seconds, with immediate checks on return from GameNative or when device support changes. Shortcuts and exports remain available independently.
 
 ### Emulator settings
 

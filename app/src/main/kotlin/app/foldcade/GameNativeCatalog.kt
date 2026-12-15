@@ -59,18 +59,33 @@ fun refreshGameNativeCatalog(
     return GameNativeCatalogRead(shortcuts != null, library.confirmed().isNotEmpty(), storedCatalog)
 }
 
+/** Accessed under gameNativeRefresh, including the first folder scan before the device probe. */
+internal class InstalledGameNative(private val file: File) {
+    var games = readCatalog(file)
+        private set
+
+    fun accept(reply: List<CatalogGame>?) {
+        if (reply == null) return
+        val sorted = reply.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+        if (sorted == games) return
+        writeCatalog(file, sorted)
+        games = sorted
+    }
+}
+
 /** Device protocol 1, library.gamenative. Reject misaligned arrays rather than pairing unrelated games. */
-internal fun parseGameNativeGames(values: Map<String, Any?>): List<CatalogGame> {
-    val sources = values["sources"] as? Array<*> ?: return emptyList()
-    val ids = values["ids"] as? IntArray ?: return emptyList()
-    val titles = values["titles"] as? Array<*> ?: return emptyList()
-    if (ids.size > 1000 || ids.size != titles.size || ids.size != sources.size) return emptyList()
+internal fun parseGameNativeGames(values: Map<String, Any?>): List<CatalogGame>? {
+    val sources = values["sources"] as? Array<*> ?: return null
+    val ids = values["ids"] as? IntArray ?: return null
+    val titles = values["titles"] as? Array<*> ?: return null
+    if (ids.size > 1000 || ids.size != titles.size || ids.size != sources.size) return null
+    if (ids.isEmpty()) return emptyList()
     return ids.indices.mapNotNull { index ->
-        val source = sources[index] as? String ?: return@mapNotNull null
-        val title = titles[index] as? String ?: return@mapNotNull null
+        val source = sources[index] as? String ?: return null
+        val title = titles[index] as? String ?: return null
         if (source !in setOf("STEAM", "GOG", "EPIC") || title.length > 160 || title.isBlank()) return@mapNotNull null
         CatalogGame(title, ids[index], source).accepted()
-    }
+    }.takeIf { it.isNotEmpty() }
 }
 
 /** An empty first shortcut read must not manufacture the evidence of an earlier setup. */
