@@ -108,6 +108,30 @@ class SettingFixesTest {
         }
     }
 
+    @Test fun flycastNeedsALinkedBridgeAndOnlyGetsASaveTileForAnActionableSetting() {
+        val flycast = SettingFix.Flycast
+        val app = flycast.packages.single()
+        val saves = PlayerSaveSetting("flycast", "Flycast", chosen = true, installed = true,
+            packages = listOf(app), settingOnly = true)
+        val wrong = FixStatus(FixState.Wrong, FixPhase.None, false)
+        val linked = PickerModel(count = 1, rowsPerPage = 1, device = device?.copy(settingFixes = setOf(flycast.id)),
+            playerSaves = listOf(saves), boardEmulators = setOf(saves.playerId), fixStatuses = mapOf(app to wrong))
+        val unlinked = linked.copy(playerSaves = listOf(saves.copy(chosen = false)))
+        assertTrue(emulatorShelf(unlinked).isEmpty())
+        assertTrue(saveSetupTiles(unlinked, SaveSetupPage()).isEmpty())
+        assertTrue(savesDueNotice(unlinked).isEmpty())
+
+        val tile = savesDueNotice(linked).single()
+        assertEquals(saves.playerId, tile.key)
+        assertEquals(SetupStep.InApp(saves.playerId, InAppStep.Setup, flycast.option, false, app), tile.step)
+        for (status in listOf(null, wrong.copy(busy = true), wrong.copy(state = FixState.Unknown),
+            wrong.copy(state = FixState.Shadowed), wrong.copy(state = FixState.Missing), wrong.copy(state = FixState.Right))) {
+            val model = linked.copy(fixStatuses = status?.let { mapOf(app to it) }.orEmpty())
+            assertEquals(listOf(Row.SaveSetting(app)), emulatorShelf(model).single().rows)
+            assertTrue(saveSetupTiles(model, SaveSetupPage()).isEmpty())
+        }
+    }
+
     @Test fun onlyKnownInstalledContainersOfferSetupAndDecliningLastsOneInstall() {
         for (container in SettingFix.entries.filter { it.container }) {
             val app = container.packages.first()

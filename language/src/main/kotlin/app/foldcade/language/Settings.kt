@@ -376,7 +376,7 @@ fun emulatorShelf(model: PickerModel): List<EmulatorShelfEntry> {
     val edenOwner = eden?.packageName?.let { name -> players.firstOrNull { name in it.packages } }
     val entries = players.mapNotNull { setting ->
         val fixPackage = setting.packages.firstOrNull { model.device.settingFix(it) != null }
-        if (setting.settingOnly && fixPackage == null) return@mapNotNull null
+        if (setting.settingOnly && (!setting.chosen || fixPackage == null)) return@mapNotNull null
         EmulatorShelfEntry(
             key = setting.playerId,
             label = setting.label,

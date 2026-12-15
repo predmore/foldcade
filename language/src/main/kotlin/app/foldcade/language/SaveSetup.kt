@@ -183,9 +183,12 @@ fun saveSetupRank(onHome: Boolean, needsYou: Boolean): Int = when {
  * [saveSetupRank], A to Z within each, held in [SaveSetupPage.order] once the page is open.
  */
 fun saveSetupTiles(model: PickerModel, page: SaveSetupPage): List<SetupTile> {
-    val emulators = emulatorShelf(model).filterNot { it.key == "hokkaido" }.map { entry ->
+    val emulators = emulatorShelf(model).filterNot { it.key == "hokkaido" }.mapNotNull { entry ->
+        val steps = setupSteps(entry, model)
+        // A setting alone has no folder to report as set once there is no action to offer.
+        if (steps.isEmpty() && entry.rows.singleOrNull() is Row.SaveSetting) return@mapNotNull null
         SetupTile(
-            entry.key, entry.label, entry.packageName, setupSteps(entry, model),
+            entry.key, entry.label, entry.packageName, steps,
             model.playerSaves.firstOrNull { it.playerId == entry.key }?.foundIn,
             onHome = entry.key in model.boardEmulators || model.playerSaves.firstOrNull { it.playerId == entry.key }?.incident != null,
             automaticLaunchMode = model.automaticLaunchMode(entry.packageName),

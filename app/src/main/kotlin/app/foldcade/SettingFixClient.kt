@@ -40,7 +40,7 @@ internal data class FixResult(val status: FixStatus? = null, val appliedNow: Boo
 
     fun confirmationReply(pkg: String, name: String, screen: HostScreen, canClose: Boolean): DialogState? = when {
         busy && canClose -> SettingFixCopy.busy(pkg, name, false, screen, again = true)
-        status?.right != true -> SettingFixCopy.failed(name, screen)
+        status?.right != true -> SettingFixCopy.failed(name, screen, pkg)
         else -> null
     }
 }

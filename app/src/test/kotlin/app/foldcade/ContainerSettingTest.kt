@@ -79,6 +79,12 @@ class ContainerSettingTest {
         assertNull(reply(launch(fix, request = FixRequest.Again)))
     }
 
+    @Test fun failedGamePadConfirmationKeepsItsScreenTitle() {
+        val pkg = SettingFix.Fractal.packages.single()
+        assertEquals(SettingFixCopy.failed("Fractal", HostScreen.Top, pkg),
+            FixResult().confirmationReply(pkg, "Fractal", HostScreen.Top, canClose = false))
+    }
+
     @Test fun noProbesForKeptRestoredChangedOrUncertainSettings() {
         val fix = SettingFix.Melon
         for (phase in listOf("kept", "applied", "restored"))
