@@ -34,6 +34,8 @@ class CheevosTest {
     fun libraryRowAppearsWithTheCapabilityAndSaysWhoIsSignedIn() {
         assertTrue(Row.Cheevos in settingsRows(SettingsCategory.Library, model))
         assertFalse(Row.Cheevos in settingsRows(SettingsCategory.Library, model.copy(device = null)))
+        // Signed in with no emulator left to hand it to: the row stays, so sign-out does too.
+        assertTrue(Row.Cheevos in settingsRows(SettingsCategory.Library, model.copy(device = null, cheevosUser = "Player1")))
         assertEquals(RowText("RetroAchievements", "Not signed in"), rowText(Row.Cheevos, model))
         assertEquals("Signed in as Player1", rowText(Row.Cheevos, model.copy(cheevosUser = "Player1")).value)
     }

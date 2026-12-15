@@ -17,6 +17,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -32,6 +34,12 @@ internal class CheevosHost(private val app: FoldcadeApp) {
         val version = runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull()
         RetroAchievementsLogin("Foldcade/${version ?: "dev"}")
     }
+
+    /**
+     * Held for each emulator write and for a whole sign-out, so an apply already in flight can't sign an
+     * emulator back in after Sign out everywhere put it back, and a token being forgotten is never sent.
+     */
+    private val writes = Mutex()
 
     /** Only in memory while signed in. Never logged. */
     @Volatile
@@ -128,10 +136,13 @@ internal class CheevosHost(private val app: FoldcadeApp) {
 
     /** Signs [pkg] in when it has no account or this one. Any other account is left as it is. */
     suspend fun apply(pkg: String) {
-        val current = token ?: return
-        val user = withContext(Dispatchers.Main.immediate) { app.shell.model.cheevosUser } ?: return
-        if (pkg !in packages()) return
-        show(pkg, app.deviceControl.cheevos("cheevos.apply", pkg, user, current))
+        writes.withLock {
+            // Read under the lock: a sign-out that finished meanwhile leaves nothing to send.
+            val current = token ?: return
+            val user = withContext(Dispatchers.Main.immediate) { app.shell.model.cheevosUser } ?: return
+            if (pkg !in packages()) return
+            show(pkg, app.deviceControl.cheevos("cheevos.apply", pkg, user, current))
+        }
     }
 
     suspend fun refresh(pkg: String) {
@@ -164,7 +175,7 @@ internal class CheevosHost(private val app: FoldcadeApp) {
      * it all with a note, and the player stays signed in: Foldcade never forgets a token an emulator still uses.
      */
     fun signOut(everywhere: Boolean, screen: HostScreen) {
-        app.scope.launch {
+        app.scope.launch { writes.withLock {
             if (everywhere) {
                 val user = withContext(Dispatchers.Main.immediate) { app.shell.model.cheevosUser } ?: return@launch
                 val plan = cheevosSignOutPlan(packages().associateWith { pkg ->
@@ -194,7 +205,7 @@ internal class CheevosHost(private val app: FoldcadeApp) {
                 if (forgotten) token = null
                 withContext(Dispatchers.Main.immediate) { if (forgotten) app.shell.setCheevosUser(null) }
             }
-        }
+        } }
     }
 
     private companion object {
