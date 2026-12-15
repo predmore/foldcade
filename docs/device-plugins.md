@@ -110,7 +110,7 @@ Foldcade Thor 0.16.0 offers `cheevos` to Android user 0 with root and a supporte
   - `missing`: before the emulator's first start.
   - `unknown`: settings it doesn't edit, or a token with no username that Foldcade didn't write.
 - `user`: the emulator's username, whenever it has one.
-- `running` and `changed`.
+- `changed`: whether this call wrote anything.
 
 There's no sign-out call. Signing out of Foldcade only forgets its token, and never calls the plugin: the emulators stay signed in, and each has its own sign-out. A running emulator makes `apply` return `busy` when it would write. The plugin's README lists each emulator's files and keys.
 
