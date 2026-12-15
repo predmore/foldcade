@@ -138,7 +138,7 @@ class GameNativePlayer : Player {
 
 /**
  * `GameSource` names from GameNative `LibraryItem.kt` at
- * `a21a96c5cc0a9131bf94ba3dabac2d0e0d8acddf`.
+ * `69ae9509994f04cac69a52db950adf03813077ce`.
  */
 val GAME_SOURCES: Set<String> = setOf(
     "STEAM",
@@ -146,6 +146,8 @@ val GAME_SOURCES: Set<String> = setOf(
     "GOG",
     "EPIC",
     "AMAZON",
+    "EA",
+    "UBISOFT",
 )
 
 /**

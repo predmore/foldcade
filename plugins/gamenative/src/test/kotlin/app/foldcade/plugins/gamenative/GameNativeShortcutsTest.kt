@@ -9,6 +9,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GameNativeShortcutsTest {
+    @Test fun installedGamesSharePinsAndExportsButStoreIdsRemainDistinct() = runBlocking {
+        val pin = gameNativeShortcut(GameNativePlayer.VANILLA_PACKAGE, "game_42", "Game", true, true)!!
+        val installed = listOf(CatalogGame("Game", 42, "STEAM"), CatalogGame("Other", 42, "EPIC"))
+        val files = listOf(CatalogGame("Renamed", 42, "STEAM"))
+        val library = GameNativeLibrary().apply {
+            confirm(mergeGameNativeGames(restoreGameNativePins(listOf(pin), listOf(pin)), files, installed))
+        }
+        assertEquals(listOf(pin.remoteKey, "EPIC_42"), library.confirmed().map { it.remoteKey })
+        assertEquals(42, library.steamArtId(pin.remoteKey))
+        val game = library.listGames(PcPlatform.ID, GameQuery()).games.last()
+        val launch = GameNativePlayer().launchIntent(LaunchRequest(game, library.ensureLocal(game), GameNativePlayer.VANILLA_PACKAGE))
+        assertEquals("app.gamenative.LAUNCH_GAME", launch.action)
+        assertEquals(listOf(PlayerExtra.Integer("app_id", 42), PlayerExtra.Text("game_source", "EPIC")), launch.extras)
+        assertTrue(GAME_SOURCES.containsAll(listOf("EA", "UBISOFT")))
+    }
+
     @Test fun pinsKeepTheirPublisherAndLaunchTheOriginalIntentWithoutGuessingStore() = runBlocking {
         val pin = gameNativeShortcut(GameNativePlayer.GOLD_PACKAGE, "game_42", "A GOG game", true, true)!!
         assertNull(steamAppId(pin.remoteKey))

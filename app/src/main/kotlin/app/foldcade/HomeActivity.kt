@@ -1358,13 +1358,13 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop)?.let(foldcade.music::onHomeResume)
         foldcade.refreshMoonlightShelf()
         foldcade.refreshDroidDeckShelf()
-        foldcade.refreshGameNativeShelf()
         foldcade.refreshFolderQuietly()
         foldcade.refreshBrightness()
         foldcade.brightness.refreshOther()
         foldcade.refreshNoticeAccess()
         // No game left open ends any game's fan override, and the dark panel goes dark again.
         foldcade.deviceControl.onHomeResumed()
+        foldcade.refreshGameNativeShelf(force = leftPlayer in app.foldcade.plugins.gamenative.GameNativePlayer.PACKAGES)
         reconcileUsage(foldcade.checkDeviceApps())
     }
 

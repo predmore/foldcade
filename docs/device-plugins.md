@@ -60,6 +60,7 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830â€
 | `app.status` | `arg` = installed third-party package other than Foldcade or the plugin | `running` (boolean, any process of the package) |
 | `app.install` | Null `arg`. Extras `package` (String), `sha256` (64 lowercase hex digits for the verified APK) and `apk` (read-only ParcelFileDescriptor for a regular file at offset zero). | `versionCode` (long) after checking the installed version, signers and Foldcade as installer of record. |
 | `app.stop` | As for `app.status`, excluding the Home app and Magisk | Force-stops the app. `running` (false) |
+| `library.gamenative` | None | Installed games from GameNative, as described below. |
 | `settings.status` | `arg` = fix ID, string extra `package` | Emulator setting and setup status below. |
 | `settings.apply` | Same, optional boolean extras `closeIdle`, `again`, `hostChecked` | Setup status after applying or keeping the current value. |
 | `settings.restore` | Same as status, optional boolean extra `closeIdle` | Setup status after undoing the latest change. |
@@ -77,7 +78,7 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830â€
 | `protocol` | int | The plugin's device protocol. |
 | `device` | String | As the manifest's `DEVICE`. |
 | `root` | String | `granted`, `denied` (the root manager refused this app), or `absent` (no `su`). |
-| `capabilities` | String[] | Which of `fan`, `lights`, `brightness`, `screens`, `gameFan`, `saves`, `apps`, `settings`, `install` work now. Empty unless `root` is `granted`. |
+| `capabilities` | String[] | Which of `fan`, `lights`, `brightness`, `screens`, `gameFan`, `saves`, `apps`, `settings`, `install`, `library.gamenative` work now. Empty unless `root` is `granted`. |
 | `settingFixes` | String[] | Fix IDs with at least one eligible installed emulator. Requires `settings`. |
 | `saveRoots` | String[] | Roots available with `saves`. Foldcade Thor 0.2.0 offers `hokkaido`. Version 0.4.0 adds `android-data` and 0.8.0 adds `appdata`. |
 | `savePackages` | String[] | Installed packages served by any available tree (0.4.0). A package can have only private settings. Android/data discovery requires the tree and a reachable directory. |
@@ -89,6 +90,10 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830â€
 | `screens` | String | Present with `screens`: `dual`, `top` (bottom panel off) or `bottom` (top panel off). |
 
 Error codes: `not_allowed` (caller check), `no_root`, `unsupported` (the capability isn't there), `bad_request` (unknown method or value), `needs_color` (`lights.set` only: the mode needs a stick color and every stick LED color is black), `failed` (the CLI failed, or read back a different value), `internal`.
+
+### GameNative library
+
+With root and `app.gamenative` enabled for user 0, `library.gamenative` returns parallel arrays of up to 1,000 games. Each row has a store in `sources` (String[], STEAM, GOG or EPIC), a positive local launch ID in `ids` (int[]) and a title in `titles` (String[], at most 160 UTF-16 units each). Empty arrays mean no installed games. An unreadable or incompatible database returns `ok=false` and `error=unknown`. Foldcade restores the last successful list from `gamenative/installed.txt` before settling Home. Failed reads leave it intact. A confirmed empty list, a rooted plugin reporting no capability, or removal of the standard GameNative package clears it. Home normally checks at most every 30 seconds, with immediate checks on return from GameNative or when device support changes. Shortcuts and exports remain available independently.
 
 ### Emulator settings
 
@@ -153,6 +158,7 @@ Each hardware capability is a probe of a thor-features CLI, so an older or missi
 | `screens` | `screenblank status` parses | `screenblank on\|off top\|bottom`, ordered so a panel is lit before the other goes dark |
 | `gameFan` | `fan` | see Â§6 |
 | `apps` | root granted, Foldcade Thor 0.3.0 or later | `app.grant`, `app.status`, `app.stop`. None returns a state bundle. |
+| `library.gamenative` | root granted, user 0, GameNative enabled, Foldcade Thor 0.14.0 or later | Read installed Steam, GOG and Epic games on Home resume. |
 | `install` | root granted, Foldcade Thor 0.6.0 or later | `app.install` for verified catalog installs and updates, including automatic updates. |
 
 Foldcade checks the source, release hold, checksum and signing key as applicable before sending the APK. The device worker closes the descriptor after the call. The plugin hashes its own copy and checks the package, signer continuity and version. It excludes the caller, itself, Magisk, system apps, splits and bundles. Foldcade and the active device plugin keep their usual installer.

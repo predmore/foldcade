@@ -37,6 +37,39 @@ import org.junit.Test
  * never for wall-clock time, except to hold a call open.
  */
 class DeviceControlTest {
+    @Test fun gameNativeRequiresItsOwnCapability() = runBlocking {
+        val device = control().also { it.started() }
+        assertTrue(device.gameNativeGames()?.isEmpty() == true)
+        assertFalse("library.gamenative:" in plugin.calls)
+        plugin.capabilities = arrayOf("library.gamenative")
+        onMain { device.refresh() }
+        withTimeout(10_000) { device.awaitIdle() }
+        assertEquals("EPIC_7", device.gameNativeGames()?.single()?.remoteKey)
+        assertEquals(1, plugin.calls.count { it == "library.gamenative:" })
+        plugin.refusals["library.gamenative:"] = 1
+        assertNull(device.gameNativeGames())
+        plugin.throws["library.gamenative:"] = 1
+        assertNull(device.gameNativeGames())
+    }
+
+    @Test fun slowLibraryDoesNotBlockHomeDeviceRead() = runBlocking {
+        plugin.capabilities = arrayOf("library.gamenative")
+        val device = control()
+        assertNull(device.gameNativeGames())
+        device.started()
+        plugin.blocking = "library.gamenative"
+        val read = async(Dispatchers.IO) { device.gameNativeGames() }
+        try {
+            assertTrue(plugin.entered.await(5, TimeUnit.SECONDS))
+            onMain { device.onHomeResumed() }
+            withTimeout(5_000) { device.awaitIdle() }
+            assertFalse(read.isCompleted)
+        } finally {
+            plugin.unblock.countDown()
+        }
+        assertEquals("EPIC_7", read.await()?.single()?.remoteKey)
+    }
+
     private class Plugin : DeviceTransport {
         @Volatile var appReply: Map<String, Any?>? = mapOf("ok" to true, "running" to false)
         @Volatile var installExtras: Map<String, Any?>? = null
@@ -78,6 +111,8 @@ class DeviceControlTest {
                 "game.end", "fan.set" -> game = null
             }
             returned.incrementAndGet()
+            if (method == "library.gamenative") return mapOf("ok" to true, "sources" to arrayOf("EPIC"),
+                "ids" to intArrayOf(7), "titles" to arrayOf("Game"))
             if (method.startsWith("settings.")) {
                 val applied = method == "settings.apply"
                 return mapOf("ok" to true, "state" to if (applied) "right" else "wrong",

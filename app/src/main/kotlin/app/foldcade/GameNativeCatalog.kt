@@ -24,7 +24,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * failure leaves the list already stored. This does not read GameNative's
  * database and does not request every installed package.
  *
- * [steamFiles] are the games named by all five store export formats in library folders. They
+ * Exports and installed games supplied by the device plugin
  * join the catalog but are not stored with it, so a deleted file takes its
  * game off the grid at the next scan.
  */
@@ -41,12 +41,13 @@ fun refreshGameNativeCatalog(
     library: GameNativeLibrary,
     file: File,
     steamFiles: List<CatalogGame> = emptyList(),
+    installed: List<CatalogGame> = emptyList(),
 ): GameNativeCatalogRead {
     val storedCatalog = file.isFile
     val stored = readCatalog(file)
     val shortcuts = readGameNativeShortcuts(context, GameNativePlayer.PACKAGES)
     val pins = restoreGameNativePins(shortcuts, stored)
-    library.confirm(mergeGameNativeGames(pins, steamFiles))
+    library.confirm(mergeGameNativeGames(pins, steamFiles, installed))
     Shelf.catalog = library.confirmed().map { it.toShelfGame() }
     try {
         keepGameNativeCatalog(file, library.confirmed().filter { it.shortcutPackage != null }, storedCatalog)
@@ -56,6 +57,35 @@ fun refreshGameNativeCatalog(
         // The shelf already has the list. The next start reads shortcuts again.
     }
     return GameNativeCatalogRead(shortcuts != null, library.confirmed().isNotEmpty(), storedCatalog)
+}
+
+/** Accessed under gameNativeRefresh, including the first folder scan before the device probe. */
+internal class InstalledGameNative(private val file: File) {
+    var games = readCatalog(file)
+        private set
+
+    fun accept(reply: List<CatalogGame>?) {
+        if (reply == null) return
+        val sorted = reply.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+        if (sorted == games) return
+        writeCatalog(file, sorted)
+        games = sorted
+    }
+}
+
+/** Device protocol 1, library.gamenative. Reject misaligned arrays rather than pairing unrelated games. */
+internal fun parseGameNativeGames(values: Map<String, Any?>): List<CatalogGame>? {
+    val sources = values["sources"] as? Array<*> ?: return null
+    val ids = values["ids"] as? IntArray ?: return null
+    val titles = values["titles"] as? Array<*> ?: return null
+    if (ids.size > 1000 || ids.size != titles.size || ids.size != sources.size) return null
+    if (ids.isEmpty()) return emptyList()
+    return ids.indices.mapNotNull { index ->
+        val source = sources[index] as? String ?: return null
+        val title = titles[index] as? String ?: return null
+        if (source !in setOf("STEAM", "GOG", "EPIC") || title.length > 160 || title.isBlank()) return@mapNotNull null
+        CatalogGame(title, ids[index], source).accepted()
+    }.takeIf { it.isNotEmpty() }
 }
 
 /** An empty first shortcut read must not manufacture the evidence of an earlier setup. */

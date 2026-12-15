@@ -1125,6 +1125,10 @@ class FoldcadeApp : Application() {
                 val hadApps = previous?.has(app.foldcade.language.DeviceCapability.Apps) == true
                 val hasApps = it?.has(app.foldcade.language.DeviceCapability.Apps) == true
                 shell.setDevice(it)
+                val catalog = app.foldcade.language.DeviceCapability.GameNative
+                if (it != null && (previous?.has(catalog) != it.has(catalog) || previous.root != it.root)) {
+                    refreshGameNativeShelf(force = true)
+                }
                 val stale = foldcadeNotices.filter { notice ->
                     app.foldcade.language.SettingFixCopy.stale(notice, previous, it)
                 }
@@ -2149,14 +2153,20 @@ class FoldcadeApp : Application() {
      */
     private val gameNativeRefresh = Mutex()
 
-    private suspend fun refreshGameNative(): Unit = gameNativeRefresh.withLock { refreshGameNativeNow() }
+    // Reuse the last snapshot when a folder scan or pin change only reroutes exports.
+    private val installedGameNative by lazy { InstalledGameNative(File(filesDir, "gamenative/installed.txt")) }
+
+    private suspend fun refreshGameNative(): Unit = gameNativeRefresh.withLock {
+        refreshGameNativeNow()
+    }
 
     private suspend fun refreshGameNativeNow() {
         val library = plugins.library(GameNativeLibrary.ID) as? GameNativeLibrary ?: return
         Shelf.gameNativeInstalled = gameNativePackagePresent()
         val files = steamFiles
         try {
-            val reported = refreshGameNativeCatalog(this, library, File(filesDir, "gamenative/catalog.txt"), files.route.gameNative)
+            if (!packageInstalled(GameNativePlayer.VANILLA_PACKAGE)) installedGameNative.accept(emptyList())
+            val reported = refreshGameNativeCatalog(this, library, File(filesDir, "gamenative/catalog.txt"), files.route.gameNative, installedGameNative.games)
             withContext(Dispatchers.Main.immediate) {
                 if (reported.releasesRestore(files.reported, libraryTrees().isNotEmpty()) && Shelf.gameNativeInstalled && store.restoreFolders().isEmpty()) shell.reportRestoreSources(setOf("gamenative"))
                 if (reported.settles(files.reported, libraryTrees().isNotEmpty())) shell.settleGameNative()
@@ -2169,7 +2179,32 @@ class FoldcadeApp : Application() {
         }
     }
 
-    fun refreshGameNativeShelf() { pluginLoad.launch { pluginsReady.await(); refreshGameNative() } }
+    // Both displays resume together. Keep the device wait outside the folder/pin merge lock
+    // so the first scan can restore the saved list even during a slow root read.
+    private val gameNativeProbe = Mutex()
+    private var nextGameNativeProbe = 0L
+
+    fun refreshGameNativeShelf(force: Boolean = false) {
+        pluginLoad.launch {
+            playersLoaded.await()
+            gameNativeProbe.withLock {
+                val now = android.os.SystemClock.elapsedRealtime()
+                val reply = if (force || now >= nextGameNativeProbe) {
+                    nextGameNativeProbe = now + 30_000L
+                    deviceControl.gameNativeGames()
+                } else null
+                // Android pins can change even when the installed-game check is throttled.
+                gameNativeRefresh.withLock {
+                    try {
+                        installedGameNative.accept(reply)
+                    } catch (_: java.io.IOException) {
+                        // Keep the previous durable list until the next refresh.
+                    }
+                    refreshGameNativeNow()
+                }
+            }
+        }
+    }
 
     fun acceptedGameNativePin(packageName: String, shortcutId: String) {
         val pin = app.foldcade.plugins.gamenative.gameNativeShortcut(packageName, shortcutId, null, true, true) ?: return

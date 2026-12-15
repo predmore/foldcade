@@ -81,6 +81,7 @@ enum class DeviceCapability(val id: String) {
     Apps("apps"),
     Settings("settings"),
     Install("install"),
+    GameNative("library.gamenative"),
     ;
 
     companion object {
@@ -163,7 +164,7 @@ fun parseDeviceState(packageName: String, values: Map<String, Any?>): DeviceStat
             // A game's tier needs the fan it sets.
             DeviceCapability.GameFan -> fan != null
             DeviceCapability.Saves -> roots.isNotEmpty()
-            DeviceCapability.Apps, DeviceCapability.Install -> true
+            DeviceCapability.Apps, DeviceCapability.Install, DeviceCapability.GameNative -> true
             DeviceCapability.Settings -> fixes.isNotEmpty()
         }
     }
