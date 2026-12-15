@@ -59,7 +59,7 @@ With [Foldcade Thor](../thor.md) 0.3.0 or later on a rooted Thor, Foldcade check
 
 Close and Restart give the emulator time to finish saving. This can take a few seconds in Dolphin and melonDS. Restart checks your save before it starts the game again.
 
-If Foldcade says **Dolphin is still saving**, wait a few seconds, then choose **Y › Close** before you play again.
+If Foldcade says **Dolphin is still saving**, wait a few seconds, then choose **Y › Close** before you play again. If the game already left its tile, just press **A**. Foldcade syncs your save when Dolphin is done.
 
 For Dreamcast, see [Flycast](#flycast-dreamcast). For N64 games on external storage, quit from the emulator’s menu.
 

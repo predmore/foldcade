@@ -46,10 +46,10 @@ class CloseGameTest {
         val dialog = quitFlycastDialog(HostScreen.Bottom)
         val failed = quitFlycastDialog(HostScreen.Bottom, checkFailed = true)
         assertEquals(dialog.copy(title = "Couldn’t check Flycast’s memory card",
-            body = "Foldcade can’t tell when Flycast is done with it. Choose Resume, press Back, then choose Close Game. Your save is then safe. If Foldcade asks again, choose Not now."), failed)
+            body = "Foldcade can’t tell when Flycast is done with your memory card. Choose Resume, press Back, then choose Close Game. Your save is then safe. If Foldcade asks again, choose Not now."), failed)
         assertEquals(HostScreen.Bottom, dialog.screen)
         assertEquals("Close the game in Flycast", dialog.title)
-        assertEquals("Flycast finishes saving your memory card when the game closes. Choose Resume, press Back for Flycast’s menu, then choose Close Game. Then press Home and try again.", dialog.body)
+        assertEquals("Flycast finishes saving your memory card when the game closes. Choose Resume, press Back for Flycast’s menu, then choose Close Game. Press Home and try again.", dialog.body)
         assertEquals(listOf("Resume", "Not now"), dialog.buttons.map { dialogButtonLabel(it) })
         val model = PickerModel(count = 1, rowsPerPage = 1, dialog = dialog)
         assertEquals(Effect.DialogChoice(DialogButton.Resume, DialogKind.ResumeGame), reduce(model, Meaning.Activate).second)

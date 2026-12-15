@@ -650,8 +650,8 @@ fun dolphinClosePendingDialog(screen: HostScreen, closed: Boolean = false): Dial
 fun quitFlycastDialog(screen: HostScreen, checkFailed: Boolean = false): DialogState = DialogState(
     kind = DialogKind.ResumeGame,
     title = if (checkFailed) "Couldn’t check Flycast’s memory card" else "Close the game in Flycast",
-    body = if (checkFailed) "Foldcade can’t tell when Flycast is done with it. Choose Resume, press Back, then choose Close Game. Your save is then safe. If Foldcade asks again, choose Not now."
-        else "Flycast finishes saving your memory card when the game closes. Choose Resume, press Back for Flycast’s menu, then choose Close Game. Then press Home and try again.",
+    body = if (checkFailed) "Foldcade can’t tell when Flycast is done with your memory card. Choose Resume, press Back, then choose Close Game. Your save is then safe. If Foldcade asks again, choose Not now."
+        else "Flycast finishes saving your memory card when the game closes. Choose Resume, press Back for Flycast’s menu, then choose Close Game. Press Home and try again.",
     buttons = listOf(DialogButton.Resume, DialogButton.NotNow),
     index = 0,
     safeIndex = 1,
