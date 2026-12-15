@@ -336,6 +336,14 @@ class PlayerSavesTest {
                 }
                 assertEquals("Open the game in Mupen64Plus AE and exit it from its menu to finish saving.", blocked.detail)
                 assertNull(docs.bytes(folder, spot.fileName))
+                // A stranded later slot refuses the whole restore before an earlier slot is written.
+                val eepSpot = spots.single { it.slot == "m64-eep" }
+                val eep = ByteArray(2048) { 5 }
+                docs.library["eep"] = eep
+                org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) {
+                    flow.place("romm", game, player, spots, listOf(PlacedSave(eepSpot.slot, "eep", md5Hex(eep))) + placed)
+                }
+                assertNull(docs.bytes(folder, eepSpot.fileName))
                 stranded = null
             }
             assertTrue(flow.place("romm", game, player, spots, placed))

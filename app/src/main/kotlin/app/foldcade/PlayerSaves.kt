@@ -755,6 +755,9 @@ internal class PlayerSaves(
                 put(save.slot, bytes)
             }
         } else null
+        // A crash can strand some private working copies after others were exported. Check every
+        // slot before writing the first, so a refusal never leaves shared storage half-updated.
+        if (m64 != null) for (spot in spots) if (spot.slot in m64) checkBridge(spot, writing = true)
         for (spot in spots) {
             val save = placed.firstOrNull { it.slot == spot.slot } ?: continue
             val key = key(libraryId, game, player, spot)
