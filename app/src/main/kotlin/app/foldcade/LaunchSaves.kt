@@ -127,7 +127,7 @@ internal class LaunchSaves(
         val setup = mutableListOf<String>()
         val edenSession = (eden as? EdenSaveAccess.Ready)?.session()
         val resolvedSpots = saves.spots(player, route.saves, local, forLaunch = true, changed = setup, eden = eden)
-        if (player is HokkaidoPlayer) resolvedSpots.singleOrNull()?.let { saves.checkHokkaido(it, writing = true) }
+        resolvedSpots.forEach { saves.checkBridge(it, writing = true) }
         // A profile or a content-derived game id can be unresolved. Do not let
         // negotiation acknowledge a save this device cannot place.
         val unresolvedSlots = player.saveDeclarations(route.saves).map { it.slot }.toSet() - resolvedSpots.map { it.slot }.toSet()
@@ -230,7 +230,7 @@ internal class LaunchSaves(
             protectionGate(route.copy(saves = owner), player, bridgeAccess)
             val spots = saves.spots(player, owner, local, forLaunch = true, eden = bridgeAccess)
             val spot = spots.singleOrNull { it.slot == due.slot } ?: throw StorageRestoreStop(problem = cannotPlace)
-            if (player is HokkaidoPlayer) saves.checkHokkaido(spot, writing = true)
+            saves.checkBridge(spot, writing = true)
             onSpots(owner, player, spots)
             var placed = false
             val syncingPlayer = saves.playerForPlacement(playerForSaveSpots(player, owner, spots, allowFirmware = false), listOf(spot))

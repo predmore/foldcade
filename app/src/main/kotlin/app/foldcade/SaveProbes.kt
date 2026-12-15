@@ -52,7 +52,7 @@ internal class SaveProbes(
             else folder(player)
         boundUri ?: return null
         val probe = player as? SaveLocationProbe
-        val providerBacked = player.checksProviderSaveRoot
+        val providerBacked = player.checksProviderSaveRoot || isDataBridge(boundUri)
         val grants = android.grants(if (player is RetroArchPlayer || player is ArmsX2Player || providerBacked || player.probesContentSaves) emptyList() else listOf(holder))
         val finder = android.finder(player, grants.filter { player !is DolphinPlayer && !player.probesContentSaves || sharedSaveGrant(it) })
         val boundIdentity = storageIdentity(boundUri, context.packageName)
@@ -76,8 +76,8 @@ internal class SaveProbes(
             val ref = FolderRef(storageIdentity(uri, context.packageName), label)
             val isBound = ref.identity == boundIdentity
             val access = saves.folderAccess(player, uri, allowWrite = false)
-            val children = access.list("")
             val held = android.holdsGrant(uri, grants)
+            val children = if (isDataBridge(uri) && !held) null else access.list("")
             // A held grant and a failed provider query are inconclusive. Revocation is observable.
             val reachable = if (isBound && providerBacked) held else children != null
             val canRead = reachable && children != null
@@ -156,7 +156,7 @@ internal class SaveProbes(
             ?.let { armsReadable(finder, it) }?.let { uri -> arms?.outsideReading(outside, uri) }
         val adjacent = listOfNotNull(beside?.reading(), outsideReading)
         val roots = candidates.distinct()
-            .filterNot { player.probesContentSaves && it.startsWith("primary:Android/data/", ignoreCase = true) }
+            .filterNot { player.probesContentSaves && it.startsWith("primary:Android/data/", ignoreCase = true) && grants.none { grant -> grant.serves(it) } }
             .mapNotNull { if (player is DolphinPlayer || player.probesContentSaves) finder.readable(it) else finder.reachable(it) }
             .distinctBy { storageIdentity(it, context.packageName) }
             .filter { arms == null || installed.size == 1 && storageIdentity(it, context.packageName) != outside?.live?.identity }
@@ -272,7 +272,8 @@ internal class SaveProbes(
     }
 
     private fun ownsSaveProvider(uri: String, pkg: String): Boolean =
-        URI(uri).authority?.let { context.packageManager.resolveContentProvider(it, 0)?.packageName } == pkg
+        if (isDataBridge(uri)) dataPackage(folderDocumentId(uri)) == pkg && android.holdsGrant(uri, android.grants(emptyList()))
+        else URI(uri).authority?.let { context.packageManager.resolveContentProvider(it, 0)?.packageName } == pkg
 
     /** Snapshot and judgement cannot interleave with another check or a session return. */
     @Synchronized fun refresh(player: Player, hasKnownSave: Boolean): LocationFact? {
@@ -288,7 +289,7 @@ internal class SaveProbes(
     fun check(player: Player, snapshot: ProbeSnapshot, game: Game? = null, eden: EdenSaveAccess? = null): RootVerdict {
         if (player is DuckStationPlayer) return checkDuckStationConfig(player, snapshot, duckStationConfig(player))
         val bound = snapshot.roots.singleOrNull { it.bound }
-        if (bound != null && player.checksProviderSaveRoot) {
+        if (bound != null && (player.checksProviderSaveRoot || dataPackage(bound.root.identity) != null && folder(player)?.let(::isDataBridge) == true)) {
             val uri = folder(player)
             val owner = uri?.let { providerSaveRootPackage(player, it) }
             val key = player.saveFolderId()
@@ -583,7 +584,7 @@ internal class SaveProbes(
         catch (_: SaveNotPlaced) { false }
     }
 
-    private fun sharedSaveGrant(grant: SaveFolderGrant) = grant.allFiles || URI(grant.uri).authority == SharedPaths.EXTERNAL_STORAGE_AUTHORITY
+    private fun sharedSaveGrant(grant: SaveFolderGrant) = grant.allFiles || grant.bridge || URI(grant.uri).authority == SharedPaths.EXTERNAL_STORAGE_AUTHORITY
 
     fun preserveArmsX2Return(pending: LibraryReturn, target: LaunchTarget?, spots: List<SaveSpot>, after: ProbeSnapshot?): Boolean {
         val player = pending.player as? ArmsX2Player ?: return false
@@ -635,7 +636,8 @@ internal class SaveProbes(
         val dataUri = folder(player) ?: return null
         // A picked BIOS folder can also be a copy. Only the installed app's data root can prove its settings.
         if (storageIdentity(dataUri, context.packageName) != storageIdentity(player.suggestedSaveFolder, context.packageName)) return null
-        val hasGrant = context.contentResolver.persistedUriPermissions.any { permission ->
+        val hasGrant = if (isDataBridge(dataUri)) android.holdsGrant(dataUri, android.grants(emptyList()))
+        else context.contentResolver.persistedUriPermissions.any { permission ->
             permission.isReadPermission && folderGrantUri(permission.uri.toString()) == folderGrantUri(dataUri)
         }
         if (!hasGrant) return null

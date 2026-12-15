@@ -251,6 +251,38 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         bridgeResult?.complete(it)
     }
 
+    private fun missingTrees(): Map<String, String> = buildMap {
+        if (foldcade.dataGrant() == null) foldcade.offeredData()?.let { put(DATA_ROOT, it) }
+        if (foldcade.linkedHokkaidoTree() == null) foldcade.offeredHokkaidoTree()?.let { put(HokkaidoPlayer.ID, it) }
+    }
+
+    internal suspend fun linkSaveTrees() {
+        if (bridgeResult != null || isFinishing || isDestroyed) return
+        val expected = missingTrees()
+        if (DATA_ROOT !in expected) return
+        val pkg = foldcade.deviceControl.pluginPackage ?: return
+        val pending = CompletableDeferred<ActivityResult?>()
+        bridgeResult = pending
+        val result = try {
+            bridgeLink.launch(Intent().setClassName(pkg, "app.foldcade.thor.LinkSavesActivity")
+                .putExtra("roots", expected.keys.toTypedArray()))
+            pending.await()
+        } catch (cancelled: CancellationException) { throw cancelled }
+          catch (_: RuntimeException) { return }
+          finally { bridgeResult = null }
+        val data = result?.data ?: return
+        val clip = data.clipData ?: return
+        if (result.resultCode != Activity.RESULT_OK || clip.itemCount != expected.size ||
+            !acceptsSaveLink(expected.values.toList(), missingTrees().values.toList(), data.dataString,
+                List(clip.itemCount) { clip.getItemAt(it).uri?.toString() }, data.flags)) return
+        for (tree in expected.values) {
+            try { contentResolver.takePersistableUriPermission(Uri.parse(tree), LINK_ACCESS) }
+            catch (_: SecurityException) { continue }
+        }
+        foldcade.refreshHokkaidoBinding()
+        foldcade.refreshSaveBridge()
+    }
+
     /** No folder picker. Re-check consent, the exact tree, and the durable grant after the activity returns. */
     internal suspend fun linkHokkaido() = withContext(Dispatchers.Main.immediate) {
         val control = foldcade.deviceControl
@@ -262,7 +294,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val expected = foldcade.offeredHokkaidoTree() ?: return@withContext
         if (foldcade.linkedHokkaidoTree() != null || isFinishing || isDestroyed) return@withContext
         val pkg = control.pluginPackage ?: return@withContext
-        val pending = bridgeResult ?: CompletableDeferred<ActivityResult?>().also {
+        if (bridgeResult != null) {
+            bridgeResult?.await()
+            if (foldcade.linkedHokkaidoTree() != null) return@withContext
+        }
+        val pending = CompletableDeferred<ActivityResult?>().also {
             bridgeResult = it
             try {
                 bridgeLink.launch(Intent().setClassName(pkg, "app.foldcade.thor.LinkSavesActivity").putExtra("root", HokkaidoPlayer.ID))
@@ -1319,6 +1355,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // No game left open ends any game's fan override, and the dark panel goes dark again.
         foldcade.deviceControl.onHomeResumed()
         reconcileUsage(foldcade.checkDeviceApps())
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        foldcade.refreshSaveBridge()
     }
 
     override fun onStop() {
@@ -3692,6 +3733,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         return foldcade.saveFlow.withLock {
             LaunchTrace.mark("save flow lock held")
             finishSwitchReturn(route, player)
+            foldcade.routeSaveFolder(player)
             foldcade.launchProgress.step(LaunchStep.CheckingSaves)
             var launchReading: app.foldcade.language.ProbeSnapshot? = null
             LaunchSaves(
@@ -5363,7 +5405,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // Before Eden's documents provider. Opening it starts Eden and clears the stopped state.
         if (edenRestartBlocks(packageName, generation)) return true
         withContext(Dispatchers.Main.immediate) { foldcade.refreshEdenSetting() }
-        val holds = foldcade.edenFolderReader.granted(packageName) != null
+        val holds = foldcade.edenFolderReader.granted(packageName)?.let { !isDataBridge(it.toString()) } == true
         val gate = edenGate(holds)
         when (gate) {
             EdenGate.Check -> {
@@ -5858,7 +5900,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val previous = foldcade.store.playerSaveFolder(key)
             val changed = beside.isNotEmpty() && previous?.let { storageIdentity(it, packageName) } != identity
             if (changed) foldcade.saveProtection.rebound(key)
-            if (previous != null && player.checksProviderSaveRoot) {
+            if (previous != null && (player.checksProviderSaveRoot || isDataBridge(previous))) {
                 // Another install can have the same document ID. Fence its working bytes before the binding changes.
                 val old = FolderRef(storageIdentity(previous, packageName), folderPathLabel(previous))
                 val pkg = providerSaveRootPackage(player, previous)?.let { name ->
@@ -6331,7 +6373,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         foldcade.saveProtection.incidents().firstOrNull { it.gatesLaunch(player, request.owner) }
                             ?.let { throw SaveProtectionStop(it) }
                     }
-                    if (installedPlayer != null) finishSwitchReturn(request.route, installedPlayer)
+                    if (installedPlayer != null) {
+                        finishSwitchReturn(request.route, installedPlayer)
+                        foldcade.routeSaveFolder(installedPlayer)
+                    }
                     val eden = installedPlayer?.takeIf { it.usesSwitchAccounts }?.let { player ->
                         withContext(Dispatchers.IO) {
                             val access = foldcade.playerSaves.edenSaveAccess(player, request.owner)
@@ -6361,7 +6406,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                                 .also { if (it is FirstLinkResult.Stop) foldcade.publishSaveGate(player, null) }
                         },
                         protectionGate = { player, game, local ->
-                            if (player.checksProviderSaveRoot) withContext(Dispatchers.IO) {
+                            if (player.checksProviderSaveRoot || foldcade.playerSaveFolder(player)?.let(::isDataBridge) == true) withContext(Dispatchers.IO) {
                                 var reading: ProbeSnapshot? = null
                                 try { foldcade.saveProbes.gate(player, game, local) { reading = it } }
                                 finally {
@@ -6541,6 +6586,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 foldcade.shell.noteSaveReachable(pending.game, pending.player.id, false, issue)
             }
         }) { pending ->
+            foldcade.routeSaveFolder(pending.player)
             val endedAtMillis = checkNotNull(pending.sessionEndedAtMillis)
             val saves = foldcade.playerSaves
             // Older builds also recorded launches with neither an account nor a save destination.
@@ -6886,7 +6932,14 @@ private class ReturnSpotUnavailable : SaveNotPlaced()
  */
 internal fun returnSpots(saves: PlayerSaves, pending: LibraryReturn): List<SaveSpot> {
     if (unsupportedRetroArchReturn(saves, pending)) return emptyList()
-    val stored = pending.spots
+    val stored = pending.spots.map { spot ->
+        if (!isDataBridge(spot.folderUri) && !spot.folderUri.startsWith("content://${SharedPaths.EXTERNAL_STORAGE_AUTHORITY}/") &&
+            !pending.player.checksProviderSaveRoot) return@map spot
+        val current = pending.player.saveDeclarations(pending.game).firstOrNull { it.slot == spot.slot }?.locationUri
+        if (current != null && current != spot.folderUri && (isDataBridge(current) || isDataBridge(spot.folderUri)) &&
+            saveLocation(pending.player, current) == saveLocation(pending.player, spot.folderUri)) spot.copy(folderUri = current)
+        else spot
+    }
     // Read only the bound, committed account. An interrupted swap or a lost grant must be retried.
     if (pending.player is PeanutsRecompPlayer) {
         if (stored.isEmpty()) return emptyList()

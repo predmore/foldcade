@@ -1,8 +1,14 @@
 package app.foldcade
 
 import app.foldcade.api.plugin.SaveFolderHolder
+import app.foldcade.api.plugin.Player
+import app.foldcade.plugins.eden.EdenPlayer
 
-internal data class SaveFolderGrant(val uri: String, val read: Boolean, val write: Boolean, val allFiles: Boolean = false)
+internal data class SaveFolderGrant(val uri: String, val read: Boolean, val write: Boolean, val allFiles: Boolean = false,
+    val bridgePackages: Set<String> = emptySet()) {
+    val bridge get() = bridgePackages.isNotEmpty()
+    fun serves(id: String) = dataPackage(id) in bridgePackages
+}
 /** [placeStart] is a place that is there; [startingFolder] falls back to hints that may not be. */
 internal data class SaveFolderFind(val folder: String?, val startingFolder: String?, val candidates: List<String>, val placeStart: String? = null)
 internal data class SavedSaveFolder(val uri: String, val found: Boolean)
@@ -21,11 +27,33 @@ internal class SaveFolderFinder(
     private val playerGrant: (String) -> Boolean,
     private val placeExists: (String) -> Boolean,
 ) {
-    fun find(holder: SaveFolderHolder): SaveFolderFind {
+    /** A grant can stop working without disappearing from Android's list. Try every
+     * held route to this exact location before asking for access again. */
+    fun alternate(player: Player, holder: SaveFolderHolder, stored: String): String? {
+        val id = saveLocation(player, stored)
+        if (dataPackage(id) !in player.packageNames) return null
+        return grants.asSequence().filter { it.read && it.write && !it.allFiles }
+            .sortedBy { it.bridge }.mapNotNull { grant ->
+                when {
+                    grant.bridge && grant.serves(id) -> folderDocumentUri(grant.uri, id)
+                    java.net.URI(grant.uri).authority == SharedPaths.EXTERNAL_STORAGE_AUTHORITY &&
+                        containsFolder(folderTreeId(grant.uri), id) -> folderDocumentUri(grant.uri, id)
+                    !grant.bridge && saveLocation(player, grant.uri) == id -> folderDocumentUri(grant.uri, folderTreeId(grant.uri))
+                    else -> null
+                }
+            }.firstOrNull { it != stored && isDirectory(it) && fits(holder, it) }
+    }
+
+    fun find(holder: SaveFolderHolder, player: Player? = holder as? Player): SaveFolderFind {
         val places = holder.saveFolderPlaces.distinct().map { path ->
             val id = "primary:$path"
-            val uri = reachable(id)
-            val exists = uri?.let(isDirectory) == true
+            // A broadly granted SAF tree may still hide Android/data. Fall through
+            // to a held bridge for the same document only when SAF cannot open it.
+            val preferred = reachable(id)
+            val uri = preferred?.takeIf(isDirectory) ?: grants.firstOrNull {
+                it.read && it.write && it.serves(id) && preferred?.let(::isDataBridge) != true
+            }?.let { folderDocumentUri(it.uri, id) }?.takeIf(isDirectory)
+            val exists = uri != null
             val inPlayer = playerGrant(id)
             Place(path, uri, exists || placeExists(path), exists && fits(holder, uri!!) && (!holder.saveFolderPickedInPlayer || inPlayer), inPlayer)
         }
@@ -38,17 +66,37 @@ internal class SaveFolderFinder(
             java.net.URI(it).authority != "com.android.externalstorage.documents"
         }?.let { suggested ->
             grants.filter {
-                it.read && it.write && java.net.URI(it.uri).authority == java.net.URI(suggested).authority &&
-                    folderTreeId(it.uri).trimEnd('/') == folderDocumentId(suggested).trimEnd('/')
+                it.read && it.write && !it.bridge &&
+                    (java.net.URI(it.uri).authority == java.net.URI(suggested).authority &&
+                        folderTreeId(it.uri).trimEnd('/') == folderDocumentId(suggested).trimEnd('/') ||
+                        player != null && player.checksProviderSaveRoot && providerSaveRootPackage(player, it.uri)?.let { pkg ->
+                            grants.any { grant -> pkg in grant.bridgePackages }
+                        } == true)
             }
                 // Dolphin's picker returns root/ although its root hint is root.
                 // Keep the actual granted id in the document URI.
                 .map { folderDocumentUri(it.uri, folderTreeId(it.uri)) }
                 .distinct().singleOrNull()?.takeIf { isDirectory(it) && fits(holder, it) }
         }
+        // Provider roots are aliases of the same place. A working provider wins over
+        // its bridge alias, but a different package or shared copy is still ambiguous.
+        val bridged = if (player != null && (player.checksProviderSaveRoot || player is EdenPlayer)) {
+            player.packageNames.mapNotNull { pkg ->
+                val id = bridgePlace(player, pkg)
+                if (player is EdenPlayer && id.removePrefix("primary:") !in holder.saveFolderPlaces ||
+                    provider != null && saveLocation(player, provider) == id ||
+                    counting.any { "primary:${it.path}" == id }) return@mapNotNull null
+                grants.firstOrNull { it.serves(id) && it.read && it.write }?.let { folderDocumentUri(it.uri, id) }
+                    ?.takeIf { isDirectory(it) && fits(holder, it) }
+            }
+        } else emptyList()
         val selected = (counting.singleOrNull() ?: counting.filter { it.inPlayer }.singleOrNull())?.takeIf { playerHasOne }
-        val candidates = (counting.mapNotNull { it.uri } + listOfNotNull(provider)).distinct()
-        val chosen = if (provider != null) provider.takeIf { counting.isEmpty() } else selected?.uri
+        val candidates = (counting.mapNotNull { it.uri } + listOfNotNull(provider) + bridged).distinct()
+        val chosen = when {
+            bridged.isNotEmpty() -> candidates.singleOrNull()
+            provider != null -> provider.takeIf { counting.isEmpty() }
+            else -> selected?.uri
+        }
         val start = (counting.firstOrNull() ?: places.firstOrNull { it.exists })?.let { primaryFolderDocument(it.path) }
         return SaveFolderFind(
             chosen,
@@ -63,8 +111,8 @@ internal class SaveFolderFinder(
     fun readable(documentId: String): String? = reachable(documentId, requireWrite = false)
 
     private fun reachable(documentId: String, requireWrite: Boolean): String? = grants.asSequence()
-        .filter { it.read && (!requireWrite || it.write) && containsFolder(folderTreeId(it.uri), documentId) }
-        .minWithOrNull(compareBy<SaveFolderGrant> { it.allFiles }.thenByDescending { folderTreeId(it.uri).length })
+        .filter { it.read && (!requireWrite || it.write) && (!it.bridge || it.serves(documentId)) && containsFolder(folderTreeId(it.uri), documentId) }
+        .minWithOrNull(compareBy<SaveFolderGrant> { it.allFiles }.thenBy { it.bridge }.thenByDescending { folderTreeId(it.uri).length })
         ?.let { if (folderTreeId(it.uri) == documentId) folderGrantUri(it.uri) else folderDocumentUri(it.uri, documentId) }
 
     fun fits(holder: SaveFolderHolder, uri: String): Boolean = holder.saveFolderMarkers.isEmpty() ||
@@ -90,4 +138,19 @@ internal class SaveFolderFinder(
     }
 
     private data class Place(val path: String, val uri: String?, val exists: Boolean, val counts: Boolean, val inPlayer: Boolean)
+}
+
+internal data class SaveBinding(val saved: SavedSaveFolder?, val active: String?)
+
+/** A momentary I/O failure can change the route for this operation, never the stored choice.
+ * A lost grant can be healed permanently only to the same location on the bridge. */
+internal fun SaveFolderFinder.binding(player: Player, holder: SaveFolderHolder, saved: SavedSaveFolder?,
+    discovered: String?, held: (String) -> Boolean, reachable: (String) -> Boolean, heal: Boolean): SaveBinding {
+    if (saved == null) return SaveBinding(discovered?.let { SavedSaveFolder(it, true) }, discovered)
+    val granted = held(saved.uri)
+    if (granted && reachable(saved.uri)) return SaveBinding(saved, saved.uri)
+    val replacement = alternate(player, holder, saved.uri)
+    val next = if (heal && !granted && replacement != null && isDataBridge(replacement))
+        SavedSaveFolder(replacement, true) else saved
+    return SaveBinding(next, replacement ?: saved.uri.takeIf { granted })
 }

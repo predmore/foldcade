@@ -487,6 +487,7 @@ fun settingsRowCaption(row: Row, model: PickerModel, dateStyle: DateStyle = Date
         if (it.playerId == "hokkaido") {
             if (it.chosen) null else model.hokkaidoSetupMessage()
         }
+        else if (it.thorLinked) "Linked by Foldcade Thor"
         else if (it.playerId != PEANUTS_ID) null
         else if (it.saveSyncing) it.saveSyncScopeCaption ?: it.saveSyncScope else it.saveSyncSteps ?: it.saveSyncScopePending
     }

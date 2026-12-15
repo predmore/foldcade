@@ -114,6 +114,7 @@ data class DeviceState(
     /** Foldcade's: root isn't granted, and Magisk can be opened to grant it. */
     val rootSettings: Boolean = false,
     val saveRoots: Set<String> = emptySet(),
+    val savePackages: Set<String> = emptySet(),
 ) {
     fun has(capability: DeviceCapability): Boolean = capability in capabilities
 }
@@ -166,6 +167,8 @@ fun parseDeviceState(packageName: String, values: Map<String, Any?>): DeviceStat
         root = root,
         capabilities = capabilities,
         saveRoots = roots,
+        savePackages = (values["savePackages"] as? Array<*>)?.filterIsInstance<String>()?.toSet()
+            ?.takeIf { DeviceCapability.Saves in capabilities }.orEmpty(),
         fan = fan,
         fanBaseline = fan?.let { FanTier.fromId(values["fanBaseline"] as? String) ?: it },
         fanGame = fan?.let { FanTier.fromId(values["fanGame"] as? String)?.takeIf { tier -> tier != FanTier.Stock } },
@@ -298,7 +301,7 @@ object DeviceCopy {
     /** Settings' category for the device's controls, named for the device. */
     const val thor = "Thor"
     const val controlDevice = "Control this device"
-    const val consent = "It can set the fan, lights and screens, link saves, grant app access and close emulators on request. It sees when games with fan settings start and stop."
+    const val consent = "It can set the fan, lights and screens, link emulator saves, grant app access and close emulators on request. It sees when games with fan settings start and stop."
     const val fan = "Fan"
     const val quiet = "Quiet"
     const val balanced = "Balanced"

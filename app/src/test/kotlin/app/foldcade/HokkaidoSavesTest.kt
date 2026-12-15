@@ -34,13 +34,13 @@ class HokkaidoSavesTest {
 
     @Test fun unknownStatusCannotAuthorizeAReadOrAWrite() {
         val ready = mapOf("ok" to true, "root" to "granted", "installed" to true, "running" to false, "titleBusy" to false, "journal" to false)
-        assertEquals(HokkaidoStatus.Ready, hokkaidoStatus(ready))
-        for (key in ready.keys) assertEquals(HokkaidoStatus.Unavailable, hokkaidoStatus(ready - key))
-        assertEquals(HokkaidoStatus.Unavailable, hokkaidoStatus(ready + ("root" to "absent")))
-        assertEquals(HokkaidoStatus.Unavailable, hokkaidoStatus(ready + ("installed" to false)))
-        assertEquals(HokkaidoStatus.Busy, hokkaidoStatus(ready + ("running" to true)))
-        assertEquals(HokkaidoStatus.Busy, hokkaidoStatus(ready + ("titleBusy" to true)))
-        assertEquals(HokkaidoStatus.Journal, hokkaidoStatus(ready + mapOf("titleBusy" to true, "journal" to true)))
+        assertEquals(BridgeStatus.Ready, hokkaidoStatus(ready))
+        for (key in ready.keys) assertEquals(BridgeStatus.Unavailable, hokkaidoStatus(ready - key))
+        assertEquals(BridgeStatus.Unavailable, hokkaidoStatus(ready + ("root" to "absent")))
+        assertEquals(BridgeStatus.Unavailable, hokkaidoStatus(ready + ("installed" to false)))
+        assertEquals(BridgeStatus.Busy, hokkaidoStatus(ready + ("running" to true)))
+        assertEquals(BridgeStatus.Busy, hokkaidoStatus(ready + ("titleBusy" to true)))
+        assertEquals(BridgeStatus.Journal, hokkaidoStatus(ready + mapOf("titleBusy" to true, "journal" to true)))
     }
 
     @Test fun aGrantAloneNeverProvesTheAccountOrRommCopy() {

@@ -38,6 +38,7 @@ internal fun folderPathLabel(uri: String): String = folderDocumentId(uri).let { 
     else if (URI(uri).authority == app.foldcade.plugins.fractal.FractalPlayer.PROVIDER && id.trimEnd('/') == "root") "Fractal"
     else if (UnleashedRecompPlayer.isGameRoot(uri)) UnleashedRecompPlayer.GAME_FILES
     else if (isHokkaidoTree(uri)) app.foldcade.plugins.hokkaido.HokkaidoPlayer.DISPLAY_NAME
+    else if (isDataBridge(uri)) bridgeLabel(dataPackage(id)) ?: id.removePrefix("primary:")
     else if (id.startsWith("primary:")) id.removePrefix("primary:").ifEmpty { "/" } else id
 }
 
@@ -83,7 +84,7 @@ internal fun storageIdentity(uri: String, packageName: String? = null): String =
     } else {
         val parsed = URI(uri)
         val id = folderDocumentId(uri).trimEnd('/')
-        if (parsed.authority == SharedPaths.EXTERNAL_STORAGE_AUTHORITY || packageName != null && parsed.authority == packageName + SharedStorageProvider.AUTHORITY_SUFFIX)
+        if (isDataBridge(uri) || parsed.authority == SharedPaths.EXTERNAL_STORAGE_AUTHORITY || packageName != null && parsed.authority == packageName + SharedStorageProvider.AUTHORITY_SUFFIX)
             id.substringBefore(':').lowercase(java.util.Locale.ROOT) + ":" + id.substringAfter(':', "")
         else "${parsed.authority}:$id"
     }

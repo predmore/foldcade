@@ -286,7 +286,7 @@ internal class PlayerSaves(
     private val storageRestorePending: (Game) -> Boolean = { false },
     private val edenRoot: () -> String? = { null },
     private val peanutsInstall: () -> Long? = { 0L },
-    private val hokkaido: HokkaidoBridge? = null,
+    private val bridge: SaveBridge? = null,
     private val gameFile: (String) -> GameFileReader = { _ -> UnreadableGameFile },
 ) {
     /**
@@ -697,8 +697,8 @@ internal class PlayerSaves(
                 if (spot.folderUri != access.dataUri || spot.folders.isEmpty() ||
                     edenProgramSaves(spot.folders.first().name, folder, access.save.prefix, profile) != spot.folders)
                     throw HokkaidoNotPlaced(HokkaidoCopy.profile)
-                checkHokkaido(spot, writing = true)
             }
+            checkBridge(spot, writing = true)
             val outcome = synchronized(SaveFileLock) {
                 when {
                     player.id == PEANUTS_PLAYER -> {
@@ -1131,7 +1131,7 @@ internal class PlayerSaves(
     }
 
     private fun hokkaidoSetupIssue(player: HokkaidoPlayer): String {
-        val uri = player.linkedTree?.takeIf { hokkaido?.holds(it) == true } ?: return HokkaidoCopy.unavailable
+        val uri = player.linkedTree?.takeIf { bridge?.holds(it) == true } ?: return HokkaidoCopy.unavailable
         return try {
             val folder = edenFolderAccess(player, uri)
             when {
@@ -1145,7 +1145,7 @@ internal class PlayerSaves(
 
     fun edenSaveAccess(player: Player, folderUri: String): EdenSaveAccess = try {
         if (player is HokkaidoPlayer) {
-            if (hokkaido?.holds(folderUri) == true) resolveHokkaidoAccess(folderUri, edenFolderAccess(player, folderUri))
+            if (bridge?.holds(folderUri) == true) resolveHokkaidoAccess(folderUri, edenFolderAccess(player, folderUri))
             else EdenSaveAccess.Unknown
         } else if (edenReadsAllowed()) resolveEdenSaveAccess(folderUri, { edenFolderAccess(player, it) }, edenGrant) else EdenSaveAccess.Unknown
     } catch (cancelled: CancellationException) { throw cancelled }
@@ -1227,6 +1227,7 @@ internal class PlayerSaves(
 
     private fun readSnapshot(spot: SaveSpot, strict: Boolean, limit: Long = Long.MAX_VALUE,
         batteryProgressOnly: Boolean = false): Snapshot? {
+        if (isDataBridge(spot.folderUri) && bridge?.holds(spot.folderUri) != true) throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
         if (strict) readableChildren(spot.folderUri, "")
         if (spot.folders.isNotEmpty() || spot.search != null) {
             val folders = readFolders(spot, strict, limit)
@@ -1240,6 +1241,17 @@ internal class PlayerSaves(
             // Folders with no file are no save, and a zip of them could never be placed.
             if (entries.values.none { it != null }) return null
             return Snapshot(saveZip(entries), null, held.physical)
+        }
+        if (isDataBridge(spot.folderUri)) {
+            fun file() = readableChildren(spot.folderUri, spot.fileName.substringBeforeLast('/', ""))
+                ?.singleOrNull { it.name == spot.fileName.substringAfterLast('/') }
+            return guardedRead(spot, ::file) {
+                val child = file() ?: return@guardedRead null
+                if (child.isFolder) throw SaveNotPlaced()
+                val bytes = readSave(child.uri, limit) ?: throw SaveNotPlaced()
+                if (bytes.size.toLong() != child.size) throw SaveNotPlaced()
+                Snapshot(bytes, child.uri)
+            }
         }
         if (strict) {
             val parent = spot.fileName.substringBeforeLast('/', "")
@@ -1473,6 +1485,13 @@ internal class PlayerSaves(
     private fun readFolderContents(spot: SaveSpot, strict: Boolean, limit: Long): Held {
         if (spot.missingFilter) return Held.Unreadable
         if (isHokkaidoTree(spot.folderUri)) return readHokkaido(spot, limit)
+        if (isDataBridge(spot.folderUri)) return guardedRead(spot, { bridgeSnapshot(spot) }) {
+            readEntries(spot, true, limit).also { if (it == Held.Unreadable) throw SaveNotPlaced() }
+        }
+        return readEntries(spot, strict, limit)
+    }
+
+    private fun readEntries(spot: SaveSpot, strict: Boolean, limit: Long): Held {
         val parts = try {
             folderParts(spot, strict)
         } catch (_: Exception) {
@@ -1491,6 +1510,7 @@ internal class PlayerSaves(
                     val name = folderEntryName(part, entry)
                     entries[name] = if (entry.isFolder) null else {
                         val bytes = readSave(entry.uri, remaining) ?: return Held.Unreadable
+                        if (isDataBridge(spot.folderUri) && entry.size >= 0 && entry.size != bytes.size.toLong()) return Held.Unreadable
                         if (limit != Long.MAX_VALUE) remaining -= bytes.size
                         bytes
                     }
@@ -1517,10 +1537,49 @@ internal class PlayerSaves(
         return filter.accepts(folderEntryName(part, entry), head)
     }
 
-    fun checkHokkaido(spot: SaveSpot, writing: Boolean) {
-        val bridge = hokkaido ?: throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
-        bridge.check(spot, writing)
-        hokkaidoPrograms(spot)
+    fun checkBridge(spot: SaveSpot, writing: Boolean): BridgeActivity? {
+        if (!isBridgeTree(spot.folderUri)) return null
+        val bridge = bridge ?: throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+        if (isHokkaidoTree(spot.folderUri)) return bridge.check(spot, writing).also { hokkaidoPrograms(spot) }
+        if (!bridge.holds(spot.folderUri)) throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+        // A search with no match yet, or a container spanning multiple units (GCI,
+        // Xbox content, Wii U users), needs the provider's whole-package check.
+        val unit = when {
+            spot.isEdenSave -> spot.folders.first().path
+            spot.search != null -> folderParts(spot, strict = true)?.singleOrNull()?.path
+            spot.folders.isEmpty() -> spot.fileName
+            else -> null
+        }
+        return bridge.check(spot, writing, unit?.let { "${folderDocumentId(spot.folderUri)}/$it" })
+    }
+
+    private inline fun <S, T> guardedRead(spot: SaveSpot, snapshot: () -> S, read: () -> T): T {
+        repeat(3) {
+            val status = checkBridge(spot, writing = false)
+            val before = snapshot()
+            val value = read()
+            if (before == snapshot() && status == checkBridge(spot, writing = false)) return value
+        }
+        throw HokkaidoNotPlaced("The save is changing. Close the game and try again.")
+    }
+
+    private fun bridgeSnapshot(spot: SaveSpot): Map<String, SaveChild> = buildMap {
+        val pending = ArrayDeque<String>()
+        for (part in folderParts(spot, strict = true) ?: throw SaveNotPlaced()) {
+            val root = readableChildren(spot.folderUri, part.path.substringBeforeLast('/', ""))
+                ?.singleOrNull { it.name == part.path.substringAfterLast('/') } ?: continue
+            if (!root.isFolder) throw SaveNotPlaced()
+            put(part.path, root)
+            pending.add(part.path)
+        }
+        while (pending.isNotEmpty()) {
+            val path = pending.removeFirst()
+            for (child in docs.children(spot.folderUri, path) ?: throw SaveNotPlaced()) {
+                val key = "$path/${child.name}"
+                if (savePathParts(child.name)?.size != 1 || put(key, child) != null) throw SaveNotPlaced()
+                if (child.isFolder) pending.add(key)
+            }
+        }
     }
 
     // Status covers the base title. Check siblings even when the committed folder is absent.
@@ -1560,7 +1619,7 @@ internal class PlayerSaves(
 
     /** Neither engine guarantees a directory-wide atomic commit on shared storage. */
     private fun readHokkaido(spot: SaveSpot, limit: Long): Held {
-        val bridge = hokkaido ?: throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+        val bridge = bridge ?: throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
         repeat(3) { attempt ->
             try {
                 val status = bridge.check(spot, writing = false)
@@ -2267,7 +2326,7 @@ internal class AndroidSaveDocuments(private val resolver: ContentResolver) : Sav
         out.use { it.write(bytes) }
         // A bridge descriptor can finish committing asynchronously after close. Do not advance to
         // another file (or start rollback) until the published bytes are visible.
-        if (isHokkaidoTree(uri.substringBefore("/document/"))) {
+        if (isBridgeTree(uri)) {
             val deadline = android.os.SystemClock.elapsedRealtime() + 5_000
             while (read(uri)?.contentEquals(bytes) != true) {
                 if (android.os.SystemClock.elapsedRealtime() >= deadline) error("Save commit could not be verified")

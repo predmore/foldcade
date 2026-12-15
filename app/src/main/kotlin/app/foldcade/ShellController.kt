@@ -5283,6 +5283,9 @@ class ShellController(
                 // All-files access never opens Android/data, so a player kept there is never found by it.
                 findable = player.saveFolderPlaces.any { !it.startsWith("Android/", ignoreCase = true) },
                 hostedSteps = (player as? HostedSaveFolder)?.hostedFolderSteps,
+                thorLinked = player.hasSaveFolder() && (if (player is app.foldcade.plugins.eden.EdenPlayer)
+                    player.packageNames.firstOrNull(installedPlayers::contains)?.let(store::edenFolder)
+                    else store.playerSaveFolder(player.saveFolderId()))?.let(::isDataBridge) == true,
                 foundIn = store.playerSaveFolder(player.saveFolderId())
                     ?.takeIf { player.hasSaveFolder() && store.playerSaveFolderFound(player.saveFolderId()) }?.let(::folderPathLabel),
             )

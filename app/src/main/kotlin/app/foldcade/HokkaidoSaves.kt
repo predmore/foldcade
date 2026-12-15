@@ -11,7 +11,6 @@ import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.eden.readEdenProfile
 import app.foldcade.plugins.eden.readEdenStorageConfig
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
-import java.net.URI
 
 /** These players share the account resolver, frozen session, repair and ZIP layout. */
 internal val Player.usesSwitchAccounts: Boolean get() = this is EdenPlayer || this is HokkaidoPlayer
@@ -30,44 +29,20 @@ internal fun acceptsHokkaidoLink(expected: String, offered: String?, received: S
     expected == offered && expected == received && flags and LINK_FLAGS == LINK_FLAGS
 
 internal const val LINK_ACCESS = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-private const val LINK_FLAGS = LINK_ACCESS or android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+internal const val LINK_FLAGS = LINK_ACCESS or android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
     android.content.Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
 
-internal enum class HokkaidoStatus { Ready, Busy, Journal, Unavailable }
+internal enum class BridgeStatus { Ready, Busy, Journal, Unavailable }
 
-internal fun hokkaidoStatus(reply: Map<String, Any?>?): HokkaidoStatus = when {
-    reply == null || reply["ok"] != true || reply["root"] != "granted" || reply["installed"] != true -> HokkaidoStatus.Unavailable
-    reply["journal"] !is Boolean || reply["running"] !is Boolean || reply["titleBusy"] !is Boolean -> HokkaidoStatus.Unavailable
-    reply["journal"] == true -> HokkaidoStatus.Journal
-    reply["running"] == true || reply["titleBusy"] == true -> HokkaidoStatus.Busy
-    else -> HokkaidoStatus.Ready
+internal fun hokkaidoStatus(reply: Map<String, Any?>?): BridgeStatus = when {
+    reply == null || reply["ok"] != true || reply["root"] != "granted" || reply["installed"] != true -> BridgeStatus.Unavailable
+    reply["journal"] !is Boolean || reply["running"] !is Boolean || reply["titleBusy"] !is Boolean -> BridgeStatus.Unavailable
+    reply["journal"] == true -> BridgeStatus.Journal
+    reply["running"] == true || reply["titleBusy"] == true -> BridgeStatus.Busy
+    else -> BridgeStatus.Ready
 }
 
 internal class HokkaidoNotPlaced(val detail: String) : SaveNotPlaced()
-
-internal data class HokkaidoActivity(val running: Boolean, val runningTitle: String?, val titleBusy: Boolean)
-
-internal class HokkaidoBridge(private val transport: DeviceTransport, private val linked: () -> String?) {
-    fun holds(uri: String) = uri == linked()
-
-    fun check(spot: SaveSpot, writing: Boolean): HokkaidoActivity {
-        if (!holds(spot.folderUri)) throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
-        val title = spot.folders.firstOrNull()?.name ?: throw HokkaidoNotPlaced(HokkaidoCopy.title)
-        val reply = try {
-            transport.call(URI(spot.folderUri).authority, "saves.status", HokkaidoPlayer.ID, mapOf("title" to title))
-        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-          catch (_: Exception) { null } ?: throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
-        when (hokkaidoStatus(reply)) {
-            HokkaidoStatus.Ready -> Unit
-            HokkaidoStatus.Busy -> if (writing) throw HokkaidoNotPlaced(HokkaidoCopy.busy)
-            HokkaidoStatus.Journal -> throw HokkaidoNotPlaced(HokkaidoCopy.journal)
-            HokkaidoStatus.Unavailable -> throw HokkaidoNotPlaced(
-                if (reply["root"] in setOf("denied", "absent") || reply["error"] == "no_root") HokkaidoCopy.root
-                else HokkaidoCopy.unavailable)
-        }
-        return HokkaidoActivity(reply["running"] == true, reply["runningTitle"] as? String, reply["titleBusy"] == true)
-    }
-}
 
 internal fun isHokkaidoTree(uri: String) = uri == HokkaidoPlayer.RELEASE_TREE || uri == HokkaidoPlayer.DEBUG_TREE
 
