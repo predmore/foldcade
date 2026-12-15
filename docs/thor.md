@@ -45,7 +45,7 @@ Each emulator's page under **Settings › Emulators** shows its sign-in. Foldcad
 
 Hardcore mode, on by default in RetroArch, PPSSPP and Dolphin, turns off save states. Foldcade leaves it as each emulator has it, so it's off in Flycast and ARMSX2 unless you turn it on.
 
-To sign out, press **A** on **RetroAchievements** again. **Sign out everywhere** also signs out the emulators Foldcade signed in for you, putting their settings back. Close them first. If Foldcade can't read or sign out one of them, or Foldcade Thor is off or has lost root, you stay signed in and it names the emulator, so you can try again or choose **Just Foldcade**. **Just Foldcade** signs out only Foldcade and leaves them signed in.
+To sign out, press **A** on **RetroAchievements** again, then choose **Sign out**. Foldcade forgets your sign-in, but your emulators stay signed in. Each emulator's page still shows **Signed in as …**. To sign one out too, sign out inside that emulator.
 
 DuckStation encrypts its sign-in, so sign in there yourself.
 

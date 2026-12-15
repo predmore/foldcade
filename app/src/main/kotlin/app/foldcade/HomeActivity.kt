@@ -4658,11 +4658,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 cancelLaunches()
             }
             DialogKind.ForgetArtKey -> if (effect.button == DialogButton.ForgetKey) forgetArtKey()
-            DialogKind.CheevosSignOut -> when (effect.button) {
-                DialogButton.SignOutEverywhere -> foldcade.cheevos.signOut(everywhere = true, hostScreen())
-                DialogButton.SignOutHere -> foldcade.cheevos.signOut(everywhere = false, hostScreen())
-                else -> Unit
-            }
+            DialogKind.CheevosSignOut -> if (effect.button == DialogButton.SignOut) foldcade.cheevos.signOut()
             // Its only button is Not now, which stops waiting for the code.
             DialogKind.PairHost -> foldcade.cancelMoonlightPairing()
             DialogKind.ForgetHost -> if (effect.button == DialogButton.ForgetHost) effect.subject?.let(foldcade::forgetMoonlightHost)

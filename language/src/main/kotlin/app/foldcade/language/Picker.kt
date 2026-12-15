@@ -151,7 +151,7 @@ enum class DialogKind {
     /** Settings › SteamGridDB with a key saved. Only Forget key forgets it. */
     ForgetArtKey,
 
-    /** Settings › RetroAchievements while signed in: sign out here or everywhere, or why it couldn't. */
+    /** Settings › RetroAchievements while signed in: Sign out forgets only Foldcade's sign-in. */
     CheevosSignOut,
 
     /**
@@ -250,11 +250,7 @@ enum class DialogButton {
     ForgetKey,
     KeepKey,
 
-    /** RetroAchievements: forget the sign-in and sign out the emulators Foldcade signed in. */
-    SignOutEverywhere,
-
-    /** RetroAchievements: forget the sign-in, and leave the emulators as they are. */
-    SignOutHere,
+    /** RetroAchievements: keep Foldcade's sign-in. */
     StaySignedIn,
     OpenRetroArch,
     AllowFiles,
@@ -347,8 +343,6 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.ContinueFix -> Copy.continueGrant
     DialogButton.ForgetKey -> Copy.forgetKey
     DialogButton.KeepKey -> Copy.keepKey
-    DialogButton.SignOutEverywhere -> CheevosCopy.signOutEverywhere
-    DialogButton.SignOutHere -> CheevosCopy.signOutHere
     DialogButton.StaySignedIn -> CheevosCopy.staySignedIn
     DialogButton.OpenRetroArch -> Copy.openRetroArch
     DialogButton.AllowFiles -> Copy.allowFiles
@@ -1155,8 +1149,6 @@ fun previewDialogState(kind: String, index: Int, screen: HostScreen): DialogStat
         "missing-player" -> missingPlayerDialog("Azahar", screen, canGet = true)
         "forget-art-key" -> forgetArtKeyPrompt(screen)
         "cheevos-sign-out" -> cheevosSignOutPrompt(screen)
-        "cheevos-close-first" -> cheevosCloseFirstNotice(screen, listOf("com.retroarch.aarch64", "org.ppsspp.ppsspp", "org.dolphinemu.dolphinemu"))
-        "cheevos-could-not" -> cheevosCouldNotNotice(screen, listOf("com.flycast.emulator", "com.armsx2"))
         "retroarch-cores" -> retroArchCoresDialog(screen)
         "eden-restart" -> edenRestartDialog(screen)
         "eden-wrong-folder" -> edenWrongFolderDialog(screen, launchHeld = true)

@@ -2128,7 +2128,18 @@ class FoldcadeApp : Application() {
     }
 
     /** RetroAchievements, signed in once and handed to the emulators by Foldcade Thor. */
-    internal val cheevos by lazy { CheevosHost(this) }
+    internal val cheevos by lazy {
+        val app = this
+        CheevosHost(object : CheevosHostEnv {
+            override val scope get() = app.scope
+            override val shell get() = app.shell
+            override val credentials get() = app.credentials
+            override val version get() = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull()
+            override suspend fun editCredentials(block: suspend () -> Unit) = app.editCredentials(block)
+            override suspend fun cheevos(method: String, pkg: String, user: String?, token: String?) =
+                deviceControl.cheevos(method, pkg, user, token)
+        })
+    }
 
     internal val rommPhone by lazy {
         RommPhoneHost(getSystemService(ConnectivityManager::class.java), scope, colors = {

@@ -66,9 +66,8 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830�
 | `settings.status` | `arg` = fix ID, string extra `package` | Emulator setting and setup status below. |
 | `settings.apply` | Same, optional boolean extras `closeIdle`, `again`, `hostChecked` | Setup status after applying or keeping the current value. |
 | `settings.restore` | Same as status, optional boolean extra `closeIdle` | Setup status after undoing the latest change. |
-| `cheevos.status` | `arg` = a package in `cheevosPackages`, and optionally one string extra `user`: Foldcade's account | The emulator's RetroAchievements sign-in, below. |
+| `cheevos.status` | `arg` = a package in `cheevosPackages`, no extras | The emulator's RetroAchievements sign-in, below. |
 | `cheevos.apply` | Same, with exactly two string extras: `user` (2–20 letters and digits) and `token` (16–31 letters and digits) | Sign-in after writing, or keeping it. Never replaces another account, or a token Foldcade didn't write. |
-| `cheevos.restore` | Same, with exactly one string extra `user` | Sign-in after putting back what applies for `user` changed. Another account's are never undone. |
 | `fan.set` | `arg` = `quiet`, `balanced` or `performance` | The state bundle. |
 | `lights.set` | `arg` = `off`, `charge`, `breathe` or `usb` | The state bundle. |
 | `brightness.set` | `arg` = `top` or `bottom`; extras float `level`, 0–1 | `level` (float, as applied after clamping to 0.01–1). Kept small so a held D-pad can call it repeatedly. |
@@ -112,9 +111,8 @@ Foldcade Thor 0.16.0 offers `cheevos` to Android user 0 with root and a supporte
   - `unknown`: settings it doesn't edit, or a token with no username that Foldcade didn't write.
 - `user`: the emulator's username, whenever it has one.
 - `running` and `changed`.
-- `signedInByFoldcade` and `canRestore`, for the `user` asking. After `cheevos.restore`, `signedInByFoldcade` is false: nothing of that account's is left to undo. Settings that can't be read then fail the call, and the sign-in stays.
 
-Foldcade remembers which emulators it signed in, so it can name them when it can't ask the plugin. **Sign out everywhere** forgets the token only once every status call succeeds, no emulator Foldcade signed in reads `unknown` or is missing from `cheevosPackages`, and each restore replies `signedInByFoldcade` false. A running emulator makes `apply` and `restore` return `busy` when they would write. The plugin's README lists each emulator's files and keys.
+There's no sign-out call. Signing out of Foldcade only forgets its token, and never calls the plugin: the emulators stay signed in, and each has its own sign-out. A running emulator makes `apply` return `busy` when it would write. The plugin's README lists each emulator's files and keys.
 
 ### Emulator settings
 
@@ -181,7 +179,7 @@ Each hardware capability is a probe of a thor-features CLI, so an older or missi
 | `apps` | root granted, Foldcade Thor 0.3.0 or later | `app.grant`, `app.status`, `app.stop`. None returns a state bundle. |
 | `firmware.hokkaido` | root granted, Hokkaido installed, Foldcade Thor 0.15.0 or later | [Add missing keys and firmware from RomM](integrations/romm.md#switch-keys-and-firmware) before launch. |
 | `library.gamenative` | root granted, user 0, GameNative enabled, Foldcade Thor 0.14.0 or later | Read installed Steam, GOG and Epic games on Home resume. |
-| `cheevos` | root granted, user 0, a supported emulator, Foldcade Thor 0.16.0 or later | `cheevos.status`, `cheevos.apply`, `cheevos.restore`. |
+| `cheevos` | root granted, user 0, a supported emulator, Foldcade Thor 0.16.0 or later | `cheevos.status`, `cheevos.apply`. |
 | `install` | root granted, Foldcade Thor 0.6.0 or later | `app.install` for verified catalog installs and updates, including automatic updates. |
 
 Foldcade checks the source, release hold, checksum and signing key as applicable before sending the APK. The device worker closes the descriptor after the call. The plugin hashes its own copy and checks the package, signer continuity and version. It excludes the caller, itself, Magisk, system apps, splits and bundles. Foldcade and the active device plugin keep their usual installer.

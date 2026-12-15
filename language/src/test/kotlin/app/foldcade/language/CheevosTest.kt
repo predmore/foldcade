@@ -58,7 +58,15 @@ class CheevosTest {
         // Opens on Stay signed in, and Back stays too.
         assertEquals(DialogButton.StaySignedIn, dialog.buttons[dialog.index])
         assertEquals(DialogButton.StaySignedIn, dialog.buttons[dialog.safeIndex])
-        assertEquals(listOf("Sign out everywhere", "Just Foldcade", "Stay signed in"), dialog.buttons.map { dialogButtonLabel(it) })
+        assertEquals(listOf("Sign out", "Stay signed in"), dialog.buttons.map { dialogButtonLabel(it) })
+        assertEquals("Sign out of RetroAchievements?", dialog.title)
+        assertEquals("Foldcade forgets your sign-in. Your emulators stay signed in. Sign out inside each one if you want to.",
+            dialog.body)
+        // Back stays signed in, with no effect.
+        val (back, stay) = reduce(asked, Meaning.Back, HostScreen.Top)
+        assertNull(back.dialog)
+        assertEquals("Player1", back.cheevosUser)
+        assertEquals(Effect.DialogChoice(DialogButton.StaySignedIn, DialogKind.CheevosSignOut, null), stay)
     }
 
     @Test
@@ -70,8 +78,8 @@ class CheevosTest {
         assertEquals("Signed in as Player1", value(CheevosStatus(CheevosState.SignedIn, "player1"), "Player1"))
         assertEquals("Signed in as Someone, not Player1", value(CheevosStatus(CheevosState.SignedIn, "Someone"), "Player1"))
         assertEquals("Signed in as Someone", value(CheevosStatus(CheevosState.SignedIn, "Someone"), null))
-        // Foldcade signed it in, then signed out only itself.
-        assertEquals("Signed in as Player1", value(CheevosStatus(CheevosState.SignedIn, "Player1", canRestore = true), null))
+        // Foldcade signed it in, then signed out: the emulator keeps the account, with no "not" suffix.
+        assertEquals("Signed in as Player1", value(CheevosStatus(CheevosState.SignedIn, "Player1"), null))
         assertEquals("Signs in when you next play", value(CheevosStatus(CheevosState.SignedOut), "Player1"))
         assertEquals("Not signed in", value(CheevosStatus(CheevosState.SignedOut), null))
         // PPSSPP signed out keeps its name: that's signed out, never "Signed in as".
@@ -89,9 +97,8 @@ class CheevosTest {
 
     @Test
     fun repliesAreReadStrictly() {
-        assertEquals(CheevosStatus(CheevosState.SignedIn, "Player1", running = true, canRestore = true, signedInByFoldcade = true),
-            parseCheevosStatus(mapOf("ok" to true, "state" to "signedIn", "user" to "Player1", "running" to true,
-                "canRestore" to true, "signedInByFoldcade" to true)))
+        assertEquals(CheevosStatus(CheevosState.SignedIn, "Player1"),
+            parseCheevosStatus(mapOf("ok" to true, "state" to "signedIn", "user" to "Player1", "running" to true)))
         assertEquals(CheevosStatus(CheevosState.SignedOut), parseCheevosStatus(mapOf("ok" to true, "state" to "signedOut")))
         // A name with no token is signed out, and keeps the name.
         assertEquals(CheevosStatus(CheevosState.SignedOut, "Player1"), parseCheevosStatus(mapOf("ok" to true, "state" to "signedOut", "user" to "Player1")))
@@ -100,90 +107,6 @@ class CheevosTest {
         assertNull(parseCheevosStatus(mapOf("ok" to true, "state" to "signedIn", "user" to "bad name")))
         assertNull(parseCheevosStatus(mapOf("ok" to true, "state" to "other")))
         assertNull(parseCheevosStatus(mapOf("ok" to false, "error" to "busy")))
-    }
-
-    private val ppsspp = "org.ppsspp.ppsspp"
-    private val flycast = "com.flycast.emulator"
-    private val armsx2 = "com.armsx2"
-
-    @Test
-    fun signOutEverywhereNeedsEveryEmulatorFoldcadeSignedIn() {
-        val ours = CheevosStatus(CheevosState.SignedIn, "Player1", canRestore = true, signedInByFoldcade = true)
-        // A status call that failed, or one Foldcade signed in but can't read now: nothing is forgotten.
-        val failed = cheevosSignOutPlan(mapOf(dolphin to ours, ppsspp to null,
-            flycast to CheevosStatus(CheevosState.Unknown, signedInByFoldcade = true)))
-        assertEquals(listOf(ppsspp, flycast), failed.failed)
-        // An emulator Foldcade never signed in can be unreadable without stopping anything.
-        val fine = cheevosSignOutPlan(mapOf(dolphin to ours, flycast to CheevosStatus(CheevosState.Unknown),
-            ppsspp to CheevosStatus(CheevosState.SignedIn, "Other"), armsx2 to ours.copy(running = true)))
-        assertEquals(emptyList<String>(), fine.failed)
-        assertEquals(listOf(armsx2), fine.open)
-        assertEquals(listOf(dolphin), fine.restore)
-        // Signed in by Foldcade, but nothing left of it to undo: nothing to do.
-        assertEquals(CheevosSignOutPlan(emptyList(), emptyList(), emptyList()), cheevosSignOutPlan(mapOf(
-            dolphin to CheevosStatus(CheevosState.SignedOut, signedInByFoldcade = true))))
-    }
-
-    @Test
-    fun signOutEverywhereStopsWhenThePluginCantBeAsked() {
-        val ours = CheevosStatus(CheevosState.SignedIn, "Player1", canRestore = true, signedInByFoldcade = true)
-        // The plugin is off, gone or lost root: nothing is offered, but Foldcade remembers signing in two.
-        val off = cheevosSignOutPlan(emptyMap(), setOf(ppsspp, dolphin))
-        assertEquals(listOf(dolphin, ppsspp), off.failed)
-        assertEquals("Couldn’t sign out Dolphin and PPSSPP", cheevosCouldNotNotice(HostScreen.Top, off.failed).title)
-        // One disabled, the other offered: only the one that can't be asked stops it.
-        assertEquals(listOf(ppsspp), cheevosSignOutPlan(mapOf(dolphin to ours), setOf(ppsspp, dolphin)).failed)
-        // Not knowing which, with nothing to ask, stops it too, without names.
-        val unknown = cheevosSignOutPlan(emptyMap(), null)
-        assertTrue(unknown.unasked)
-        assertEquals("Couldn’t sign out your emulators", cheevosCouldNotNotice(HostScreen.Top, unknown.failed).title)
-        // Confirmed none: Foldcade remembers signing in nothing, so there's nothing to ask.
-        assertEquals(CheevosSignOutPlan(emptyList(), emptyList(), emptyList()), cheevosSignOutPlan(emptyMap(), emptySet()))
-        // Not knowing, with the plugin there, asks each emulator as before.
-        assertFalse(cheevosSignOutPlan(mapOf(dolphin to ours), null).unasked)
-    }
-
-    @Test
-    fun foldcadeRemembersWhatItSignedIn() {
-        val ours = CheevosStatus(CheevosState.SignedIn, "Player1", canRestore = true, signedInByFoldcade = true)
-        assertEquals(setOf(dolphin), cheevosSignedIn(emptySet(), dolphin, ours))
-        assertEquals(emptySet<String>(), cheevosSignedIn(setOf(dolphin), dolphin, CheevosStatus(CheevosState.SignedIn, "Other")))
-        // No answer is no news.
-        assertEquals(setOf(dolphin), cheevosSignedIn(setOf(dolphin), dolphin, null))
-        // Only a refusal before writing proves an apply left nothing behind.
-        assertFalse(cheevosApplyMayHaveWritten(DeviceReply(ok = false, error = "busy")))
-        assertFalse(cheevosApplyMayHaveWritten(DeviceReply(ok = false, error = "unsupported")))
-        assertTrue(cheevosApplyMayHaveWritten(DeviceReply(ok = false, error = "failed")))
-        assertTrue(cheevosApplyMayHaveWritten(null))
-        assertEquals(setOf(dolphin, ppsspp), parseCheevosSignedIn(cheevosSignedInValue(setOf(ppsspp, dolphin))))
-        assertEquals(emptySet<String>(), parseCheevosSignedIn(""))
-        assertEquals(setOf(dolphin), parseCheevosSignedIn("$dolphin,com.example.other"))
-    }
-
-    @Test
-    fun aRestoreMustConfirmItSignedOut() {
-        // Signed out: nothing of Foldcade's account is left there.
-        assertTrue(cheevosRestored(CheevosStatus(CheevosState.SignedOut, signedInByFoldcade = false)))
-        // Settings that turned unreadable since the status, from a plugin that still said ok: not signed out.
-        assertFalse(cheevosRestored(CheevosStatus(CheevosState.Unknown, signedInByFoldcade = true)))
-        assertFalse(cheevosRestored(CheevosStatus(CheevosState.SignedIn, "Player1", signedInByFoldcade = true)))
-        // No reply, or a refusal.
-        assertFalse(cheevosRestored(null))
-        assertFalse(cheevosRestored(parseCheevosStatus(mapOf("ok" to false, "error" to "failed"))))
-    }
-
-    @Test
-    fun signOutNoticesNameEachEmulatorOnce() {
-        assertEquals("Dolphin", cheevosNames(listOf(dolphin)))
-        assertEquals("Dolphin and PPSSPP", cheevosNames(listOf(dolphin, ppsspp)))
-        assertEquals("RetroArch, Dolphin and PPSSPP", cheevosNames(listOf("com.retroarch.aarch64", dolphin, "com.retroarch", ppsspp)))
-        val open = cheevosCloseFirstNotice(HostScreen.Top, listOf(dolphin, ppsspp, flycast))
-        assertEquals("Close Dolphin, PPSSPP and Flycast first", open.title)
-        assertEquals("Foldcade can’t sign out an emulator while it’s open. You’re still signed in.", open.body)
-        val couldNot = cheevosCouldNotNotice(HostScreen.Top, listOf(ppsspp))
-        assertEquals("Couldn’t sign out PPSSPP", couldNot.title)
-        assertEquals("You’re still signed in. Try again, or choose Just Foldcade.", couldNot.body)
-        assertEquals(listOf(DialogButton.Ok), couldNot.buttons)
     }
 
     @Test
