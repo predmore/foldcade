@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import app.foldcade.api.plugin.Availability
+import app.foldcade.api.plugin.FirmwareBytes
 import app.foldcade.api.plugin.FirmwareOffer
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.GameFileReader
@@ -28,6 +29,7 @@ import app.foldcade.language.SpotIssue
 import app.foldcade.language.homeGameId
 import app.foldcade.language.homeGameKey
 import app.foldcade.plugins.dolphin.DolphinPlayer
+import app.foldcade.plugins.duckstation.DuckStationPlayer
 import app.foldcade.plugins.dolphin.DolphinCard
 import app.foldcade.plugins.dolphin.gameCubeDisc
 import app.foldcade.plugins.dolphin.readDolphinCard
@@ -554,7 +556,9 @@ internal class PlayerSaves(
                 return@mapNotNull SaveSpot(declaration.slot, folder, zipName, folders, filter = filter)
             }
             val name = player.saveFileName(declaration.slot, romName) ?: return@mapNotNull null
-            SaveSpot(declaration.slot, folder, name)
+            // Keep the data root so a first restore can create a missing memcards directory.
+            val path = if (player.id == DuckStationPlayer.ID && isDataBridge(folder)) "${DuckStationPlayer.MEMCARDS}/$name" else name
+            SaveSpot(declaration.slot, folder, path)
         }
     }
 
@@ -774,8 +778,17 @@ internal class PlayerSaves(
         } catch (_: Exception) {
             return emptyList()
         }
+        return placeSelectedFirmware(player, into, named.zip(offers).filter { (_, offer) -> offer in chosen }, onWrite)
+    }
+
+    internal fun placeSelectedFirmware(
+        player: Player,
+        into: String,
+        selected: List<Pair<FirmwareBytes, FirmwareOffer>>,
+        onWrite: () -> Unit,
+    ): List<String> {
         val destinations = try {
-            named.zip(offers).filter { (_, offer) -> offer in chosen }.mapNotNull { (file, offer) ->
+            selected.mapNotNull { (file, offer) ->
                 player.firmwareDestination(offer)?.takeIf { savePathParts(it) != null }?.let { Triple(file, it, offer.header) }
             }.distinctBy { it.second }
         } catch (_: Exception) { return emptyList() }
@@ -783,7 +796,14 @@ internal class PlayerSaves(
             try {
                 if (synchronized(SaveFileLock) {
                     if (findFirmwareFile(docs, into, name) == null) onWrite()
-                    placeFirmwareFile(into, name, file.contentUri, header)
+                    if (player is DuckStationPlayer && isDataBridge(into)) {
+                        if (bridge?.holds(into) != true) return@synchronized false
+                        // DuckStation hashes the entire offer and requests one byte beyond
+                        // the largest BIOS. Reject a source replaced since selection.
+                        val image = docs.readBounded(file.contentUri, player.firmwareHeaderSize - 1) ?: return@synchronized false
+                        if (!image.contentEquals(header)) return@synchronized false
+                        publishDuckStationBios(docs, into, name, image)
+                    } else placeFirmwareFile(into, name, file.contentUri, header)
                 }) name else null
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -2454,6 +2474,19 @@ private fun findFirmwareFile(docs: SaveDocuments, folder: String, name: String):
         current = docs.children(current, "")?.firstOrNull { it.name.equals(part, true) }?.uri ?: return null
     }
     return current
+}
+
+/** Thor stages the write and atomically creates the final name on close. No placeholder or rename. */
+private fun publishDuckStationBios(docs: SaveDocuments, folder: String, name: String, image: ByteArray): Boolean {
+    val root = folderDocumentId(DuckStationPlayer.DATA_FOLDER)
+    if (!isDataBridge(folder) || folderDocumentId(folder) != root ||
+        savePathParts(name)?.let { it.size == 2 && it.first() == DuckStationPlayer.BIOS } != true) return false
+    if (findFirmwareFile(docs, folder, name) != null || image.isEmpty()) return false
+    checkFirmwareCancellation()
+    if (!docs.createFolder(folder, DuckStationPlayer.BIOS)) return false
+    val target = folderDocumentUri(folder, "$root/$name")
+    docs.write(target, image)
+    return docs.read(target)?.contentEquals(image) == true
 }
 
 /** Publishes only a complete, checked new image. The player's existing image always wins. */

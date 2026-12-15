@@ -48,13 +48,9 @@ class DuckStationEntry : PluginEntry {
  * library has goes in its `bios`, see [firmwareFileName], where DuckStation finds
  * it with nothing changed.
  *
- * Memory cards cannot sync from there: DuckStation writes a card private to
- * itself, and no other app can read it. So Foldcade hosts a folder for them, see
- * [HostedSaveFolder], which the user picks once as DuckStation's Memory Cards
- * folder. DuckStation then writes its cards through Foldcade. Card 1 of a game is
- * the slot: DuckStation's default card per game, named after the game, see
- * [saveFileName]. Until DuckStation has the folder, its cards are not declared,
- * and they stay where they are. A missing folder does not stop launch.
+ * With the Thor bridge the host can sync DuckStation's default cards in place.
+ * Otherwise the user can pick Foldcade's [HostedSaveFolder] for memory cards.
+ * Both routes use the same slot 1 filename, see [saveFileName].
  *
  * DuckStation draws on one screen. The game opens on the screen the picker
  * targets, and the other screen keeps the picker.
@@ -114,8 +110,15 @@ class DuckStationPlayer : Player, SaveFolderHolder, HostedSaveFolder {
 
     override fun hostedFolderInUse(): Boolean = cardsInUse
 
+    // Independent of the BIOS grant. DuckStation can retain an old hosted grant
+    // even after switching back to its own folder.
+    @Volatile
+    var cardDataRoot: String? = null
+
+    val usesOwnCards: Boolean get() = cardDataRoot != null
+
     override fun saveDeclarations(game: Game): List<SaveDeclaration> =
-        listOf(SaveDeclaration(slot = CARD_SLOT, locationUri = cards?.takeIf { cardsInUse }))
+        listOf(SaveDeclaration(slot = CARD_SLOT, locationUri = cardDataRoot ?: cards?.takeIf { cardsInUse }))
 
     /**
      * `<title>_1.mcd`, in its Memory Cards folder: DuckStation's card in slot 1 for a game, with the

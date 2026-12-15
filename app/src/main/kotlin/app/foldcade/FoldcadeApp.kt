@@ -79,6 +79,7 @@ import app.foldcade.plugins.romm.ROMM_MEDIA_PATH
 import app.foldcade.plugins.romm.ROMM_ORIGIN_KEY
 import app.foldcade.plugins.romm.RommArtwork
 import app.foldcade.plugins.eden.EDEN_PACKAGES
+import app.foldcade.plugins.duckstation.DuckStationPlayer
 import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import app.foldcade.plugins.romm.RommCoverArt
@@ -2492,7 +2493,9 @@ class FoldcadeApp : Application() {
         if (player !is SaveFolderHolder || player is HokkaidoPlayer || player is PeanutsRecompPlayer) return
         val saved = if (player is EdenPlayer) installedEdenPackage(player, ::packageInstalled)?.let(store::edenFolder)
             ?: store.playerSaveFolder(player.saveFolderId()) else store.playerSaveFolder(player.saveFolderId())
-        if (saved?.let(::isDataBridge) == true || player.packageNames.any { it in deviceControl.state?.savePackages.orEmpty() } &&
+        val routeCards = player is DuckStationPlayer &&
+            (player.usesOwnCards || DuckStationPlayer.PACKAGE in dataGrant()?.bridgePackages.orEmpty())
+        if (routeCards || saved?.let(::isDataBridge) == true || player.packageNames.any { it in deviceControl.state?.savePackages.orEmpty() } &&
             (linkedAppData() != null || saved != null && dataGrant() != null))
             findPlayerSaveFolders(player)
     }
@@ -2534,7 +2537,7 @@ class FoldcadeApp : Application() {
                     player.packageNames.firstOrNull(::packageInstalled)?.let { android.activeLocation(player, it, grants) }
                 val useBridge = active != null || only != null || bridgeAvailable || saved?.uri?.let(::isDataBridge) == true || saveRoutes.containsKey(key)
                 fun discover(): String? {
-                    if (only != null && active == null) return null
+                    if (only != null && active == null && player !is DuckStationPlayer) return null
                     val result = if (active != null) finder.findActive(holder, active) else finder.find(holder, player)
                     if (result.placeStart != null) saveFolderStarts[key] = result.placeStart else saveFolderStarts.remove(key)
                     return result.folder
@@ -2548,6 +2551,12 @@ class FoldcadeApp : Application() {
                         else detectedSaveFolder(saved) { folder }
                     SaveBinding(chosen, chosen?.uri?.takeIf(::held))
                 }
+                val bridge = grants.firstOrNull { it.bridge }
+                val cardBridge = bridge?.takeIf { DuckStationPlayer.PACKAGE in it.bridgePackages }
+                val cardConfig = if (player is DuckStationPlayer && cardBridge != null) {
+                    val data = folderDocumentUri(cardBridge.uri, bridgePlace(player, DuckStationPlayer.PACKAGE))
+                    saveProbes.readDuckStationConfig(data, player)?.second
+                } else null
                 val next = decision.saved
                 val bound = decision.active != null
                 // A picker can finish while the provider is being read. Its choice wins.
@@ -2555,7 +2564,8 @@ class FoldcadeApp : Application() {
                     if (edenPackage?.let(store::edenFolder) != edenChoice) return@withContext
                     if (store.playerSaveFolder(key) != stored?.uri || store.playerSaveFolderFound(key) != (stored?.found == true)) return@withContext
                     if (active != null && (appData != linkedAppData() || packages != deviceControl.state?.savePackages)) return@withContext
-                    if (decision.active?.let(::isDataBridge) == true && grants.firstOrNull { it.bridge } != knownDataGrant) return@withContext
+                    if ((player is DuckStationPlayer || decision.active?.let(::isDataBridge) == true) && bridge != knownDataGrant) return@withContext
+                    if (player is DuckStationPlayer) player.updateCardRoot(cardBridge != null, cardConfig)
                     if (next != saved) {
                         val healing = saved != null && (active != null || next != null && isDataBridge(next.uri))
                         if (saved != null && active != null && storageIdentity(saved.uri, packageName) != active.identity) {

@@ -1232,6 +1232,27 @@ class LaunchSavesTest {
         }
     }
 
+    @Test fun confirmedBridgeDefaultClearsAnOlderHostedFolderStop() {
+        with(DuckStationReturnFixture()) {
+            check(130, "/sdcard/Scratch Cards")
+            val id = folderDocumentId(DuckStationPlayer.DATA_FOLDER)
+            val bridge = folderDocumentUri(treeUri(DEBUG_SAVES, DATA_ID), id)
+            val root = FolderRef(id, duck.hostedFolderTitle)
+            val snapshot = reading.copy(roots = listOf(reading.roots.single().copy(root = root)))
+            val config = DuckStationSaveEvidence(
+                listOf(DuckStationCardSettings(null, "PerGameTitle", null, null)), bridge, "app.foldcade"
+            )
+            probes.checkDuckStationConfig(duck, reading, 150L to config)
+            assertTrue(store.incidents().single().blocksLaunch)
+            duck.cardDataRoot = bridge
+            probes.checkDuckStationConfig(duck, snapshot, 129L to config)
+            assertTrue(store.incidents().single().blocksLaunch)
+            probes.checkDuckStationConfig(duck, snapshot, 150L to config)
+            assertTrue(store.incidents().isEmpty())
+            assertEquals(LocationFact.Bound(root, 150), probes.location(duck, snapshot))
+        }
+    }
+
     @Test fun duckStationFolderStopRequiresNewerMatchingConfigBeforeAnOpenCanVerify() {
         with(DuckStationReturnFixture()) {
             opened(expected, 110, "r")

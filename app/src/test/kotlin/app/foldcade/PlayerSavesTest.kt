@@ -2,6 +2,7 @@ package app.foldcade
 
 import app.foldcade.api.plugin.Availability
 import app.foldcade.api.plugin.FirmwareBytes
+import app.foldcade.api.plugin.FirmwareOffer
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.LaunchRequest
 import app.foldcade.api.plugin.LaunchTarget
@@ -12,6 +13,8 @@ import app.foldcade.api.plugin.SaveDeclaration
 import app.foldcade.api.plugin.StartDisplay
 import app.foldcade.language.FolderRef
 import app.foldcade.language.RegressionContext
+import app.foldcade.plugins.duckstation.DuckStationPlayer
+import app.foldcade.plugins.duckstation.DuckStationCardSettings
 import app.foldcade.plugins.recomp.RecompEntry
 import app.foldcade.plugins.recomp.UnleashedRecompPlayer
 import java.io.IOException
@@ -46,6 +49,164 @@ class PlayerSavesTest {
     @After
     fun tearDown() {
         backups.toFile().deleteRecursively()
+    }
+
+    private val duckId = folderDocumentId(DuckStationPlayer.DATA_FOLDER)
+    private val duckRoot = folderDocumentUri(treeUri(DEBUG_SAVES, DATA_ID), duckId)
+
+    @Test fun onlyConfirmedOwnCardDirectoriesUseTheBridge() {
+        fun route(vararg paths: String?, root: String = duckRoot) = DuckStationSaveEvidence(
+            paths.map { DuckStationCardSettings(it, "PerGameTitle", null, null) }, root, "app.foldcade"
+        ).ownCardRoot()
+        val hosted = "/android_content/app.foldcade.saves/tree@foldcade/duckstation"
+        assertEquals(duckRoot, route(null))
+        assertEquals(duckRoot, route("memcards", "./memcards/", "/storage/emulated/0/${duckId.removePrefix("primary:")}/memcards"))
+        assertNull(route(hosted))
+        assertNull(route("/sdcard/PS1/memcards"))
+        assertNull(route(null, hosted))
+        assertNull(route(null, root = DuckStationPlayer.DATA_FOLDER))
+        assertNull(route(null, root = folderDocumentUri(duckRoot, "$DATA_ID/other/files")))
+    }
+
+    @Test fun bridgeRequiresTitleNamedSlotOneCardsIncludingGameOverrides() {
+        fun route(vararg types: String) = DuckStationSaveEvidence(
+            types.map { DuckStationCardSettings(null, it, null, null) }, duckRoot, "app.foldcade"
+        ).ownCardRoot()
+
+        assertEquals(duckRoot, route("PerGameTitle"))
+        assertEquals(duckRoot, route("PerGameFileTitle"))
+        assertEquals(duckRoot, route("PerGameTitle", "PerGameFileTitle"))
+        for (type in listOf("Shared", "PerGame", "None", "NonPersistent")) {
+            assertNull(route(type))
+            assertNull(route("PerGameTitle", type))
+        }
+    }
+
+    @Test fun failedConfigReadsCannotSwitchToAnOldHostedCard() {
+        val player = DuckStationPlayer()
+        val hosted = treeUri("app.foldcade.saves", "foldcade:duckstation")
+        player.bindHostedFolder(hosted, true)
+        val ini = "settings.ini"
+        var modified = 1L
+        var changing = false
+        val documents = object : SaveDocuments by docs {
+            override fun children(folderUri: String, path: String): List<SaveChild> {
+                val file = docs.find(folderUri, ini) ?: return emptyList()
+                return listOf(SaveChild(ini, file, false, docs.bytes(folderUri, ini)!!.size.toLong(), modified))
+            }
+            override fun readBounded(uri: String, limit: Int): ByteArray? {
+                if (changing) modified++
+                return docs.readBounded(uri, limit)
+            }
+        }
+        val access = DocumentSaveFolder(documents, duckRoot, allowWrite = false) { _, _ -> error("No writes") }
+        fun scan() {
+            val config = readStableDuckStationConfig(access, duckRoot, "app.foldcade")
+            player.updateCardRoot(true, config?.second)
+        }
+        fun folder() = saves.spotsForFileName(player, GAME, "Crash.chd").single().folderUri
+
+        scan()
+        assertNull(player.cardDataRoot)
+        docs.put(duckRoot, ini, "[MemoryCards]\nCard1Type=PerGameTitle")
+        scan()
+        assertEquals(duckRoot, folder())
+        docs.put(duckRoot, ini, "[MemoryCards]\nDirectory=$hosted")
+        changing = true
+        scan()
+        assertEquals(duckRoot, folder())
+        changing = false
+        docs.unreadable.add("$duckRoot/$ini")
+        scan()
+        assertEquals(duckRoot, folder())
+        docs.unreadable.clear()
+        scan()
+        assertEquals(hosted, folder())
+        docs.put(duckRoot, ini, "[MemoryCards]")
+        scan()
+        assertEquals(duckRoot, folder())
+        player.updateCardRoot(false, null)
+        assertNull(player.cardDataRoot)
+    }
+
+    @Test fun bridgeAndHostedCardsShareSlotAndTitleButOnlyBridgeUsesMemcards() {
+        val player = DuckStationPlayer()
+        val hosted = treeUri("app.foldcade.saves", "foldcade:duckstation")
+        val rom = "PS1/Final*Fantasy VII (USA).m3u"
+        val card = "Final_Fantasy VII (USA)_1.mcd"
+        fun spot() = saves.spotsForFileName(player, GAME, rom).single()
+        player.cardDataRoot = duckRoot
+        assertEquals(SaveSpot("card1", duckRoot, "memcards/$card"), spot())
+        assertNull(playerSaveIssue(player, null, null))
+        assertNull(saveLaunchOffer(player, true))
+        player.bindHostedFolder(hosted, true)
+        assertEquals(duckRoot, spot().folderUri)
+        player.cardDataRoot = null
+        assertEquals(SaveSpot("card1", hosted, card), spot())
+        player.bindHostedFolder(hosted, false)
+        assertTrue(saves.spotsForFileName(player, GAME, rom).isEmpty())
+        assertTrue(saveLaunchOffer(player, true) is SaveLaunchOffer.Setup)
+    }
+
+    @Test fun firstRestoreCreatesTheCardAndReadsBackThroughTheSameUnit() {
+        val player = DuckStationPlayer()
+        val grant = SaveFolderGrant(folderGrantUri(duckRoot), true, true, bridgePackages = player.packageNames.toSet())
+        val finder = SaveFolderFinder(listOf(grant), { true }, { listOf("settings.ini") }, { false }, { false })
+        assertEquals(duckRoot, finder.find(player).folder)
+        assertFalse(finder.fits(player, DuckStationPlayer.DATA_FOLDER))
+        player.cardDataRoot = duckRoot
+        val name = "Crash_1.mcd"
+        val path = "memcards/$name"
+        val card = folderDocumentUri(duckRoot, "$duckId/$path")
+        val documents = object : SaveDocuments by docs {
+            override fun children(folderUri: String, path: String): List<SaveChild> {
+                val bytes = docs.read(card) ?: return emptyList()
+                return if (path.isEmpty()) listOf(SaveChild("memcards", "", true, 0))
+                    else listOf(SaveChild(name, card, false, bytes.size.toLong()))
+            }
+            override fun create(folderUri: String, name: String) = card.takeIf { folderUri == duckRoot && name == path }
+        }
+        val bridge = SaveBridge(DeviceTransport { _, _, pkg, extras ->
+            assertEquals(DuckStationPlayer.PACKAGE, pkg)
+            assertEquals("$duckId/$path", extras["document"])
+            mapOf("ok" to true, "root" to "granted", "installed" to true, "game" to false, "open" to false, "journal" to false)
+        }) { it == duckRoot }
+        val sync = PlayerSaves(documents, marks, backups, backups.resolve("handover"), bridge = bridge)
+        val spots = sync.spotsForFileName(player, GAME, "Crash.chd")
+        assertNull(sync.readSpot(spots.single(), strict = true))
+        val image = ByteArray(128 * 1024) { it.toByte() }
+        docs.library["lib://card"] = image
+        assertTrue(sync.place("romm", GAME, player, spots, listOf(PlacedSave("card1", "lib://card", md5Hex(image)))))
+        assertArrayEquals(image, sync.readSpot(spots.single(), strict = true)!!.first)
+    }
+
+    @Test fun bridgeBiosPublishesTheSelectedBytesAtTheirFinalNameOnlyOnce() {
+        val name = "bios/scph.bin"
+        val image = ByteArray(512 * 1024) { it.toByte() }
+        val target = folderDocumentUri(duckRoot, "$duckId/$name")
+        val documents = object : SaveDocuments by docs {
+            override fun createFolder(folderUri: String, name: String) = folderUri == duckRoot && name == "bios"
+            override fun create(folderUri: String, name: String): String = error("No placeholder")
+        }
+        val player = DuckStationPlayer()
+        val bridge = SaveBridge(DeviceTransport { _, _, _, _ -> error("Unexpected status call") }) { it == duckRoot }
+        val sync = PlayerSaves(documents, marks, backups, backups.resolve("handover"), bridge = bridge)
+        val file = FirmwareBytes("scph.bin", ROM_URI)
+        // Stand in for a known BIOS after hash selection without shipping a BIOS fixture.
+        fun publish(selected: ByteArray = image) = sync.placeSelectedFirmware(
+            player, duckRoot, listOf(file to FirmwareOffer(file.name, selected)), {}
+        )
+        val oversized = ByteArray(player.firmwareHeaderSize)
+        docs.library[ROM_URI] = oversized
+        assertTrue(publish(oversized).isEmpty())
+        docs.library[ROM_URI] = image.copyOf().apply { this[lastIndex]++ }
+        assertTrue(publish().isEmpty())
+        docs.library[ROM_URI] = image
+        assertEquals(listOf(name), publish())
+        assertArrayEquals(image, docs.read(target))
+        docs.put(duckRoot, name, "existing")
+        assertTrue(publish().isEmpty())
+        assertEquals(1, docs.writes)
     }
 
     @Test

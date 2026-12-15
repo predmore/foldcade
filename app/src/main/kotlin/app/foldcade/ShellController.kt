@@ -51,7 +51,6 @@ import app.foldcade.plugins.recomp.RecompPlayer
 import app.foldcade.plugins.retroarch.RetroArchPlayer
 import app.foldcade.api.plugin.GameActivity
 import app.foldcade.api.plugin.Platform
-import app.foldcade.api.plugin.HostedSaveFolder
 import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.api.plugin.SaveSyncState
 import app.foldcade.api.plugin.SaveDeclaration
@@ -1157,7 +1156,7 @@ class ShellController(
     internal fun protectionRoutes(): List<GameRoute> = libraryGames.keys.mapNotNull { launchRoute(tileOf(it)) }.distinctBy { it.tileId }
 
     private fun checkedSaveReachability(game: Game, player: Player, reachable: Boolean?): Boolean? = when {
-        player !is app.foldcade.plugins.duckstation.DuckStationPlayer || reachable == false -> reachable
+        player !is app.foldcade.plugins.duckstation.DuckStationPlayer || player.usesOwnCards || reachable == false -> reachable
         saveLocations[player.saveFolderId()] is LocationFact.Verified && hostedCardChecked(player, game) -> true
         else -> null
     }
@@ -4479,7 +4478,7 @@ class ShellController(
         }
         return when {
             incident != null -> Effect.OpenSaveFix(incident.id)
-            player is app.foldcade.api.plugin.HostedSaveFolder && !player.hostedFolderInUse() -> Effect.SetUpHostedSaves(player.id)
+            player.hostedSetup?.hostedFolderInUse() == false -> Effect.SetUpHostedSaves(player.id)
             player is SaveFolderHolder && !player.hasSaveFolder() -> Effect.ChoosePlayerSave(player.id)
             player.id == PEANUTS_PLAYER && saveSync[player.id] is SaveSyncState.NeedsSetup -> Effect.OpenPlayer(player.id)
             saveSync[player.id] is SaveSyncState.NeedsSetup -> Effect.ShowSaveSync(player.id)
@@ -5275,8 +5274,8 @@ class ShellController(
                 location = saveLocations[player.saveFolderId()].takeUnless { player is app.foldcade.plugins.hokkaido.HokkaidoPlayer && !player.hasSaveFolder() },
                 incident = saveIncidents.firstOrNull { it.playerKey == player.saveFolderId() && it.repair != app.foldcade.language.RepairState.Done },
                 saveConfigReadable = duckStationConfigReadable.takeIf { player is app.foldcade.plugins.duckstation.DuckStationPlayer },
-                hostedTitle = (player as? HostedSaveFolder)?.hostedFolderTitle,
-                hostedInUse = (player as? HostedSaveFolder)?.hostedFolderInUse() == true,
+                hostedTitle = player.hostedSetup?.hostedFolderTitle,
+                hostedInUse = player.hostedSetup?.hostedFolderInUse() == true,
                 saveSyncing = sync is SaveSyncState.Syncing,
                 saveSyncSteps = (sync as? SaveSyncState.NeedsSetup)?.steps,
                 saveSyncLabel = player.saveSyncLabel,
@@ -5291,8 +5290,9 @@ class ShellController(
                 pick = saveFolderPick(player),
                 // All-files access never opens Android/data, so a player kept there is never found by it.
                 findable = player.saveFolderPlaces.any { !it.startsWith("Android/", ignoreCase = true) },
-                hostedSteps = (player as? HostedSaveFolder)?.hostedFolderSteps,
-                thorLinked = player.hasSaveFolder() && (if (player is app.foldcade.plugins.eden.EdenPlayer)
+                hostedSteps = player.hostedSetup?.hostedFolderSteps,
+                thorLinked = player is app.foldcade.plugins.duckstation.DuckStationPlayer && player.usesOwnCards ||
+                    player.hasSaveFolder() && (if (player is app.foldcade.plugins.eden.EdenPlayer)
                     player.packageNames.firstOrNull(installedPlayers::contains)?.let(store::edenFolder)
                     else store.playerSaveFolder(player.saveFolderId()))?.let(::isDataBridge) == true,
                 foundIn = store.playerSaveFolder(player.saveFolderId())
