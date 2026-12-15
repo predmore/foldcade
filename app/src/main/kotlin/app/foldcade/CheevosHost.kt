@@ -102,13 +102,18 @@ internal class CheevosHost(private val env: CheevosHostEnv) {
         var outcome: Boolean? = null
         env.editCredentials {
             if (!withContext(Dispatchers.Main.immediate) { current() }) return@editCredentials
+            // The username is written last and is what load() needs, so a failed or interrupted save can
+            // leave the account signed out, never a new username paired with an old token.
             val saved = try {
-                env.credentials.put(CheevosCredentials.ID, CheevosCredentials.USER, Credential.ApiToken(user))
+                env.credentials.forget(CheevosCredentials.ID, CheevosCredentials.USER)
                 env.credentials.put(CheevosCredentials.ID, CheevosCredentials.TOKEN, Credential.ApiToken(newToken))
+                env.credentials.put(CheevosCredentials.ID, CheevosCredentials.USER, Credential.ApiToken(user))
                 true
             } catch (cancelled: CancellationException) {
+                runCatching { env.credentials.forget(CheevosCredentials.ID, CheevosCredentials.USER) }
                 throw cancelled
             } catch (_: Exception) {
+                runCatching { env.credentials.forget(CheevosCredentials.ID, CheevosCredentials.USER) }
                 false
             }
             if (saved) token = newToken

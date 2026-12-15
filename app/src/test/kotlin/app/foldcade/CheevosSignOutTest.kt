@@ -29,8 +29,10 @@ class CheevosSignOutTest {
     @Before fun main() = Dispatchers.setMain(dispatcher)
     @After fun reset() = Dispatchers.resetMain()
 
-    private class Env(override val scope: CoroutineScope) : CheevosHostEnv {
-        override val credentials: CredentialStore = MemoryCredentialStore()
+    private class Env(
+        override val scope: CoroutineScope,
+        override val credentials: CredentialStore = MemoryCredentialStore(),
+    ) : CheevosHostEnv {
         override val shell = ShellController(SessionStore(MemoryPrefs()), PluginHost(Dispatchers.Unconfined, credentials))
         override val version: String? = null
         val calls = mutableListOf<String>()
@@ -61,5 +63,22 @@ class CheevosSignOutTest {
         // Nothing is sent once signed out.
         host.apply(dolphin)
         assertTrue(env.calls.isEmpty())
+    }
+
+    @Test fun aSaveThatFailsHalfwayLeavesNoAccountRatherThanAMixedOne() = runTest(dispatcher) {
+        val store = MemoryCredentialStore()
+        // An earlier account is saved, then the next save fails writing the username.
+        store.put(CheevosCredentials.ID, CheevosCredentials.TOKEN, app.foldcade.api.plugin.Credential.ApiToken("OldTokenOldTokenOld1"))
+        store.put(CheevosCredentials.ID, CheevosCredentials.USER, app.foldcade.api.plugin.Credential.ApiToken("OldUser"))
+        val failing = object : CredentialStore by store {
+            override suspend fun put(pluginId: String, key: String, credential: app.foldcade.api.plugin.Credential) {
+                if (key == CheevosCredentials.USER) throw java.io.IOException("disk full")
+                store.put(pluginId, key, credential)
+            }
+        }
+        val host = CheevosHost(Env(CoroutineScope(dispatcher), failing))
+        host.debugSignIn()
+        // Never the new token with the old username: the account reads as signed out.
+        assertNull(host.load())
     }
 }
