@@ -44,6 +44,29 @@ class M64PlusSavesTest {
         assertNull(identity(rom.copyOf(63)))
     }
 
+    @Test fun catalogCrcWordsMayOmitLeadingZeroes() {
+        val id = identity(rom)!!.copy(crc = "96816CCD 0272EA8C")
+        val entry = sequenceOf("[other]", "GoodName=CRC name", "CRC=96816CCD 272EA8C")
+        assertEquals("CRC name", id.goodName(entry))
+        assertEquals("T:est? (unknown rom)", id.goodName(entry + sequenceOf("[duplicate]", "GoodName=Other", "CRC=96816ccd 0272ea8c")))
+    }
+
+    @Test fun onlyInternalStorageAllowsTaskClearingAndDeviceCloseWhenLinked() {
+        for (player in EmulatorsEntry().players.filterIsInstance<M64PlusPlayer>()) {
+            val pkg = player.packageNames.first()
+            assertTrue(player.emulatesIn(pkg))
+            val location = M64Location(pkg, folderDocumentUri(tree, "appdata:$pkg/files"), "GameData/", false, false)
+            player.bind(location, true)
+            assertTrue(canClearPlayerTask(pkg, player))
+            assertTrue(player.emulatesIn(pkg))
+            player.bind(location.copy(uri = treeUri(SharedPaths.EXTERNAL_STORAGE_AUTHORITY, "primary:M64Plus")), true)
+            assertFalse(canClearPlayerTask(pkg, player))
+            assertFalse(player.emulatesIn(pkg))
+            player.bind(null, true)
+            assertFalse(player.emulatesIn(pkg))
+        }
+    }
+
     @Test fun privatePlacesArePackageScopedAndNeverOfferedToThePicker() {
         val id = "appdata:$fz/files/GameData"
         val holder = object : SaveFolderHolder {

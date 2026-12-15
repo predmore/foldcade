@@ -110,7 +110,7 @@ internal class SaveBridge(private val transport: DeviceTransport, private val li
         if (reply?.get("ok") != true || reply["running"] !is Boolean) throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
         if (reply["running"] == true) throw HokkaidoNotPlaced("Close the emulator before syncing saves.")
         // AE 246 runs its core under a shared process name that app.status cannot identify.
-        // Ask for package activity only. Never read or restore a private save in external mode.
+        // Ask for package activity separately from the private working copy check.
         val activity = try {
             transport.call("$plugin.saves", "saves.status", pkg, emptyMap())
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }

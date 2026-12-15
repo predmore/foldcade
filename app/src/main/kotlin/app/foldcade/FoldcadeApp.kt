@@ -249,9 +249,7 @@ class FoldcadeApp : Application() {
             bridge = SaveBridge(ProviderTransport(this), ::holdsSaveBridge),
             m64Name = ::m64Name,
             m64Route = { pkg ->
-                val player = plugins.playerIds().mapNotNull(plugins::player).filterIsInstance<M64PlusPlayer>()
-                    .firstOrNull { pkg in it.packageNames }
-                player?.let { m64Location(it, pkg) }?.let { location -> authorizedSavePlugin()?.let { location to it } }
+                m64Player(pkg)?.let { m64Location(it, pkg) }?.let { location -> authorizedSavePlugin()?.let { location to it } }
             },
             edenGrant = { id -> edenExternalGrant(id, folders.grants(emptyList())) },
             edenReadsAllowed = ::edenSaveReadsAllowed,
@@ -668,9 +666,19 @@ class FoldcadeApp : Application() {
     internal var closeGameAsk: RunningGame? = null
     internal val closingPlayers = mutableSetOf<String>()
 
+    private fun m64Player(name: String) = plugins.playerIds().asSequence().mapNotNull(plugins::player)
+        .filterIsInstance<M64PlusPlayer>().firstOrNull { name in it.packageNames }
+
+    internal fun canClearTask(name: String) = canClearPlayerTask(name, m64Player(name))
+
+    // The player may have switched storage since launch, before Home's discovery finishes.
+    internal suspend fun refreshStopPolicy(name: String) {
+        m64Player(name)?.let { bindM64(it) }
+    }
+
     internal fun canCloseGame(tileId: String): Boolean = runningOn(tileId)?.let {
         it.packageName !in closingPlayers && ((deviceControl.apps && it.deviceClosable()) ||
-            (it.canResume && canClearPlayerTask(it.packageName) && packageManager.getLaunchIntentForPackage(it.packageName) != null))
+            (it.canResume && canClearTask(it.packageName) && packageManager.getLaunchIntentForPackage(it.packageName) != null))
     } == true
 
     internal fun moveGameTarget(tileId: String): Panel? {
@@ -2459,7 +2467,7 @@ class FoldcadeApp : Application() {
         val bootAt = bootAtMillis()
         return incident.subject?.playerId?.let(plugins::player)?.packageNames?.filter { name ->
             (name in runningGames.holdingPackages() || store.repairPlayerOpenedAt(name)?.let { it >= bootAt } == true) &&
-                name !in closingPlayers && canClearPlayerTask(name) && !repairPackageStopped(name) &&
+                name !in closingPlayers && canClearTask(name) && !repairPackageStopped(name) &&
                 packageManager.getLaunchIntentForPackage(name) != null
         }?.singleOrNull()
     }

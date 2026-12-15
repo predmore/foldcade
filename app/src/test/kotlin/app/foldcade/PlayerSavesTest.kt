@@ -214,6 +214,42 @@ class PlayerSavesTest {
         assertEquals(1, docs.writes)
     }
 
+    @Test fun m64ReusesOnlyAnUnchangedRomAtTheSameUri() {
+        val player = EmulatorsEntry().players.filterIsInstance<M64PlusPlayer>().first()
+        val pkg = player.packageNames.first()
+        val location = M64Location(pkg, folderDocumentUri(treeUri(DEBUG_SAVES, APP_DATA_ID), "appdata:$pkg/files/GameData"), "", true, false)
+        player.bind(location, true)
+        var version: Pair<Long, Long>? = 64L to 1L
+        var reads = 0
+        val documents = object : SaveDocuments by docs {
+            override fun displayName(uri: String) = "game.z64"
+            override fun fileVersion(uri: String) = version
+        }
+        val reader = object : GameFileReader {
+            override fun read(offset: Long, length: Int) = ByteArray(version?.first?.toInt() ?: 64).apply {
+                reads++
+                byteArrayOf(0x80.toByte(), 0x37, 0x12, 0x40).copyInto(this)
+            }
+        }
+        val flow = PlayerSaves(documents, marks, backups, backups.resolve("handover"), gameFile = { reader },
+            m64Name = { _, _ -> "Game" }, m64Route = { location to "app.foldcade.thor.debug" })
+        val game = Game("romm", "12", "n64", Availability.Cached, "Test")
+        fun resolve(uri: String = ROM_URI) = assertEquals(4, flow.spots(player, game, LaunchTarget.ContentUri(uri)).size)
+        resolve()
+        resolve()
+        assertEquals(1, reads)
+        resolve("$ROM_URI-2")
+        version = 64L to 2L
+        resolve()
+        version = 68L to 2L
+        resolve()
+        assertEquals(4, reads)
+        version = null
+        resolve()
+        resolve()
+        assertEquals(6, reads)
+    }
+
     @Test fun m64ChecksTheCurrentModeAndExitBeforeBothPlacementAndCapture() {
         val player = EmulatorsEntry().players.filterIsInstance<M64PlusPlayer>().single { M64PlusPlayer.AE in it.packageNames }
         val pkg = M64PlusPlayer.AE
@@ -243,10 +279,19 @@ class PlayerSavesTest {
                 else assertTrue(extras.isEmpty())
                 mapOf("ok" to true, "root" to "granted", "installed" to true, "journal" to false, "game" to core, "open" to busy)
             }
-        }) { it == internal }
+        }) { it == internal || it == folderDocumentUri(treeUri(DEBUG_SAVES, APP_DATA_ID), "appdata:$pkg/files") }
+        val files = folderDocumentUri(treeUri(DEBUG_SAVES, APP_DATA_ID), "appdata:$pkg/files")
+        var stranded: String? = null
         val documents = object : SaveDocuments by docs {
-            override fun children(folderUri: String, path: String) = docs.folders[folderUri].orEmpty().map { (file, bytes) ->
-                SaveChild(file, "$folderUri/$file", false, bytes.size.toLong())
+            override fun children(folderUri: String, path: String): List<SaveChild> {
+                if (folderUri == files) {
+                    val relative = stranded ?: return emptyList()
+                    val child = relative.removePrefix(if (path.isEmpty()) "" else "$path/")
+                    return listOf(SaveChild(child.substringBefore('/'), "", '/' in child, 0))
+                }
+                return docs.folders[folderUri].orEmpty().map { (file, bytes) ->
+                    SaveChild(file, "$folderUri/$file", false, bytes.size.toLong())
+                }
             }
         }
         val flow = PlayerSaves(documents, marks, backups, backups.resolve("handover"), bridge = bridge, gameFile = { reader },
@@ -262,6 +307,15 @@ class PlayerSavesTest {
             org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) { flow.place("romm", game, player, spots, placed) }
             assertNull(docs.bytes(folder, spot.fileName))
             busy = false
+            if (folder == external) {
+                stranded = "GameData/GAME.sra"
+                val blocked = org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) {
+                    flow.place("romm", game, player, spots, placed)
+                }
+                assertEquals("Open the game in Mupen64Plus AE and exit it from its menu to finish saving.", blocked.detail)
+                assertNull(docs.bytes(folder, spot.fileName))
+                stranded = null
+            }
             assertTrue(flow.place("romm", game, player, spots, placed))
             assertArrayEquals(bytes, docs.bytes(folder, "GAME.$ext"))
             val progress = bytes.clone().apply { this[1] = 2 }
@@ -274,6 +328,15 @@ class PlayerSavesTest {
             org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) { flow.readSpot(spot) }
             core = false
             if (folder == external) {
+                stranded = "GameData/GAME.sra"
+                org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) { flow.changedSince("romm", game, player, spots) }
+                player.bind(player.location!!.copy(flat = false, prefix = "GameData/"), true)
+                stranded = "GameData/Title/SramData/GAME.sra"
+                val nested = spot.copy(fileName = "GameData/Title/SramData/GAME.sra")
+                org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) { flow.checkBridge(nested, writing = false) }
+                flow.checkBridge(nested.copy(fileName = "GameData/Other/SramData/GAME.sra"), writing = true)
+                player.bind(player.location!!.copy(flat = true, prefix = ""), true)
+                stranded = null
                 unknown = true
                 org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) { flow.readSpot(spot) }
                 unknown = false

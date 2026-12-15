@@ -144,6 +144,9 @@ internal interface SaveDocumentRead : java.io.Closeable {
 
 /** Content-resolver work [PlayerSaves] needs, so its decisions run on the JVM in tests. */
 internal interface SaveDocuments {
+    /** Size and modification time in nanoseconds, when the provider exposes a regular file. */
+    fun fileVersion(uri: String): Pair<Long, Long>? = null
+
     /** Display name of the document at [uri], or null. */
     fun displayName(uri: String): String?
 
@@ -341,7 +344,7 @@ internal class PlayerSaves(
         val header by lazy {
             if (player.romHeaderSize > 0) docs.head(uri, player.romHeaderSize) ?: ByteArray(0) else ByteArray(0)
         }
-        return resolveSpots(player, game, romName, { header }, gameFile(uri), forLaunch, changed, eden)
+        return resolveSpots(player, game, romName, { header }, gameFile(uri), forLaunch, changed, eden, uri)
     }
 
     private fun flycastIssue(folder: String, product: String): String? {
@@ -519,9 +522,23 @@ internal class PlayerSaves(
     fun spotsForFileName(player: Player, game: Game, romName: String, eden: EdenSaveAccess? = null, root: String? = null): List<SaveSpot> =
         resolveSpots(root?.let { playerAtSaveRoot(player, it) } ?: player, game, romName, { ByteArray(0) }, UnreadableGameFile, false, null, eden)
 
+    // Save flows are serialized. Keep only successful identities, never ROM bytes.
+    private val m64Identities = LinkedHashMap<Triple<String, Long, Long>, M64Rom>(32, 0.75f, true)
+
+    private fun m64Identity(uri: String, reader: GameFileReader): M64Rom? {
+        val version = docs.fileVersion(uri) ?: return m64Rom(reader)
+        val key = Triple(uri, version.first, version.second)
+        m64Identities[key]?.let { return it }
+        val rom = m64Rom(reader) ?: return null
+        if (docs.fileVersion(uri) != version) return null
+        if (m64Identities.size >= 32) m64Identities.remove(m64Identities.keys.first())
+        m64Identities[key] = rom
+        return rom
+    }
+
     private fun resolveSpots(
         player: Player, game: Game, romName: String, header: () -> ByteArray, reader: GameFileReader,
-        forLaunch: Boolean, changed: MutableList<String>?, eden: EdenSaveAccess? = null,
+        forLaunch: Boolean, changed: MutableList<String>?, eden: EdenSaveAccess? = null, romUri: String? = null,
     ): List<SaveSpot> {
         val namedReader = object : GameFileReader by reader {
             override val fileName: String = romName
@@ -544,7 +561,7 @@ internal class PlayerSaves(
             val location = original.location ?: return emptyList()
             if (player.saveDeclarations(game).firstOrNull()?.locationUri != location.uri) return emptyList()
             if (m64Route(location.pkg)?.first != location) return emptyList()
-            val rom = m64Rom(namedReader) ?: return emptyList()
+            val rom = m64Identity(romUri ?: return emptyList(), namedReader) ?: return emptyList()
             val name = m64Name(location.pkg, rom) ?: return emptyList()
             return location.spots(rom, name) { path -> readableChildren(location.uri, path).orEmpty() }
         }
@@ -1604,7 +1621,20 @@ internal class PlayerSaves(
             if (location.pkg != pkg || location.uri != spot.folderUri || !spot.fileName.startsWith(location.prefix) ||
                 location.flat != ('/' !in spot.fileName.removePrefix(location.prefix)))
                 throw HokkaidoNotPlaced("The emulator’s save folder changed. Check its settings.")
-            if (!isAppDataBridge(spot.folderUri)) return bridge?.checkExternal(pkg, plugin) ?: throw SaveNotPlaced()
+            if (!isAppDataBridge(spot.folderUri)) {
+                val bridge = bridge ?: throw SaveNotPlaced()
+                val activity = bridge.checkExternal(pkg, plugin)
+                // A crash can strand the working copy. The next import skips existing files,
+                // then shutdown exports them over any newer save in shared storage.
+                val files = folderDocumentUri(treeUri("$plugin.saves", APP_DATA_ID), "$APP_DATA_ID$pkg/files")
+                if (!bridge.holds(files)) throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+                val path = "GameData/" + spot.fileName.removePrefix(location.prefix)
+                if (readableChildren(files, path.substringBeforeLast('/'))?.any { it.name == path.substringAfterLast('/') } == true) {
+                    val emulator = if (pkg == M64PlusPlayer.AE) "Mupen64Plus AE" else "M64Plus FZ"
+                    throw HokkaidoNotPlaced("Open the game in $emulator and exit it from its menu to finish saving.")
+                }
+                return activity
+            }
         }
         if (!isBridgeTree(spot.folderUri)) return null
         val bridge = bridge ?: throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
@@ -2192,6 +2222,14 @@ internal class AndroidSaveDocuments(private val resolver: ContentResolver) : Sav
         stream.close()
         return null
     }
+
+    override fun fileVersion(uri: String): Pair<Long, Long>? = try {
+        resolver.openFileDescriptor(Uri.parse(uri), "r")?.use {
+            val stat = android.system.Os.fstat(it.fileDescriptor)
+            if (!android.system.OsConstants.S_ISREG(stat.st_mode) || stat.st_size <= 0 || stat.st_mtim.tv_sec <= 0) null
+            else stat.st_size to stat.st_mtim.tv_sec * 1_000_000_000L + stat.st_mtim.tv_nsec
+        }
+    } catch (_: Exception) { null }
 
     override fun absolutePath(uri: String): String? = try {
         resolver.openFileDescriptor(uri.toUri(), "r")?.use {

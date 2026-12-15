@@ -276,7 +276,7 @@ Sync covers the in-game saves in that Slot A folder. Wii, RVZ, and shared memory
 
 With Foldcade Thor 0.11.0 or later and **Control this device** on, open M64Plus FZ or Mupen64Plus AE once. Foldcade follows the emulator’s save folder automatically. Check **Settings › Emulators** to see which folder it found. This also works with the Pro and Amazon editions of FZ.
 
-Foldcade syncs in-game saves and Controller Pak data for uncompressed N64 games. Close the game normally before returning to Foldcade. If the emulator uses external storage, exit the app completely so it can finish copying saves to the shared folder. After a crash, open the game again and close it normally before switching devices.
+Foldcade syncs in-game saves and Controller Pak data for uncompressed N64 games. Close the game normally before returning to Foldcade. With external storage, use the emulator’s menu to exit so it can finish copying saves to the shared folder. Foldcade hides **Close** for these games. After a crash, open the game again and close it normally before switching devices.
 
 If Foldcade can’t read the settings or reach the folder, you can still play. Saves stay on this device until Foldcade can verify the folder. Save states stay in the emulator.
 

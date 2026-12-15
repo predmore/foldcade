@@ -51,6 +51,7 @@ data class M64Rom(val header: String, val country: String, val md5: String, val 
     fun goodName(database: Sequence<String>): String? {
         var section = ""
         var name: String? = null
+        val expectedCrc = crcPair(crc)
         var matchingCrc = false
         var byCrc: String? = null
         var count = 0
@@ -75,7 +76,7 @@ data class M64Rom(val header: String, val country: String, val md5: String, val 
                     name = line.substringAfter('=').trim()
                     if (section == md5) return safeName(name)
                 }
-                line.startsWith("CRC=") -> matchingCrc = line.substringAfter('=').trim().uppercase() == crc
+                line.startsWith("CRC=") -> matchingCrc = expectedCrc != null && crcPair(line.substringAfter('=')) == expectedCrc
             }
         }
         finish()
@@ -85,6 +86,14 @@ data class M64Rom(val header: String, val country: String, val md5: String, val 
 
     private fun safeName(value: String) = value.takeIf { it.isNotBlank() && it.toByteArray().size <= 251 &&
         it.none { c -> c == '/' || c == '\\' || c.isISOControl() || c == '\uFFFD' } }
+}
+
+// The catalog omits leading zeroes. The core reads two unsigned hexadecimal words.
+private val crcSeparator = Regex("""\s+""")
+private fun crcPair(value: String): Pair<UInt, UInt>? {
+    val parts = value.trim().split(crcSeparator, limit = 3)
+    if (parts.size != 2) return null
+    return (parts[0].toUIntOrNull(16) ?: return null) to (parts[1].toUIntOrNull(16) ?: return null)
 }
 
 private val countries = mapOf(0 to "Demo", 7 to "Beta", 0x41 to "JU", 0x44 to "G", 0x45 to "U",

@@ -2,6 +2,8 @@ package app.foldcade
 
 import android.content.Intent
 import app.foldcade.api.plugin.LaunchFlag
+import app.foldcade.api.plugin.Player
+import app.foldcade.plugins.emulators.M64PlusPlayer
 
 /**
  * A game Foldcade started that may still be open in its player. The Home button
@@ -46,7 +48,7 @@ internal data class RunningGame(
 
 /** RetroArch writes SRAM only as content unloads, so it is never force-stopped; it quits through its own menu. */
 internal fun app.foldcade.api.plugin.Player.emulatesIn(packageName: String): Boolean =
-    needsLocalFile && packageName in packageNames && canClearPlayerTask(packageName) &&
+    needsLocalFile && packageName in packageNames && canClearPlayerTask(packageName, this) &&
         (this !is app.foldcade.plugins.recomp.RecompPlayer || this is app.foldcade.plugins.recomp.PeanutsRecompPlayer)
 
 internal fun RunningGame.deviceClosable(): Boolean = player?.emulatesIn(packageName) == true
@@ -344,7 +346,16 @@ internal const val CLOSE_FLAGS: Int = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FL
  * This also applies when RetroArch was opened as a companion app, not a player.
  * https://github.com/libretro/RetroArch/blob/69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576/frontend/drivers/platform_unix.c#L265
  */
-internal fun canClearPlayerTask(packageName: String): Boolean = packageName !in app.foldcade.plugins.retroarch.PACKAGES
+internal fun canClearPlayerTask(packageName: String, player: Player? = null): Boolean {
+    if (packageName in app.foldcade.plugins.retroarch.PACKAGES) return false
+    // External M64Plus exports private saves only on normal shutdown. Keep launch-only
+    // behavior without a compatible plugin, but require verified internal storage once linked.
+    if (player is M64PlusPlayer && player.offered) {
+        val location = player.location ?: return false
+        return location.pkg == packageName && isAppDataBridge(location.uri)
+    }
+    return true
+}
 
 /** A shutdown may finish writes after its activities leave the task history. */
 internal const val CLOSE_SETTLE_MS = 1_500L
