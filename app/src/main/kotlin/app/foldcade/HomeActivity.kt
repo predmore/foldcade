@@ -3804,6 +3804,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     ): PreparedLaunch {
         // Wait for the disc. A shared VMU should never switch for an image we cannot sync.
         if (slotReady && player is FlycastPlayer) {
+            // Let the last game's read-back finish first: switching the VMU setting under it would
+            // make that return see a different card from the one its session captured.
+            if (foldcade.saveFlow.isLocked) {
+                foldcade.launchProgress.step(LaunchStep.FinishingLastSave)
+                foldcade.saveFlow.withLock { }
+            }
             applySaveSetting(player, resolvedPackage, declinedFor, route.servers.isNotEmpty(), disc = local)
         }
         // A setup offer can switch the slot after the initial check. Never read back an unverified card.
