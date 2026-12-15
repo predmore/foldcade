@@ -7027,6 +7027,17 @@ internal fun returnSpots(saves: PlayerSaves, pending: LibraryReturn): List<SaveS
             saveLocation(pending.player, current) == saveLocation(pending.player, spot.folderUri)) spot.copy(folderUri = current)
         else spot
     }
+    // Never attribute a newly selected VMU to an earlier session. Retry if the disc or settings are unavailable.
+    if (pending.player is app.foldcade.plugins.emulators.FlycastPlayer) {
+        if (stored.isEmpty()) return emptyList()
+        val target = LaunchTarget.ContentUri(pending.targetUri ?: throw ReturnSpotUnavailable())
+        val fresh = saves.spots(pending.player, pending.game, target)
+        if (fresh != stored) {
+            val reason = saves.unresolvedSpot(pending.player, pending.game, target)
+            throw HokkaidoNotPlaced(reason.detail ?: "Check the game file and VMU settings in Flycast.")
+        }
+        return stored
+    }
     // Read only the bound, committed account. An interrupted swap or a lost grant must be retried.
     if (pending.player is PeanutsRecompPlayer) {
         if (stored.isEmpty()) return emptyList()

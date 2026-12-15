@@ -4481,6 +4481,7 @@ class ShellController(
             incident != null -> Effect.OpenSaveFix(incident.id)
             player is app.foldcade.api.plugin.HostedSaveFolder && !player.hostedFolderInUse() -> Effect.SetUpHostedSaves(player.id)
             player is SaveFolderHolder && !player.hasSaveFolder() -> Effect.ChoosePlayerSave(player.id)
+            player is app.foldcade.plugins.emulators.FlycastPlayer && player.bridgeLinked -> Effect.OpenPlayer(player.id)
             player.id == PEANUTS_PLAYER && saveSync[player.id] is SaveSyncState.NeedsSetup -> Effect.OpenPlayer(player.id)
             saveSync[player.id] is SaveSyncState.NeedsSetup -> Effect.ShowSaveSync(player.id)
             setupSteps[player.id] != null -> Effect.ShowPlayerSetup(player.id)

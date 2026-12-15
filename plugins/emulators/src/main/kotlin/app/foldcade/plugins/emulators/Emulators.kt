@@ -135,7 +135,7 @@ val EMULATORS: List<Emulator> = listOf(
         id = "flycast",
         displayName = "Flycast",
         platformIds = listOf(DREAMCAST),
-        activities = mapOf("com.flycast.emulator" to "com.flycast.emulator.MainActivity"),
+        activities = mapOf(FlycastPlayer.PACKAGE to "com.flycast.emulator.MainActivity"),
     ),
     Emulator(
         id = "redream",

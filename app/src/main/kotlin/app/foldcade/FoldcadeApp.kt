@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.emulators.FlycastPlayer
 import android.os.Bundle
 import android.app.Activity
 import app.foldcade.language.AboutCopy
@@ -2372,7 +2373,7 @@ class FoldcadeApp : Application() {
         if (player != null) {
             if (!flowHeld) return saveFlow.withLock { refreshSaveProtection(player, flowHeld = true, hasKnownSave = hasKnownSave) }
             val location = withContext(Dispatchers.IO) {
-                if (player is SaveFolderHolder && player.packageNames.any(::packageInstalled)) refreshLocation(player, hasKnownSave) else null
+                if ((player is SaveFolderHolder || player is FlycastPlayer) && player.packageNames.any(::packageInstalled)) refreshLocation(player, hasKnownSave) else null
             }
             publishSaveProtection(location?.let { mapOf(player.saveFolderId() to it) }.orEmpty(), replace = false)
             return
@@ -2395,7 +2396,7 @@ class FoldcadeApp : Application() {
                         if (held) known.add(key)
                     }
                     plugins.playerIds().mapNotNull(plugins::player)
-                        .filter { it is SaveFolderHolder && it.packageNames.any(::packageInstalled) }.distinctBy { it.saveFolderId() }
+                        .filter { (it is SaveFolderHolder || it is FlycastPlayer) && it.packageNames.any(::packageInstalled) }.distinctBy { it.saveFolderId() }
                         .associate { it.saveFolderId() to (it to (hasKnownSave || it.saveFolderId() in known)) }
                 },
                 probe = { (picked, known) -> refreshLocation(picked, known) },
@@ -2488,7 +2489,12 @@ class FoldcadeApp : Application() {
     private fun routedFolder(key: String, saved: String?): String? =
         saveRoutes[key]?.takeIf { it.first == saved }?.second ?: saved
 
+    private suspend fun bindFlycast(player: FlycastPlayer) = withContext(Dispatchers.Main.immediate) {
+        if (player.bindBridge(flycastFolder(dataGrant()))) shell.noteStorageSaveSyncChanged()
+    }
+
     internal suspend fun routeSaveFolder(player: Player) {
+        if (player is FlycastPlayer) return bindFlycast(player)
         if (player !is SaveFolderHolder || player is HokkaidoPlayer || player is PeanutsRecompPlayer) return
         val saved = if (player is EdenPlayer) installedEdenPackage(player, ::packageInstalled)?.let(store::edenFolder)
             ?: store.playerSaveFolder(player.saveFolderId()) else store.playerSaveFolder(player.saveFolderId())
@@ -2507,6 +2513,7 @@ class FoldcadeApp : Application() {
             val grants = android.grants(players.filterIsInstance<SaveFolderHolder>())
             val appData = linkedAppData()
             val packages = deviceControl.state?.savePackages.orEmpty()
+            if (only == null) (plugins.player(FlycastPlayer.ID) as? FlycastPlayer)?.let { bindFlycast(it) }
             val newlyFound = mutableListOf<Pair<String, String>>()
             var firstFound: String? = null
             for (player in players) {
@@ -3118,6 +3125,8 @@ class FoldcadeApp : Application() {
     /** Eden can use the bridge for saves alone. Keys and firmware require its own grant. */
     internal fun playerSaveFolder(player: Player): String? = if (player is EdenPlayer) {
         installedEdenPackage(player, ::packageInstalled)?.let { edenFolderReader.granted(it)?.toString() }
+    } else if (player is FlycastPlayer) {
+        flycastFolder(dataGrant())
     } else if (player is HokkaidoPlayer) {
         linkedHokkaidoTree()
     } else if (player is SaveFolderHolder) {

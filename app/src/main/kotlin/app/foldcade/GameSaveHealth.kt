@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.emulators.FlycastPlayer
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.GameActivity
 import app.foldcade.api.plugin.HostedSaveFolder
@@ -50,6 +51,8 @@ internal fun fileSpotIssue(player: Player, fileName: String?): SpotFact.Unresolv
         return SpotFact.Unresolved(SpotIssue.UnsupportedImage, SaveRouteCopy.xbox360FolderGame)
     val extension = fileName?.substringAfterLast('.', "")?.lowercase(java.util.Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return null
     return when {
+        player is FlycastPlayer && player.bridgeLinked && extension != "gdi" -> SpotFact.Unresolved(SpotIssue.UnsupportedImage,
+            SaveProtectionCopy.unsupportedFormat(extension.uppercase(java.util.Locale.ROOT), "GDI"))
         player is app.foldcade.plugins.azahar.AzaharPlayer && extension == "zcci" -> SpotFact.Unresolved(SpotIssue.NoTitleId, SaveRouteCopy.zcci)
         player is app.foldcade.plugins.dolphin.DolphinPlayer && extension !in setOf("iso", "gcm") -> SpotFact.Unresolved(SpotIssue.UnsupportedImage,
             SaveProtectionCopy.unsupportedFormat(extension.uppercase(java.util.Locale.ROOT), "ISO and GCM"))

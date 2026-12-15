@@ -17,6 +17,7 @@ import app.foldcade.plugins.eden.EdenProfile
 import app.foldcade.plugins.dolphin.DolphinPlayer
 import app.foldcade.plugins.ppsspp.PpssppPlayer
 import app.foldcade.plugins.explus.ExPlusPlayer
+import app.foldcade.plugins.emulators.FlycastPlayer
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -167,7 +168,8 @@ internal class LaunchSaves(
             }
             // No known incoming save: allow first-run setup or unsupported-image offline play.
             // Return discovery can hand over a resolved save without a baseline from this launch.
-            if (resolvedSpots.isEmpty() && (player.usesSwitchAccounts || player is PpssppPlayer || player is DolphinPlayer || player is ExPlusPlayer))
+            if (resolvedSpots.isEmpty() && (player.usesSwitchAccounts || player is PpssppPlayer || player is DolphinPlayer ||
+                    player is ExPlusPlayer || player is FlycastPlayer))
                 return PreparedLaunch(local, emptyList(), route.saves, edenSession = edenSession)
         }
         var chosen: Negotiated? = null

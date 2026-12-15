@@ -260,13 +260,19 @@ For official Dolphin and ISO or GCM games, use the default **GameCube Slot A Dev
 
 Sync covers the in-game saves in that Slot A folder. Wii, RVZ, and shared memory card files stay with Dolphin.
 
+### Flycast: Dreamcast
+
+On a rooted Thor with Foldcade Thor 0.9.0 or later, Foldcade can sync the A1 memory card for each GDI game with RomM. Keep the track files beside the GDI file. In Flycast, turn on **Per Game VMU A1**, turn off **Use Physical VMU Storage** and **Auto Load State**, and keep the default VMU folder.
+
+Close the game from Flycast’s menu before returning to Foldcade. Opening the menu alone leaves the card in use. Check **Y › Saves** for the game’s status. Other disc formats, shared cards and other VMU slots stay on the device. Without the save bridge, Flycast keeps its own saves.
+
 ### Other emulators
 
 GBA.emu, GBC.emu, NES.emu, Snes9x EX+, and MD.emu can sync supported in-game saves. In the emulator, use **Options › File Paths › Saves › Select Folder**. Without automatic linking, choose the same shared folder in Foldcade. Foldcade Thor sets Launch Mode for you on first play. Without it, set **Options › System › Launch Mode** to **Main Slot (No State)**.
 
 To undo the change, go to **Settings › Emulators**, choose the emulator, then **RomM saves setup › Restore original**. If you change Launch Mode yourself, Foldcade leaves it alone.
 
-RetroArch has its own [save setup](retroarch.md#saves). Flycast, M64Plus, and Pizza Boy keep their saves in their own apps. Save states stay with the emulator.
+RetroArch has its own [save setup](retroarch.md#saves). M64Plus and Pizza Boy keep their saves in their own apps. Save states stay with the emulator.
 
 ## If Foldcade does not find an installed emulator
 

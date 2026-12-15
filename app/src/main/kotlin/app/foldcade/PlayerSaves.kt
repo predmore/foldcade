@@ -1,5 +1,8 @@
 package app.foldcade
 
+import app.foldcade.plugins.emulators.FlycastPlayer
+import app.foldcade.plugins.emulators.flycastCard
+import app.foldcade.plugins.emulators.flycastSetup
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import android.content.ContentResolver
 import android.net.Uri
@@ -332,6 +335,13 @@ internal class PlayerSaves(
         return resolveSpots(player, game, romName, { header }, gameFile(uri), forLaunch, changed, eden)
     }
 
+    private fun flycastIssue(folder: String, product: String): String? {
+        if (!isDataBridge(folder) || folderDocumentId(folder) != "$FLYCAST_HOME/data" || bridge?.holds(folder) != true)
+            return HokkaidoCopy.unavailable
+        val config = docs.readBounded(folderDocumentUri(folder, "$FLYCAST_HOME/emu.cfg"), 1024 * 1024)
+        return flycastSetup(config, product)
+    }
+
     /** A reason backed by the file type and the adapter’s existing setup checks. */
     fun unresolvedSpot(player: Player, game: Game, target: LaunchTarget): app.foldcade.language.SpotFact.Unresolved {
         try {
@@ -344,6 +354,11 @@ internal class PlayerSaves(
             }
             if (name == null) return app.foldcade.language.SpotFact.Unresolved(app.foldcade.language.SpotIssue.Unreadable)
             val folder = player.saveDeclarations(game).firstOrNull()?.locationUri
+            if (player is FlycastPlayer && folder != null) {
+                fileSpotIssue(player, name)?.let { return it }
+                val card = namedGameFile(uri)?.let(::flycastCard) ?: return SpotFact.Unresolved(SpotIssue.NoTitleId)
+                flycastIssue(folder, card.product)?.let { return SpotFact.Unresolved(SpotIssue.PlayerSetup, it) }
+            }
             if (player is Aps3ePlayer && folder != null) {
                 val path = if (providerSaveRootPackage(player, folder) != null)
                     readAps3eSavePath(folderAccess(player, folder, allowWrite = false)) else null
@@ -517,7 +532,13 @@ internal class PlayerSaves(
         }
         return player.saveDeclarations(game).mapNotNull { declaration ->
             val folder = declaration.locationUri ?: return@mapNotNull null
-            val peanuts = ((player as? AtSaveRoot)?.original ?: player) as? PeanutsRecompPlayer
+            val original = (player as? AtSaveRoot)?.original ?: player
+            if (original is FlycastPlayer) {
+                val card = flycastCard(namedReader) ?: return@mapNotNull null
+                if (flycastIssue(folder, card.product) != null) return@mapNotNull null
+                return@mapNotNull SaveSpot(declaration.slot, folder, card.fileName)
+            }
+            val peanuts = original as? PeanutsRecompPlayer
             if (peanuts != null) {
                 if (!PeanutsRecompPlayer.isSaveRoot(folder)) return@mapNotNull null
                 val title = peanuts.resolveGame(game)?.title ?: return@mapNotNull null
@@ -688,6 +709,7 @@ internal class PlayerSaves(
             val key = key(libraryId, game, player, spot)
             val bytes = docs.read(save.contentUri) ?: return false
             if (md5Hex(bytes) != save.contentHash) return false
+            if (player is FlycastPlayer && !player.canPlaceSave(spot.slot, bytes)) return false
             val eden = spot.peanutsAccountId()?.let { programMatches(spot, it) }.orEmpty()
             if (player is HokkaidoPlayer) {
                 // A download or a conflict choice may have outlived the selected account.
@@ -1250,6 +1272,7 @@ internal class PlayerSaves(
                 if (child.isFolder) throw SaveNotPlaced()
                 val bytes = readSave(child.uri, limit) ?: throw SaveNotPlaced()
                 if (bytes.size.toLong() != child.size) throw SaveNotPlaced()
+                if (spot.slot == FlycastPlayer.SLOT && bytes.size != FlycastPlayer.CARD_SIZE) throw SaveNotPlaced()
                 Snapshot(bytes, child.uri)
             }
         }
