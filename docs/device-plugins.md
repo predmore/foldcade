@@ -132,7 +132,7 @@ Each hardware capability is a probe of a thor-features CLI, so an older or missi
 
 Foldcade checks the source, release hold, checksum and signing key as applicable before sending the APK. The device worker closes the descriptor after the call. The plugin hashes its own copy and checks the package, signer continuity and version. It excludes the caller, itself, Magisk, system apps, splits and bundles. Foldcade and the active device plugin keep their usual installer.
 
-Foldcade waits up to four minutes. On timeout or error (including `bad_request`, `digest_mismatch`, `no_space`, `downgrade`, `signer_changed`, `no_root` or `failed`), it checks for a completed install before falling back to PackageInstaller. A different installed signing key keeps the **Installed from another source** warning and **Replace** flow.
+Foldcade waits up to four minutes. After a refusal or error, it checks whether Android finished the install. A definite refusal (`bad_request`, `digest_mismatch`, `no_space`, `downgrade`, `signer_changed`, `no_root`, `not_allowed` or `unsupported`) allows a PackageInstaller fallback. A timeout, missing or invalid reply, `failed` or `internal` leaves the outcome unknown. Foldcade skips the fallback and keeps the APK for the next check. A different installed signing key keeps the **Installed from another source** warning and **Replace** flow.
 
 Display ids come from `screenmove status` (or Android's display list) at runtime. They are never assumed.
 
@@ -162,6 +162,8 @@ The host calls `game.begin` after a game whose fan tier is set starts, and `game
 ## 7. Where Foldcade shows the controls (host)
 
 Controls appear only for capabilities the granted plugin reports. The host keeps the last state bundle any reply carried and shows it; every change goes through the plugin, and its reply replaces what the host showed. A refused change reads `state` again, so a control never keeps claiming a value the device doesn't have.
+
+Panel and fan changes wait on the same worker while an install runs. Foldcade holds launches of the player being updated until the call returns.
 
 The host is level-triggered. It holds what it wants of the device: the panels (from the layout, the session's screens, and any start waiting for a panel), the games' fan tier, and the newest fan tier, lights mode and bottom level the player chose. One worker thread of its own compares that with the state the plugin last confirmed and sends whatever differs, one call at a time, until nothing does. A change, Home resuming or a display turning on wakes it. Nothing is dropped: a call that never returns only keeps the worker busy, and when it returns the worker reads what is wanted then, so it never sends a stale value. A call that fails waits for the next wake rather than retrying in a loop. A held D-pad sends only the newest choice, and until the plugin answers it every state the host shows carries it, so a quick second step starts from the first. Without a granted plugin nothing waits and nothing is sent.
 

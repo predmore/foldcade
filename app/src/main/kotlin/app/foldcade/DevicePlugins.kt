@@ -101,6 +101,8 @@ internal fun interface DeviceTransport {
     fun call(authority: String, method: String, arg: String?, extras: Map<String, Any?>): Map<String, Any?>?
 }
 
+internal enum class DeviceInstallResult { Installed, Refused, Unknown }
+
 /** The real transport: `ContentResolver.call`. */
 internal class ProviderTransport(private val context: Context) : DeviceTransport {
     override fun call(authority: String, method: String, arg: String?, extras: Map<String, Any?>): Map<String, Any?>? {
@@ -190,26 +192,42 @@ internal class DeviceControl(
         releasing == null && confirmed.value?.has(DeviceCapability.Install) == true &&
             packageName != pluginPackage && packageName != PluginRegistry.foldcade.packageName
 
+    private val installing = ConcurrentHashMap.newKeySet<String>()
+    fun installing(packageName: String): Boolean = packageName in installing
+
     /** The worker owns the descriptor even if the caller stops waiting for a blocked Binder call. */
     suspend fun install(
         packageName: String, file: File, verified: PluginRelease, allowed: () -> Boolean,
-    ): Boolean {
+    ): DeviceInstallResult {
         val gen = generation
-        val plugin = target ?: return false
-        if (!canInstall(packageName)) return false
-        val versionCode = verified.versionCode ?: return false
+        val plugin = target ?: return DeviceInstallResult.Refused
+        if (!canInstall(packageName)) return DeviceInstallResult.Refused
+        val versionCode = verified.versionCode ?: return DeviceInstallResult.Refused
         // Signer-only releases have no publisher checksum. Bind their bytes to the call too.
         val sha256 = verified.computedSha256 ?: withContext(Dispatchers.IO) { file.inputStream().use(::apkSha256) }
+        // Cover the queue as well as the call. Cancellation cannot interrupt a blocked Binder call,
+        // so release the package only when the worker job actually completes.
+        if (!installing.add(packageName)) return DeviceInstallResult.Unknown
         val request = scope.async(worker) {
-            // Another device action may have held the worker while a game started or consent changed.
-            if (!withContext(main) { gen == generation && canInstall(packageName) && allowed() }) return@async false
+            if (!withContext(main) { gen == generation && canInstall(packageName) && allowed() }) {
+                return@async DeviceInstallResult.Refused
+            }
             val reply = call(gen, plugin, "app.install", extras = mapOf(
                 "package" to packageName, "apk" to file, "sha256" to sha256,
             ))
-            reply?.ok == true && reply.values["versionCode"] == versionCode && canInstall(packageName)
+            when {
+                reply == null -> DeviceInstallResult.Unknown
+                reply.ok && reply.values["versionCode"] == versionCode && canInstall(packageName) -> DeviceInstallResult.Installed
+                reply.values["ok"] == false && reply.error in setOf(
+                    "bad_request", "digest_mismatch", "no_space", "downgrade", "signer_changed",
+                    "no_root", "not_allowed", "unsupported",
+                ) -> DeviceInstallResult.Refused
+                else -> DeviceInstallResult.Unknown
+            }
         }
+        request.invokeOnCompletion { installing.remove(packageName) }
         return try {
-            withTimeoutOrNull(installTimeoutMs) { request.await() } == true
+            withTimeoutOrNull(installTimeoutMs) { request.await() } ?: DeviceInstallResult.Unknown
         } finally {
             request.cancel()
         }
