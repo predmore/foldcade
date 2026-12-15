@@ -259,7 +259,7 @@ internal class DeviceControl(
         }
     }
 
-    suspend fun setting(pkg: String, request: FixRequest, closeIdle: Boolean = false): FixResult {
+    suspend fun setting(pkg: String, request: FixRequest, closeIdle: Boolean = false, hostClear: suspend () -> Boolean = { false }): FixResult {
         val gen = generation
         val plugin = target ?: return FixResult()
         val fix = confirmed.value.settingFix(pkg) ?: return FixResult()
@@ -276,7 +276,7 @@ internal class DeviceControl(
                 else if (method != "settings.status" &&
                     (writeDeadline.hasPassedNow() || !gate.compareAndSet(true, false))) null
                 else call(gen, plugin, method, id, extras)?.takeIf { authorized() }
-            }.run(request, closeIdle)
+            }.run(request, closeIdle, hostClear)
         }
         return try {
             withTimeoutOrNull(settingTimeoutMs) { job.await() }

@@ -49,6 +49,13 @@ internal class RetroArchSaveFiles(
         }
     }.getOrNull()
 
+    /** Old sorting may have put saves at the root, under content names or one core deeper. */
+    fun noOldSaves(path: String): Boolean {
+        if (foreignAppDirectory(path)) return false
+        val (tree, relative) = covering(path).firstOrNull() ?: return false
+        return docs.noSavesIn(tree.uri, relative, ".srm")
+    }
+
     fun hasConfigGrant(): Boolean = configBridge != null || covering(RetroArchPlayer.configPath(playerPackage)).any()
 
     fun savePath(player: RetroArchPlayer, target: LaunchTarget.SharedFile, boundUri: String): ConfigSavePath {

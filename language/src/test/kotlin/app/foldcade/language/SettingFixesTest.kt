@@ -67,4 +67,50 @@ class SettingFixesTest {
             assertEquals(ask.index, ask.safeIndex)
         }
     }
+
+    @Test fun onlyKnownInstalledContainersOfferSetupAndDecliningLastsOneInstall() {
+        for (container in SettingFix.entries.filter { it.container }) {
+            val app = container.packages.first()
+            val status = FixStatus(FixState.Wrong, FixPhase.None, false, stranded = true)
+            val model = PickerModel(count = 1, rowsPerPage = 1, device = device?.copy(settingFixes = setOf(container.id)),
+                fixStatuses = mapOf(app to status), playerSaves = listOf(player.copy(packages = listOf(app))))
+            assertTrue(Row.SaveSetting(app) in emulatorShelf(model).single().rows)
+            assertEquals(app, model.setupPackage(app, container))
+            assertNull(model.copy(device = device).setupPackage(app, container))
+            assertNull(model.copy(device = null).setupPackage(app, container))
+            assertNull(model.copy(fixStatuses = mapOf(app to status.copy(busy = true))).setupPackage(app, container))
+            val dialog = SettingFixCopy.dialog(app, "Emulator", container, status, HostScreen.Top)
+            assertTrue(dialog.body.contains(container.oldSlot!!))
+            assertEquals(listOf(DialogButton.ApplyFix, DialogButton.NotNow), dialog.buttons)
+            assertEquals(DialogButton.NotNow, dialog.buttons[dialog.index])
+            assertTrue(container.declinedFor(101, 101))
+            assertFalse(container.declinedFor(102, 101))
+        }
+    }
+
+    @Test fun manualGuidanceSurvivesUnrelatedFoldersOverridesAndUnknowns() {
+        val dolphin = SettingFix.Dolphin
+        val app = dolphin.packages.single()
+        fun model(state: FixState) = PickerModel(count = 1, rowsPerPage = 1,
+            device = device?.copy(settingFixes = setOf(dolphin.id)),
+            fixStatuses = mapOf(app to FixStatus(state, FixPhase.None, false)))
+        val manual = SaveStatus.NotSyncing(spot = SpotIssue.CardNotFolder, detail = Copy.dolphinFolderCard)
+        val shadow = model(FixState.Shadowed).settingGuidance(manual, app, null) as SaveStatus.NotSyncing
+        assertTrue(shadow.detail!!.startsWith("A game has its own setting"))
+        assertTrue(shadow.detail!!.contains(Copy.dolphinFolderCard))
+        assertNull(shadow.settingPackage)
+        assertEquals(manual, model(FixState.Unknown).settingGuidance(manual, app, null))
+        val setup = model(FixState.Wrong).settingGuidance(manual, app, null) as SaveStatus.NotSyncing
+        assertEquals(app, setup.settingPackage)
+        assertEquals(dolphin.option, setup.detail)
+        assertNull(SettingFixes.forCause(SaveProtectionCopy.dolphinCustomCardSteps))
+        assertNull(SettingFixes.forCause("Choose a folder card for Slot 1"))
+        assertEquals(SettingFix.Arms, SettingFixes.forCause("ARMSX2 may save this game to SLUS-12345.ps2"))
+        val incident = SaveIncident("problem", IncidentKind.WrongFolder, "melonds", "melonDS", emptyList(),
+            null, null, Evidence(EvidenceKind.Config, "test"), 0)
+        assertNull(SettingFixes.forCause(incident))
+        assertEquals(SettingFix.Melon, SettingFixes.forCause(incident.copy(besideGame = true)))
+        assertEquals(SettingFix.Retro, SettingFixes.forCause(incident.copy(playerKey = "retroarch")))
+        assertNull(SettingFixes.forCause(incident.copy(playerKey = "retroarch", kind = IncidentKind.LostAccess)))
+    }
 }

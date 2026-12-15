@@ -71,6 +71,8 @@ If you need to choose a folder manually, some emulators have their own entry in 
 
 [Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Fractal](#fractal-wii-u) · [Eden](#eden-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [Swap2-Native](#swap2-native-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube)
 
+When a change could hide local progress, Foldcade asks first. **Not now** keeps your setting. To change it later, open **Settings › Emulators**, choose the emulator, then **RomM saves setup**. Your existing saves stay where they are.
+
 ### Azahar: Nintendo 3DS
 
 Choose a user folder in Azahar. It contains `sdmc`, `nand`, and `config`. Without automatic linking, select it in **Settings › Emulators › Azahar › Save folder** and update it there if you move it. Use decrypted `.cci` for save sync. For a `.3ds` file, check **Y › Saves** to see if Foldcade can match it to a save. Compressed `.zcci` games keep their saves on the device.
@@ -81,9 +83,13 @@ Azahar uses both Thor screens. For Azahar 2126.2, **Settings › Emulators › A
 
 ### melonDS: Nintendo DS and DSi
 
+With Foldcade Thor 0.7.0 or later on a rooted Thor, Foldcade turns off **Save next to ROM file** for you.
+
 Set up the two screens in melonDS. For RomM saves, turn off **Save next to ROM file** and choose a save folder in melonDS. Without automatic linking, choose that folder in Foldcade under **Settings › Emulators › melonDS**. Use the same game filename on each Thor.
 
 ### DuckStation: PlayStation
+
+With Foldcade Thor 0.7.0 or later on a rooted Thor, Foldcade sets Memory Card 1 to use a separate card per game for you.
 
 Use DuckStation’s current Android build from its own [Android testing releases](https://downloads.duckstation.org/android-testing/). Older builds from before the Android rewrite can’t start games from Foldcade.
 
@@ -106,6 +112,8 @@ If you already use Foldcade’s memory card folder, keep it and check step 4. Th
 Progress on a shared card or a card with a different name stays there. To load an old shared save, reselect the card in DuckStation’s **Memory Cards** settings. Progress made on the shared card stays outside Foldcade’s RomM sync.
 
 ### ARMSX2: PlayStation 2
+
+With Foldcade Thor 0.7.0 or later on a rooted Thor, Foldcade turns off the old **Per-Game Memory Cards** switch for you.
 
 Finish ARMSX2’s own setup once and use your own PlayStation 2 BIOS. Foldcade Thor 0.8.0 or later follows the **App Data Folder** you set in ARMSX2. Versions 0.4.0 through 0.7.x link only the default folder. For manual setup, choose your build’s data folder in **Settings › Emulators › ARMSX2**.
 
@@ -257,6 +265,8 @@ Foldcade doesn’t sync Swap2-Native saves. They stay in Swap2-Native on this de
 PPSSPP chooses its own save folder, and Foldcade can’t change it. Set up the **Memory Stick Folder** in PPSSPP first. Without automatic linking, open **Settings › Emulators › PPSSPP** in Foldcade and choose the same PSP folder. It contains `SAVEDATA` and `SYSTEM`. ISO, CSO v1, and PBP games can sync supported in-game saves. Use **Fix it** if Foldcade finds the save in a different readable folder.
 
 ### Dolphin: GameCube
+
+With Foldcade Thor 0.7.0 or later on a rooted Thor, Foldcade sets **GameCube Slot A Device** to **GCI Folder** for you.
 
 For official Dolphin and ISO or GCM games, use the default **GameCube Slot A Device: GCI Folder**. With Foldcade Thor 0.4.0 or later, the save folder links automatically. Otherwise, choose **Settings › Emulators › Dolphin › Save folder**. Open Dolphin’s entry in Android’s picker if needed, then tap **Use this folder** and **Allow** before opening any folder inside it. If you reinstall Dolphin, allow its folder again.
 

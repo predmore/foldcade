@@ -1,6 +1,7 @@
 package app.foldcade
 
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.edit
 import android.app.Activity
 import android.app.ActivityOptions
 import android.app.role.RoleManager
@@ -3015,7 +3016,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     private suspend fun confirmRecomp(title: String, guide: RecompGuidance): Boolean =
-        recompPrompt(
+        launchPrompt(
             title,
             listOfNotNull(guide.saveWarning, guide.signerWarning, guide.rom, guide.saves).filter { it.isNotBlank() }.joinToString("\n\n"),
             listOf(DialogButton.PlayRecomp),
@@ -3050,7 +3051,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     if (entry.romRating == RecompRomRating.AUTO &&
                         !(foldcade.deviceControl.apps && playerFiles(entry.packageId))) add(DialogButton.ThorFileAccess)
                 }
-                recompPrompt(entry.title, body, actions)
+                launchPrompt(entry.title, body, actions)
             }
             when (choice) {
                 DialogButton.OpenRecomp -> return manual
@@ -3086,7 +3087,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 null
             }
             else -> withContext(Dispatchers.Main.immediate) {
-                if (launchCurrent(generation) && recompPrompt(
+                if (launchCurrent(generation) && launchPrompt(
                         entry.title, requireNotNull(manual.placementFailure), listOf(DialogButton.OpenRecomp),
                     ) == DialogButton.OpenRecomp
                 ) manual else null
@@ -3113,22 +3114,24 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         return pending.await()
     }
 
-    private suspend fun recompPrompt(
-        title: String, body: String, actions: List<DialogButton>,
+    private suspend fun launchPrompt(
+        title: String, body: String, actions: List<DialogButton>, confirmSetting: Boolean = false,
     ): DialogButton = kotlinx.coroutines.coroutineScope {
         val prompt = recompSetupDialog(title, body, actions, hostScreen(), java.util.UUID.randomUUID().toString())
-        if (!foldcade.shell.present(prompt)) return@coroutineScope DialogButton.NotNow
+            .let { if (confirmSetting) it.copy(index = it.safeIndex) else it }
+        val dismissed = if (confirmSetting) DialogButton.Dismiss else DialogButton.NotNow
+        if (!foldcade.shell.present(prompt)) return@coroutineScope dismissed
         val answer = CompletableDeferred<DialogButton>()
-        foldcade.recompAsk = requireNotNull(prompt.subject) to answer
+        foldcade.launchAsk = requireNotNull(prompt.subject) to answer
         val replaced = launch(Dispatchers.Main) {
             snapshotFlow { foldcade.shell.model.dialog?.subject }.first { it != prompt.subject }
-            answer.complete(DialogButton.NotNow)
+            answer.complete(dismissed)
         }
         try {
             answer.await()
         } finally {
             replaced.cancel()
-            if (foldcade.recompAsk?.second === answer) foldcade.recompAsk = null
+            if (foldcade.launchAsk?.second === answer) foldcade.launchAsk = null
             if (foldcade.shell.model.dialog?.subject == prompt.subject) foldcade.shell.dismissDialog()
         }
     }
@@ -4403,7 +4406,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     if (generation != null && launch != null) launchAfterGameFiles(generation, launch)
                 }
             }
-            DialogKind.RecompSetup -> foldcade.recompAsk?.takeIf { it.first == effect.subject }?.second?.complete(effect.button)
+            DialogKind.RecompSetup -> foldcade.launchAsk?.takeIf { it.first == effect.subject }?.second?.complete(effect.button)
             // The reducer answers a port's own dialogs itself ([app.foldcade.language.recompDialogEffect]).
             DialogKind.RecompKey, DialogKind.RecompSaves, DialogKind.EmulatorReplace -> Unit
             DialogKind.SaveFolderFine -> if (effect.button == DialogButton.KeepWatchingSaveFolder) {
@@ -5989,18 +5992,40 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val player = foldcade.plugins.player(playerId) ?: return
         if (showChooseFolderAgain(player)) return
         val steps = foldcade.shell.model.playerSaves.firstOrNull { it.playerId == playerId }?.saveSyncSteps ?: return
+        val model = foldcade.shell.model
+        val pkg = player.packageNames.firstNotNullOfOrNull { model.setupPackage(it, SettingFixes.forCause(steps)) }
+        if (pkg != null) return saveSetting(pkg)
         val shown = foldcade.shell.present(app.foldcade.language.saveSyncDialog(player.displayName, outsideGame(player, steps), hostScreen()))
         if (shown) foldcade.hostedAsk = HostedAsk(player.id, null)
     }
 
     private suspend fun applySaveSetting(player: Player, pkg: String?, declined: String?) {
         if (pkg == null || !saveSyncForLaunch(player, declined)) return
-        if (foldcade.deviceControl.state.settingFix(pkg) == null) return
+        val control = foldcade.deviceControl
+        val fix = control.state.settingFix(pkg) ?: return
+        if (fix.container && player !is SaveFolderHolder) return // e.g. Dolphin's Wii player
         withContext(Dispatchers.Main.immediate) {
-            if (!foldcade.shell.model.needsLaunchSettingCheck(pkg)) return@withContext
+            if (!fix.container && !foldcade.shell.model.needsLaunchSettingCheck(pkg)) return@withContext
+            val install = if (fix.container) installation(pkg) ?: return@withContext else 0L
+            val preferences = foldcade.getSharedPreferences("declined-save-settings", MODE_PRIVATE)
+            if (fix.declinedFor(install, preferences.getLong(pkg, -1))) return@withContext
             val idle = foldcade.runningGames.forPackage(pkg) == null
-            val result = foldcade.deviceControl.setting(pkg, FixRequest.Launch, closeIdle = idle)
-            if (foldcade.deviceControl.state.settingFix(pkg) == null) return@withContext
+            var result = control.setting(pkg, FixRequest.Launch, closeIdle = idle) {
+                withContext(Dispatchers.IO) { foldcade.oldSlotClear(fix, player, pkg) && installation(pkg) == install }
+            }
+            if (control.state.settingFix(pkg) != fix) return@withContext
+            if (result.ask && installation(pkg) == install) {
+                val answer = launchPrompt(SettingFixCopy.title, fix.warning(player.displayName),
+                    listOf(DialogButton.ApplyFix), confirmSetting = true)
+                if (control.state.settingFix(pkg) != fix || installation(pkg) != install) return@withContext
+                when (answer) {
+                    DialogButton.NotNow -> preferences.edit { putLong(pkg, install) }
+                    DialogButton.ApplyFix -> result = control.setting(pkg, FixRequest.Again,
+                        closeIdle = foldcade.runningGames.forPackage(pkg) == null)
+                    else -> Unit
+                }
+            }
+            if (control.state.settingFix(pkg) != fix) return@withContext
             foldcade.shell.setFixStatus(pkg, result.status, result.busy)
             if (result.status?.right == false) foldcade.dismissNotice(SettingFixCopy.prefix + pkg)
             if (result.appliedNow) {
@@ -6009,9 +6034,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
+    private fun installation(pkg: String): Long? =
+        runCatching { packageManager.getPackageInfo(pkg, 0).firstInstallTime }.getOrNull()
+
     private fun saveSetting(pkg: String, button: DialogButton? = null) {
         val shell = foldcade.shell
-        val name = shell.model.playerSaves.firstOrNull { pkg in it.packages }?.label ?: return
+        val entry = shell.model.playerSaves.firstOrNull { pkg in it.packages } ?: return
+        val name = entry.label
+        val playerId = entry.playerId
         val control = foldcade.deviceControl
         val fix = control.state.settingFix(pkg) ?: return
         val request = when (button) {
@@ -6035,6 +6065,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val result = control.setting(pkg, request, closeIdle = idle)
             if (control.state.settingFix(pkg) != fix) return@launch
             shell.setFixStatus(pkg, result.status)
+            if (fix.container && request != FixRequest.Status && result.status != null) {
+                if (result.status.right) foldcade.getSharedPreferences("declined-save-settings", MODE_PRIVATE).edit { remove(pkg) }
+                foldcade.refreshSaveSync()
+            }
             val restore = request == FixRequest.Restore
             if (result.status?.right == false) foldcade.dismissNotice(SettingFixCopy.prefix + pkg)
             if (restore && result.status?.phase == FixPhase.Restored) return@launch
@@ -6045,7 +6079,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 else -> SettingFixCopy.dialog(pkg, name, fix, result.status, hostScreen())
             }
             val key = (shell.model.settings?.inner as? SettingsInner.Emulator)?.key
-            if (shell.model.playerSaves.any { it.playerId == key && pkg in it.packages }) shell.present(dialog)
+            if (shell.model.playerSaves.any { it.playerId == key && pkg in it.packages } ||
+                shell.model.saveSetup?.focus == playerId || shell.model.saveFix?.playerId == playerId ||
+                shell.model.savePicker?.target?.playerId == playerId) shell.present(dialog)
         }
     }
 

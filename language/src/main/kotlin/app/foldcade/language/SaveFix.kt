@@ -29,6 +29,7 @@ data class SaveFixPage(
     val pickerOpensThere: Boolean = false,
     /** The game whose launch waits on this fix, as A on its tile asked. Its finished page can carry that launch on. */
     val heldGame: String? = null,
+    val settingPackage: String? = null,
 ) {
     /** No game is in hand: the fix is the folder alone, with no save to choose or copy to keep for one. */
     val folderOnly: Boolean get() = fromSettings || game == null
@@ -80,7 +81,7 @@ enum class SaveFixCopyDestination { Romm, Device }
 data class SaveFixSafe(val game: String, val atMillis: Long?)
 
 /** What each of the Fix page's buttons does, in the order they sit. */
-enum class SaveFixAction { ChooseFolder, OpenEmulator, ConfirmClosed, ChooseSave, ChooseProgress, OpenSaves, Retry, Close, SetUp, Play }
+enum class SaveFixAction { SetupSetting, ChooseFolder, OpenEmulator, ConfirmClosed, ChooseSave, ChooseProgress, OpenSaves, Retry, Close, SetUp, Play }
 
 fun saveFixHeading(incident: SaveIncident): String = if (incident.kind == IncidentKind.MaybeNewSave && !incident.hostedCardMismatch) SaveProtectionCopy.twoSaves
     else SaveProtectionCopy.fixTitle(incident.playerName)
@@ -124,6 +125,8 @@ fun saveFixActions(incident: SaveIncident, page: SaveFixPage): List<SaveFixActio
         repair is RepairState.WaitingForClose -> if (page.mustQuitInEmulator) listOf(SaveFixAction.OpenEmulator)
             else listOf(SaveFixAction.ConfirmClosed, SaveFixAction.OpenEmulator)
         repair in setOf(RepairState.Keeping, RepairState.Rebinding) || repair is RepairState.Placing -> emptyList()
+        page.settingPackage != null -> listOf(SaveFixAction.SetupSetting,
+            if (page.playerManagesFolder) SaveFixAction.OpenEmulator else SaveFixAction.ChooseFolder)
         page.playerManagesFolder -> listOf(SaveFixAction.OpenEmulator)
         saveFixTarget(incident) != null -> listOf(SaveFixAction.ChooseFolder)
         else -> listOf(SaveFixAction.OpenEmulator, SaveFixAction.ChooseFolder)
@@ -135,6 +138,7 @@ private fun saveFixRepair(incident: SaveIncident, page: SaveFixPage): RepairStat
     if (page.hasRommDestination || incident.repair == RepairState.Done) incident.repair else RepairState.Guided
 
 fun saveFixLabel(action: SaveFixAction, incident: SaveIncident): String = when (action) {
+    SaveFixAction.SetupSetting -> Copy.setUp
     SaveFixAction.ChooseFolder -> SaveProtectionCopy.chooseFolder
     SaveFixAction.OpenEmulator -> SaveSetupCopy.open(incident.playerName)
     SaveFixAction.ConfirmClosed -> SaveProtectionCopy.confirmClose
@@ -205,6 +209,15 @@ fun saveFixCard(incident: SaveIncident, page: SaveFixPage): SaveFixCard {
             page.offline -> SaveProtectionCopy.guidedDoneOffline
             else -> SaveProtectionCopy.guidedDone
         }, page.note)
+    }
+    if (page.settingPackage != null) {
+        val fix = SettingFixes.forCause(incident)
+        val remaining = when (fix) {
+            SettingFix.Melon -> "In Save file directory, choose ${incident.bound?.label ?: "your saves folder"}."
+            SettingFix.Retro -> "Check that Directory › Save Files points to the folder Foldcade watches."
+            else -> null
+        }
+        if (fix != null) return SaveFixCard(fix.option, listOfNotNull(remaining, page.note).joinToString(" ").ifEmpty { null })
     }
     if (incident.isEdenSessionChange) return SaveFixCard(
         if (page.hasRommDestination) "Check the user in ${incident.playerName}’s Profile Manager, then choose a save in Y › Saves."
@@ -351,6 +364,7 @@ fun applySaveFix(model: PickerModel, page: SaveFixPage, meaning: Meaning, repeat
         Meaning.MoveUp, Meaning.MoveLeft -> model.copy(saveFix = page.copy(index = (page.index - 1).coerceAtLeast(0))) to null
         Meaning.MoveDown, Meaning.MoveRight -> model.copy(saveFix = page.copy(index = (page.index + 1).coerceAtMost(last))) to null
         Meaning.Activate -> model to when (actions.getOrNull(page.index.coerceIn(0, last))) {
+            SaveFixAction.SetupSetting -> page.settingPackage?.let { Effect.ShowSaveSetting(it) }
             SaveFixAction.ChooseFolder -> Effect.PickFixFolder(incident.id)
             SaveFixAction.OpenEmulator -> Effect.OpenPlayer(page.playerId ?: incident.playerKey)
             SaveFixAction.ConfirmClosed -> return model.copy(dialog = saveFixCloseDialog(page, incident)) to null

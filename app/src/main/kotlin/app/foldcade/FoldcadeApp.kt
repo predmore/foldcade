@@ -652,8 +652,8 @@ class FoldcadeApp : Application() {
 
     internal var edenCloseAsk: Pair<String, kotlinx.coroutines.CompletableDeferred<Boolean>>? = null
 
-    /** Either Home can answer a recomp setup prompt. */
-    internal var recompAsk: Pair<String, kotlinx.coroutines.CompletableDeferred<app.foldcade.language.DialogButton>>? = null
+    /** Either Home can answer a setup prompt while launch waits. */
+    internal var launchAsk: Pair<String, kotlinx.coroutines.CompletableDeferred<app.foldcade.language.DialogButton>>? = null
 
     /** The tile Restart asked about, until its dialog closes. The app keeps it, as it keeps the dialog, for either Home to answer. */
     internal var restartAsk: RunningGame? = null
@@ -1619,7 +1619,8 @@ class FoldcadeApp : Application() {
         scope.launch(Dispatchers.Main.immediate) {
             snapshotFlow {
                 val model = shell.model
-                val key = (model.settings?.inner as? app.foldcade.language.SettingsInner.Emulator)?.key?.takeIf { homeShownNow }
+                val key = (model.saveFix?.playerId ?: model.savePicker?.target?.playerId ?: model.saveSetup?.focus ?:
+                    (model.settings?.inner as? app.foldcade.language.SettingsInner.Emulator)?.key)?.takeIf { homeShownNow }
                 val pkg = model.playerSaves.firstOrNull { it.playerId == key }?.packages?.firstOrNull { model.device.settingFix(it) != null }
                 pkg to model.device?.packageName
             }.collectLatest { (pkg, _) ->
@@ -3443,7 +3444,7 @@ class FoldcadeApp : Application() {
 
     private fun rommPrivateRoot(): Path = cacheDir.toPath().resolve("romm")
 
-    private fun rommSharedRoot(): Path? {
+    internal fun rommSharedRoot(): Path? {
         val media = externalMediaDirs.firstOrNull() ?: return null
         if (Environment.getExternalStorageState(media) != Environment.MEDIA_MOUNTED) return null
         return media.toPath().resolve("romm")

@@ -120,3 +120,6 @@ fun retroArchSaveDirectory(text: String): RetroArchSaveDirectory? {
     if (beside || sortContent || !sortCore || directory == "default") return RetroArchSaveDirectory(null)
     return RetroArchSaveDirectory(absoluteRetroArchPath(directory) ?: return null)
 }
+
+/** Resolve the global root before changing save sorting. Ambiguous paths require confirmation. */
+fun retroArchSaveRoot(text: String): String? = parseSaveConfig(text)?.get("savefile_directory")?.let(::absoluteRetroArchPath)

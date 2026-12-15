@@ -13,6 +13,23 @@ class RetroArchSaveProbeTest {
     private val parent = "$SHARED_STORAGE/Android/data/$pkg/files"
     private val config = RetroArchPlayer.configPath(pkg)
 
+    @Test fun oldLayoutIncludesContentAndCoreFoldersAndRequiresReadableListings() {
+        var nested: List<SaveChild>? = null
+        val docs = object : ProbeDocuments() {
+            override fun children(folderUri: String, path: String): List<SaveChild>? = when (folderUri) {
+                "games" -> listOf(SaveChild("nes", "content", true, 0))
+                "content" -> listOf(SaveChild("fceumm", "core", true, 0))
+                "core" -> nested
+                else -> error(folderUri)
+            }
+        }
+        assertFalse(docs.noSavesIn("games", "", ".srm"))
+        nested = listOf(SaveChild("Game.SRM", "save", false, 10))
+        assertFalse(docs.noSavesIn("games", "", ".srm"))
+        nested = emptyList()
+        assertTrue(docs.noSavesIn("games", "", ".srm"))
+    }
+
     @Test fun onlyTheSelectedPackagesProviderCanReachItsConfigWithAReadOnlyGrant() {
         val current = treeUri("$pkg.documents", parent)
         val other = treeUri("com.retroarch.documents", parent)

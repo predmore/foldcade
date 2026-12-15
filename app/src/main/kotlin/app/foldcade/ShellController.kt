@@ -1,5 +1,7 @@
 package app.foldcade
 
+import app.foldcade.language.settingGuidance
+import app.foldcade.language.setupPackage
 import app.foldcade.language.playScreen
 import app.foldcade.language.HomeUndo
 import app.foldcade.language.pluginCatalog
@@ -1214,9 +1216,11 @@ class ShellController(
         // With no game in hand, an emulator-wide incident covers the RomM games it plays whenever RomM is set up.
         val hasRommDestination = origin != null && (subject == null || subject.origin == origin) &&
             (owner?.backendId == RommCredentials.PLUGIN_ID || owner == null && !incident.hostedCardMismatch)
+        val pkg = model.playerSaves.firstOrNull { it.playerId == playerId }?.packages?.firstOrNull()
         val page = SaveFixPage(incident.id, model.layout.gridScreen, steps, playerId = playerId, game = owner?.label, offline = offline,
             hasRommDestination = hasRommDestination, playerManagesFolder = playerManagesFolder, fromSettings = fromSettings,
-            setupPending = playerId != null && setupSteps[playerId] != null, pickerOpensThere = pickerOpensThere, heldGame = heldGame)
+            setupPending = playerId != null && setupSteps[playerId] != null, pickerOpensThere = pickerOpensThere, heldGame = heldGame,
+            settingPackage = model.setupPackage(pkg, app.foldcade.language.SettingFixes.forCause(incident)))
         publish(model.copy(panel = null, dialog = null, saveFix = page))
         return page
     }
@@ -3480,7 +3484,8 @@ class ShellController(
         val shown = state?.let { app.foldcade.language.brightnessFor(it, defaultDisplayIsTop = store.session.defaultDisplayIsTop) }
         if (model.device == shown) return
         val same = model.device?.packageName == shown?.packageName && model.device?.settingFixes == shown?.settingFixes
-        publish(model.copy(device = shown, fixStatuses = if (same) model.fixStatuses else emptyMap()))
+        publish(model.copy(device = shown, fixStatuses = if (same) model.fixStatuses else emptyMap(),
+            saveFix = if (same) model.saveFix else model.saveFix?.copy(settingPackage = null)))
     }
 
     internal fun setFixStatus(pkg: String, status: app.foldcade.language.FixStatus?, busy: Boolean = false) {
@@ -3488,7 +3493,12 @@ class ShellController(
         val shown = status?.copy(busy = busy) ?: app.foldcade.language.FixStatus(app.foldcade.language.FixState.Unknown,
             app.foldcade.language.FixPhase.Failed, false)
         val next = model.fixStatuses + (pkg to shown)
-        if (next != model.fixStatuses) publish(model.copy(fixStatuses = next))
+        val updated = model.copy(fixStatuses = next)
+        val page = model.saveFix
+        val incident = model.saveIncidents.firstOrNull { it.id == page?.incidentId }
+        val fix = if (page != null && incident != null && model.playerSaves.any { it.playerId == page.playerId && pkg in it.packages })
+            page.copy(settingPackage = updated.setupPackage(pkg, app.foldcade.language.SettingFixes.forCause(incident))) else page
+        if (next != model.fixStatuses || fix != page) publish(updated.copy(saveFix = fix))
     }
 
     /** A drag on R1's bottom-screen slider, to [position] from 0 to 100. The plugin applies the newest. */
@@ -4259,7 +4269,8 @@ class ShellController(
             fileName = catalogFileNames[homeGameId(route.play.backendId, route.play.remoteKey)],
             location = saveLocations[player.saveFolderId()], offDevice = saveDestination(owner),
             incidents = saveIncidents.filter { it.affectsSaveUse(player, owner) && it.repair != app.foldcade.language.RepairState.Done }, playedHere = lastPlayedMillis(tileOf(target.gameId)) != null) // The target names the tile; playId would qualify it again.
-        return storageSyncHealth(route, health)
+        val pkg = player.packageNames.firstOrNull(installedPlayers::contains)
+        return model.settingGuidance(storageSyncHealth(route, health), pkg, (saveSync[player.id] as? SaveSyncState.NeedsSetup)?.steps)
     }
 
     /**
@@ -4471,6 +4482,7 @@ class ShellController(
     fun savePickerFix(target: app.foldcade.language.SavePickerTarget): Effect? {
         if (model.savePicker?.target != target) return null
         val player = target.playerId?.let(plugins::player)?.takeIf { it.packageNames.any(installedPlayers::contains) } ?: return null
+        (model.savePicker?.health as? SaveStatus.NotSyncing)?.settingPackage?.let { return Effect.ShowSaveSetting(it) }
         val route = savesMenuRoute(target.gameId)
         val owner = route?.servers?.firstOrNull { it.backendId == target.libraryId && it.remoteKey == target.remoteKey } ?: route?.saves
         val incident = saveIncidents.firstOrNull {

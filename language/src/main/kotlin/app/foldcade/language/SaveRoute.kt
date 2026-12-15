@@ -132,6 +132,7 @@ private fun SaveRouteFacts.route(): SaveRoute? {
 }
 
 private fun setupStep(status: SaveStatus.NotSyncing, player: String, azahar: Boolean): SaveRouteStep = when {
+    status.settingPackage != null -> SaveRouteStep(SaveRouteCopy.setUp(player), status.detail, SaveRouteMark.Now, SaveRouteAction.SetUp)
     // The emulator's own setup stands in the way of every game, not this game's file.
     status.spot == SpotIssue.PlayerSetup -> SaveRouteStep(SaveRouteCopy.setUp(player),
         status.detail ?: SaveProtectionCopy.spot(SpotIssue.PlayerSetup), SaveRouteMark.Now, SaveRouteAction.SetUp)

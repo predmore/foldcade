@@ -61,7 +61,7 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830�
 | `app.install` | Null `arg`. Extras `package` (String), `sha256` (64 lowercase hex digits for the verified APK) and `apk` (read-only ParcelFileDescriptor for a regular file at offset zero). | `versionCode` (long) after checking the installed version, signers and Foldcade as installer of record. |
 | `app.stop` | As for `app.status`, excluding the Home app and Magisk | Force-stops the app. `running` (false) |
 | `settings.status` | `arg` = fix ID, string extra `package` | Emulator setting and setup status below. |
-| `settings.apply` | Same, optional boolean extras `closeIdle`, `again` | Setup status after applying or keeping the current value. |
+| `settings.apply` | Same, optional boolean extras `closeIdle`, `again`, `hostChecked` | Setup status after applying or keeping the current value. |
 | `settings.restore` | Same as status, optional boolean extra `closeIdle` | Setup status after undoing the latest change. |
 | `fan.set` | `arg` = `quiet`, `balanced` or `performance` | The state bundle. |
 | `lights.set` | `arg` = `off`, `charge`, `breathe` or `usb` | The state bundle. |
@@ -94,11 +94,23 @@ Error codes: `not_allowed` (caller check), `no_root`, `unsupported` (the capabil
 
 Foldcade Thor 0.5.0 offers `settings` to Android user 0 with root and a supported emulator. Foldcade requires both the capability and a known fix ID. The first fix, `ex.launchNoState`, sets Launch Mode to Main Slot (No State) in `com.explusalpha.{GbaEmu,GbcEmu,NesEmu,Snes9xPlus,MdEmu}` from versionCode 16010585. Every call names exactly one package. The plugin owns all paths, keys and values.
 
-Successful replies carry `state` (right, wrong, missing or unknown), `phase` (none, kept, applied, restored or failed), booleans `running`, `canRestore`, `stranded` (false for EX), and `version` (long versionCode). The plugin keeps the original and the journal per fix, package and install. A missing config resets the journal. Restore reverses only the option changed by the latest setup.
+Successful replies carry `state` (right, wrong, missing, shadowed or unknown), `phase` (none, kept, applied, restored or failed), booleans `running`, `canRestore`, `stranded` (false for EX), and `version` (long versionCode). The plugin keeps the original and the journal per fix, package and install. A missing config resets the journal. Restore reverses only the option changed by the latest setup.
 
 Settings reads status only. Before play Foldcade applies a new fix once, even if the current value only needs recording as kept. An actual change posts one R1 notice. **Settings › Emulators › RomM saves setup** offers **Restore original**. A later change or restore stands until the player chooses **Set up again** (`again=true`).
 
-Both flags default to false. Writes require the emulator to have exited. With `closeIdle=true` the plugin can stop a cached process only if there is no activity, including a paused game. Foldcade omits permission to close idle processes for a tracked session. A `busy` or failed call leaves play and manual guidance available. Only an explicit close confirmation in Settings can use `app.stop` to finish setup or restore.
+Foldcade Thor 0.7.0 adds five fixes that switch save locations. A per-game override returns `shadowed` and blocks setup. An inconclusive scan can return `unknown` with a string `detail`. Both keep manual instructions available.
+
+| Fix ID | What Foldcade checks before automatic setup |
+| --- | --- |
+| `melonds.saveNotBesideRom` | Saves beside DS games |
+| `duckstation.cardPerGame` | Cards in the resolved memory card folder |
+| `dolphin.slotAFolder` | The plugin checks raw Slot A cards |
+| `retroarch.saveSorting` | Saves under the configured save directory and in content folders |
+| `armsx2.perGameCardOff` | Serial cards in the configured memory card folder |
+
+For the four host checks, only a clear result permits `hostChecked=true` on automatic apply. Dolphin and EX omit that flag. If the plugin reports `stranded=true` or the host cannot rule out existing saves, Foldcade asks before switching. **Not now** skips automatic setup for that install. Only an explicit **Set up** can pass `again=true` to switch anyway. No saves move.
+
+All flags default to false. Writes require the emulator to have exited. With `closeIdle=true` the plugin can stop a cached process only if there is no activity, including a paused game. Foldcade omits permission to close idle processes for a tracked session. A `busy` or failed call leaves play and manual guidance available. Only an explicit close confirmation in Settings can use `app.stop` to finish setup or restore.
 
 ### Save bridge
 
