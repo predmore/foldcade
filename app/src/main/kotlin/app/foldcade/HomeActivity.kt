@@ -819,7 +819,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 // An update ready notice is the player asking to install now. Without install access the
                 // catalog could only say so on a page R1 isn't showing, so A goes to Android's switch at once
                 // and the install carries on when Home returns with it allowed.
-                val fromNotice = effect.staged && !packageManager.canRequestPackageInstalls()
+                val fromNotice = effect.staged && !packageManager.canRequestPackageInstalls() &&
+                    !foldcade.deviceControl.canInstall(effect.packageName)
                 if (fromNotice) foldcade.installAfterAccess = effect.packageName
                 if (fromNotice || foldcade.shell.model.pluginCatalog(effect.packageName).status == app.foldcade.language.PluginCatalogStatus.NeedsPermission &&
                     !packageManager.canRequestPackageInstalls()) {

@@ -424,6 +424,9 @@ internal class ApkPluginCatalog(
     private val automaticAllowed: () -> Boolean = { false },
     private val publish: (PluginCatalogSetting) -> Unit,
 ) {
+    private val device get() = (context.applicationContext as? FoldcadeApp)?.deviceControl
+    val canInstallViaDevice: Boolean get() = device?.canInstall(source.packageName) == true
+
     val usesGitHubReleaseChecks = verifiedApp?.releaseSource !in setOf(VerifiedReleaseSource.Dolphin, VerifiedReleaseSource.FDroidPinned)
 
     /** A cached first page is enough to let the scheduler continue an incomplete search. */
@@ -1081,7 +1084,8 @@ internal class ApkPluginCatalog(
                     // hundreds of megabytes aren't fetched only to ask again. Older or equal builds still settle as Current.
                     val verifyOnly = stageOnly || verifiedApp != null && installedCode() != null &&
                         latest.versionCode == null && !verifiedApp.sameCodeRelease && !(verifiedApp.largeDownload && !automatic)
-                    if (!verifyOnly && (!automatic || (verifiedApp != null && !stageOnly)) && !context.packageManager.canRequestPackageInstalls()) {
+                    if (!verifyOnly && (!automatic || verifiedApp != null) &&
+                        !context.packageManager.canRequestPackageInstalls() && !canInstallViaDevice) {
                         show(PluginCatalogStatus.NeedsPermission)
                         return@launch
                     }
@@ -1194,7 +1198,7 @@ internal class ApkPluginCatalog(
                     if (automatic && installedCode() == null) { clearStaged(); showChosen(observedReleaseStatus(latest, null), null); return@launch }
                     show(PluginCatalogStatus.Installing)
                     failureMessage = ApkPluginCopy.installFailed
-                    stageInstall(staged, automatic, latest, requiresInstalledApp)
+                    stageInstall(staged, automatic, latest, requiresInstalledApp, verified)
                     return@launch
                 }
             } catch (cancelled: CancellationException) { throw cancelled
@@ -1438,7 +1442,9 @@ internal class ApkPluginCatalog(
         return actual
     }
 
-    private suspend fun stageInstall(file: File, automatic: Boolean, latest: PluginRelease, requiresInstalledApp: Boolean) {
+    private suspend fun stageInstall(
+        file: File, automatic: Boolean, latest: PluginRelease, requiresInstalledApp: Boolean, verified: PluginRelease,
+    ) {
         if (verifiedApp != null && !verifiedAppInstallAllowed(latest, automatic, requiresInstalledApp)) {
             val code = installedCode()
             showChosen(observedReleaseStatus(release, code), code)
@@ -1453,6 +1459,33 @@ internal class ApkPluginCatalog(
                 refuse(latest, refusal)
                 return
             }
+        }
+        if (canInstallViaDevice) {
+            val version = checkNotNull(verified.versionCode)
+            val installed = device?.install(source.packageName, file, verified) {
+                (!automatic || (installedCode() != null && automaticAllowed())) &&
+                    (verifiedApp == null || verifiedAppInstallAllowed(latest, automatic, requiresInstalledApp)) &&
+                    installedCode()?.let { installedIsCurrent(it, version, stagedName) } != true
+            } == true
+            // A timeout or failed read-back can follow a successful install. Avoid a second prompt.
+            val current = try {
+                context.packageManager.getPackageInfo(source.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            } catch (_: PackageManager.NameNotFoundException) { null }
+            if (installed || (current != null && installedIsCurrent(current.longVersionCode, version, stagedName) &&
+                    signersMatch(source, current.signerDigests()))) {
+                clearStaged()
+                showChosen(PluginCatalogStatus.Installed, current?.longVersionCode ?: version)
+                return
+            }
+            if (verifiedApp != null && !verifiedAppInstallAllowed(latest, automatic, requiresInstalledApp)) {
+                val code = installedCode()
+                showChosen(observedReleaseStatus(release, code), code)
+                return
+            }
+        }
+        if ((!automatic || verifiedApp != null) && !context.packageManager.canRequestPackageInstalls()) {
+            show(PluginCatalogStatus.NeedsPermission)
+            return
         }
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {

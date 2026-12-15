@@ -39,6 +39,7 @@ import org.junit.Test
 class DeviceControlTest {
     private class Plugin : DeviceTransport {
         @Volatile var appReply: Map<String, Any?> = mapOf("ok" to true, "running" to false)
+        @Volatile var installExtras: Map<String, Any?>? = null
         @Volatile var grantedPackage: String? = null
         @Volatile var screens = "top"
         @Volatile var bottom = 0.5f
@@ -83,6 +84,7 @@ class DeviceControlTest {
                     "phase" to if (applied) "applied" else "none", "canRestore" to applied, "stranded" to false)
             }
             if (method.startsWith("app.")) {
+                if (method == "app.install") installExtras = extras
                 grantedPackage = extras["package"] as? String
                 return appReply
             }
@@ -110,11 +112,12 @@ class DeviceControlTest {
     private val layout = AtomicReference(ScreenLayout.TopOnly)
     private val held = AtomicReference<Set<HostScreen>>(emptySet())
 
-    private fun control(releaseMs: Long = 8_000, settingMs: Long = 4_000) = DeviceControl(
+    private fun control(releaseMs: Long = 8_000, settingMs: Long = 4_000, installMs: Long = 5_000) = DeviceControl(
         transport = plugin, scope = scope, onState = { shown += it?.packageName }, main = main,
         wantedScreens = { taking -> wantedScreens(layout.get(), held.get() + taking) },
         liveFans = { live.get() },
         releaseTimeoutMs = releaseMs, settingTimeoutMs = settingMs,
+        installTimeoutMs = installMs,
     )
 
     private suspend fun onMain(block: () -> Unit) = withContext(main) { block() }
@@ -187,6 +190,73 @@ class DeviceControlTest {
         device.awaitIdle()
         device.setting(pkg, FixRequest.Launch)
         assertTrue(plugin.calls.none { it.startsWith("settings.") })
+    }
+
+    private val apk = java.io.File("staged.apk")
+    private val digest = apkSha256("verified bytes".byteInputStream())
+
+    private val verified = PluginRelease("v42", "https://example.org/player.apk", 14, 42L, computedSha256 = digest)
+
+    private suspend fun DeviceControl.tryInstall(target: String = "test.player") =
+        install(target, apk, verified) { true }
+
+    @Test fun onlyAuthorizedInstallsSendTheVerifiedDigest() = runBlocking {
+        val device = control()
+        assertFalse(device.tryInstall())
+        device.started()
+        assertFalse(device.tryInstall())
+        plugin.capabilities = arrayOf("install")
+        onMain { device.refresh() }
+        device.awaitIdle()
+        assertFalse(device.tryInstall(thor.packageName))
+        assertFalse(device.tryInstall("app.foldcade"))
+        assertFalse(device.install("test.player", apk, verified) { false })
+        assertNull(plugin.installExtras)
+        plugin.appReply = mapOf("ok" to true, "versionCode" to 42L)
+        assertTrue(device.tryInstall())
+        assertEquals(mapOf("apk" to apk, "package" to "test.player", "sha256" to digest), plugin.installExtras)
+        assertEquals(1, plugin.calls.count { it == "app.install:" })
+    }
+
+    @Test fun refusedFailedOrMalformedInstallFallsBackToAndroid() = runBlocking {
+        val device = control()
+        plugin.capabilities = arrayOf("install")
+        device.started()
+        for (error in listOf("bad_request", "digest_mismatch", "no_space", "downgrade", "signer_changed",
+            "no_root", "failed", "not_allowed", "unknown")) {
+            plugin.appReply = mapOf("ok" to false, "error" to error)
+            assertFalse(error, device.tryInstall())
+        }
+        plugin.appReply = mapOf("ok" to true)
+        assertFalse(device.tryInstall())
+        plugin.appReply = mapOf("ok" to true, "versionCode" to 41L)
+        assertFalse(device.tryInstall())
+        plugin.throws["app.install:"] = 1
+        assertFalse(device.tryInstall())
+    }
+
+    @Test fun installTimeoutDoesNotWaitForBinder() = runBlocking {
+        val device = control(installMs = 300)
+        plugin.capabilities = arrayOf("install")
+        device.started()
+        plugin.blocking = "app.install"
+        val attempt = scope.async { device.tryInstall() }
+        blocked()
+        assertFalse(withTimeout(3_000) { attempt.await() })
+        plugin.unblock.countDown()
+    }
+
+    @Test fun installReplyFromPreviousGenerationIsIgnored() = runBlocking {
+        val device = control()
+        plugin.capabilities = arrayOf("install")
+        device.started()
+        plugin.appReply = mapOf("ok" to true, "versionCode" to 42L)
+        plugin.blocking = "app.install"
+        val attempt = scope.async { device.tryInstall() }
+        blocked()
+        onMain { device.use(null) }
+        plugin.unblock.countDown()
+        assertFalse(attempt.await())
     }
 
     @Test fun appActionsNeedCapabilityAndAnExplicitAnswerFromTheCurrentPlugin() = runBlocking {

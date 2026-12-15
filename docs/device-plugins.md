@@ -58,6 +58,7 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830â€
 | `state` | extras `refresh` (boolean, optional) | The state bundle below. Capabilities are probed on the first call and when `refresh` is true; values are read fresh every call. |
 | `app.grant` | `arg` = `usage` or `settings` for Foldcade, or `files` for Foldcade or an installed third-party app declaring `MANAGE_EXTERNAL_STORAGE`; extras string `package` | `granted` (boolean) |
 | `app.status` | `arg` = installed third-party package other than Foldcade or the plugin | `running` (boolean, any process of the package) |
+| `app.install` | Null `arg`. Extras `package` (String), `sha256` (64 lowercase hex digits for the verified APK) and `apk` (read-only ParcelFileDescriptor for a regular file at offset zero). | `versionCode` (long) after checking the installed version, signers and Foldcade as installer of record. |
 | `app.stop` | As for `app.status`, excluding the Home app and Magisk | Force-stops the app. `running` (false) |
 | `settings.status` | `arg` = fix ID, string extra `package` | Emulator setting and setup status below. |
 | `settings.apply` | Same, optional boolean extras `closeIdle`, `again` | Setup status after applying or keeping the current value. |
@@ -76,7 +77,7 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830â€
 | `protocol` | int | The plugin's device protocol. |
 | `device` | String | As the manifest's `DEVICE`. |
 | `root` | String | `granted`, `denied` (the root manager refused this app), or `absent` (no `su`). |
-| `capabilities` | String[] | Which of `fan`, `lights`, `brightness`, `screens`, `gameFan`, `saves`, `apps`, `settings` work now. Empty unless `root` is `granted`. |
+| `capabilities` | String[] | Which of `fan`, `lights`, `brightness`, `screens`, `gameFan`, `saves`, `apps`, `settings`, `install` work now. Empty unless `root` is `granted`. |
 | `settingFixes` | String[] | Fix IDs with at least one eligible installed emulator. Requires `settings`. |
 | `saveRoots` | String[] | Roots available with `saves`. Foldcade Thor 0.2.0 offers `hokkaido`. Version 0.4.0 adds `android-data`. |
 | `savePackages` | String[] | Installed packages served now (0.4.0). A missing list disables Android/data discovery. |
@@ -127,6 +128,11 @@ Each hardware capability is a probe of a thor-features CLI, so an older or missi
 | `screens` | `screenblank status` parses | `screenblank on\|off top\|bottom`, ordered so a panel is lit before the other goes dark |
 | `gameFan` | `fan` | see Â§6 |
 | `apps` | root granted, Foldcade Thor 0.3.0 or later | `app.grant`, `app.status`, `app.stop`. None returns a state bundle. |
+| `install` | root granted, Foldcade Thor 0.6.0 or later | `app.install` for verified catalog installs and updates, including automatic updates. |
+
+Foldcade checks the source, release hold, checksum and signing key as applicable before sending the APK. The device worker closes the descriptor after the call. The plugin hashes its own copy and checks the package, signer continuity and version. It excludes the caller, itself, Magisk, system apps, splits and bundles. Foldcade and the active device plugin keep their usual installer.
+
+Foldcade waits up to four minutes. On timeout or error (including `bad_request`, `digest_mismatch`, `no_space`, `downgrade`, `signer_changed`, `no_root` or `failed`), it checks for a completed install before falling back to PackageInstaller. A different installed signing key keeps the **Installed from another source** warning and **Replace** flow.
 
 Display ids come from `screenmove status` (or Android's display list) at runtime. They are never assumed.
 

@@ -14,6 +14,8 @@ With Foldcade Thor 0.2.0 or later, the same permission lets Foldcade [sync Hokka
 
 With **0.3.0** or later, Foldcade handles usage and brightness access, grants file access when needed, and checks which emulators are still running when you return Home. Save in the game before choosing **Y › Close** or **Restart**.
 
+With **0.6.0** or later, Foldcade can [install and update verified emulators](integrations/emulators.md#install-and-update-emulators) without asking for confirmation.
+
 ## Use the controls
 
 - **Fan.** Choose a mode under **Settings › Thor › Fan** or in **R1**. Choose **Y › Fan** on a game to give it its own fan setting.
