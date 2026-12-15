@@ -50,10 +50,12 @@ object ThorSetupCopy {
     }
 }
 
-fun thorSetupDialog(playerId: String, setup: ThorSetupSetting, screen: HostScreen): DialogState {
+fun thorSetupDialog(playerId: String, setup: ThorSetupSetting, screen: HostScreen, apps: Boolean = false): DialogState {
+    val close = apps && setup.status == ThorSetupStatus.CloseEmulator
     val action = when {
         setup.status == ThorSetupStatus.FileAccess -> DialogButton.ThorFileAccess
         setup.status == ThorSetupStatus.ChooseFolder -> DialogButton.ChooseSaveFolder
+        close -> if (setup.canRestore) DialogButton.CloseAzaharRestore else DialogButton.CloseAzahar
         setup.status == ThorSetupStatus.CloseEmulator -> DialogButton.ThorAppInfo
         setup.canRestore -> DialogButton.RestoreThorSetup
         setup.status == ThorSetupStatus.Ready || setup.status == ThorSetupStatus.Failed -> DialogButton.ApplyThorSetup
@@ -63,7 +65,7 @@ fun thorSetupDialog(playerId: String, setup: ThorSetupSetting, screen: HostScree
         ThorSetupStatus.Applied -> listOf(ThorSetupCopy.intro, setup.changes.joinToString("\n", transform = ThorSetupCopy::option), ThorSetupCopy.driver).filter { it.isNotBlank() }.joinToString("\n\n")
         ThorSetupStatus.Kept -> ThorSetupCopy.keptBody
         ThorSetupStatus.Restored -> ThorSetupCopy.restoredBody
-        ThorSetupStatus.CloseEmulator -> if (setup.canRestore) ThorSetupCopy.closeRestoreBody else ThorSetupCopy.closeBody
+        ThorSetupStatus.CloseEmulator -> if (close) "Save your game first." else if (setup.canRestore) ThorSetupCopy.closeRestoreBody else ThorSetupCopy.closeBody
         ThorSetupStatus.FileAccess -> ThorSetupCopy.accessBody
         ThorSetupStatus.ChooseFolder -> ThorSetupCopy.folderBody
         ThorSetupStatus.Manual -> ThorSetupCopy.manualBody
@@ -72,7 +74,7 @@ fun thorSetupDialog(playerId: String, setup: ThorSetupSetting, screen: HostScree
     }
     return DialogState(
         kind = DialogKind.ThorSetup,
-        title = ThorSetupCopy.title,
+        title = if (close) "Close Azahar to finish setup?" else ThorSetupCopy.title,
         body = body,
         // An applied setup is news, not an offer: it closes with OK beside Restore.
         buttons = when (action) {
@@ -80,7 +82,7 @@ fun thorSetupDialog(playerId: String, setup: ThorSetupSetting, screen: HostScree
             DialogButton.RestoreThorSetup -> listOf(action, DialogButton.Ok)
             else -> listOf(action, DialogButton.NotNow)
         },
-        index = if (action == DialogButton.RestoreThorSetup) 1 else 0,
+        index = if (close || action == DialogButton.RestoreThorSetup) 1 else 0,
         safeIndex = if (action == null) 0 else 1,
         screen = screen,
         subject = playerId,
@@ -103,12 +105,12 @@ fun restoreThorSetupDialog(playerId: String, screen: HostScreen): DialogState = 
 class ThorSetupNotices {
     private val posted = mutableMapOf<String, ThorSetupStatus>()
 
-    fun update(playerId: String, status: ThorSetupStatus, nowMillis: Long, appliedNow: Boolean = false): FoldNotice? {
+    fun update(playerId: String, status: ThorSetupStatus, nowMillis: Long, appliedNow: Boolean = false, apps: Boolean = false): FoldNotice? {
         val previous = posted.put(playerId, status)
         if (previous == status) return null
         val body = when (status) {
             ThorSetupStatus.Applied -> if (appliedNow) ThorSetupCopy.intro else return null
-            ThorSetupStatus.CloseEmulator -> ThorSetupCopy.closeBody
+            ThorSetupStatus.CloseEmulator -> if (apps) "Save your game, then choose Close Azahar in Both screens." else ThorSetupCopy.closeBody
             ThorSetupStatus.FileAccess -> ThorSetupCopy.accessBody
             ThorSetupStatus.Failed -> ThorSetupCopy.failed
             else -> return null

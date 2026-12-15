@@ -30,6 +30,14 @@ class CloseGameHostTest {
         assertFalse(shell.isPaused(id))
     }
 
+    @Test fun aPlayerThatCanOnlyBeClosedKeepsPlayInsteadOfPromisingResume() {
+        val shell = shell()
+        assertEquals(PlayKey.Resume, shell.focusedPlayKey())
+        shell.canResumeGame = { false }
+        assertEquals(PlayKey.Play, shell.focusedPlayKey())
+        assertTrue(shell.focusedCanClose())
+    }
+
     @Test fun xClosesAPausedTileButRepeatedXDoesNothing() {
         val shell = shell()
         assertEquals(id, shell.focusedGame()?.id)

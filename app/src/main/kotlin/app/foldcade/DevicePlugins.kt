@@ -32,6 +32,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -86,6 +87,8 @@ internal fun discoverDevicePlugins(pm: PackageManager): List<ApkPlugin> =
         )
     }.sortedBy { it.packageName }.distinctBy { it.packageName }
 
+internal enum class AppAccess(val id: String) { Usage("usage"), Settings("settings"), Files("files") }
+
 /** One blocking call to a device plugin's provider: its reply's keys and values, or null when it threw. */
 internal fun interface DeviceTransport {
     fun call(authority: String, method: String, arg: String?, extras: Map<String, Any?>): Map<String, Any?>?
@@ -137,7 +140,7 @@ internal class DeviceControl(
     /** True when Magisk can be opened, to grant the plugin root. */
     private val rootSettings: () -> Boolean = { false },
     private val main: CoroutineDispatcher = Dispatchers.Main.immediate,
-    worker: CoroutineDispatcher = Executors.newSingleThreadExecutor { Thread(it, "FoldcadeDevice").apply { isDaemon = true } }.asCoroutineDispatcher(),
+    private val worker: CoroutineDispatcher = Executors.newSingleThreadExecutor { Thread(it, "FoldcadeDevice").apply { isDaemon = true } }.asCoroutineDispatcher(),
     private val lightTimeoutMs: Long = LIGHT_TIMEOUT_MS,
     private val releaseTimeoutMs: Long = RELEASE_TIMEOUT_MS,
 ) {
@@ -166,6 +169,34 @@ internal class DeviceControl(
 
     /** The package of the plugin in use, or null. */
     val pluginPackage: String? get() = target?.packageName
+
+    val apps: Boolean get() = releasing == null && confirmed.value?.has(DeviceCapability.Apps) == true
+
+    suspend fun grant(access: AppAccess, packageName: String): Boolean =
+        appCall("app.grant", access.id, mapOf("package" to packageName))?.get("granted") == true
+
+    /** Only an explicit false proves exit. A missing, late or refused answer is unknown. */
+    suspend fun running(packageName: String): Boolean? = appCall("app.status", packageName)?.get("running") as? Boolean
+
+    suspend fun stop(packageName: String): Boolean = appCall("app.stop", packageName)?.get("running") == false
+
+    private suspend fun appCall(method: String, arg: String, extras: Map<String, Any?> = emptyMap()): Map<String, Any?>? {
+        val gen = generation
+        val plugin = target ?: return null
+        if (!apps) return null
+        suspend fun send(): Map<String, Any?>? {
+            if (!apps || gen != generation) return null
+            return call(gen, plugin, method, arg, extras)?.takeIf { it.ok && apps }?.values
+        }
+        // Never abandon a stop and start a new game while the old stop can still reach the device.
+        if (method == "app.stop") return withContext(worker) { send() }
+        val request = scope.async(worker) { send() }
+        return try {
+            withTimeoutOrNull(APP_TIMEOUT_MS) { request.await() }
+        } finally {
+            request.cancel()
+        }
+    }
 
     private val signals = Channel<Unit>(Channel.CONFLATED)
 
@@ -537,6 +568,7 @@ internal class DeviceControl(
         val reply = parseDeviceReply(plugin.packageName, values)
         if (!reply.ok) Log.w(TAG, "Device plugin $method: ${reply.error} ${values["message"] ?: ""}")
         // A reply from a plugin let go, or taken up anew, since the call began means nothing now.
+        if (method.startsWith("app.")) return reply.takeIf { gen == generation }
         if (!underGeneration(gen) { reply.state?.let { confirmed.value = it } }) return null
         return reply
     }
@@ -582,6 +614,7 @@ internal class DeviceControl(
 
         /** How long a start waits for its panel to light. */
         const val LIGHT_TIMEOUT_MS = 2_500L
+        private const val APP_TIMEOUT_MS = 4_000L
         const val RELEASE_TIMEOUT_MS = 8_000L
         private const val WAKE_SETTLE_MS = 1_500L
 

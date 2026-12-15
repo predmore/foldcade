@@ -10,7 +10,7 @@ On Android 17, the folder picker blocks folders under `Android/data`. If an emul
 
 ## Resume after Android closes Azahar
 
-Android can close Azahar in the background to free memory, and it doesn’t tell Foldcade. Foldcade may still show **Resume** on the game.
+Android can close Azahar in the background to free memory, and it doesn’t tell Foldcade. Foldcade may still show **Resume** on the game. With [Foldcade Thor](thor.md) 0.3.0 or later, Foldcade checks when you return Home and clears **Resume** if Azahar has closed.
 
 **What to do:** press **A** as usual. Foldcade starts the game again and checks your save first, so your progress is safe. Anything not saved in the game before Android closed it is lost. [Resume and Move](integrations/emulators.md#resume-and-move-on-the-thor)
 

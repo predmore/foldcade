@@ -38,6 +38,8 @@ import org.junit.Test
  */
 class DeviceControlTest {
     private class Plugin : DeviceTransport {
+        @Volatile var appReply: Map<String, Any?> = mapOf("ok" to true, "running" to false)
+        @Volatile var grantedPackage: String? = null
         @Volatile var screens = "top"
         @Volatile var bottom = 0.5f
         @Volatile var game: String? = null
@@ -74,6 +76,10 @@ class DeviceControlTest {
                 "game.end", "fan.set" -> game = null
             }
             returned.incrementAndGet()
+            if (method.startsWith("app.")) {
+                grantedPackage = extras["package"] as? String
+                return appReply
+            }
             if (method == "brightness.set") {
                 bottom = extras["level"] as Float
                 return mapOf("ok" to true, "level" to extras["level"])
@@ -118,6 +124,52 @@ class DeviceControlTest {
         plugin.unblock.countDown()
         scope.cancel()
         main.close()
+    }
+
+    @Test fun appActionsNeedCapabilityAndAnExplicitAnswerFromTheCurrentPlugin() = runBlocking {
+        val device = control()
+        device.started()
+        assertFalse(device.grant(AppAccess.Usage, "app.foldcade"))
+        assertNull(device.running("test.player"))
+        assertFalse(device.stop("test.player"))
+        assertTrue(plugin.calls.none { it.startsWith("app.") })
+        plugin.capabilities = arrayOf("apps")
+        device.check()
+        device.awaitIdle()
+        plugin.appReply = mapOf("ok" to true, "granted" to true)
+        for (access in AppAccess.entries) {
+            val target = if (access == AppAccess.Files) "test.player" else "app.foldcade"
+            assertTrue(device.grant(access, target))
+            assertEquals(target, plugin.grantedPackage)
+            assertEquals("app.grant:${access.id}", plugin.calls.last())
+        }
+        assertNull(device.running("test.player"))
+        assertFalse(device.stop("test.player"))
+        plugin.appReply = mapOf("ok" to false, "running" to false, "granted" to true)
+        assertFalse(device.grant(AppAccess.Settings, "app.foldcade"))
+        assertNull(device.running("test.player"))
+        assertFalse(device.stop("test.player"))
+        plugin.appReply = mapOf("ok" to true, "running" to false)
+        assertEquals(false, device.running("test.player"))
+        assertEquals("app.status:test.player", plugin.calls.last())
+        assertTrue(device.stop("test.player"))
+        assertEquals("app.stop:test.player", plugin.calls.last())
+        assertTrue(device.apps)
+        onMain { device.use(null) }
+        assertFalse(device.stop("test.player"))
+    }
+
+    @Test fun firstPlayKeepsSetupAndTipsAfterFileAccess() {
+        val hokkaido = app.foldcade.plugins.hokkaido.HokkaidoPlayer.FIRST_PLAY_NOTE
+        val swap = app.foldcade.plugins.swap2native.Swap2NativePlayer.FIRST_PLAY_NOTE
+        val xbox = app.foldcade.plugins.xendroid.XendroidPlayer.FIRST_RUN
+        val ready = app.foldcade.language.withFileAccess("hokkaido", hokkaido)
+        assertTrue("keys and firmware" in ready && "2. If games look wrong" in ready)
+        val play = app.foldcade.language.withFileAccess("swap2-native", swap)
+        assertTrue("Tap Play" in play)
+        val setup = app.foldcade.language.withFileAccess("xendroid", xbox)
+        assertTrue("finish its setup" in setup)
+        assertTrue(listOf(ready, play, setup).none { "All files access" in it })
     }
 
     @Test fun recoveryCanWaitForTheFirstStateBeforeThePluginIsAttached() = runBlocking {

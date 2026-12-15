@@ -53,7 +53,9 @@ See [RetroArch systems and cores](retroarch.md#systems-and-cores) for more syste
 
 ## Resume and Move on the Thor
 
-Press **A** on a game still running to return to it. **Y › Restart** starts a fresh session. If you change emulators, use **Y › Close** where offered or quit from the emulator itself. Moving a running game to the other screen is available only where Foldcade supports it. Quit RetroArch through its own menu.
+Press **A** on a game still running to return to it. **Y › Restart** starts a fresh session. If you change emulators, use **Y › Close** where offered or quit from the emulator itself. Moving a running game to the other screen is available only where Foldcade supports it. Without Foldcade Thor, quit RetroArch through its own menu.
+
+With [Foldcade Thor](../thor.md) 0.3.0 or later on a rooted Thor, Foldcade checks for closed players when you return Home. Save in the game before **Y › Close** or **Restart**. Unsaved progress is lost. The plugin also handles All files access for the players below.
 
 If Android closes an emulator such as Azahar in the background to free memory, Foldcade can still show **Resume**. Android doesn’t tell Foldcade. Press **A** anyway: Foldcade starts the game again through the save check, so your saved progress is safe.
 
@@ -73,7 +75,7 @@ In **Settings › Emulators › Azahar**, choose **Save folder** and select Azah
 
 #### Thor setup
 
-Azahar uses both Thor screens. For Azahar 2126.2, **Settings › Emulators › Azahar › Both screens** offers a first-time setup for unchanged options. If it says **Close Azahar**, save your game, then use **Force stop** on Azahar’s Android **App info** page before trying again. **Restore original** puts back the settings from before Foldcade’s setup. For other Azahar versions, adjust the screen layout in Azahar.
+Azahar uses both Thor screens. For Azahar 2126.2, **Settings › Emulators › Azahar › Both screens** offers a first-time setup for unchanged options. If it says **Close Azahar**, save your game, then choose **Close Azahar** with Foldcade Thor. Otherwise use **Force stop** on Azahar’s Android **App info** page before trying again. **Restore original** puts back the settings from before Foldcade’s setup. For other Azahar versions, adjust the screen layout in Azahar.
 
 ### melonDS: Nintendo DS and DSi
 
@@ -129,7 +131,7 @@ With that access, Foldcade can place your RomM copy of `PS3UPDAT.PUP` for you to
 
 Xendroid+ is experimental. Many Xbox 360 games don’t run yet, and some that start have glitches. Foldcade installs its release APK from GitHub, checks its signing key, and holds each new release for two days. Xendroid+ also has its own updater. Updates taken there don’t come through Foldcade.
 
-Open Xendroid+ once before your first game. Give it **All files access** when it asks: it reads your games from storage. On first open it also makes a profile called **XenDroid**. The Thor’s stock graphics driver is enough to start games. If a game draws badly, a Turnip driver from **Xendroid+ › Drivers** may help.
+Open Xendroid+ once before your first game. Without Foldcade Thor, give it **All files access** when it asks. It reads your games from storage. On first open it also makes a profile called **XenDroid**. The Thor’s stock graphics driver is enough to start games. If a game draws badly, a Turnip driver from **Xendroid+ › Drivers** may help.
 
 Use your own dumps of games you own. In your `xbox360` folder, Foldcade lists each of these as one game:
 
@@ -185,6 +187,8 @@ Foldcade syncs the saves of `.wua` games, for every account in Fractal. For now,
 
 ### Eden (Nintendo Switch)
 
+With Foldcade Thor, Foldcade can close Eden to finish setup. If a game is open, save it first.
+
 Open **Settings › Emulators › Eden › Saves, keys & firmware**. When the picker opens at Eden’s own entry, tap **Use this folder**, then **Allow** before opening any folder inside it. Foldcade syncs supported saves for Eden’s current profile. To [share progress with Peanuts Native through RomM](recomps.md#share-saves-with-eden-through-romm), keep Eden’s data folder and select **Peanuts Saves** in Peanuts. Check **Y › Saves** before switching players. If you use a custom save folder and see **Fix it**, follow the prompt to allow the folder Eden uses. [Switch keys and firmware](romm.md#switch-keys-and-firmware)
 
 ### Hokkaido: Nintendo Switch 2
@@ -196,7 +200,7 @@ Foldcade installs Hokkaido’s release APK from GitHub, checks it against the ch
 Hokkaido needs your own keys, firmware and games, dumped from your own console. Foldcade doesn’t provide them, and doesn’t add keys or firmware to Hokkaido as it does for Eden. Before your first Switch 2 game, Foldcade reminds you once:
 
 1. Open Hokkaido and add your keys and firmware. Dump them from your own console. Foldcade doesn’t provide them.
-2. Give Hokkaido All files access in Android’s settings. Game folders and games set to Banana Native need it.
+2. Without Foldcade Thor, give Hokkaido All files access in Android’s settings. Game folders and games set to Banana Native need it.
 3. If games look wrong, try another GPU driver in Hokkaido’s settings.
 
 Put Switch 2 games in a Switch 2 folder, such as `switch2` or `Switch 2`. A Switch 2 `.nsp` or `.xci` file looks like a Switch one, and Foldcade can’t tell them apart without your console’s keys, so the folder decides. Anywhere else, these files are Switch games and open in Eden. Hokkaido is offered only for Switch 2 games, and Eden only for Switch games.
@@ -206,7 +210,7 @@ In your Switch 2 folder, Foldcade lists each of these as one game:
 - a game file, `.nsp`, `.xci`, `.nsz`, `.xcz` or `.nup`
 - a game folder, holding `base/exefs` (with `main` and `main.npdm`) and `base/romfs`, and any updates in `updates/<version>`
 
-A game folder is named for its folder. Put each game folder in its own folder inside `switch2`. Hokkaido can open a game folder only with **All files access**. Turn it on in **Settings › Apps › Special app access › All files access › Hokkaido**. A game folder opens only from your device’s own storage or SD card. A game folder outside a Switch 2 folder isn’t listed, and nothing in its `base` or `updates` is.
+A game folder is named for its folder. Put each game folder in its own folder inside `switch2`. Hokkaido can open a game folder only with **All files access**. Without Foldcade Thor, turn it on in **Settings › Apps › Special app access › All files access › Hokkaido**. A game folder opens only from your device’s own storage or SD card. A game folder outside a Switch 2 folder isn’t listed, and nothing in its `base` or `updates` is.
 
 Without All files access, Hokkaido can’t read the folder and refuses the game, sometimes with a message about keys or encryption. If a game folder won’t start, check this first.
 
@@ -235,7 +239,7 @@ Foldcade installs Swap2-Native’s beta APK from GitHub, checks its signing key 
 
 Before your first game in Swap2-Native, Foldcade reminds you once:
 
-1. Open Swap2-Native and tap **Allow** to give it **All files access**. Without it, no game starts.
+1. Without Foldcade Thor, open Swap2-Native and tap **Allow** to give it **All files access**. Without it, no game starts.
 2. The first time you play a game, Swap2-Native opens with the game added. Tap **Play** there once to prepare it. After that, the game starts straight from Foldcade.
 
 Foldcade opens a game in Swap2-Native by its path: the `.nup` file, or the game folder itself. So a game opens only from your device’s own storage or SD card. To play another game, quit the running one in Swap2-Native first.
