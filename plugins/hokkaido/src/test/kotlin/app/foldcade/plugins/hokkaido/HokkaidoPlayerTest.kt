@@ -213,7 +213,7 @@ class HokkaidoPlayerTest {
         assertTrue(note, "experimental" in note)
         assertTrue(note, "keys and firmware" in note)
         assertTrue(note, "your own console" in note)
-        assertTrue(note, "Foldcade Thor can add your keys and firmware from RomM" in note)
+        assertTrue(note, "With Foldcade Thor, put them in RomM and Foldcade adds them after Hokkaido’s first start." in note)
         // Steps the dialog numbers, after its lead.
         assertTrue(note.lines()[1].startsWith("1. "))
         assertTrue(note.lines()[2].startsWith("2. "))

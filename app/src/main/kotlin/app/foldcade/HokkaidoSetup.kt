@@ -5,6 +5,7 @@ import app.foldcade.romm.FirmwareSummary
 import app.foldcade.romm.RomProgress
 import java.io.File
 import java.nio.file.Path
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -12,6 +13,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal enum class HokkaidoResult { NEEDED, READY, REFUSED }
 
 internal enum class HokkaidoFile(val limit: Long) {
     KEYS(1L shl 20), FIRMWARE(1L shl 30);
@@ -32,7 +36,9 @@ internal class HokkaidoSetup(
     private val switch2: suspend () -> RommSwitchFirmware?,
     private val switch: suspend () -> RommSwitchFirmware?,
     private val download: suspend (String, FirmwareSummary, Path, ((RomProgress) -> Unit)?) -> Path,
-    private val needed: suspend (HokkaidoFile, File?) -> Boolean?,
+    private val request: suspend (HokkaidoFile, File?) -> HokkaidoResult?,
+    private val refusedFirmware: () -> Set<String>,
+    private val rememberRefusedFirmware: (String) -> Unit,
 ) {
     private val gate = Mutex()
 
@@ -41,14 +47,21 @@ internal class HokkaidoSetup(
             try {
                 val server = origin() ?: return@withLock
                 if (!managed()) return@withLock
-                val missing = HokkaidoFile.entries.filter { needed(it, null) == true }
+                val missing = HokkaidoFile.entries.filter { request(it, null) == HokkaidoResult.NEEDED }
                 if (missing.isEmpty()) return@withLock
-                val primary = switch2()?.takeIf { it.origin == server && !it.failed } ?: return@withLock
-                val fallback = if (missing.any { it.choose(primary.files) == null }) {
-                    switch()?.takeIf { it.origin == server && !it.failed }?.files.orEmpty()
-                } else emptyList()
+                val refused = refusedFirmware()
+                fun key(file: FirmwareSummary) = "$server\t${file.id}\t${file.fileSizeBytes}"
+                fun RommSwitchFirmware.available() = files.filterNot { key(it) in refused }
+                val (primary, fallback) = withTimeoutOrNull(5.seconds) {
+                    val first = switch2()?.takeIf { it.origin == server && !it.failed }?.available()
+                        ?: return@withTimeoutOrNull null
+                    val second = if (missing.any { it.choose(first) == null }) {
+                        switch()?.takeIf { it.origin == server && !it.failed }?.available().orEmpty()
+                    } else emptyList()
+                    first to second
+                } ?: return@withLock
                 for (item in missing) {
-                    val file = item.choose(primary.files) ?: item.choose(fallback) ?: continue
+                    val file = item.choose(primary) ?: item.choose(fallback) ?: continue
                     if (origin() != server) return@withLock
                     directory.mkdirs()
                     val target = directory.resolve(item.name)
@@ -61,7 +74,7 @@ internal class HokkaidoSetup(
                     }
                     currentCoroutineContext().ensureActive()
                     if (origin() != server || !managed()) return@withLock
-                    needed(item, target)
+                    if (request(item, target) == HokkaidoResult.REFUSED) rememberRefusedFirmware(key(file))
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

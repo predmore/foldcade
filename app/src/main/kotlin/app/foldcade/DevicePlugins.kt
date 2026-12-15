@@ -283,7 +283,7 @@ internal class DeviceControl(
     }
 
     // Wait for publication before starting Hokkaido, including when the root worker is still unpacking.
-    suspend fun hokkaido(item: HokkaidoFile, file: File? = null): Boolean? {
+    suspend fun hokkaido(item: HokkaidoFile, file: File? = null): HokkaidoResult? {
         val gen = generation
         val plugin = target ?: return null
         return withContext(worker) {
@@ -291,7 +291,14 @@ internal class DeviceControl(
                 confirmed.value?.has(DeviceCapability.HokkaidoFirmware) != true) return@withContext null
             val reply = if (file == null) call(gen, plugin, "firmware.status", item.name)
                 else call(gen, plugin, "firmware.install", item.name, mapOf("file" to file))
-            reply?.takeIf { it.ok }?.values?.get("needed") as? Boolean
+            when {
+                reply == null -> null
+                file != null && reply.values["ok"] == false && reply.error == "bad_request" -> HokkaidoResult.REFUSED
+                !reply.ok -> null
+                reply.values["needed"] == true -> HokkaidoResult.NEEDED
+                reply.values["needed"] == false -> HokkaidoResult.READY
+                else -> null
+            }
         }
     }
 

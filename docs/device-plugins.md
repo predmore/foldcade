@@ -60,8 +60,8 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830â€
 | `app.status` | `arg` = installed third-party package other than Foldcade or the plugin | `running` (boolean, any process of the package) |
 | `app.install` | Null `arg`. Extras `package` (String), `sha256` (64 lowercase hex digits for the verified APK) and `apk` (read-only ParcelFileDescriptor for a regular file at offset zero). | `versionCode` (long) after checking the installed version, signers and Foldcade as installer of record. |
 | `app.stop` | As for `app.status`, excluding the Home app and Magisk | Force-stops the app. `running` (false) |
-| `firmware.status` | `KEYS` or `FIRMWARE` | With `firmware.hokkaido`, returns `needed` for a missing Hokkaido prod.keys or a missing or empty registered folder. |
-| `firmware.install` | Same argument and `file` (read-only ParcelFileDescriptor) | Rechecks the destination and format while Hokkaido is stopped. Creates only missing files. |
+| `firmware.status` | `KEYS` or `FIRMWARE` | With `firmware.hokkaido`, returns `needed` for a missing Hokkaido prod.keys or a missing or empty registered folder. Returns `needed=false` until Hokkaido creates its files directory. |
+| `firmware.install` | Same argument and `file` (read-only ParcelFileDescriptor) | Rechecks the destination and format while Hokkaido is stopped. Creates only missing files. Returns `bad_request` for a refused file format so the host can skip that download on later launches. |
 | `library.gamenative` | None | Installed games from GameNative, as described below. |
 | `settings.status` | `arg` = fix ID, string extra `package` | Emulator setting and setup status below. |
 | `settings.apply` | Same, optional boolean extras `closeIdle`, `again`, `hostChecked` | Setup status after applying or keeping the current value. |

@@ -20,10 +20,23 @@ class HokkaidoSetupTest {
     private var missing = HokkaidoFile.entries.toSet()
     private var afterDownload: () -> Unit = {}
     private val calls = mutableListOf<String>()
+    private val prefs = MemoryPrefs()
+    private var installResult: HokkaidoResult? = HokkaidoResult.READY
+    private var stalled: String? = null
+
     private fun prepare() = runBlocking {
+        val store = SessionStore(prefs)
         HokkaidoSetup(cache.root.resolve("stage"), { origin },
-            { calls += "switch2"; RommSwitchFirmware("server", primary, false) },
-            { calls += "switch"; RommSwitchFirmware("server", fallback, false) },
+            {
+                calls += "switch2"
+                if (stalled == "switch2") kotlinx.coroutines.awaitCancellation()
+                RommSwitchFirmware(origin!!, primary, false)
+            },
+            {
+                calls += "switch"
+                if (stalled == "switch") kotlinx.coroutines.awaitCancellation()
+                RommSwitchFirmware(origin!!, fallback, false)
+            },
             { _, item, target, _ ->
                 calls += "download ${item.id}"
                 target.toFile().writeText("sample")
@@ -34,11 +47,62 @@ class HokkaidoSetupTest {
                 if (file != null) {
                     assertEquals("sample", file.readText())
                     calls += "install $item"
-                }
-                item in missing
+                    installResult
+                } else if (item in missing) HokkaidoResult.NEEDED else HokkaidoResult.READY
             },
+            store::refusedHokkaidoFirmware, store::rememberRefusedHokkaidoFirmware,
         ).prepare { managed }
         assertFalse(cache.root.resolve("stage").exists())
+    }
+
+    @Test fun refusedArchiveIsSkippedAcrossLaunchesUntilItsIdentityChanges() {
+        missing = setOf(HokkaidoFile.FIRMWARE)
+        installResult = HokkaidoResult.REFUSED
+        prepare()
+        prepare()
+        assertEquals(1, calls.count { it == "download 2" })
+        assertTrue(SessionStore(prefs).refusedEdenFirmware().isEmpty())
+        fallback = listOf(zip.copy(fileSizeBytes = 201))
+        prepare()
+        origin = "other"
+        prepare()
+        assertEquals(3, calls.count { it == "download 2" })
+        fallback = listOf(zip.copy(id = 4, fileSizeBytes = 201))
+        prepare()
+        assertEquals("download 4", calls[calls.lastIndex - 1])
+    }
+
+    @Test fun refusedPrimaryAllowsFallbackAndTransientFailuresRetry() {
+        missing = setOf(HokkaidoFile.FIRMWARE)
+        primary = listOf(zip)
+        fallback = listOf(zip.copy(id = 4))
+        installResult = HokkaidoResult.REFUSED
+        prepare()
+        installResult = null
+        prepare()
+        prepare()
+        assertEquals(listOf("download 2", "download 4", "download 4"), calls.filter { it.startsWith("download") })
+    }
+
+    @Test fun freshInstallIsQuietAndProbedAgainAfterFirstStart() {
+        missing = emptySet()
+        prepare()
+        assertTrue(calls.isEmpty())
+        missing = setOf(HokkaidoFile.KEYS)
+        prepare()
+        assertEquals("install KEYS", calls.last())
+    }
+
+    @Test(timeout = 9000) fun stalledPrimaryDoesNotBlockLaunch() {
+        stalled = "switch2"
+        prepare()
+        assertEquals(listOf("switch2"), calls)
+    }
+
+    @Test(timeout = 9000) fun stalledFallbackDoesNotBlockLaunch() {
+        stalled = "switch"
+        prepare()
+        assertEquals(listOf("switch2", "switch"), calls)
     }
 
     @Test fun fallbackIsPerFileAndNeverOutranksSwitch2() {

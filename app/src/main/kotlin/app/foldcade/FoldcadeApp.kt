@@ -992,7 +992,8 @@ class FoldcadeApp : Application() {
 
     private val hokkaidoFirmware by lazy {
         HokkaidoSetup(File(cacheDir, "hokkaido-firmware"), store::rommOrigin,
-            rommFirmware::listSwitch2, rommFirmware::listSwitch, rommFirmware::download, deviceControl::hokkaido)
+            rommFirmware::listSwitch2, rommFirmware::listSwitch, rommFirmware::download, deviceControl::hokkaido,
+            store::refusedHokkaidoFirmware, store::rememberRefusedHokkaidoFirmware)
     }
 
     private val gpuDriverDownload by lazy { GpuDriverDownload({ File(noBackupFilesDir, "gpu-drivers") }) }
