@@ -232,7 +232,7 @@ object Copy {
     const val deleteFailedBody = "The download is still on this device. Try again."
     const val saveNotPlaced = "Couldn’t load the save for"
     const val saveNotPlacedBody = "The game didn’t start, so it won’t play from an old save. Check the player’s save folder, then try again."
-    const val edenSaveNeedsUser = "Open Eden once so it sets up its user, then come back and start the game again. Your RomM save hasn’t been loaded."
+    fun edenSaveNeedsUser(name: String) = "Open $name once so it sets up its user, then come back and start the game again. Your RomM save hasn’t been loaded."
     const val saveUnresolved = "Foldcade couldn’t find where this game’s save goes on this device, or couldn’t check RomM. The game didn’t start. Your RomM save is safe."
     const val tryAgain = "Try again"
     const val noPlatforms = "This library has no platforms"
@@ -330,12 +330,12 @@ object Copy {
     const val retroArchWrongFolder = "That folder has no cores. Choose RetroArch’s top folder, the one that holds cores, then Use this folder."
     /** On RetroArch's page. */
     const val retroArchCores = "Cores"
-    const val edenWrongFolderTitle = "That isn’t Eden’s folder"
+    fun edenWrongFolderTitle(name: String) = "That isn’t $name’s folder"
     const val edenWrongFolderBody = "Tap Use this folder as soon as the picker opens."
-    const val edenRestartTitle = "Restart Eden once"
+    fun edenRestartTitle(name: String) = "Restart $name once"
     /** A line, then one numbered step a line, which a dialog shows as a list. */
-    val edenRestartBody = listOf(
-        "Eden reads new Switch files only when it starts.",
+    fun edenRestartBody(name: String) = listOf(
+        "$name reads new Switch files only when it starts.",
         "1. Tap Force stop, then OK.",
         "2. Press B to come back.",
         "3. Start the game again.",

@@ -184,10 +184,10 @@ enum class IncidentKind {
     MaybeNewSave,
 }
 
-val SaveIncident.isEdenGrant: Boolean get() = playerKey == "eden" && kind == IncidentKind.WrongFolder &&
+val SaveIncident.isEdenGrant: Boolean get() = playerKey in setOf("eden", "eden-duo") && kind == IncidentKind.WrongFolder &&
     evidence.kind == EvidenceKind.Config && live != null
 
-val SaveIncident.isEdenSessionChange: Boolean get() = (playerKey == "eden" || playerKey == "hokkaido") && kind == IncidentKind.MaybeNewSave &&
+val SaveIncident.isEdenSessionChange: Boolean get() = (playerKey in setOf("eden", "eden-duo") || playerKey == "hokkaido") && kind == IncidentKind.MaybeNewSave &&
     evidence.kind == EvidenceKind.Config
 
 val SaveIncident.hostedCardMismatch: Boolean get() =
@@ -463,7 +463,7 @@ object SaveProtectionCopy {
         "retroarch" -> "1. In Settings › Directory › Save Files, choose the folder Foldcade watches.\n2. In Settings › Saving, turn on sorting by core. Turn off sorting by content directory and writing saves to content directory.\n3. Check Quick Menu › Overrides for the game, its content directory and its core. Save your configuration."
         "gba-emu", "gbc-emu", "nes-emu", "snes9x-ex", "md-emu" -> "1. Options › File Paths › Saves › Select Folder.\n2. ${exLaunchStep(automaticLaunchMode)}"
         "dolphin" -> "1. Settings › Config › GameCube › GameCube Slot A Device › GCI Folder.\n2. Check the game’s Game Settings for its own card."
-        "eden" -> "1. Settings › Advanced settings › Custom Paths › Save Data Directory.\n2. Settings › Profile Manager: check the user you play as."
+        "eden", "eden-duo" -> "1. Settings › Advanced settings › Custom Paths › Save Data Directory.\n2. Settings › Profile Manager: check the user you play as."
         else -> null
     }
     fun besideLocationSteps(incident: SaveIncident, automaticLaunchMode: Boolean = false): String? {
@@ -474,7 +474,7 @@ object SaveProtectionCopy {
     }
     fun title(incident: SaveIncident): String = with(incident) { when (kind) {
         IncidentKind.WrongFolder -> when {
-            isEdenGrant -> "Eden needs folder access"
+            isEdenGrant -> "$playerName needs folder access"
             saveLayoutChanged -> "$playerName’s save layout changed"
             else -> "$playerName is saving somewhere else"
         }
@@ -495,7 +495,7 @@ object SaveProtectionCopy {
     /** R1 has one line: lead with the problem and keep the action visible. */
     fun noticeBody(incident: SaveIncident): String = with(incident) { when (kind) {
         IncidentKind.WrongFolder -> when {
-            isEdenGrant -> "Allow ${live?.label} to sync Eden saves."
+            isEdenGrant -> "Allow ${live?.label} to sync $playerName saves."
             dolphinCustomCard -> "Slot A uses a custom GCI folder. Fix it before you play."
             saveLayoutChanged -> "Save layout changed. Fix it before you play."
             besideGame -> "Saved beside the ROM. Fix it before you play."
@@ -541,7 +541,7 @@ object SaveProtectionCopy {
         listOf(when (kind) {
             // The folder and the emulator often share a name ("Azahar"), so the folder is called one.
             IncidentKind.WrongFolder -> when {
-                isEdenGrant -> "Allow ${live?.label} so Foldcade can sync Eden’s saves."
+                isEdenGrant -> "Allow ${live?.label} so Foldcade can sync $playerName’s saves."
                 dolphinCustomCard -> dolphinCustomCardDetail
                 saveLayoutChanged -> "$playerName uses a different save location inside ${live?.label ?: "the chosen folder"}."
                 besideGame -> "$playerName saved beside a ROM."
@@ -574,14 +574,14 @@ object SaveProtectionCopy {
     const val sameSaveTitle = "Play this save?"
     const val sameSaveBody = "This Thor’s save is RomM’s newest now. Both are the same, and both are kept."
     fun unsupportedFormat(format: String, supported: String) = "$format doesn’t sync yet. $supported do."
-    fun spot(issue: SpotIssue, azahar: Boolean = false): String = when (issue) {
+    fun spot(issue: SpotIssue, azahar: Boolean = false, eden: String = Copy.eden): String = when (issue) {
         SpotIssue.NoTitleId -> if (azahar) "This game file doesn’t say which 3DS game it is. A .cci syncs; a .zcci doesn’t." else "Foldcade can’t read this disc’s game ID."
         SpotIssue.UnsupportedImage -> "This file type doesn’t sync yet."
         SpotIssue.UnsupportedSaveFormat -> "This core’s save format doesn’t sync yet."
-        SpotIssue.NoProfile -> Copy.edenSaveNeedsUser
-        SpotIssue.EdenLocation -> "Foldcade couldn’t check where Eden keeps this save."
-        SpotIssue.EdenGrant -> "Allow access to Eden’s folder in Foldcade."
-        SpotIssue.EdenProfile -> "Foldcade couldn’t read Eden’s selected user. Check Eden’s Profile Manager."
+        SpotIssue.NoProfile -> Copy.edenSaveNeedsUser(eden)
+        SpotIssue.EdenLocation -> "Foldcade couldn’t check where $eden keeps this save."
+        SpotIssue.EdenGrant -> "Allow access to $eden’s folder in Foldcade."
+        SpotIssue.EdenProfile -> "Foldcade couldn’t read $eden’s selected user. Check $eden’s Profile Manager."
         SpotIssue.CardNotFolder -> "Choose a folder memory card in the emulator."
         SpotIssue.PlayerSetup -> "Finish the emulator’s setup, then start the game again."
         SpotIssue.ArchiveName -> SavePickerCopy.incompatible

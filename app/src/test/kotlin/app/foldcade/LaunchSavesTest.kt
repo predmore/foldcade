@@ -1765,7 +1765,9 @@ class LaunchSavesTest {
 
         val nand = EdenSaveDirectory("primary:nand", "content://$pkg.user/tree/root", "nand")
         val recovered = EdenSaveAccess.Ready(nand.uri, nand, nand, app.foldcade.plugins.eden.EdenProfile.Missing, configured = false)
-        probes.check(player, snapshot.copy(atMillis = 200), eden = recovered)
+        assertEquals(RootVerdict.NoNews, probes.check(player, snapshot.copy(atMillis = 150), eden = recovered))
+        probes.check(player, snapshot.copy(atMillis = 200), eden = recovered.copy(
+            profile = app.foldcade.plugins.eden.EdenProfile.User("01" + "00".repeat(15))))
         assertEquals(LocationFact.Verified(root, Evidence(EvidenceKind.OwnProvider, "Eden’s own folder"), 200), probes.location(player, snapshot))
     }
 
@@ -3189,13 +3191,14 @@ class LaunchSavesTest {
         }
     }
 
-    @Test fun gamesOnlyEdenRecognizesRetainTheirExistingOfflineFlow() = runBlocking {
+    @Test fun unseenEdenProgressOutsideThePeanutsCatalogWaitsForSharedHistory() = runBlocking {
         val switch = SwitchGame("0100000000098000")
         with(switch) {
             docs.files[edenFile] = "only Eden".toByteArray()
-            val copies = firstLinkCopies(store) { error("Eden-only games do not need a Switch handover check") }
-            firstLinkLaunch(copies).prepare(route, eden, local)
-            assertEquals(listOf("reconcile:45", "prepareLaunch:45"), romm.calls)
+            val copies = firstLinkCopies(store) { error("offline") }
+            assertTrue(runCatching { firstLinkLaunch(copies).prepare(route, eden, local) }.exceptionOrNull() is SaveNotPlaced)
+            assertArrayEquals("only Eden".toByteArray(), docs.files[edenFile])
+            assertTrue(romm.calls.isEmpty())
             assertTrue(store.incidents().isEmpty())
         }
     }

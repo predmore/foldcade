@@ -37,7 +37,7 @@ internal class SaveProbes(
     private val rommMedia: () -> Path? = { null },
     private val hostedCardOpens: HostedCardOpens = HostedCardOpens(),
     private val duckStationRomOpens: DuckStationRomOpens = DuckStationRomOpens(),
-    private val edenReadsAllowed: () -> Boolean = { true },
+    private val edenReadsAllowed: (Player) -> Boolean = { true },
 ) {
     private val android by lazy { AndroidSaveFolderFinder(context) }
     @Volatile var duckStationConfigReadable = false
@@ -47,7 +47,7 @@ internal class SaveProbes(
         resolvedPackage: String? = null, discoverAfterMillis: Long? = null, readSpots: Boolean = true, priorAlternate: String? = null,
         edenSpots: List<SaveSpot>? = null, launchReading: ProbeSnapshot? = null): ProbeSnapshot? {
         val holder = player as? SaveFolderHolder ?: return null
-        if (player is EdenPlayer && !edenReadsAllowed()) return null
+        if (player is EdenPlayer && !edenReadsAllowed(player)) return null
         // DuckStation's BIOS and card grants can differ.
         val boundUri = if (player is HostedSaveFolder) player.saveDeclarations(game ?: Game("", "", player.platformId, Availability.LocalOnly, "")).firstOrNull()?.locationUri
             else folder(player)
@@ -803,7 +803,7 @@ internal fun edenRootVerdict(bound: FolderRef, access: EdenSaveAccess, packageNa
     is EdenSaveAccess.NeedsGrant -> {
         val id = access.documentId
         RootVerdict.UsesOther(FolderRef(id, id.substringAfter(':').substringAfterLast('/').ifEmpty { "Storage" }),
-            Evidence(EvidenceKind.Config, "Eden’s configuration names a folder Foldcade can’t access."), at)
+            Evidence(EvidenceKind.Config, "${edenName(packageName)}’s configuration names a folder Foldcade can’t access."), at)
     }
     is EdenSaveAccess.Ready -> {
         if (packageName == HokkaidoPlayer.PACKAGE) {
@@ -811,10 +811,11 @@ internal fun edenRootVerdict(bound: FolderRef, access: EdenSaveAccess, packageNa
                 bound.identity == storageIdentity(access.dataUri) && !access.configured)
                 RootVerdict.Uses(bound, Evidence(EvidenceKind.Config, HokkaidoCopy.verified), at)
             else RootVerdict.NoNews
-        } else {
+        } else if (access.profile !is app.foldcade.plugins.eden.EdenProfile.User) RootVerdict.NoNews
+        else {
             val own = java.net.URI(access.dataUri).authority == EdenFolders.authority(packageName)
-            val evidence = if (!access.configured && own) Evidence(EvidenceKind.OwnProvider, "Eden’s own folder")
-                else Evidence(EvidenceKind.Config, "Eden’s configuration names its save folder.")
+            val evidence = if (!access.configured && own) Evidence(EvidenceKind.OwnProvider, "${edenName(packageName)}’s own folder")
+                else Evidence(EvidenceKind.Config, "${edenName(packageName)}’s configuration names its save folder.")
             RootVerdict.Uses(bound, evidence, at)
         }
     }

@@ -10,7 +10,7 @@ import app.foldcade.language.DeviceState
 import app.foldcade.language.HokkaidoCopy
 import app.foldcade.plugins.aps3e.Aps3ePlayer
 import app.foldcade.plugins.dolphin.DolphinPlayer
-import app.foldcade.plugins.eden.EDEN_PACKAGES
+import app.foldcade.plugins.eden.ALL_EDEN_PACKAGES
 import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.fractal.FractalPlayer
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
@@ -76,7 +76,8 @@ internal fun bridgeLabel(pkg: String?): String? = when (pkg) {
     FlycastPlayer.PACKAGE -> "Flycast"
     FractalPlayer.PACKAGE -> "Fractal"
     "org.dolphinemu.dolphinemu" -> "Dolphin"
-    in EDEN_PACKAGES -> "Eden"
+    app.foldcade.plugins.eden.EDEN_DUO_PACKAGE -> "Eden Duo"
+    in ALL_EDEN_PACKAGES -> "Eden"
     in app.foldcade.plugins.armsx2.ArmsX2Player.PACKAGES -> "ARMSX2"
     "com.github.stenzek.duckstation" -> "DuckStation"
     "org.ppsspp.ppsspp", "org.ppsspp.ppssppgold" -> "PPSSPP"
@@ -140,7 +141,7 @@ internal class SaveBridge(private val transport: DeviceTransport, private val li
             val pkg = dataPackage(folderDocumentId(spot.folderUri)) ?: throw SaveNotPlaced()
             val extras = buildMap {
                 if (document != null) put("document", document)
-                if (pkg in EDEN_PACKAGES) spot.folders.firstOrNull()?.let { put("title", it.name) }
+                if (pkg in ALL_EDEN_PACKAGES) spot.folders.firstOrNull()?.let { put("title", it.name) }
             }
             val reply = try {
                 transport.call(URI(spot.folderUri).authority, "saves.status", pkg, extras)

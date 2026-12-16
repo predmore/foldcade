@@ -1,7 +1,7 @@
 package app.foldcade
 
 import app.foldcade.api.plugin.Player
-import app.foldcade.plugins.eden.EDEN_PACKAGES
+import app.foldcade.plugins.eden.ALL_EDEN_PACKAGES
 import app.foldcade.plugins.romm.RommSwitchFirmware
 import app.foldcade.romm.FirmwareSummary
 import app.foldcade.romm.RomProgress
@@ -20,7 +20,9 @@ import kotlinx.coroutines.withContext
 
 /** The installed Eden package a launch will use, or null when [player] is not Eden. */
 internal fun installedEdenPackage(player: Player, installed: (String) -> Boolean): String? =
-    player.packageNames.firstOrNull { it in EDEN_PACKAGES && installed(it) }
+    player.packageNames.firstOrNull { it in ALL_EDEN_PACKAGES && installed(it) }
+
+internal fun edenName(pkg: String) = if (pkg == app.foldcade.plugins.eden.EDEN_DUO_PACKAGE) "Eden Duo" else "Eden"
 
 /** What stands between an Eden launch and its start. */
 internal sealed interface EdenGate {

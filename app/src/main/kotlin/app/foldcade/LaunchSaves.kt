@@ -183,7 +183,7 @@ internal class LaunchSaves(
                             false
                         }
                         if (incoming) {
-                            if (player is HokkaidoPlayer) throw UnresolvedSaveNotPlaced(detail = saves.unresolvedEdenSpot(player, route.saves).detail)
+                            if (player is HokkaidoPlayer || player.id == "eden-duo") throw UnresolvedSaveNotPlaced(detail = saves.unresolvedEdenSpot(player, route.saves).detail)
                             if (player.usesSwitchAccounts) throw UnresolvedSaveNotPlaced(needsEdenUser = (eden as? EdenSaveAccess.Ready)?.profile == EdenProfile.Missing)
                             throw UnresolvedSaveNotPlaced()
                         }

@@ -134,11 +134,11 @@ import app.foldcade.language.resumeGameDialog
 import app.foldcade.language.PanelKeyActivity
 import app.foldcade.language.PromptKey
 import app.foldcade.language.interpretThorStyle
-import app.foldcade.plugins.eden.EDEN_PACKAGES
 import app.foldcade.plugins.armsx2.ArmsX2Player
 import app.foldcade.plugins.aps3e.Aps3ePlayer
 import app.foldcade.plugins.dolphin.DolphinPlayer
 import app.foldcade.plugins.eden.EdenPlayer
+import app.foldcade.plugins.eden.EDEN_DUO_PACKAGE
 import app.foldcade.plugins.explus.ExPlusPlayer
 import app.foldcade.plugins.ppsspp.PpssppPlayer
 import app.foldcade.plugins.retroarch.RetroArchPlayer
@@ -766,7 +766,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 openPlayerApp(effect.playerId)
             }
             Effect.ShowRetroArchCores -> showRetroArchCores(retry = null)
-            Effect.ShowEdenFolder -> openEdenFolder(fromOffer = false)
+            is Effect.ShowEdenFolder -> openEdenFolder(false, effect.playerId)
             Effect.Undo, is Effect.ShowHidden, is Effect.DeleteShortcut -> Unit
             // The shell applies Y's tile actions and A on a text field itself and hands back null; these never arrive.
             is Effect.SelectTile, is Effect.Bulk, is Effect.ChooseArt, Effect.MoveTile, is Effect.ShowOnHome, is Effect.ToggleCollection, is Effect.NewCollection, is Effect.RecentOnHome,
@@ -1121,6 +1121,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putString("edenRestartPackage", edenRestartPackage)
         outState.putString(
             STATE_FOLDER_PICKER,
             FolderPickerState(folderPurpose, pendingLaunch, settingsPlayerId, folderGuide, folderReplacing, besideFixPickerId).encode(),
@@ -1130,6 +1131,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        edenRestartPackage = savedInstanceState?.getString("edenRestartPackage")
         decodeFolderPickerState(savedInstanceState?.getString(STATE_FOLDER_PICKER)).let { restored ->
             folderPurpose = restored.purpose
             pendingLaunch = restored.pendingLaunch
@@ -4704,9 +4706,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             DialogKind.FirstPlay -> answerFirstPlay(effect.button)
             DialogKind.GameFolderAccess -> answerGameFolderAccess(effect.button)
             DialogKind.EdenRestart -> if (effect.subject != null) {
-                foldcade.edenCloseAsk?.takeIf { it.first == effect.subject }?.second?.complete(effect.button == DialogButton.CloseEden)
+                foldcade.edenCloseAsk?.takeIf { it.first == effect.subject }?.second?.complete(effect.button == DialogButton.CloseEden || effect.button == DialogButton.CloseEdenDuo)
             } else if (effect.button == DialogButton.ContinueGrant) {
-                val pkg = edenRestartPackage ?: EDEN_PACKAGES.firstOrNull(::packageInstalled)
+                val pkg = edenRestartPackage
                 edenRestartPackage = null
                 if (pkg != null) openAndroidSetting(AndroidSetting.AppInfo, pkg)
             } else {
@@ -4714,7 +4716,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 edenRestartPackage = null
             }
             DialogKind.EdenWrongFolder -> when (effect.button) {
-                DialogButton.TryAgain -> openEdenFolder(fromOffer = pendingBackend != null || pendingLaunch != null)
+                DialogButton.TryAgain -> openEdenFolder(pendingBackend != null || pendingLaunch != null, settingsPlayerId)
                 // Back never starts a held launch.
                 DialogButton.Dismiss -> cancelLaunches()
                 else -> declineEdenFolder()
@@ -4826,7 +4828,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 val pending = pendingBackend ?: return
                 if (effect.button == DialogButton.ChooseSaveFolder) {
                     if (foldcade.plugins.player(pending.playerId) is EdenPlayer) {
-                        openEdenFolder(fromOffer = true)
+                        openEdenFolder(true, pending.playerId)
                     } else {
                         folderPurpose = FolderPurpose.SaveOffer
                         settingsPlayerId = pending.playerId
@@ -4838,8 +4840,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     cancelLaunches()
                 }
             } else if (effect.button == DialogButton.ChooseSaveFolder) {
-                if (playerForPendingLaunch() is EdenPlayer) {
-                    openEdenFolder(fromOffer = true)
+                val eden = playerForPendingLaunch()
+                if (eden is EdenPlayer) {
+                    openEdenFolder(true, eden.id)
                 } else {
                     folderPurpose = FolderPurpose.LaunchOffer
                     openSaveFolderPicker(playerForPendingLaunch())
@@ -5410,7 +5413,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             return
         }
         if (player is EdenPlayer) {
-            openEdenFolder(fromOffer = false)
+            openEdenFolder(false, player.id)
             return
         }
         settingsPlayerId = playerId
@@ -5437,7 +5440,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      */
     private fun launchFolderPicker(initialUri: Uri?, opensThere: Boolean = initialUri != null) {
         val playerId = when (folderPurpose) {
-            FolderPurpose.EdenFolder, FolderPurpose.EdenSaveOffer -> foldcade.plugins.playerIds().firstOrNull { foldcade.plugins.player(it) is EdenPlayer }
             FolderPurpose.RetroArchCores -> foldcade.plugins.playerIds().firstOrNull { foldcade.plugins.player(it) is RetroArchPlayer }
             FolderPurpose.Library -> null
             else -> settingsPlayerId
@@ -5609,7 +5611,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     /**
      * The Eden package the restart dialog's Continue opens App info for.
-     * Lost when this activity is recreated; Continue then uses the installed Eden.
      */
     private var edenRestartPackage: String? = null
 
@@ -5628,8 +5629,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val packageName = installedEdenPackage(player, ::packageInstalled) ?: return false
         // Before Eden's documents provider. Opening it starts Eden and clears the stopped state.
         if (edenRestartBlocks(packageName, generation)) return true
+        // The Thor plugin can only adjust update checks before the provider starts Duo.
+        if (packageName == EDEN_DUO_PACKAGE) foldcade.prepareLaunchSetting(packageName)
         withContext(Dispatchers.Main.immediate) { foldcade.refreshEdenSetting() }
-        val holds = foldcade.edenFolderReader.granted(packageName)?.let { !isDataBridge(it.toString()) } == true
+        val holds = foldcade.edenSetupFolder.granted(packageName)?.let { !isDataBridge(it.toString()) } == true
         val gate = edenGate(holds)
         when (gate) {
             EdenGate.Check -> {
@@ -5648,7 +5651,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     withContext(NonCancellable) { progress?.finish() }
                 }
                 // A launch replaced during the install still leaves the restart pending.
-                if (foldcade.edenRestartPending()?.packageName != packageName) return false
+                if (foldcade.edenRestartPending(packageName)?.packageName != packageName) return false
                 // A held external-storage grant need not start Eden's provider.
                 // If Eden is still stopped, it has not cached the old files.
                 return edenRestartBlocks(packageName, generation)
@@ -5663,7 +5666,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * Showing the prompt, dismissing it, or finding another dialog already open leaves it pending.
      */
     private suspend fun edenRestartBlocks(packageName: String, generation: Int): Boolean {
-        val pending = foldcade.edenRestartPending() ?: return false
+        val pending = foldcade.edenRestartPending(packageName) ?: return false
         if (pending.packageName != packageName) return false
         val currentBoot = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
         val stopped = try {
@@ -5672,18 +5675,18 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             false
         }
         if (!edenRestartStillNeeded(pending.bootCount, currentBoot, stopped)) {
-            foldcade.clearEdenRestartPending()
+            foldcade.clearEdenRestartPending(packageName)
             return false
         }
         if (foldcade.deviceControl.apps) {
             val allowed = withContext(Dispatchers.Main.immediate) {
                 if (!launchCurrent(generation)) return@withContext false
                 val playing = foldcade.runningGames.holdingPackages().contains(packageName) || foldcade.externalPlay.packageName == packageName
-                !playing || confirmEdenClose()
+                !playing || confirmEdenClose(packageName)
             }
             if (!allowed) return true
             if (stopForSetup(packageName, generation)) {
-                foldcade.clearEdenRestartPending()
+                foldcade.clearEdenRestartPending(packageName)
                 return false
             }
         }
@@ -5691,9 +5694,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         return true
     }
 
-    private suspend fun confirmEdenClose(): Boolean = kotlinx.coroutines.coroutineScope {
+    private suspend fun confirmEdenClose(packageName: String): Boolean = kotlinx.coroutines.coroutineScope {
         val token = java.util.UUID.randomUUID().toString()
-        if (!foldcade.shell.present(app.foldcade.language.closeEdenDialog(hostScreen(), token))) return@coroutineScope false
+        if (!foldcade.shell.present(app.foldcade.language.closeEdenDialog(hostScreen(), token, edenName(packageName)))) return@coroutineScope false
         val answer = CompletableDeferred<Boolean>()
         foldcade.edenCloseAsk = token to answer
         val replaced = launch(Dispatchers.Main) {
@@ -5738,14 +5741,16 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      */
     private fun presentEdenRestart(packageName: String, generation: Int): Boolean {
         if (!launchCurrent(generation)) return false
-        if (!foldcade.shell.present(edenRestartDialog(hostScreen()))) return true
+        if (!foldcade.shell.present(edenRestartDialog(hostScreen(), edenName(packageName)))) return true
         edenRestartPackage = packageName
         return true
     }
 
     /** Android's picker, opened at the Eden package a launch uses. [fromOffer] is a launch, not Settings. */
-    private fun openEdenFolder(fromOffer: Boolean) {
-        val packageName = EDEN_PACKAGES.firstOrNull(::packageInstalled) ?: return
+    private fun openEdenFolder(fromOffer: Boolean, playerId: String?) {
+        val player = playerId?.let(foldcade.plugins::player) as? EdenPlayer ?: return
+        val packageName = installedEdenPackage(player, ::packageInstalled) ?: return
+        settingsPlayerId = player.id
         if (!fromOffer) clearPendingLaunch()
         folderPurpose = if (fromOffer) FolderPurpose.EdenSaveOffer else FolderPurpose.EdenFolder
         launchFolderPicker(EdenFolders.root(packageName))
@@ -5759,9 +5764,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (pendingBackend != null || pendingLaunch != null) skipSaveFolderAndLaunch(SaveFolderAnswer.PickerCancelled)
     }
 
-    private fun useEdenFolder(uri: Uri, saveOffer: Boolean = false, continueLaunch: Boolean = true): Boolean {
+    private fun useEdenFolder(uri: Uri, saveOffer: Boolean = false, continueLaunch: Boolean = true, playerId: String? = settingsPlayerId): Boolean {
         // Derived again so a recreated activity still expects the package launches use.
-        val expected = EDEN_PACKAGES.firstOrNull(::packageInstalled)
+        val player = playerId?.let(foldcade.plugins::player) as? EdenPlayer ?: return false
+        val expected = installedEdenPackage(player, ::packageInstalled)
         val packageName = EdenFolders.packageOf(uri)
         val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
         val write = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -5782,16 +5788,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             if (took) releaseUnlessUsed(uri.toString(), flags)
             foldcade.refreshEdenSetting()
             val held = pendingBackend != null || pendingLaunch != null
-            foldcade.shell.present(edenWrongFolderDialog(hostScreen(), launchHeld = held, needed = held && needsItsFolder(pendingBackend?.playerId?.let(foldcade.plugins::player) ?: playerForPendingLaunch())))
+            foldcade.shell.present(edenWrongFolderDialog(hostScreen(), name = player.displayName, launchHeld = held, needed = held && needsItsFolder(pendingBackend?.playerId?.let(foldcade.plugins::player) ?: playerForPendingLaunch())))
             return false
         }
         val previous = foldcade.store.edenFolder(packageName)
         foldcade.store.setEdenFolder(packageName, uri.toString())
         if (previous != null && previous != uri.toString()) releaseUnlessUsed(previous, flags)
         foldcade.refreshEdenSetting()
-        foldcade.plugins.playerIds().mapNotNull(foldcade.plugins::player).filterIsInstance<EdenPlayer>().firstOrNull()?.let {
-            foldcade.saveProbes.markBound(it)
-        }
+        foldcade.saveProbes.markBound(player)
         foldcade.refreshSaveSync()
         if (continueLaunch && saveOffer) skipSaveFolderAndLaunch(SaveFolderAnswer.Chosen)
         return true
@@ -6097,7 +6101,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     private fun rememberSaveFolder(uri: Uri, player: Player?): Boolean {
         if (player is EdenPlayer) {
-            return useEdenFolder(uri, continueLaunch = false)
+            return useEdenFolder(uri, continueLaunch = false, playerId = player.id)
         }
         val identity = storageIdentity(uri.toString(), packageName)
         val beside = if (player?.probesContentSaves == true)
@@ -6194,7 +6198,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     ): LaunchSetting? {
         if (pkg == null) return null
         val control = foldcade.deviceControl
-        if (disc == null) foldcade.prepareLaunchSetting(pkg)
+        if (disc == null && pkg != EDEN_DUO_PACKAGE) foldcade.prepareLaunchSetting(pkg)
         val fix = control.state.settingFix(pkg) ?: return null
         if (fix != SettingFix.Fractal && !saveSyncForLaunch(player, declined)) return null
         if (fix == SettingFix.Flycast) {

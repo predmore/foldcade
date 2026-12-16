@@ -850,7 +850,7 @@ fun keptSave(destination: SaveDestination, saves: List<SavePickerSave>, name: St
 fun emulatorMismatch(emulator: String?, player: String?): Boolean = !emulator.isNullOrBlank() && !player.isNullOrBlank() &&
     saveFamily(emulator) != saveFamily(player)
 
-private fun saveFamily(id: String) = if (id.equals("recomp.peanuts-native", ignoreCase = true)) "eden"
+private fun saveFamily(id: String) = if (id.equals("eden-duo", ignoreCase = true) || id.equals("recomp.peanuts-native", ignoreCase = true)) "eden"
     else if (id.equals("swap2-native", ignoreCase = true)) "hokkaido"
     else id.substringBefore('.').lowercase()
 

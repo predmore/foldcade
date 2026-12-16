@@ -97,7 +97,7 @@ class NoticesTest {
         val notice = FoldNotice("foldcade:saves-found", Copy.savesFoundTitle,
             Copy.savesFoundBody(listOf("Eden" to "Android/data/dev.eden.eden_emulator/files")))
         for (signedIn in listOf(emptyList(), listOf(SignedInBackend("romm", "RomM")))) {
-            val base = model(listOf(notice)).copy(eden = EdenSetting(fromRomm = true), signedIn = signedIn)
+            val base = model(listOf(notice)).copy(eden = mapOf("eden" to EdenSetting(fromRomm = true)), signedIn = signedIn)
             val right = reduce(base, Meaning.RightPanel).first
             val focused = right.copy(panel = right.panel!!.copy(index = panelRows(right.panel!!, right).indexOf(Row.Notice(notice.id))))
             assertFalse(panelHints(focused)!!.any { it.label == Copy.setUp })
@@ -137,7 +137,7 @@ class NoticesTest {
     @Test
     fun anEdenSaveNoticeWithoutAPlayerSaveRowOpensItsFolderPicker() {
         val notice = FoldNotice("setup", "Eden saves aren’t syncing", "Set up to keep them on RomM.", savePlayerId = "eden")
-        val opened = reduce(model(listOf(notice)).copy(eden = EdenSetting(fromRomm = false)), Meaning.RightPanel).first
+        val opened = reduce(model(listOf(notice)).copy(eden = mapOf("eden" to EdenSetting(fromRomm = false))), Meaning.RightPanel).first
         val focused = opened.copy(panel = opened.panel!!.copy(index = panelRows(opened.panel!!, opened).indexOf(Row.Notice(notice.id))))
         val (closed, effect) = reduce(focused, Meaning.Activate)
         assertEquals(Effect.ChoosePlayerSave("eden"), effect)

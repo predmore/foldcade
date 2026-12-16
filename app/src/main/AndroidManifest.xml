@@ -71,6 +71,7 @@
         <package android:name="org.dolphinemu.dolphinemu" />
         <package android:name="org.dolphinemu.mmjr" />
         <package android:name="org.mm.jr" />
+        <package android:name="dev.igawa6.edenduo" />
         <package android:name="dev.eden.eden_emulator" />
         <package android:name="dev.legacy.eden_emulator" />
         <package android:name="com.github.stenzek.duckstation" />

@@ -18,7 +18,6 @@ import app.foldcade.api.plugin.HostedSaveFolder
 import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.recomp.PeanutsRecompPlayer
-import app.foldcade.plugins.recomp.PeanutsCatalog
 import app.foldcade.plugins.romm.rommSyncedSave
 import app.foldcade.language.Evidence
 import app.foldcade.language.EvidenceKind
@@ -510,7 +509,7 @@ internal fun firstLinkDiffers(hash: String, slot: String, versions: List<app.fol
 
 internal fun Player.sharesSwitchSave(game: Game, spots: List<SaveSpot>) =
     game.backendId == ROMM_LIBRARY_ID && (this is PeanutsRecompPlayer || this is HokkaidoPlayer || this is Swap2NativePlayer || this is EdenPlayer &&
-        spots.singleOrNull()?.folders?.firstOrNull()?.name?.let(PeanutsCatalog::hasTitleId) == true)
+        spots.singleOrNull()?.slot == EdenPlayer.SLOT)
 
 private fun Player.firstLinkFolderIdentity(uri: String) =
     storageIdentity(if (this is PeanutsRecompPlayer) peanutsFolderKey(uri) else uri)

@@ -7,7 +7,7 @@ import app.foldcade.api.plugin.SaveFolderAccess
 import app.foldcade.language.HokkaidoCopy
 import app.foldcade.language.SaveProtectionCopy
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
-import app.foldcade.plugins.eden.EDEN_PACKAGES
+import app.foldcade.plugins.eden.ALL_EDEN_PACKAGES
 import app.foldcade.plugins.eden.EdenProfile
 import app.foldcade.plugins.eden.readEdenProfile
 import app.foldcade.plugins.eden.readEdenStorageConfig
@@ -88,10 +88,11 @@ internal fun resolveEdenSaveAccess(
     dataUri: String,
     access: (String) -> SaveFolderAccess,
     granted: (String) -> String?,
+    packages: List<String> = ALL_EDEN_PACKAGES,
 ): EdenSaveAccess {
     val authority = URI(dataUri).authority
     val documentId = folderDocumentId(dataUri)
-    val pkg = EDEN_PACKAGES.firstOrNull { edenDataRoot(it, authority, documentId) } ?: return EdenSaveAccess.Unknown
+    val pkg = packages.firstOrNull { edenDataRoot(it, authority, documentId) } ?: return EdenSaveAccess.Unknown
     val dataId = "primary:Android/data/$pkg/files"
     val config = readEdenStorageConfig(access(dataUri)) ?: return EdenSaveAccess.Unknown
     val nandId = config.nandDirectory?.let { edenStorageDocumentId(it) ?: return EdenSaveAccess.Unknown } ?: "$dataId/nand"

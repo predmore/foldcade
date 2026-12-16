@@ -536,7 +536,7 @@ private fun TileShowcase(
 private fun stepKey(step: SetupStep): String = when (step) {
     is SetupStep.Fix -> "fix:${step.incidentId}"
     is SetupStep.Folder -> "folder:${step.playerId}"
-    is SetupStep.EdenFolder -> "eden"
+    is SetupStep.EdenFolder -> step.playerId
     is SetupStep.Cores -> "cores"
     is SetupStep.InApp -> "app:${step.playerId}:${step.kind}"
     is SetupStep.AllFiles -> "files"

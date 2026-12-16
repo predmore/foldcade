@@ -484,6 +484,11 @@
       "tint": false,
       "accent": "#FF5FA8"
     },
+    "app.dev.igawa6.edenduo": {
+      "file": "icons/app_eden.xml",
+      "tint": false,
+      "accent": "#FF5FA8"
+    },
     "app.dev.imranr.obtainium": {
       "file": "icons/app_obtainium.xml",
       "tint": false,

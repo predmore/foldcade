@@ -302,7 +302,7 @@ internal class PlayerSaves(
     private val backups: Path,
     private val handover: Path,
     private val edenGrant: (String) -> String? = { null },
-    private val edenReadsAllowed: () -> Boolean = { true },
+    private val edenReadsAllowed: (Player) -> Boolean = { true },
     private val sharedStorageAuthority: String? = null,
     private val storageRestorePending: (Game) -> Boolean = { false },
     private val edenRoot: () -> String? = { null },
@@ -1264,12 +1264,14 @@ internal class PlayerSaves(
             access.profile !is EdenProfile.User -> SpotFact.Unresolved(SpotIssue.PlayerSetup, HokkaidoCopy.profile)
             else -> SpotFact.Unresolved(SpotIssue.NoTitleId, HokkaidoCopy.title)
         }
+        fun issue(kind: SpotIssue) = SpotFact.Unresolved(kind,
+            if (player.id == "eden-duo") app.foldcade.language.SaveProtectionCopy.spot(kind, eden = player.displayName) else null)
         return when (access) {
-            EdenSaveAccess.Unknown -> SpotFact.Unresolved(SpotIssue.EdenLocation)
-            is EdenSaveAccess.NeedsGrant -> SpotFact.Unresolved(SpotIssue.EdenGrant)
+            EdenSaveAccess.Unknown -> issue(SpotIssue.EdenLocation)
+            is EdenSaveAccess.NeedsGrant -> issue(SpotIssue.EdenGrant)
             is EdenSaveAccess.Ready -> when (access.profile) {
-                EdenProfile.Missing -> SpotFact.Unresolved(SpotIssue.NoProfile)
-                EdenProfile.Unreadable -> SpotFact.Unresolved(SpotIssue.EdenProfile)
+                EdenProfile.Missing -> issue(SpotIssue.NoProfile)
+                EdenProfile.Unreadable -> issue(SpotIssue.EdenProfile)
                 is EdenProfile.User -> SpotFact.Unresolved(SpotIssue.NoTitleId, "Foldcade couldn’t find this Switch game’s save folder.")
             }
         }
@@ -1292,7 +1294,7 @@ internal class PlayerSaves(
         if (player is HokkaidoPlayer) {
             if (bridge?.holds(folderUri) == true) resolveHokkaidoAccess(folderUri, edenFolderAccess(player, folderUri))
             else EdenSaveAccess.Unknown
-        } else if (edenReadsAllowed()) resolveEdenSaveAccess(folderUri, { edenFolderAccess(player, it) }, edenGrant) else EdenSaveAccess.Unknown
+        } else if (edenReadsAllowed(player)) resolveEdenSaveAccess(folderUri, { edenFolderAccess(player, it) }, edenGrant, player.packageNames) else EdenSaveAccess.Unknown
     } catch (cancelled: CancellationException) { throw cancelled }
       catch (_: Exception) { EdenSaveAccess.Unknown }
 

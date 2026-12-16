@@ -63,9 +63,11 @@ class PeanutsPlayerChoiceTest {
     @Test fun openWithOffersPeanutsOnlyForRecognizedGamesWhenInstalled() {
         val shell = shell("raw")
         val hero = (shell.focusedHero() as HeroSubject.Item).item
-        assertEquals("Eden", hero.playerLabel)
+        assertEquals("Eden Duo", hero.playerLabel)
         assertEquals("Peanuts Native available in Y › Open with", hero.recompLabel)
         val choices = requireNotNull(shell.model.tileActions?.openWith).options
+        assertTrue(choices.any { it.playerId == "eden" })
+        assertTrue(choices.any { it.playerId == "eden-duo" })
         val peanutsChoice = choices.single { it.playerId == PEANUTS_PLAYER }
         assertEquals("4.0.0, 4.0.1", host.peanutsGame(game("raw"))?.title?.updates)
         shell.setGamePlayerChoice(id("raw"), peanutsChoice)

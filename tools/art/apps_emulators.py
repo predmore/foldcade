@@ -526,7 +526,7 @@ APPS = {
     "mupen64plus_ae": (mupen64plus_ae, "#8EE04A", "Mupen64Plus AE: interlocking blocks", ["org.mupen64plusae.v3.alpha"]),
     "dolphin": (dolphin, "#3CB4F2", "Dolphin: a leaping dolphin", ["org.dolphinemu.dolphinemu"]),
     "dolphin_mmjr": (dolphin_mmjr, "#C25CFF", "Dolphin MMJR: a dolphin through a neon ring", ["org.dolphinemu.mmjr", "org.mm.jr"]),
-    "eden": (eden, "#FF5FA8", "Eden: a striped sunset sun and a palm", ["dev.eden.eden_emulator", "dev.legacy.eden_emulator"]),
+    "eden": (eden, "#FF5FA8", "Eden: a striped sunset sun and a palm", ["dev.eden.eden_emulator", "dev.legacy.eden_emulator", "dev.igawa6.edenduo"]),
     "duckstation": (duckstation, "#FFD23C", "DuckStation: a voxel duck", ["com.github.stenzek.duckstation"]),
     "nethersx2": (nethersx2, "#FF4848", "NetherSX2: a glossy red cube", ["xyz.aethersx2.android", "xyz.aethersx2.tturnip", "xyz.aethersx2.cturnip"]),
     "armsx2": (armsx2, "#6FA0FF", "ARMSX2: a glowing crystal pillar", ["com.armsx2", "come.nanodata.armsx2", "com.armsx2.nightly"]),

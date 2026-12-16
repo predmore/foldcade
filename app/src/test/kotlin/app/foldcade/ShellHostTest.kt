@@ -332,14 +332,14 @@ class ShellHostTest {
         // Every RetroArch system is a platform the folder catalog declares.
         val retroArch = host.playerIds().filter { it.startsWith("retroarch.") }
         assertEquals(app.foldcade.plugins.retroarch.SYSTEMS.size, retroArch.size)
-        assertEquals("nintendo-switch", host.playersFor("switch").single().platformId)
+        assertEquals("nintendo-switch", host.playersFor("switch").map { it.platformId }.distinct().single())
         // Switch 2 is its own system: Hokkaido plays it alone, and never a Switch game; Eden never a Switch 2 one.
         assertEquals(listOf("hokkaido"), host.playersFor("nintendo-switch-2").map { it.id })
         assertEquals(listOf("hokkaido"), host.playersFor("switch-2").map { it.id })
         // Swap2-Native has no system of its own: it only claims Switch 2 games, see Switch2PlayerChoiceTest.
         assertEquals("", host.player("swap2-native")?.platformId)
-        assertEquals(listOf("eden"), host.playersFor("nintendo-switch").map { it.id })
-        assertEquals(listOf("eden"), host.playersFor("switch").map { it.id })
+        assertEquals(listOf("eden-duo", "eden"), host.playersFor("nintendo-switch").map { it.id })
+        assertEquals(listOf("eden-duo", "eden"), host.playersFor("switch").map { it.id })
         assertEquals("dreamcast", host.playersFor("dc").first().platformId)
         assertEquals("GameNative", host.library("gamenative")?.displayName)
         assertNull(host.metadata("gamenative"))

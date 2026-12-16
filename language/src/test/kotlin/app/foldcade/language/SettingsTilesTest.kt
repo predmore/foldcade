@@ -29,7 +29,7 @@ class SettingsTilesTest {
         signedIn = listOf(romm),
         playerSaves = listOf(retroArchPlayer, melonds, armsx2, azahar, edenPlayer),
         retroArch = RetroArchSetting(cores = 2, packageName = "com.retroarch.aarch64"),
-        eden = EdenSetting(fromRomm = true, packageName = "dev.eden.eden_emulator"),
+        eden = mapOf("eden" to EdenSetting(fromRomm = true, packageName = "dev.eden.eden_emulator")),
         // Home has games for each, so one that is not syncing wears the cloud.
         boardEmulators = setOf("retroarch.nes", "melonds", "armsx2", "azahar", "eden"),
     )
@@ -66,13 +66,13 @@ class SettingsTilesTest {
         assertEquals(listOf(Row.PlayerSave("armsx2"), Row.SaveCheck("armsx2"), Row.SaveSync("armsx2")), shelf.single { it.key == "armsx2" }.rows)
         // RetroArch's cores and Eden's keys join the player that is that app, not a row of their own.
         assertEquals(listOf(Row.PlayerSave("retroarch.nes"), Row.SaveCheck("retroarch.nes"), Row.RetroArchCores), shelf.single { it.key == "retroarch.nes" }.rows)
-        assertEquals(listOf(Row.PlayerSave("eden"), Row.SaveCheck("eden"), Row.EdenFolder), shelf.single { it.key == "eden" }.rows)
+        assertEquals(listOf(Row.PlayerSave("eden"), Row.SaveCheck("eden"), Row.EdenFolder("eden")), shelf.single { it.key == "eden" }.rows)
         assertEquals("com.retroarch.aarch64", shelf.single { it.key == "retroarch.nes" }.packageName)
     }
 
     @Test fun edenKeepsItsAddUserStepOnTheOwnedEntry() {
-        val model = emulators.copy(eden = emulators.eden!!.copy(setupSteps = "Add a user in Eden"))
-        assertTrue(Row.EdenUser in emulatorShelf(model).single { it.key == "eden" }.rows)
+        val model = emulators.copy(eden = emulators.eden.mapValues { it.value.copy(setupSteps = "Add a user in Eden") })
+        assertTrue(Row.EdenUser("eden") in emulatorShelf(model).single { it.key == "eden" }.rows)
     }
 
     @Test
@@ -80,7 +80,7 @@ class SettingsTilesTest {
         val loose = emulators.copy(playerSaves = listOf(azahar))
         val shelf = emulatorShelf(loose)
         assertEquals(listOf("azahar", EDEN_SHELF_KEY, RETROARCH_SHELF_KEY), shelf.map { it.key })
-        assertEquals(listOf(Row.EdenFolder), shelf.single { it.key == EDEN_SHELF_KEY }.rows)
+        assertEquals(listOf(Row.EdenFolder("eden")), shelf.single { it.key == EDEN_SHELF_KEY }.rows)
         assertEquals(listOf(Row.RetroArchCores), shelf.single { it.key == RETROARCH_SHELF_KEY }.rows)
         // Eden's keys come from RomM: signed out, Eden has nothing to set here.
         assertFalse(emulatorShelf(loose.copy(signedIn = emptyList())).any { it.key == EDEN_SHELF_KEY })
@@ -94,7 +94,7 @@ class SettingsTilesTest {
         assertEquals(TileStatus.Attention, settingsTileStatus(tile("armsx2"), cardOff))
         val noCores = emulators.copy(retroArch = RetroArchSetting(cores = null, packageName = "com.retroarch.aarch64"))
         assertEquals(TileStatus.Attention, settingsTileStatus(tile("retroarch.nes"), noCores))
-        val noKeys = emulators.copy(eden = EdenSetting(fromRomm = false, packageName = "dev.eden.eden_emulator"))
+        val noKeys = emulators.copy(eden = mapOf("eden" to EdenSetting(fromRomm = false, packageName = "dev.eden.eden_emulator")))
         assertEquals(TileStatus.Attention, settingsTileStatus(tile("eden"), noKeys))
         // Sources have no badge.
         assertNull(settingsTileStatus(Row.SettingsTile(SettingsInner.Add), library))
@@ -186,7 +186,7 @@ class SettingsTilesTest {
     @Test
     fun emulatorFolderPickersKeepTheirPageRowAndGridFocusFromEitherScreen() {
         for (screen in HostScreen.entries) {
-            for ((row, effect) in listOf(Row.RetroArchCores to Effect.ShowRetroArchCores, Row.EdenFolder to Effect.ShowEdenFolder)) {
+            for ((row, effect) in listOf(Row.RetroArchCores to Effect.ShowRetroArchCores, Row.EdenFolder("eden") to Effect.ShowEdenFolder("eden"))) {
                 val before = emulators.copy(focus = GridFocus(cellIndex = 3)).onSetting(row)
                 val (opened, actual) = reduce(before, Meaning.Activate, screen)
                 assertEquals(effect, actual)
@@ -197,7 +197,7 @@ class SettingsTilesTest {
                 // A held press returning from Android cannot open the picker again.
                 assertNull(reduce(opened, Meaning.Activate, screen, repeatCount = 1).second)
                 // A grant updates the row on this same page; cancellation simply leaves it as-is.
-                val granted = opened.copy(retroArch = opened.retroArch?.copy(cores = 3), eden = opened.eden?.copy(fromRomm = true))
+                val granted = opened.copy(retroArch = opened.retroArch?.copy(cores = 3), eden = opened.eden.mapValues { it.value.copy(fromRomm = true) })
                 assertEquals(row, settingsFocus(granted))
                 assertEquals(opened.settings, granted.settings)
                 assertNull(reduce(granted, Meaning.Back, screen).first.settings?.inner)
@@ -373,7 +373,7 @@ class SettingsTilesTest {
 
     @Test
     fun theCategoryStaysPutWhenEmulatorsLeavesUnderIt() {
-        val one = emulators.copy(playerSaves = listOf(azahar), retroArch = null, eden = null, askNoticeAccess = false)
+        val one = emulators.copy(playerSaves = listOf(azahar), retroArch = null, eden = emptyMap(), askNoticeAccess = false)
         val before = one.onSetting(Row.UsageAccess)
         val gone = before.copy(playerSaves = emptyList())
         assertFalse(SettingsCategory.Players in settingsCategories(gone))

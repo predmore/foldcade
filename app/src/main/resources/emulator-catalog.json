@@ -224,6 +224,21 @@
       "availability": "developer-page"
     },
     {
+      "id": "eden-duo",
+      "title": "Eden Duo",
+      "mode": "install",
+      "packageId": "dev.igawa6.edenduo",
+      "source": "github-release",
+      "repository": "igawa6/eden-duo",
+      "assetGlob": "EdenDuo-*.apk",
+      "releaseTagPattern": "v[0-9]+(\\.[0-9]+)+",
+      "signerSha256": "91e91c79fa67c0e0a372106e599b49910b2237f194f5285d11b796e49d3bf4d1",
+      "minSdk": 33,
+      "abis": ["arm64-v8a"],
+      "systems": "Nintendo Switch",
+      "license": "GPL-3.0"
+    },
+    {
       "id": "eden",
       "title": "Eden",
       "mode": "link-out",

@@ -34,6 +34,21 @@ class VerifiedAppCatalogTest {
         assertFalse(installable.any { it.source.packageName == outside })
     }
 
+    @Test fun edenDuoInstallsStableArm64ReleasesWhileStockStaysALink() {
+        val entry = entries.getValue("eden-duo")
+        val app = VerifiedApp(entry.updateSource(), emulator = entry)
+        assertEquals("dev.igawa6.edenduo", entry.packageId)
+        assertEquals("igawa6/eden-duo", entry.repository)
+        assertEquals("91e91c79fa67c0e0a372106e599b49910b2237f194f5285d11b796e49d3bf4d1", entry.signerSha256)
+        assertEquals(33, entry.minSdk)
+        assertEquals(listOf("arm64-v8a"), entry.abis)
+        assertTrue(app.acceptsRelease("v1.4.1", prerelease = false))
+        assertFalse(app.acceptsRelease("v1.4.1", prerelease = true))
+        assertTrue(app.matchesAsset("EdenDuo-1.4.1.apk", 33))
+        assertFalse(app.matchesAsset("Eden-1.4.1.apk", 33))
+        assertEquals("link-out", entries.getValue("eden").mode)
+    }
+
     @Test fun installerPreflightRequiresTheExactPinnedSignerOnTheStagedArchive() {
         val source = app.foldcade.language.PluginSource(
             packageName = "com.example.viewer", label = "Viewer", name = "Viewer", detail = "", mark = "",

@@ -4,7 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
-import app.foldcade.plugins.eden.EDEN_PACKAGES
+import app.foldcade.plugins.eden.ALL_EDEN_PACKAGES
 import java.io.InputStream
 
 /** Eden's documents provider: authority `<package>.user`, root id `root`. */
@@ -15,7 +15,7 @@ internal object EdenFolders {
     fun root(packageName: String): Uri = DocumentsContract.buildRootUri(authority(packageName), ROOT)
 
     /** The Eden package a granted tree belongs to, or null for any other folder. */
-    fun packageOf(tree: Uri): String? = EDEN_PACKAGES.firstOrNull { tree.authority == authority(it) }
+    fun packageOf(tree: Uri): String? = ALL_EDEN_PACKAGES.firstOrNull { tree.authority == authority(it) }
 
     /** True when the tree is Eden's data directory itself, not a folder inside it. */
     fun isRoot(tree: Uri): Boolean {
@@ -55,7 +55,7 @@ internal class EdenFolderReader(
 
 /** The provider root and its exact external-files directory refer to the same Eden data. */
 internal fun edenDataRoot(packageName: String, authority: String?, documentId: String): Boolean =
-    packageName in EDEN_PACKAGES && when (authority) {
+    packageName in ALL_EDEN_PACKAGES && when (authority) {
         EdenFolders.authority(packageName) -> documentId == "root" || documentId == "root/"
         "com.android.externalstorage.documents", RELEASE_SAVES, DEBUG_SAVES -> documentId == "primary:Android/data/$packageName/files"
         else -> false

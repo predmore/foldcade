@@ -219,7 +219,7 @@ enum class DialogButton {
     UseVersion, PlayVersion, PlayWithoutPack, PlayWithoutPacks,
     ChangeApp,
     ApplyFix, ReapplyFix, AskRestoreFix, RestoreFix, CloseApplyFix, CloseReapplyFix, CloseRestoreFix,
-    ApplyThorSetup, RestoreThorSetup, ThorAppInfo, ThorFileAccess, CloseEden, CloseAzahar, CloseAzaharRestore,
+    ApplyThorSetup, RestoreThorSetup, ThorAppInfo, ThorFileAccess, CloseEden, CloseEdenDuo, CloseAzahar, CloseAzaharRestore,
     ChooseSaveFolder,
     ChooseRomFolder,
     OpenRecomp,
@@ -312,6 +312,7 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.RestoreThorSetup -> ThorSetupCopy.restore
     DialogButton.ThorAppInfo -> ThorSetupCopy.appInfo
     DialogButton.CloseEden -> "Close Eden"
+    DialogButton.CloseEdenDuo -> "Close Eden Duo"
     DialogButton.CloseAzahar, DialogButton.CloseAzaharRestore -> "Close Azahar"
     DialogButton.ThorFileAccess -> ThorSetupCopy.fileAccess
     DialogButton.ChooseSaveFolder -> Copy.playerSavesUnset
@@ -911,7 +912,7 @@ fun saveNotPlacedDialog(title: String, screen: HostScreen, playAnyway: Boolean =
         detail != null -> detail
         programConflicts.isNotEmpty() -> SavePickerCopy.programConflict(programConflicts)
         playAnyway && incompatible -> SavePickerCopy.incompatible
-        needsEdenUser -> Copy.edenSaveNeedsUser
+        needsEdenUser -> Copy.edenSaveNeedsUser(Copy.eden)
         playAnyway -> Copy.saveUnresolved
         else -> Copy.saveNotPlacedBody
     },
@@ -926,11 +927,11 @@ fun saveNotPlacedDialog(title: String, screen: HostScreen, playAnyway: Boolean =
     holdsLaunch = playAnyway,
 )
 
-fun closeEdenDialog(screen: HostScreen, token: String): DialogState = DialogState(
+fun closeEdenDialog(screen: HostScreen, token: String, name: String = Copy.eden): DialogState = DialogState(
     kind = DialogKind.EdenRestart,
-    title = "Close Eden to finish setup?",
+    title = "Close $name to finish setup?",
     body = "Save your game first.",
-    buttons = listOf(DialogButton.CloseEden, DialogButton.NotNow),
+    buttons = listOf(if (name == Copy.eden) DialogButton.CloseEden else DialogButton.CloseEdenDuo, DialogButton.NotNow),
     index = 1,
     safeIndex = 1,
     screen = screen,
@@ -942,10 +943,10 @@ fun closeEdenDialog(screen: HostScreen, token: String): DialogState = DialogStat
  * Opens on Continue, which shows Eden's App info. Not now only closes.
  * Neither answer clears the pending restart.
  */
-fun edenRestartDialog(screen: HostScreen): DialogState = DialogState(
+fun edenRestartDialog(screen: HostScreen, name: String = Copy.eden): DialogState = DialogState(
     kind = DialogKind.EdenRestart,
-    title = Copy.edenRestartTitle,
-    body = Copy.edenRestartBody,
+    title = Copy.edenRestartTitle(name),
+    body = Copy.edenRestartBody(name),
     buttons = listOf(DialogButton.ContinueGrant, DialogButton.NotNow),
     index = 0,
     safeIndex = 1,
@@ -957,9 +958,9 @@ fun edenRestartDialog(screen: HostScreen): DialogState = DialogState(
  * cancels it and Play without syncing starts it, unless Eden needs the folder to start at
  * all ([needed]), when Not now cancels too. From Settings, Not now and Back only close.
  */
-fun edenWrongFolderDialog(screen: HostScreen, launchHeld: Boolean = false, needed: Boolean = false): DialogState = DialogState(
+fun edenWrongFolderDialog(screen: HostScreen, launchHeld: Boolean = false, needed: Boolean = false, name: String = Copy.eden): DialogState = DialogState(
     kind = DialogKind.EdenWrongFolder,
-    title = Copy.edenWrongFolderTitle,
+    title = Copy.edenWrongFolderTitle(name),
     body = Copy.edenWrongFolderBody,
     buttons = listOf(DialogButton.TryAgain, if (launchHeld && !needed) DialogButton.PlayWithoutSyncing else DialogButton.NotNow),
     index = 0,
@@ -1258,10 +1259,10 @@ sealed interface Row {
     data object RetroArchCores : Row
 
     /** Whether Foldcade can add Eden's keys and firmware from RomM. A opens Eden's folder. */
-    data object EdenFolder : Row
+    data class EdenFolder(val playerId: String) : Row
 
     /** Eden needs a step of its own before its saves sync, as a user while it has none. A opens Eden. */
-    data object EdenUser : Row
+    data class EdenUser(val playerId: String) : Row
     data object Apps : Row
     /** Edit home's way into the one Hidden place: hidden games and apps. */
     data object Hidden : Row
@@ -2277,12 +2278,12 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
         Copy.retroArchCores,
         model.retroArch?.cores?.let { if (it == 1) Copy.oneCore else "$it ${Copy.cores}" } ?: SaveSetupCopy.allow,
     )
-    Row.EdenUser -> RowText(Copy.setup, Copy.notSyncing)
-    Row.EdenFolder -> RowText(
-        Copy.edenKeys,
-        // Until Eden's folder is held its saves wait, so it reads as every row that must be acted on does.
-        if (model.eden?.fromRomm == true) Copy.edenFromRomm else Copy.notSyncing,
-    )
+    is Row.EdenUser -> RowText(Copy.setup, Copy.notSyncing)
+    is Row.EdenFolder -> when {
+        model.eden[row.playerId]?.fromRomm == true -> RowText(Copy.edenKeys, Copy.edenFromRomm)
+        model.playerSaves.any { it.playerId == row.playerId && it.thorLinked } -> RowText("Keys & firmware", SaveSetupCopy.allow)
+        else -> RowText(Copy.edenKeys, Copy.notSyncing)
+    }
     Row.Apps -> RowText(Copy.apps)
     Row.Hidden -> RowText(Copy.hiddenAppsRow)
     Row.Folders -> RowText(Copy.folders)
@@ -2504,7 +2505,7 @@ sealed interface Effect {
     data object ShowRetroArchCores : Effect
 
     /** Settings › Eden keys and firmware: the picker for Eden's folder. */
-    data object ShowEdenFolder : Effect
+    data class ShowEdenFolder(val playerId: String) : Effect
     /** Move the installed app [gameId] to the Android folder [folderId]. */
     data class MoveApp(val gameId: String?, val folderId: String) : Effect
 
@@ -2765,8 +2766,8 @@ data class PickerModel(
     val systemPlayers: List<SystemPlayerChoice> = emptyList(),
     /** Null while RetroArch is not installed. */
     val retroArch: RetroArchSetting? = null,
-    /** Null while Eden is not installed. */
-    val eden: EdenSetting? = null,
+    /** Each installed Eden player has its own data folder. */
+    val eden: Map<String, EdenSetting> = emptyMap(),
     val homeGrid: HomeGrid = HomeGrid.StandIns,
     /** What Y offers for the focused home or All tile. Null elsewhere. */
     val tileActions: TileActions? = null,
@@ -4012,8 +4013,8 @@ private fun activateRow(
         // Over the page it was asked from: Not now goes back to this row.
         is Row.PlayerSetup -> model.copy(panel = panel) to Effect.ShowPlayerSetup(row.playerId)
         Row.RetroArchCores -> model.copy(panel = panel) to Effect.ShowRetroArchCores
-        Row.EdenFolder -> model.copy(panel = panel) to Effect.ShowEdenFolder
-        Row.EdenUser -> model.copy(panel = null, focus = panel.grid) to Effect.OpenPlayer(EDEN_SHELF_KEY)
+        is Row.EdenFolder -> model.copy(panel = panel) to Effect.ShowEdenFolder(row.playerId)
+        is Row.EdenUser -> model.copy(panel = null, focus = panel.grid) to Effect.OpenPlayer(row.playerId)
         Row.Apps -> model.copy(panel = null, focus = panel.grid) to Effect.OpenFolder(HOME_ANDROID_APPS)
         Row.Hidden -> openGrid(model, panel, HomeGrid.Hidden)
         Row.Folders -> model.copy(panel = null, focus = panel.grid, arranging = false, hold = null) to Effect.OpenFolders

@@ -15,6 +15,17 @@ class EdenSaveAccessTest {
     private val grants = mutableListOf<SaveFolderGrant>()
     private val bound = FolderRef("$PACKAGE.user:root", "Eden")
 
+    @Test fun duoOnlyAcceptsItsOwnProfileAndRoot() {
+        data.config(nand = "/storage/emulated/0/Android/data/dev.igawa6.edenduo/files/nand")
+        data.profile("nand", 3)
+        val duo = app.foldcade.plugins.eden.EdenPlayer(duo = true)
+        fun read(uri: String) = resolveEdenSaveAccess(uri, { data }, { null }, duo.packageNames)
+        assertEquals(EdenSaveAccess.Unknown, read(DATA_URI))
+        val ready = read("content://dev.igawa6.edenduo.user/tree/root") as EdenSaveAccess.Ready
+        assertEquals("primary:Android/data/dev.igawa6.edenduo/files/nand", ready.nand.identity)
+        assertEquals(EdenProfile.User("03" + "00".repeat(15)), ready.profile)
+    }
+
     @Test fun defaultUsesTheProviderAndExplicitSaveDirUsesTheDefaultNandProfile() {
         data.config()
         data.profile("nand", 1)
