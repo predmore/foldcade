@@ -176,6 +176,18 @@ internal class SaveFolderFinder(
 
 internal data class SaveBinding(val saved: SavedSaveFolder?, val active: String?)
 
+/** Keep a valid choice when its temporary route conflicts. If only the route is usable,
+ * record it as discovered so probes and the other player see the folder we bind. */
+internal fun SaveBinding.checkMemoryStick(player: Player, previous: SavedSaveFolder?, appPackage: String,
+    stored: (String) -> String?): SaveBinding {
+    if (player !is PpssppPlayer) return this
+    fun owned(uri: String) = memoryStickOwner(player, uri, appPackage, stored) != null
+    val live = active?.takeUnless(::owned)
+    if (saved == null || !owned(saved.uri)) return SaveBinding(saved, live)
+    val replacement = previous?.takeUnless { owned(it.uri) } ?: live?.let { SavedSaveFolder(it, found = true) }
+    return SaveBinding(replacement, live)
+}
+
 /** A momentary I/O failure can change the route for this operation, never the stored choice.
  * A lost grant can be healed permanently only to the same location on the bridge. */
 internal fun SaveFolderFinder.binding(player: Player, holder: SaveFolderHolder, saved: SavedSaveFolder?,

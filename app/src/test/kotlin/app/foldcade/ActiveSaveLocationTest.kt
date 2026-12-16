@@ -43,6 +43,24 @@ class ActiveSaveLocationTest {
         assertNull(memoryStickOwner(duo, treeUri(external, "primary:Duo/PSP"), "app.foldcade") { stock })
     }
 
+    @Test fun memoryStickOwnershipChecksTheChoiceAndLiveRouteSeparately() {
+        val other = treeUri(external, "primary:PSP")
+        val alias = folderDocumentUri(all.uri, "primary:psp")
+        val chosen = SavedSaveFolder(treeUri(external, "primary:Separate/PSP"), found = false)
+        val live = folderDocumentUri(all.uri, "primary:Separate/PSP")
+        val shared = SavedSaveFolder(other, found = false)
+        for (player in listOf(PpssppPlayer(), PpssppPlayer(duo = true))) {
+            fun checked(saved: SavedSaveFolder, route: String, previous: SavedSaveFolder = saved) =
+                SaveBinding(saved, route).checkMemoryStick(player, previous, "app.foldcade") { other }
+            assertEquals(SaveBinding(chosen, null), checked(chosen, alias))
+            assertEquals(SaveBinding(SavedSaveFolder(live, found = true), live), checked(shared, live))
+            assertEquals(SaveBinding(null, null), checked(shared, alias))
+            assertEquals(SaveBinding(chosen, live), checked(chosen, live))
+            // An auto-discovery proposal can conflict even though the previous choice was good.
+            assertEquals(SaveBinding(chosen, null), checked(shared, alias, previous = chosen))
+        }
+    }
+
     @Test fun privateSettingsLinkSeparatelyAndNeverActAsSaveFolders() {
         val plugin = "app.foldcade.thor.debug"
         fun offered(vararg roots: String) = parseDeviceState(plugin, mapOf("device" to DEVICE_THOR, "root" to "granted",

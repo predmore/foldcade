@@ -2769,10 +2769,8 @@ class FoldcadeApp : Application() {
                     if (active != null && (appData != linkedAppData() || packages != deviceControl.state?.savePackages)) return@withContext
                     if ((player is DuckStationPlayer || decision.active?.let(::isDataBridge) == true) && bridge != knownDataGrant) return@withContext
                     if (player is DuckStationPlayer) player.updateCardRoot(cardBridge != null, cardConfig)
-                    fun ownedByOther(uri: String?) = uri != null && memoryStickOwner(player, uri, packageName, store::playerSaveFolder) != null
-                    val conflict = ownedByOther(decision.saved?.uri) || ownedByOther(decision.active)
-                    val next = decision.saved.takeUnless { conflict }
-                    val bound = decision.active != null && !conflict
+                    val (next, route) = decision.checkMemoryStick(player, saved, packageName, store::playerSaveFolder)
+                    val bound = route != null
                     if (next != saved) {
                         val healing = saved != null && (active != null || next != null && isDataBridge(next.uri))
                         if (saved != null && active != null && storageIdentity(saved.uri, packageName) != active.identity) {
@@ -2787,7 +2785,7 @@ class FoldcadeApp : Application() {
                         if (edenPackage != null && next != null && isDataBridge(next.uri)) store.setEdenFolder(edenPackage, next.uri)
                         else store.setPlayerSaveFolder(key, next?.uri, next?.found == true, durable = healing)
                     }
-                    val uri = decision.active.takeUnless { conflict }.orEmpty()
+                    val uri = route.orEmpty()
                     if (next != null && bound && uri != next.uri) saveRoutes[key] = next.uri to uri else saveRoutes.remove(key)
                     // Only an emulator on the device is news. Eden has no standalone save-folder tile,
                     // so its find stays a readable notice instead of reopening a folder picker.
