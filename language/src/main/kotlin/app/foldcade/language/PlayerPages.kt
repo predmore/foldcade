@@ -10,6 +10,7 @@ object PlayerPages {
         // https://github.com/azahar-emu/azahar
         "Azahar" to "https://github.com/azahar-emu/azahar/releases/latest",
         "RetroDS" to "https://github.com/iosue-iulianus/retro-ds/releases/latest",
+        "PokeDaisy" to "https://pokedaisy.com",
         "GBA DS" to "https://github.com/kyannon/gba-ds/releases/latest",
         // https://github.com/rafaelvcaetano/melonDS-android
         "melonDS" to "https://github.com/rafaelvcaetano/melonDS-android/releases/latest",

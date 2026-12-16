@@ -84,6 +84,7 @@
         <package android:name="dev.lichii.android" />
         <package android:name="dev.dfd.fractal" />
         <package android:name="com.swap2native" />
+        <package android:name="com.pokedaisy.app" />
         <package android:name="io.github.kyannon.gbads" />
         <package android:name="io.github.iosue_iulianus.retrods" />
         <package android:name="com.armsx2" />

@@ -106,7 +106,7 @@ internal fun preferences(bytes: ByteArray): Map<String, String> {
             val element = root.childNodes.item(i) as? Element ?: continue
             val key = element.getAttribute("name")
             if (key !in setOf("CITRA_DIRECTORY", "systemDir", "sram_dir", "use_rom_dir",
-                    "gameDataStorageType", "gameDataStoragePath", "useFlatGameDataPath")) continue
+                    "gameDataStorageType", "gameDataStoragePath", "useFlatGameDataPath", "saves_dir_override", "extra_save_dirs", "cloud_sync_saves") && !key.startsWith("romsavedir_")) continue
             val value = when (element.tagName) {
                 "boolean" -> element.getAttribute("value")
                 "string" -> element.textContent

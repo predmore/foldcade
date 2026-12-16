@@ -8,16 +8,17 @@ import app.foldcade.language.DeviceRoot
 import app.foldcade.language.DeviceState
 import app.foldcade.language.HokkaidoCopy
 import app.foldcade.plugins.gbads.DualScreenPlayer
+import app.foldcade.plugins.gbads.PokeDaisyPlayer
 import java.io.File
 import java.nio.file.Files
 import kotlin.coroutines.cancellation.CancellationException
 
 internal val unsupportedRetroDsDiscs = setOf("chd", "iso", "pbp", "img", "m3u", "bin", "zip", "7z")
-private val batteryOwners = unsupportedRetroDsDiscs + setOf("gba", "gb", "gbc", "sfc", "smc", "swc", "fig", "cue")
+private val batteryOwners = unsupportedRetroDsDiscs + setOf("gba", "gb", "gbc", "nds", "sfc", "smc", "swc", "fig", "cue")
 
 private val DsApp.tab get() = if (this == DsApp.Retro) "System" else "fast-forward"
 private val DsApp.DEFAULT_HOME get() = "/storage/emulated/0/$title"
-private val DsApp.UNKNOWN get() = "Foldcade can’t tell where $title keeps this game’s save. Check Settings › System › Folders in $title, then try again."
+private val DsApp.UNKNOWN get() = if (this == DsApp.Poke) POKE_UNKNOWN else "Foldcade can’t tell where $title keeps this game’s save. Check Settings › System › Folders in $title, then try again."
 private val DsApp.UPDATE get() = "Update Foldcade Thor to $version or later to sync $title saves."
 private val DsApp.ROOT get() = "Give Foldcade Thor root access to sync $title saves."
 private val DsApp.LINK get() = "Turn on Control this device in Foldcade Thor to sync $title saves."
@@ -29,7 +30,9 @@ internal fun DsApp.bridgeGuidance(device: DeviceState?, authorized: String?, ins
     authorized == null -> LINK
     device == null || device.device != DEVICE_THOR || device.packageName != authorized -> HokkaidoCopy.unavailable
     device.root != DeviceRoot.Granted -> ROOT
-    !device.has(DeviceCapability.Saves) || APP_DATA_ROOT !in device.saveRoots || pkg !in device.savePackages -> UPDATE
+    // PokeDaisy's default save folder is under Android/data, so it needs both roots.
+    !device.has(DeviceCapability.Saves) || APP_DATA_ROOT !in device.saveRoots || pkg !in device.savePackages ||
+        this == DsApp.Poke && DATA_ROOT !in device.saveRoots -> UPDATE
     !linked -> HokkaidoCopy.unavailable
     else -> null
 }
@@ -143,10 +146,11 @@ internal fun DsApp.recoverBattery(rom: File, save: File, move: Boolean, sameVolu
 
 internal fun DsApp.needsSeparateSaveNotice(slots: Collection<String?>): Boolean =
     // RomM can have only unassigned backups for a disc, with no current card slot.
-    slot !in slots && if (this == DsApp.Retro) slots.isNotEmpty() else slots.any { it == "battery" || it == "srm" }
+    slot !in slots && if (this == DsApp.Retro) slots.isNotEmpty()
+        else slots.any { it == DsApp.Gba.slot || it == DsApp.Poke.slot || it == "battery" || it == "srm" || it == "sav" }
 
 /** A live game keeps the old image mapped, even if the file underneath it is replaced. */
-internal val DsApp.stillOpen get() = "$title is still open. Go back to it, press $menu and choose Close $title, then try again."
+internal val DsApp.stillOpen get() = if (this == DsApp.Poke) POKE_STILL_OPEN else "$title is still open. Go back to it, press $menu and choose Close $title, then try again."
 
 private fun FoldcadeApp.dsStatus(app: DsApp, plugin: String) =
     ProviderTransport(this).call("$plugin.device", "app.status", app.pkg, emptyMap())
@@ -156,7 +160,8 @@ internal fun FoldcadeApp.dsRunning(app: DsApp): Boolean? = try {
     authorizedSavePlugin()?.let { dsStatus(app, it) }?.takeIf { it["ok"] == true }?.get("running") as? Boolean
 } catch (failure: CancellationException) { throw failure } catch (_: Exception) { null }
 
-internal fun FoldcadeApp.checkDsIdle(app: DsApp) = with(app) {
+/** [stopIdle] lets Foldcade Thor stop a cached process once it confirms no game is open. */
+internal fun FoldcadeApp.checkDsIdle(app: DsApp, stopIdle: Boolean = false): Unit = with(app) {
     dsBridgeSetup(this@with)?.let { unavailable(it) }
     val plugin = authorizedSavePlugin() ?: unavailable(LINK)
     val status = dsStatus(this, plugin)
@@ -166,12 +171,19 @@ internal fun FoldcadeApp.checkDsIdle(app: DsApp) = with(app) {
     if (status["files"] !is Boolean) unavailable(UPDATE)
     if (status["files"] != true || !AllFilesAccess(this@checkDsIdle).granted())
         unavailable("Give Foldcade and $title All files access to sync saves.")
-    if (status["running"] != false) throw HokkaidoNotPlaced(stillOpen)
+    if (status["running"] == false) return@with
+    if (stopIdle) {
+        val stopped = ProviderTransport(this@checkDsIdle).call("$plugin.device", "app.stopIdle", pkg, emptyMap())
+        if (stopped?.get("ok") == true && stopped["running"] == false) return@with
+    }
+    throw HokkaidoNotPlaced(stillOpen)
 }
 
 internal sealed interface DsCheck {
     data object Launch : DsCheck
     data object Inspect : DsCheck
+    /** An explicit sync from Y › Saves. Unlike [Inspect], PokeDaisy may stop its cached process. */
+    data object Sync : DsCheck
     data object Diagnose : DsCheck
     data class Return(val original: SaveSpot) : DsCheck
 }
@@ -179,10 +191,16 @@ internal sealed interface DsCheck {
 // A folder change takes effect next time. Read the file the session had open, even if the
 // new folder has not been created yet. Only a freshly resolved spot can earn a receipt.
 internal fun PlayerSaves.dsSessionSave(original: SaveSpot, folderId: String, name: String): SaveSpot? {
-    val app = DsApp.entries.single { it.slot == original.slot }
     if (name == original.fileName && folderId == folderDocumentId(original.folderUri)) return null
+    return heldSessionSave(original)
+}
+
+/** The file [original] names, still readable where the session opened it. */
+internal fun PlayerSaves.heldSessionSave(original: SaveSpot): SaveSpot {
+    val app = DsApp.entries.single { it.slot == original.slot }
+    val folders = if (app == DsApp.Poke) "Settings › Library › Folders" else "Settings › System › Folders"
     fun missing(): Nothing = throw HokkaidoNotPlaced(
-        "Foldcade can’t find ${original.fileName} in ${folderPathLabel(original.folderUri)}. Check Settings › System › Folders in ${app.title}, close ${app.title}, then try again.")
+        "Foldcade can’t find ${original.fileName} in ${folderPathLabel(original.folderUri)}. Check $folders in ${app.title}, close ${app.title}, then try again.")
     val held = try { readSpot(original, strict = true) }
         catch (busy: HokkaidoNotPlaced) { throw busy }
         catch (_: SaveNotPlaced) { missing() }
@@ -215,6 +233,7 @@ internal fun FoldcadeApp.dsDataFolder(ds: DsApp): File = with(ds) {
 
 internal fun FoldcadeApp.dsSpot(player: DualScreenPlayer, uri: String, check: DsCheck): SaveSpot = with(player.app) {
     try {
+        if (player is PokeDaisyPlayer) return pokeSpot(player, uri, check)
         checkDsIdle(player.app)
         val home = dsDataFolder(player.app)
         val rom = File(sharedPaths.pathFor(uri) ?: unavailable())

@@ -51,6 +51,26 @@ class ShellDeviceOnlySavesTest {
         }
     }
 
+    @Test fun pokeDaisyNeedsItsOwnBridgeAndCannotInheritAGbaDsReceipt() {
+        plugins.register(app.foldcade.plugins.gbads.PokeDaisyEntry())
+        shell.setInstalledApps(emptyList(), plugins.playerPackageNames(), plugins.playerPackageNames())
+        shell.ingestLibrary("romm", listOf(entry(server, "Tetris.gba")), emptyList())
+        val player = plugins.player("pokedaisy.game-boy-advance") as app.foldcade.plugins.gbads.PokeDaisyPlayer
+        shell.useSavePlayer(serverId, PlayerChoice(player.id, label = player.displayName))
+        val page = target(serverId, server)
+        assertEquals(player.id, page.playerId)
+        assertEquals(app.foldcade.plugins.gbads.PokeDaisyPlayer.LOCAL, shell.savePickerRoute(page)?.summary)
+        player.bindBridge(null)
+        shell.noteStorageSaveSyncChanged()
+        val other = plugins.player("gba-ds.game-boy-advance") as app.foldcade.plugins.gbads.GbaDsPlayer
+        shell.noteSaveReachable(server, player.id, true)
+        val previous = shell.savePickerHealth(page)
+        shell.setSaveDestination(server, OffDeviceFact.OnRomm(1L), other, SaveSpot(other.app.slot, treeUri("test", "primary:Games"), "Tetris.sav"))
+        assertEquals(previous, shell.savePickerHealth(page))
+        shell.setSaveDestination(server, OffDeviceFact.OnRomm(1L), player, SaveSpot(player.app.slot, treeUri("test", "primary:Games"), "Tetris.sav"))
+        assertTrue(shell.savePickerHealth(page) is SaveStatus.Protected)
+    }
+
     @Test fun gbaDsShowsTheMissingSetupUntilTheBridgeIsReady() {
         shell.ingestLibrary("romm", listOf(entry(server, "Tetris.gba")), emptyList())
         val player = plugins.player("gba-ds.game-boy-advance") as app.foldcade.plugins.gbads.GbaDsPlayer

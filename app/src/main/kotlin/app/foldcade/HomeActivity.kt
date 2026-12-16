@@ -68,6 +68,7 @@ import app.foldcade.api.plugin.StartDisplay
 import app.foldcade.language.hokkaidoSetupMessage
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import app.foldcade.plugins.gbads.DualScreenPlayer
+import app.foldcade.plugins.gbads.PokeDaisyPlayer
 import app.foldcade.plugins.swap2native.Swap2NativePlayer
 import app.foldcade.plugins.recomp.PeanutsRecompPlayer
 import app.foldcade.plugins.recomp.PeanutsTitle
@@ -6438,7 +6439,17 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     private suspend fun returnPlayerRunning(name: String): Boolean = withContext(Dispatchers.Main.immediate) {
         val running = foldcade.deviceControl.running(name)
-        name in foldcade.closingPlayers || (running ?: foldcade.repairHasRunningTask(name))
+        if (name in foldcade.closingPlayers) return@withContext true
+        if (running == true && name == DsApp.Poke.pkg) {
+            // A recovered session can still have a cached process after Close game.
+            withContext(Dispatchers.IO) {
+                try {
+                    foldcade.checkPokeIdle(stopIdle = true)
+                    false
+                } catch (cancelled: CancellationException) { throw cancelled }
+                  catch (_: Exception) { true }
+            }
+        } else running ?: foldcade.repairHasRunningTask(name)
     }
 
     /** Both launch and Y › Saves must check the other account before negotiating the shared slot. */
@@ -6614,6 +6625,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         folderLabel = it.source.takeIf { _ -> request.owner.backendId == RommCredentials.PLUGIN_ID && backup },
                         kind = saveKind(kinds[it.id], backup = backup, slot = it.slot))
                 }.let { app.foldcade.language.managerOrder(it) }
+                val pokeCloud = request.player is PokeDaisyPlayer && withContext(Dispatchers.IO) { foldcade.pokeCloudSync() }
                 withContext(Dispatchers.Main.immediate) {
                     // A newer load owns the page now.
                     if (!stillLatest()) return@withContext
@@ -6622,7 +6634,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         // A save that left the list (as one just deleted) keeps focus where it was, on the row that took its place.
                         val index = if (previous.index == 0) 0 else saves.indexOfFirst { it.id == id }.let { if (it >= 0) it + 1 else previous.index }
                         previous.copy(saves = saves, index = index, loading = false, error = false,
-                            health = foldcade.shell.savePickerHealth(target), ownSlots = request.player?.saveDeclarations(request.owner).orEmpty().map { it.slot }).settled()
+                            pokeCloudSync = pokeCloud, health = foldcade.shell.savePickerHealth(target), ownSlots = request.player?.saveDeclarations(request.owner).orEmpty().map { it.slot }).settled()
                     }
                     // A cleanup rule the player previewed and turned on runs here, where they see it, once per opening.
                     runDueSaveCleanup()
@@ -7433,7 +7445,7 @@ internal suspend fun finishPendingSwitchSave(
             player is Swap2NativePlayer -> HokkaidoCopy.unavailable
             previous.player is PeanutsRecompPlayer -> PEANUTS_SAVE_RECOVERY
             previous.player.id == player.id -> "Foldcade hasn’t finished syncing your last ${player.displayName} save. Choose Play anyway to play without syncing this time. Foldcade tries again next time you start the game."
-            previous.player is DualScreenPlayer -> "Open ${previous.game.label} in ${previous.player.displayName}, press ${previous.player.app.menu} and choose Close ${previous.player.displayName} so Foldcade can finish its save."
+            previous.player is DualScreenPlayer && previous.player.app != DsApp.Poke -> "Open ${previous.game.label} in ${previous.player.displayName}, press ${previous.player.app.menu} and choose Close ${previous.player.displayName} so Foldcade can finish its save."
             else -> "Open ${previous.game.label} in ${previous.player.displayName} and close it so Foldcade can finish its save."
         }
     } catch (blocked: HokkaidoNotPlaced) {

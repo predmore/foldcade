@@ -133,13 +133,18 @@ internal const val MAX_EMULATOR_RELEASE_PAGE_SIZE = 50
 
 internal enum class VerifiedReleaseSource(val downloadHosts: Set<String>) {
     GitHub(setOf("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")),
+    PokeDaisy(setOf("dl.pokedaisy.com")),
     Dolphin(setOf("dl.dolphin-emu.org")),
     Ppsspp(setOf("www.ppsspp.org")),
     Libretro(setOf("buildbot.libretro.com")),
     /** One F-Droid build the catalog pins by checksum. Nothing is asked of F-Droid but the APK itself. */
     FDroidPinned(setOf("f-droid.org"));
 
-    val apiHost: String get() = if (this == Dolphin) "dolphin-emu.org" else "api.github.com"
+    val apiHost: String get() = when (this) {
+        Dolphin -> "dolphin-emu.org"
+        PokeDaisy -> "pokedaisy.com"
+        else -> "api.github.com"
+    }
 }
 
 internal object VerifiedAppCatalog {
@@ -200,6 +205,7 @@ internal class VerifiedApp(
         "Installed from another source. Back up your saves and settings before replacing this copy."
 
     fun apiUrl(): String = when (releaseSource) {
+        VerifiedReleaseSource.PokeDaisy -> "https://pokedaisy.com/api/releases/v1/releases.json"
         // Dolphin calls the numbered releases on its downloads page "beta" in the updater API.
         // Its development builds use /dev. The API has no /stable channel.
         VerifiedReleaseSource.Dolphin -> "https://dolphin-emu.org/update/latest/beta"
@@ -280,6 +286,7 @@ internal data class EmulatorCatalogEntry(
 ) {
     val releaseSource get() = when (source) {
         "github-release" -> VerifiedReleaseSource.GitHub
+        "pokedaisy-site" -> VerifiedReleaseSource.PokeDaisy
         "dolphin-update-json" -> VerifiedReleaseSource.Dolphin
         "ppsspp-site" -> VerifiedReleaseSource.Ppsspp
         "libretro-buildbot" -> VerifiedReleaseSource.Libretro
@@ -413,6 +420,31 @@ private fun requirePageUrl(link: String) {
         !url.path.endsWith(".apk", ignoreCase = true))
 }
 
+// v1.7.1 AppUpdater uses a GitHub-shaped array on the publisher’s own host.
+internal fun pokeReleases(json: String): List<PluginRelease> {
+    val index = org.json.JSONArray(json)
+    return (0 until index.length()).mapNotNull { i ->
+        val row = index.getJSONObject(i)
+        val tag = row.getString("tag_name")
+        if (tag !in pokeDigests || row.getBoolean("draft") || row.getBoolean("prerelease")) return@mapNotNull null
+        val expected = siteRelease(VerifiedReleaseSource.PokeDaisy, tag, Instant.parse(row.getString("published_at")))
+        val assets = row.getJSONArray("assets")
+        val apk = (0 until assets.length()).map(assets::getJSONObject).singleOrNull { it.getString("name").endsWith(".apk") }
+            ?: return@mapNotNull null
+        val bytes = apk.getLong("size")
+        if (apk.getString("name") != expected.asset || apk.getString("browser_download_url") != "https://pokedaisy.com/dl/$tag/${expected.asset}" ||
+            bytes !in 1..MAX_VERIFIED_APP_APK_BYTES) return@mapNotNull null
+        expected.copy(bytes = bytes)
+    }.sortedByDescending { it.published }
+}
+
+// No upstream digest. Keep the installer's checksum requirement, including on cached releases.
+// Measured from the two publisher-signed Android packages, 2026-12-16.
+private val pokeDigests = mapOf(
+    "v1.7.1" to "a4af0f80b1b6ec8f50e63ef66b0bd050794af250c2176ff06d4647c49fa3406d",
+    "v1.7.0" to "0917f9b1fc91aab13533a41a63abcef38e3b379116674c8b44e1dc6c434c9c63",
+)
+
 internal fun parseSiteRelease(json: String, source: VerifiedReleaseSource): PluginRelease? {
     val root = JSONObject(json)
     if (source == VerifiedReleaseSource.Dolphin) {
@@ -431,6 +463,11 @@ internal fun parseSiteRelease(json: String, source: VerifiedReleaseSource): Plug
 
 internal fun siteRelease(source: VerifiedReleaseSource, tag: String, published: Instant): PluginRelease {
     val url = when (source) {
+        VerifiedReleaseSource.PokeDaisy -> {
+            require(tag in pokeDigests)
+            // The index URL redirects here. Contact only this host, with redirects disabled.
+            "https://dl.pokedaisy.com/$tag/PokeDaisy-${tag.removePrefix("v")}.apk"
+        }
         VerifiedReleaseSource.Dolphin -> {
             require(Regex("[0-9]{4}[a-z]?").matches(tag))
             "https://dl.dolphin-emu.org/releases/$tag/dolphin-$tag.apk"
@@ -447,6 +484,6 @@ internal fun siteRelease(source: VerifiedReleaseSource, tag: String, published: 
         VerifiedReleaseSource.GitHub -> error("GitHub assets come from release metadata")
         VerifiedReleaseSource.FDroidPinned -> error("A pinned F-Droid build comes from the catalog")
     }
-    // These publishers provide no checksum or release asset size. The stream cap and APK signer still apply.
-    return PluginRelease(tag, url, bytes = 0, published = published, asset = url.substringAfterLast('/'))
+    return PluginRelease(tag, url, bytes = 0, published = published, asset = url.substringAfterLast('/'),
+        digest = if (source == VerifiedReleaseSource.PokeDaisy) pokeDigests.getValue(tag) else null)
 }

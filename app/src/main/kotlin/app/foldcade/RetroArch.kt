@@ -185,6 +185,7 @@ internal fun playerRank(player: Player): Int = when {
     player is app.foldcade.plugins.recomp.RecompPlayer -> 10 + player.entry.rank +
         if (player.entry.experimental) 1000 else 0
     player is RetroArchPlayer && player.system.aheadOfStandalone -> 0
+    player is app.foldcade.plugins.gbads.PokeDaisyPlayer -> 6
     player is DualScreenPlayer -> 5
     player is ArmsX2Player -> 1
     // Preserve the old table order after the save-capable apps moved to plugins.

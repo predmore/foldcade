@@ -1135,7 +1135,8 @@ class ShellController(
     private var saveIncidents: List<SaveIncident> = emptyList()
     private val saveServices = mutableMapOf<String, app.foldcade.api.plugin.SaveServiceState>()
     // A beside-ROM folder belongs to a particular game. Only a receipt from that player can verify it.
-    private val gameSaveLocations = mutableMapOf<String, LocationFact.Verified>()
+    // Keyed by game, with the id of the player whose receipt verified it: GBA DS and PokeDaisy can share a game.
+    private val gameSaveLocations = mutableMapOf<String, Pair<String, LocationFact.Verified>>()
     private val saveDestinations = mutableMapOf<String, OffDeviceFact>()
 
     internal fun setSaveProtection(readings: Map<String, LocationFact>, incidents: List<SaveIncident>, replace: Boolean = true, duckStationConfigReadable: Boolean = false) {
@@ -1192,7 +1193,7 @@ class ShellController(
 
     private fun saveDestination(game: Game, player: Player?): OffDeviceFact? {
         val id = homeGameId(game.backendId, game.remoteKey)
-        val receipt = saveDestinations[id]?.takeIf { (player is DualScreenPlayer) == (id in gameSaveLocations) || it !is OffDeviceFact.OnRomm }
+        val receipt = saveDestinations[id]?.takeIf { (player as? DualScreenPlayer)?.id == gameSaveLocations[id]?.first || it !is OffDeviceFact.OnRomm }
         return when (saveServices[game.backendId]) {
             app.foldcade.api.plugin.SaveServiceState.SignedOut -> OffDeviceFact.NoDestination(NoDestinationWhy.SignedOut)
             is app.foldcade.api.plugin.SaveServiceState.ServerTooOld -> OffDeviceFact.NoDestination(NoDestinationWhy.ServerTooOld)
@@ -1206,7 +1207,7 @@ class ShellController(
         saveDestinations[id] = destination
         gameSaveLocations.remove(id)
         if (player is DualScreenPlayer && spot != null && destination is OffDeviceFact.OnRomm) {
-            gameSaveLocations[id] = LocationFact.Verified(
+            gameSaveLocations[id] = player.id to LocationFact.Verified(
                 app.foldcade.language.FolderRef(storageIdentity(spot.folderUri), folderPathLabel(spot.folderUri)),
                 app.foldcade.language.Evidence(app.foldcade.language.EvidenceKind.Config, spot.fileName),
                 System.currentTimeMillis(),
@@ -1324,7 +1325,7 @@ class ShellController(
             spotIssue = reachability?.spot?.reason, spotDetail = reachability?.spot?.detail,
             fileName = catalogFileNames[homeGameId(route.play.backendId, route.play.remoteKey)],
             location = if (player is DualScreenPlayer)
-                gameSaveLocations[homeGameId(route.saves.backendId, route.saves.remoteKey)] else saveLocations[player.saveFolderId()],
+                gameSaveLocations[homeGameId(route.saves.backendId, route.saves.remoteKey)]?.takeIf { it.first == player.id }?.second else saveLocations[player.saveFolderId()],
             offDevice = saveDestination(route.saves, player),
             incidents = saveIncidents.filter { it.affectsSaveUse(player, route.saves) && it.repair != app.foldcade.language.RepairState.Done },
             playedHere = lastPlayedMillis(route.tileId) != null,
@@ -4348,7 +4349,7 @@ class ShellController(
             spotIssue = reachability?.spot?.reason, spotDetail = reachability?.spot?.detail,
             fileName = catalogFileNames[homeGameId(route.play.backendId, route.play.remoteKey)],
             location = if (player is DualScreenPlayer)
-                gameSaveLocations[homeGameId(owner.backendId, owner.remoteKey)] else saveLocations[player.saveFolderId()],
+                gameSaveLocations[homeGameId(owner.backendId, owner.remoteKey)]?.takeIf { it.first == player.id }?.second else saveLocations[player.saveFolderId()],
             offDevice = saveDestination(owner, player),
             incidents = saveIncidents.filter { it.affectsSaveUse(player, owner) && it.repair != app.foldcade.language.RepairState.Done }, playedHere = lastPlayedMillis(tileOf(target.gameId)) != null) // The target names the tile; playId would qualify it again.
         val pkg = settingPackage(player.id)

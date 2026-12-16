@@ -354,6 +354,11 @@
       "tint": false,
       "accent": "#FFB61F"
     },
+    "app.com.pokedaisy.app": {
+      "file": "icons/app_pokedaisy.xml",
+      "tint": false,
+      "accent": "#457AEA"
+    },
     "app.com.radikal.gamelauncher": {
       "file": "icons/app_beacon.xml",
       "tint": false,

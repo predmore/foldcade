@@ -291,6 +291,18 @@ internal fun sonicReleaseIsNewer(candidate: String?, installed: String?): Boolea
     return preview.containsMatchIn(installed.orEmpty()) && !preview.containsMatchIn(candidate.orEmpty())
 }
 
+internal fun pokeAlreadyInstalled(tag: String, installed: String?): Boolean {
+    fun parts(version: String) = version.removePrefix("v").split('.').map { it.toIntOrNull() }
+    val candidate = parts(tag)
+    val current = parts(installed ?: return false)
+    if (null in candidate || null in current) return false
+    for (i in 0 until maxOf(candidate.size, current.size)) {
+        val comparison = (current.getOrNull(i) ?: 0).compareTo(candidate.getOrNull(i) ?: 0)
+        if (comparison != 0) return comparison > 0
+    }
+    return true
+}
+
 private fun mareshineWouldDowngrade(candidate: String?, installed: String?): Boolean {
     fun parts(value: String?): List<Int>? {
         val version = value?.let { Regex("""^v?(\d+)\.(\d+)\.(\d+)""").find(it) } ?: return null
@@ -359,7 +371,7 @@ internal enum class PluginVerification { Verified, WrongPackage, NotNewer, Wrong
 
 internal enum class VerifiedAppRefusal(val message: String) {
     Unreadable(ApkPluginCopy.verificationFailed),
-    Checksum("The download didn’t match its published checksum. Foldcade blocked the installation."),
+    Checksum("The download didn’t match the checksum Foldcade expects. Foldcade blocked the installation."),
     Package("This download belongs to a different app. Foldcade blocked the installation."),
     Signer(VERIFIED_APK_SIGNER_MISMATCH),
 }
@@ -447,7 +459,7 @@ internal class ApkPluginCatalog(
     private val device get() = (context.applicationContext as? FoldcadeApp)?.deviceControl
     val canInstallViaDevice: Boolean get() = device?.canInstall(source.packageName) == true
 
-    val usesGitHubReleaseChecks = verifiedApp?.releaseSource !in setOf(VerifiedReleaseSource.Dolphin, VerifiedReleaseSource.FDroidPinned)
+    val usesGitHubReleaseChecks = verifiedApp?.releaseSource !in setOf(VerifiedReleaseSource.Dolphin, VerifiedReleaseSource.PokeDaisy, VerifiedReleaseSource.FDroidPinned)
 
     /** A cached first page is enough to let the scheduler continue an incomplete search. */
     @Volatile var hasReadRecompReleaseList = false
@@ -597,6 +609,12 @@ internal class ApkPluginCatalog(
             val pinned = checkNotNull(policy.emulator).pinnedRelease()
             require(root.getJSONArray("assets").getJSONObject(0).optString("name") == pinned.asset) { "Saved build isn't the pinned one" }
             return pinned
+        }
+        if (policy?.releaseSource == VerifiedReleaseSource.PokeDaisy) {
+            val expected = siteRelease(policy.releaseSource, root.getString("tag_name"), Instant.parse(root.getString("published_at")))
+            val asset = root.getJSONArray("assets").getJSONObject(0)
+            require(asset.getString("name") == expected.asset && asset.getString("browser_download_url") == expected.url)
+            return expected.copy(bytes = asset.getLong("size").also { require(it in 1..MAX_VERIFIED_APP_APK_BYTES) })
         }
         if (policy != null && policy.releaseSource != VerifiedReleaseSource.GitHub) {
             return siteRelease(policy.releaseSource, root.getString("tag_name"), Instant.parse(root.getString("published_at")))
@@ -930,6 +948,9 @@ internal class ApkPluginCatalog(
                 else -> null
             }
         }
+        val held = newerHeld?.takeUnless {
+            verifiedApp?.releaseSource == VerifiedReleaseSource.PokeDaisy && pokeAlreadyInstalled(it.tag, info?.versionName)
+        }
         val next = PluginCatalogSetting(status, (info?.longVersionCode ?: code) != null, progress,
             if (signerMatches == false) checkNotNull(verifiedApp).installedSignerWarning() else detail, latest?.name,
             asking = state.asking.takeIf { status == PluginCatalogStatus.Installing },
@@ -942,9 +963,9 @@ internal class ApkPluginCatalog(
                 else latest?.holdUntil(),
             autoUpdate = verifiedApp != null && autoUpdateEnabled(),
             releaseVersionKnown = verifiedApp == null || latest?.versionCode != null || verifiedApp.sameCodeRelease,
-            newerVersion = newerHeld?.let { it.name ?: it.tag },
-            newerReadyMillis = newerHeld?.holdUntil(),
-            onlyNewestRelease = verifiedApp != null && verifiedApp.releaseSource != VerifiedReleaseSource.GitHub,
+            newerVersion = held?.let { it.name ?: it.tag },
+            newerReadyMillis = held?.holdUntil(),
+            onlyNewestRelease = verifiedApp != null && verifiedApp.releaseSource !in setOf(VerifiedReleaseSource.GitHub, VerifiedReleaseSource.PokeDaisy),
             downloadBytes = latest?.bytes?.takeIf { verifiedApp != null && it > 0 },
             // Read from the network now, on every refresh, so opening the page never hides it.
             waitingForWifi = verifiedApp?.largeDownload == true && largeReleaseWaitsForWifi(status, installed = info != null,
@@ -1346,11 +1367,11 @@ internal class ApkPluginCatalog(
         }
         if (cacheOnly && !usesGitHubReleaseChecks) throw GitHubReleaseNotCached()
         if (policy?.emulator != null) {
-            val response = if (policy.releaseSource == VerifiedReleaseSource.Dolphin) {
+            val response = if (!usesGitHubReleaseChecks) {
                 if (!canSend()) throw GitHubReleaseNotCached()
                 PublicHttps(setOf(policy.releaseSource.apiHost), followRedirects = false).use { http ->
                     http.get(policy.apiUrl(), headers = mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android) Foldcade"),
-                        maxBytes = 1024 * 1024)
+                        maxBytes = if (policy.releaseSource == VerifiedReleaseSource.PokeDaisy) RELEASE_LIST_MAX_BYTES else 1024 * 1024)
                 }
             } else {
                 // A longer release list ([VerifiedApp.releasePageSize]) with long notes can pass 1 MB.
@@ -1360,6 +1381,7 @@ internal class ApkPluginCatalog(
             if (response.status == 404) return choose(emptyList(), emptyList())
             check(response.status == 200) { "Release unavailable" }
             val json = response.body.decodeToString()
+            if (policy.releaseSource == VerifiedReleaseSource.PokeDaisy) return choose(pokeReleases(json), emptyList())
             if (policy.releaseSource != VerifiedReleaseSource.GitHub) {
                 // These publishers name only their newest release, so nothing older can stand in while it waits.
                 return choose(listOfNotNull(parseSiteRelease(json, policy.releaseSource)), emptyList())

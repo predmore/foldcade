@@ -26,9 +26,9 @@ A file ending helps Foldcade identify the game. Some endings, like `.iso`, need 
 
 | System | Example folder | Recognized game formats | Standalone emulators |
 | --- | --- | --- | --- |
-| Game Boy | `gb` | `.gb` | My OldBoy!, Pizza Boy GBC, GBC.emu, GBA DS |
-| Game Boy Color | `gbc` | `.gbc` | My OldBoy!, Pizza Boy GBC, GBC.emu, GBA DS |
-| Game Boy Advance | `gba` | `.gba` | [GBA DS](https://github.com/kyannon/gba-ds/releases/latest), My Boy!, Pizza Boy GBA, GBA.emu |
+| Game Boy | `gb` | `.gb` | My OldBoy!, Pizza Boy GBC, GBC.emu, GBA DS, [PokeDaisy](https://pokedaisy.com) |
+| Game Boy Color | `gbc` | `.gbc` | My OldBoy!, Pizza Boy GBC, GBC.emu, GBA DS, [PokeDaisy](https://pokedaisy.com) |
+| Game Boy Advance | `gba` | `.gba` | [GBA DS](https://github.com/kyannon/gba-ds/releases/latest), My Boy!, Pizza Boy GBA, GBA.emu, [PokeDaisy](https://pokedaisy.com) |
 | NES / Famicom | `nes` | `.nes`, `.fds` | NES.emu |
 | Super Nintendo | `snes` | `.sfc`, `.smc` | Snes9x EX+, [RetroDS](https://github.com/iosue-iulianus/retro-ds/releases/latest) |
 | Nintendo 64 | `n64` | `.n64`, `.z64`, `.v64` | [M64Plus FZ, Mupen64Plus AE](#nintendo-64) |
@@ -37,7 +37,7 @@ A file ending helps Foldcade identify the game. Some endings, like `.iso`, need 
 | Wii U | `wiiu` | `.wua`, `.wux`, `.wud`, `.iso`, `.rpx`, `.wuhb`, a game folder with `code`, `content` and `meta` | [Fractal](https://github.com/dfdx047/Fractal/releases) (experimental, beta) |
 | Nintendo Switch | `switch` | `.nsp`, `.xci`, `.nutshell`, plus `.nsz`, `.xcz` and `.nup` in a Switch folder | Eden, [Eden Duo](https://github.com/igawa6/eden-duo/releases), [Peanuts Native](recomps.md#build-a-switch-game-in-peanuts-native) (experimental, required for `.nutshell` and `.nup`) |
 | Nintendo Switch 2 | `switch2` | `.nsp`, `.xci`, `.nsz`, `.xcz`, `.nup`, a game folder with `base/exefs` and `base/romfs`, only in a Switch 2 folder | [Hokkaido](https://github.com/pavelgajdo/Hokkaido/releases/latest) (experimental), [Swap2-Native](https://github.com/mamcjr/Swap2-Native/releases) (experimental, beta, `.nup` and game folders only) |
-| Nintendo DS / DSi | `ds` | `.nds`, `.dsi` | [melonDS](https://github.com/rafaelvcaetano/melonDS-android/releases/latest) |
+| Nintendo DS / DSi | `ds` | `.nds`, `.dsi` | [melonDS](https://github.com/rafaelvcaetano/melonDS-android/releases/latest), [PokeDaisy](https://pokedaisy.com) |
 | Nintendo 3DS | `3ds` | `.cci`, `.zcci`, `.3ds` | [Azahar](https://github.com/azahar-emu/azahar/releases/latest) |
 | PlayStation | `ps1` | `.cue`, `.chd`, `.pbp`, `.img`, `.iso`, `.m3u` | [DuckStation](https://downloads.duckstation.org/android-testing/), [RetroDS](https://github.com/iosue-iulianus/retro-ds/releases/latest) (`.cue` only) |
 | PlayStation 2 | `ps2` | `.iso`, `.chd`, `.m3u` | [ARMSX2](https://github.com/ARMSX2/ARMSX2/releases/latest), EmuCoreX |
@@ -77,7 +77,7 @@ On a rooted AYN Thor, give [Foldcade Thor](../thor.md) **0.8.0** or later root a
 
 If you need to choose a folder manually, some emulators have their own entry in the picker. Android 17 blocks ordinary picks under `Android/data`. If the picker blocks your folder, move it to shared storage in the emulator first, then choose the same folder in Foldcade.
 
-[GBA DS](#gba-ds-game-boy-advance) · [RetroDS](#retrods-super-nintendo-and-playstation) · [Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Fractal](#fractal-wii-u) · [Eden](#eden-nintendo-switch) · [Eden Duo](#eden-duo-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [Swap2-Native](#swap2-native-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [PPSSPP Duo](#ppsspp-duo-psp) · [Dolphin](#dolphin-gamecube) · [M64Plus](#nintendo-64)
+[GBA DS](#gba-ds-game-boy-advance) · [RetroDS](#retrods-super-nintendo-and-playstation) · [PokeDaisy](#pokedaisy-game-boy-through-nintendo-ds) · [Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Fractal](#fractal-wii-u) · [Eden](#eden-nintendo-switch) · [Eden Duo](#eden-duo-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [Swap2-Native](#swap2-native-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [PPSSPP Duo](#ppsspp-duo-psp) · [Dolphin](#dolphin-gamecube) · [M64Plus](#nintendo-64)
 
 When a change could hide local progress, Foldcade asks first. **Not now** keeps your setting. To change it later, open **Settings › Emulators**, choose the emulator, then **RomM saves setup**. Your existing saves stay where they are.
 
@@ -104,6 +104,18 @@ Open RetroDS once and give it and Foldcade **All files access**. Turn off **Sett
 To sync with RomM on a rooted Thor, give [Foldcade Thor](../thor.md) **0.20.0** or later root access and turn on **Control this device**. Save in the game, press **L3** and choose **Close RetroDS**. Foldcade waits for RetroDS to close before syncing. Without the plugin, saves stay on this device. If Foldcade can’t verify the save, choose **Play anyway** to skip sync this time or **Not now** to cancel.
 
 RetroDS keeps its own save in RomM. By default, the `.srm` file sits beside the game. If another emulator already saves to that file, choose a different save folder in RetroDS before playing. Each PlayStation `.cue` has its own memory card, so saves don’t carry over between discs. Foldcade checks the folder and file type each time. Save states stay on the device.
+
+### PokeDaisy: Game Boy through Nintendo DS
+
+In supported Pokémon games and ROM hacks, PokeDaisy shows your party, map, bag and battle details on the bottom screen. Other games can still play on top. Choose PokeDaisy under **Y › Open with** or **Settings › Emulators › Systems**. Installing it doesn’t change which emulator plays your games.
+
+Open PokeDaisy once, give it and Foldcade **All files access** and finish setup. For RomM sync, use a rooted Thor with [Foldcade Thor](../thor.md) **0.22.0** or later. Give the plugin root access and turn on **Control this device**. With an older Foldcade Thor or without it, saves stay on this device. If you’re signed in to PokeDaisy Cloud, turn off **Settings › Cloud sync › Sync saves** in PokeDaisy so it and RomM don’t both change your save.
+
+When you’re done playing, save in the game, tap the gear on the bottom screen and choose **App › Close game**. Foldcade then syncs the save with RomM.
+
+PokeDaisy has its own save in RomM. If another emulator already has a save, Foldcade tells you before you start a separate one. Game Boy, Game Boy Color and Game Boy Advance saves usually live in PokeDaisy’s **Game saves** folder. For Nintendo DS, PokeDaisy looks beside the game first. Foldcade reads PokeDaisy’s folder settings each time, including per-game folders and **Also look in**. To check them, open **Settings › Library › Folders** in PokeDaisy. Save states and backups stay on the device. If Foldcade can’t verify the file, **Play anyway** skips sync for that session.
+
+Foldcade checks the publisher’s signing key and a pinned checksum and waits two days after release. New builds need a checksum in Foldcade before they’re offered. PokeDaisy offers its own updates when its library opens. Dismiss them so updates come through Foldcade, which checks each one.
 
 ### Azahar: Nintendo 3DS
 

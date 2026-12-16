@@ -24,7 +24,9 @@ class ServerSaveFlowTest {
         override fun setMark(key: String, hash: String) { marks[key] = hash }
         override fun clearMark(key: String) { marks.remove(key) }
     }, root.resolve("backups"), root.resolve("handover"), storageRestorePending = { restorePending(it) },
-        dsSpot = { _, _, check -> inspectBattery(check) }, dsIdle = {})
+        dsSpot = { _, _, check -> inspectBattery(check) },
+        dsIdle = { ds -> if (ds == app.foldcade.plugins.gbads.DsApp.Poke && pokeRunning) throw HokkaidoNotPlaced(POKE_STILL_OPEN) })
+    private var pokeRunning = false
     private val library = Library()
     private val plugins = PluginHost(Dispatchers.Unconfined, MemoryCredentialStore()).apply {
         register(object : PluginEntry {
@@ -86,6 +88,29 @@ class ServerSaveFlowTest {
         flow.perform(pick, null)
         assertEquals(md5Hex("battery".toByteArray()), library.observed.single().contentHash)
         assertEquals("sync:original", events.last())
+    }
+
+    @Test fun pokeDaisyCapturesOnlyAfterExitAndRestoresItsOwnServerSlot() = runBlocking {
+        val poke = app.foldcade.plugins.gbads.PokeDaisyPlayer(game.platformId).apply { bindBridge(null) }
+        val pick = request.copy(target = target.copy(playerId = poke.id), player = poke)
+        val spot = SaveSpot(poke.app.slot, "content://folder/tree/primary%3ASaves", "Game.sav")
+        inspectBattery = { check -> assertEquals(DsCheck.Sync, check); spot }
+        library.chosenSlot = poke.app.slot
+        val progress = ByteArray(65536) { it.toByte() }
+        docs.current = progress
+        pokeRunning = true
+        assertTrue(runCatching { flow.perform(pick, "chosen-id") }.isFailure)
+        assertTrue(library.observed.isEmpty())
+        assertFalse("commit" in events)
+        assertArrayEquals(progress, docs.current)
+
+        pokeRunning = false
+        flow.perform(pick, "chosen-id")
+        val captured = library.observed.single()
+        assertEquals("pokedaisy", captured.slot)
+        assertEquals(md5Hex(progress), captured.contentHash)
+        assertArrayEquals("chosen".toByteArray(), docs.current)
+        assertFalse(saves.canPlaceSave(listOf(spot), poke.app.slot, "#RZIPv1#".toByteArray()))
     }
 
     @Test fun capturesCurrentProgressAndMarksFreshLoadBeforeChoosingAndPlacing() = runBlocking {
@@ -501,6 +526,7 @@ class ServerSaveFlowTest {
     private inner class Library : LibraryBackend {
         override val id = "server"
         override val displayName = "Server"
+        var chosenSlot = "sav"
         val observed = mutableListOf<ObservedSlot>()
         val backups = mutableListOf<ObservedSlot>()
         override suspend fun connect() = Unit
@@ -522,7 +548,7 @@ class ServerSaveFlowTest {
         }
         override suspend fun syncServerSaves(game: Game, player: Player?): SyncResult { events += "sync:${game.remoteKey}"; onSync(); return SyncResult(SyncOutcome.Unchanged) }
         override suspend fun playServerSave(game: Game, player: Player, saveId: String, beforeCommit: () -> Unit): List<PlacedSave> {
-            events += "choose:${game.remoteKey}:$saveId"; onChoose(); if (!player.canPlaceSave("sav", "chosen".toByteArray())) throw PluginException.SaveFormatMismatch(); beforeCommit(); events += "commit"; onCommit(); return placed()
+            events += "choose:${game.remoteKey}:$saveId"; onChoose(); if (!player.canPlaceSave(chosenSlot, "chosen".toByteArray())) throw PluginException.SaveFormatMismatch(); beforeCommit(); events += "commit"; onCommit(); return placed()
         }
         override suspend fun copyServerSave(game: Game, saveId: String, toSlot: String, toEmulator: String?, player: Player?, beforeCommit: () -> Unit): List<PlacedSave> {
             events += "copy:${game.remoteKey}:$saveId:$toSlot:$toEmulator"; onChoose()
@@ -530,7 +556,7 @@ class ServerSaveFlowTest {
             if (player?.canPlaceSave(toSlot, "chosen".toByteArray()) == false) throw PluginException.SaveFormatMismatch()
             beforeCommit(); events += "commit"; onCommit(); return placed()
         }
-        private fun placed() = listOf(PlacedSave("sav", "content://chosen", md5Hex("chosen".toByteArray())))
+        private fun placed() = listOf(PlacedSave(chosenSlot, "content://chosen", md5Hex("chosen".toByteArray())))
     }
 
     private inner class Documents : SaveDocuments {

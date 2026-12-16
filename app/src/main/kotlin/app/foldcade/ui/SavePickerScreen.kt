@@ -353,6 +353,10 @@ internal fun SavePickerBottom(app: FoldcadeApp, state: SavePickerState, dates: D
             }
             // RomM has the game but its emulator can't sync: the way on, over the list it can't load.
             val route = state.route
+            if (state.onRomm && state.pokeCloudSync && !state.loading && incident == null) {
+                BasicText("If you’re signed in to PokeDaisy Cloud, it can also change this save. To keep RomM in charge, turn off Settings › Cloud sync › Sync saves in PokeDaisy.",
+                    style = saveStyle(theme.muted, design.type.dialogBody, theme))
+            }
             val banner = route?.banner
             if (incident == null && banner != null && state.onRomm && !state.loading && !state.error) {
                 BasicText(banner,

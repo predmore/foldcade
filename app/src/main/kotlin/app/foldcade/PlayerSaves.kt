@@ -2,6 +2,7 @@ package app.foldcade
 
 import app.foldcade.plugins.gbads.DsApp
 import app.foldcade.plugins.gbads.DualScreenPlayer
+import app.foldcade.plugins.gbads.PokeDaisyPlayer
 import app.foldcade.plugins.swap2native.Swap2NativePlayer
 import app.foldcade.plugins.emulators.M64PlusPlayer
 import app.foldcade.plugins.emulators.M64Location
@@ -1031,6 +1032,7 @@ internal class PlayerSaves(
     private enum class Placing { Failed, AlreadyThere, Written }
 
     private fun placeFile(key: String, player: Player, spot: SaveSpot, bytes: ByteArray): Placing {
+        if (spot.slot == PokeDaisyPlayer.SLOT) checkPokeBattery(bytes)
         val hash = md5Hex(bytes)
         val existing = docs.find(spot.folderUri, spot.fileName)
         val current = existing?.let(docs::read)
@@ -1064,6 +1066,7 @@ internal class PlayerSaves(
     fun canPlaceSave(spots: List<SaveSpot>, slot: String, bytes: ByteArray, conflicts: MutableSet<String>? = null): Boolean {
         val spot = spots.singleOrNull { it.slot == slot } ?: return false
         if (spot.missingFilter) return false
+        if (slot == PokeDaisyPlayer.SLOT) return validPokeBattery(bytes)
         if (spot.m64Package != null) return M64PlusPlayer.validSize(slot, bytes.size)
         return if (spot.folders.isNotEmpty() || spot.search != null) incomingFolderEntries(spot, bytes, conflicts) != null else true
     }
@@ -1407,6 +1410,7 @@ internal class PlayerSaves(
                 if ((child.size >= 0 || isDataBridge(spot.folderUri)) && bytes.size.toLong() != child.size) throw SaveNotPlaced()
                 if (spot.m64Package != null && !M64PlusPlayer.validSize(spot.slot, bytes.size)) throw SaveNotPlaced()
                 if (DsApp.entries.any { it.slot == spot.slot } && bytes.isEmpty()) throw SaveNotPlaced()
+                if (spot.slot == PokeDaisyPlayer.SLOT) checkPokeBattery(bytes)
                 if (spot.slot == FlycastPlayer.SLOT && bytes.size != FlycastPlayer.CARD_SIZE) throw SaveNotPlaced()
                 Snapshot(bytes, child.uri)
             }
