@@ -74,24 +74,24 @@
       "platform": "n64",
       "repository": "linkzenic/Shipwright-Ports",
       "release": {
-        "tag": "v9.3.1-ports.2",
-        "asset": "soh_release_v9.3.1-android.4.apk",
-        "sha256": "99f215007984b06adf0758256d044599f2079825af5e142b1c967215bd6bd267",
+        "tag": "v9.3.2-ports.3",
+        "asset": "Ship-of-Harkinian-9.3.2-ports.3-Android.apk",
+        "sha256": "ba576b48da2844ac26cd0de8e88b29a9e1026e5e62d0e65f74129a5f67106e64",
         "signerSha256": "f608b8ed8a09fd6c8890dee105f3268ad5577638ec3aa2544ff4618f399efd3e",
-        "assetGlob": "soh_release_v*-android.*.apk",
+        "assetGlob": "Ship-of-Harkinian-*-Android.apk",
         "publisherChecksum": false,
         "previous": {
-          "tag": "v9.3.1-ports.1",
-          "asset": "soh_release_v9.3.1-android.3.apk",
-          "sha256": "233696f4644b96826408341188555515dbf04324481b0a9882f6be9f98fed7c1",
+          "tag": "v9.3.1-ports.2",
+          "asset": "soh_release_v9.3.1-android.4.apk",
+          "sha256": "99f215007984b06adf0758256d044599f2079825af5e142b1c967215bd6bd267",
           "signerSha256": "f608b8ed8a09fd6c8890dee105f3268ad5577638ec3aa2544ff4618f399efd3e"
         },
         "sameSignerAsPrevious": true
       },
       "android": {
         "packageId": "com.linkzenic.soh",
-        "versionName": "9.3.1-android.4",
-        "versionCode": 21,
+        "versionName": "9.3.2-ports.3",
+        "versionCode": 24,
         "minSdk": 24,
         "targetSdk": 33,
         "mainActivity": "com.linkzenic.soh/com.dishii.soh.MainActivity",
@@ -955,7 +955,7 @@
         "nds"
       ],
       "kind": "static recompilation; the app builds the game module on the device",
-      "repository": "dguillot-gh/phantom-hourglass-recomp",
+      "repository": "dguillot-gh/phantom-tracks",
       "games": [
         "The Legend of Zelda: Phantom Hourglass (US, Europe, D-pad/button patches)"
       ],
@@ -1045,7 +1045,7 @@
         "nds"
       ],
       "kind": "static recompilation; the app builds the game module on the device",
-      "repository": "dguillot-gh/spirit-tracks-recomp",
+      "repository": "dguillot-gh/phantom-tracks",
       "games": [
         "The Legend of Zelda: Spirit Tracks (USA 1.0 main target; EU variants)"
       ],
