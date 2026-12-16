@@ -7,7 +7,7 @@ import kotlin.coroutines.cancellation.CancellationException
 
 private const val DEFAULT_HOME = "/storage/emulated/0/GBA DS"
 private const val UNKNOWN = "Foldcade can’t tell where GBA DS keeps this game’s save. Check Settings › System › Folders in GBA DS."
-private const val LINK = "Open GBA DS once. Then turn on Control this device for Foldcade Thor so Foldcade can find GBA DS’s saves."
+private const val LINK = "On a rooted Thor, open GBA DS once, then allow Foldcade Thor to control this device to sync GBA DS saves. Otherwise, saves stay on this device."
 
 private fun unavailable(detail: String = UNKNOWN): Nothing =
     throw UnresolvedSaveNotPlaced(detail = detail, incompatible = true)
@@ -59,12 +59,12 @@ internal fun gbaDsSaveFile(rom: File, home: File, launching: Boolean, read: (Fil
         val lines = bytes.decodeToString(throwOnInvalidSequence = true).split('\n').map { it.removeSuffix("\r") }
         if (lines.any { it.toByteArray().size >= 510 || '\u0000' in it }) unavailable()
         if (lines.any { it.startsWith("on ") } && lines.lastOrNull { it.startsWith("separate_save ") } != "separate_save 0")
-            unavailable("This patch can use a separate save. Turn it off in GBA DS under Patches, then choose Close GBA DS.")
+            unavailable("This game’s patch keeps its own save. In GBA DS, open Patches and turn off Separate battery save, then choose Close GBA DS.")
     }
     if (launching) {
         val auto = config(states.resolve("$base.cfg"))["auto_load"] ?: prefs["auto_load"]
         if (auto == null || auto.lowercase() in setOf("1", "true", "yes", "on")) {
-            unavailable("In GBA DS, turn off Settings › Games › Auto-load, then close GBA DS. If this game still starts where you left off, turn off Auto-load in its pause menu under Speed too.")
+            unavailable("In GBA DS, turn off Settings › Games › Auto-load, then close GBA DS. If this game still starts where you left off, open the fast-forward tab in the pause menu and turn off Auto-load under This game.")
         }
     }
     return dir.resolve("$base.$ext").also { if (it.path.toByteArray().size >= 1024) unavailable() }
@@ -159,9 +159,9 @@ internal fun FoldcadeApp.gbaDsSpot(player: GbaDsPlayer, uri: String, check: GbaD
         if (children.any { it.name.equals(save.name, true) && (it.name != save.name || it.isFolder) }) unavailable()
         if (save.exists() != children.any { it.name == save.name }) unavailable()
         if (check !is GbaDsCheck.Return && !save.exists() && gbaDsImports(rom, save).any { !Files.notExists(it.toPath()) })
-            unavailable("Open this game in GBA DS once to import its existing save. Press Select + Start and choose Close GBA DS.")
+            unavailable("GBA DS needs to import this game’s existing save first. Choose Play anyway, then press Select + Start and choose Close GBA DS. Foldcade checks it against RomM next time.")
         if (check !is GbaDsCheck.Return && !save.exists() && java.net.URI(uri).authority == rommFolderAuthority && earlierGbaDsSave(rom))
-            unavailable("There’s a save in an older download folder. Check the save folder in GBA DS before playing.")
+            unavailable("Foldcade found a save from an earlier download of this game, so it won’t sync this one yet. Choose Play anyway to play without syncing.")
         return SaveSpot(GbaDsPlayer.SLOT, folder, save.name)
     } catch (failure: CancellationException) { throw failure }
       catch (failure: SaveNotPlaced) { throw failure }

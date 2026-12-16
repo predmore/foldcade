@@ -19,8 +19,8 @@ class GbaDsPlayer(override val platformId: String) : Player {
     override val startDisplay = StartDisplay.Primary
     override val occupiesBothDisplays = true
     override val requiresImportedGame = false
-    override val firstPlayNote = "Before your first game:\n" +
-        "1. Give GBA DS All files access.\n" +
+    override val firstPlayNote = "GBA DS shows a map or game details on the bottom screen in supported games.\n" +
+        "1. Open GBA DS and allow All files access.\n" +
         "2. In GBA DS, turn off Settings › Games › Auto-load, so it doesn’t skip your synced save.\n" +
         "3. When you’re done, save in the game, press Select + Start and choose Close GBA DS. Foldcade syncs the save then."
 

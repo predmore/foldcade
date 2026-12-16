@@ -83,13 +83,15 @@ When a change could hide local progress, Foldcade asks first. **Not now** keeps 
 
 ### GBA DS: Game Boy Advance
 
-GBA DS shows a map or game details on the lower screen in supported Game Boy Advance games. Installing it keeps your **Automatic** player order for Game Boy Advance, Game Boy and Game Boy Color. Choose GBA DS under **Y › Open with** or **Settings › Emulators › Systems**.
+GBA DS shows a map or game details on the lower screen in supported Game Boy Advance games. Installing it doesn’t change which emulator plays your Game Boy games. Choose GBA DS under **Y › Open with** or **Settings › Emulators › Systems**.
 
 Open GBA DS once. Give it and Foldcade **All files access**. In GBA DS, turn off **Settings › Games › Auto-load** so a resume point won’t hide a newer save. GBA DS also has its own updater. Turn off **Automatic checks** under **Settings › System › Updates** so updates come through Foldcade, which checks each one.
 
 On a rooted Thor with [Foldcade Thor](../thor.md) **0.18.0** or later, give the plugin root access and turn on **Control this device**. When you’re done playing, save in the game, press **Select + Start** and choose **Close GBA DS**. Foldcade then syncs the save with RomM. With an older Foldcade Thor or without it, saves stay on this device.
 
-Foldcade reads the save folder and file type set in GBA DS each time. By default the save file sits beside the game file, including games downloaded from RomM. GBA DS keeps its own save in RomM, separate from other Game Boy Advance emulators. If another emulator already has a save, Foldcade tells you before you start a separate one. Save states stay on the device.
+If Foldcade can’t find the save or verify its folder, it says why. Choose **Play anyway** to play without syncing or **Not now** to cancel.
+
+Foldcade reads the save folder and file type set in GBA DS each time. By default the save file sits beside the game file, including games downloaded from RomM. GBA DS keeps its own save in RomM, separate from other emulators. If another emulator already has a save, Foldcade tells you before you start a separate one. Save states stay on the device.
 
 ### Azahar: Nintendo 3DS
 

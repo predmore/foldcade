@@ -41,9 +41,12 @@ class GbaDsTest {
 
     @Test fun grantedAccessSkipsOnlyTheFirstStep() {
         for (player in GbaDsEntry().players) {
+            val intro = "GBA DS shows a map or game details on the bottom screen in supported games."
+            assertTrue(player.firstPlayNote.startsWith("$intro\n1. Open GBA DS and allow All files access.\n"))
             val note = app.foldcade.language.withFileAccess(player.id, player.firstPlayNote)
+            assertTrue(note.startsWith("$intro\n1. In GBA DS"))
             assertFalse("All files" in note)
-            assertTrue("1. In GBA DS" in note && "2. When" in note && "Select + Start" in note)
+            assertTrue("2. When" in note && "Select + Start" in note && "3. When" !in note)
         }
     }
 
@@ -92,7 +95,7 @@ class GbaDsTest {
                 val failure = assertThrows(UnresolvedSaveNotPlaced::class.java) {
                     save("/games/Test.gba", prefs, "states/Test.patches" to choices, launching = launch)
                 }
-                assertTrue(failure.detail!!.contains("Patches"))
+                assertTrue(failure.detail!!.contains("Separate battery save"))
             }
             for (choices in listOf("separate_save 1", "on Patch.ips\nseparate_save 0")) {
                 assertEquals(File("/games/Test.sav"), save("/games/Test.gba", prefs, "states/Test.patches" to choices, launching = launch))

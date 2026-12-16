@@ -3165,8 +3165,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         } catch (cancelled: CancellationException) { throw cancelled }
           catch (_: Exception) { null }
         if (slots != null && !gbaDsSeparateSaveNotice(slots)) return true
-        val body = if (slots == null) "Foldcade couldn’t check RomM. GBA DS uses its own save. Saves from other emulators stay with them."
-            else "Your RomM save stays with the other emulator. GBA DS starts a separate save for this game."
+        val body = if (slots == null) "Foldcade couldn’t check RomM. If another emulator has a save for this game, GBA DS starts its own instead."
+            else "Your RomM save stays with the other emulator. GBA DS starts a separate save for this game. To keep playing that save, choose Not now and pick the other emulator under Y › Open with."
         return withContext(Dispatchers.Main.immediate) {
             val play = launchCurrent(generation) && launchPrompt("GBA DS uses its own save", body, listOf(DialogButton.Play)) == DialogButton.Play
             if (play && slots != null) foldcade.store.setFirstPlayNoteSeen(key)
