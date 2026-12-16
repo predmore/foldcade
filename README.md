@@ -1,74 +1,135 @@
 # Foldcade
 
-Foldcade is a game launcher for the **AYN Thor** dual-screen handheld. The top screen showcases the game you highlight. Use the **D-pad** to browse your games on the bottom screen.
+**Turn your AYN Thor into a two-screen game console.**
 
-![Foldcade on a real Thor. Browsing Nintendo 3DS games on the bottom screen changes the artwork on the top screen.](docs/images/hero-browse.webp)
+Browse your games on the bottom screen while the top screen fills with the highlighted game's art. Your ROMs, your RomM server, Switch 2 games, PC streams and Android games share one library. Everything works from the controller, and your saves follow you.
 
-[Install Foldcade](#install-foldcade) · [Add your games](#add-your-games) · [Player guides](docs/README.md)
+<p align="center"><img src="docs/images/readme/home.webp" width="420" alt="Foldcade on a Thor. The top screen shows the highlighted game's artwork, play time and save status. The bottom screen shows the game grid."></p>
+
+**[Download Foldcade](https://github.com/predmore/foldcade/releases/latest)** · [What you get](#what-you-get) · [Install](#install-foldcade) · [Recommended setup](docs/recommended-setup.md) · [All guides](docs/README.md)
+
+## What you get
+
+### Two screens working together
+
+The top screen shows your game with large artwork and logos, and the bottom screen is where you choose. By default, press **A** to play on the top screen or **X** to play on the bottom one. During a single-screen game, the free screen becomes a command center: jump back to your library, or check the game's achievements from RomM. Games that use both screens, such as 3DS and DS games, take both.
+
+### All your games in one library
+
+Add folders from your Thor or SD card, connect a [RomM](https://romm.app) server, or bring in Android games, Steam, GOG and Epic games from GameNative, DroidDeck games and PC streams. Foldcade sorts them by system and finds the artwork. Press **Select** to search everything by name. [Ways to add games](docs/integrations/README.md)
+
+### Your RomM library, downloaded when you play
+
+RomM games show up on the grid before they're on your Thor. Press **A**, and Foldcade downloads the game and opens it. Downloaded games then play offline. When a game has several versions, you choose which one to download and which DLC to include. [RomM guide](docs/integrations/romm.md)
+
+### Saves that follow you
+
+Foldcade brings your latest save down from RomM before a game starts and uploads your progress when you're done. **Y › Saves** shows each save RomM keeps for the game, with its device, emulator and time. If two saves disagree, you choose which one to keep. Foldcade keeps a backup before it replaces a save, and it only deletes a save on RomM when you ask it to. [How save sync works](docs/integrations/romm.md#save-sync)
+
+<p align="center"><img src="docs/images/readme/game-menu.webp" width="360" alt="A game's Y menu with Saves, Open with, Version, DLC and Fan."> <img src="docs/images/readme/saves.webp" width="360" alt="The Saves page: the save in use is marked Playing, with earlier saves marked Backup and Older."></p>
+<p align="center"><sub>Press <b>Y</b> on a game for its menu. <b>Saves</b> lists every save RomM keeps, newest first.</sub></p>
+
+### Switch and Switch 2
+
+Play Switch 2 games with Hokkaido. On a rooted Thor, Foldcade gives Hokkaido the graphics driver it needs, brings your own keys and firmware down from RomM, and syncs your saves. For Switch, use Eden, or Peanuts Native, which builds supported games to run natively on the Thor. [Emulators](docs/integrations/emulators.md#hokkaido-nintendo-switch-2)
+
+### Emulators set up from Settings
+
+**Settings › Emulators** gets you emulators for 24 systems, from Game Boy to Switch 2, plus everything [RetroArch](docs/integrations/retroarch.md) covers. For most, Foldcade downloads the publisher's own release, verifies it and keeps it updated. New releases wait two days, so a broken one doesn't reach you. The rest link to their download page or Google Play. [Emulators and formats](docs/integrations/emulators.md)
+
+### Foldcade Thor sets up the rest
+
+On a rooted Thor, turn on the free **Foldcade Thor** add-on, and Foldcade does the setup you'd otherwise do by hand:
+
+- links each emulator's save folder for RomM, including emulators that keep saves private to themselves
+- turns on the emulator options that save sync needs, and asks first if a change could hide progress
+- installs and updates emulators and recomps without Android's prompts
+- gives itself and your emulators the access they need, so there are no permission pages
+- signs RetroArch, PPSSPP, Dolphin, Flycast and ARMSX2 in to RetroAchievements with one sign-in
+- adds fan, stick light and per-screen brightness controls to Foldcade's menus
+
+[What Foldcade Thor does](docs/thor.md)
+
+### Recomps
+
+A recomp is an Android version of a game built from your own ROM. **Settings › Recomps** has 28 of them, including Ship of Harkinian, Zelda64 Recompiled, Sonic 3 A.I.R. and Starship. Pick one under **Y › Open with**, and it opens like any other game. [Recomp guide](docs/integrations/recomps.md)
+
+### Your PC, streamed to your Thor
+
+Play your PC games on the Thor. Foldcade streams them with Moonlight from a PC running Sunshine or Apollo, which are free streaming apps. With the free **Foldcade Moonlight** add-on, the game fills the top screen and the bottom one becomes a companion: a trackpad, PC keys, a keyboard, stream stats and a **Disconnect** button. [Moonlight guide](docs/integrations/moonlight.md)
+
+### And more
+
+- **RetroAchievements.** Sign in once under **Settings › Library › RetroAchievements**. [RetroAchievements](docs/thor.md#retroachievements)
+- **Everything from the controller.** **L1** opens Foldcade's menu, and **R1** opens the Thor menu with brightness, Wi-Fi, battery and notifications.
+- **Play activity.** Foldcade tracks your play time, so you can see your most played games and a calendar of your play.
+- **Themes and music.** Foldcade has its own home music and button sounds. Add theme packs under **Settings › Look**. [Themes](docs/themes.md)
+- **Storage.** **Settings › System › Storage** shows what's using space and frees it safely. [Storage guide](docs/storage.md)
+- **Backups.** **Settings › System › Backup** saves your Home, collections, settings and play time to one file.
+- **Updates.** Foldcade keeps itself and its add-ons up to date at quiet moments.
 
 ## Install Foldcade
 
-1. On your Thor, open [the latest Foldcade release on GitHub](https://github.com/predmore/foldcade/releases/latest).
-2. Under **Assets**, tap **foldcade.apk**. This is the signed Android installer.
-3. Open the file. Tap **Install** or, if you already use Foldcade, tap **Update** when Android offers it. Updating in place keeps your library and settings.
-4. Open **Foldcade** from your apps.
+1. On your Thor, open [the latest Foldcade release](https://github.com/predmore/foldcade/releases/latest).
+2. Under **Assets**, tap **foldcade.apk**.
+3. Open the file, then tap **Install** (or **Update**, which keeps your library and settings).
+4. Open **Foldcade**. To make it your home screen, choose **Settings › System › Set as Home**.
 
-If Android asks to allow installs from your browser or file manager, allow it and return to the installer.
+If Android asks to allow installs from your browser or file manager, allow it and go back to the installer.
 
-For future updates, open **Settings › About**. **Update automatically** can install updates while Foldcade is idle. If Android asks you to approve an update, open its notice in **R1**. When Foldcade shows install instructions on the other screen, press **D-pad Down**, then **D-pad Right**, then **A** to confirm, or **B** to cancel.
-
-## Add your games
+### Add your games
 
 You supply your own ROMs (game files).
 
-1. Open **Settings › Emulators** to install an emulator for the system you want to play. Open the emulator once to finish its setup. [Install and update emulators](docs/integrations/emulators.md#install-and-update-emulators)
-2. Add your games from either place:
+1. Open **Settings › Emulators** and install an emulator for each system you play. Open each one once to finish its setup.
+2. Add your games:
+   - **From your Thor or SD card.** On Home, choose **Add games › Add a folder**, select your games folder, then tap **Use this folder** and **Allow**. [Local game folders](docs/integrations/local-games.md)
+   - **From RomM.** Choose **Sign in to RomM** during setup, or open **Settings › Library › Add › RomM server**, and approve Foldcade from your phone. [RomM setup](docs/integrations/romm.md)
 
-   - **Your Thor or SD card.** On Home, choose **Add games › Add a folder**, or open **Settings › Library › Add**. Choose **Folder** if asked. Select your games folder, then tap **Use this folder** and **Allow**. [Local game folders](docs/integrations/local-games.md)
-   - **Your RomM server.** Choose **Sign in to RomM** during setup, or open **Settings › Library › Add › RomM server**. Follow the sign-in steps to add your library. [RomM setup](docs/integrations/romm.md)
+## Go further: the recommended setup
 
-## Play and organize
+Foldcade runs on a stock Thor. On this setup, it also sets up your emulators and save folders for you, syncs Switch 2 saves, and adds fan, stick light and per-screen brightness controls.
 
-These are the default controller buttons. If you changed your button layout, follow the hints on screen.
+| Layer | What it adds |
+| --- | --- |
+| [LineageOS 24](https://wiki.lineageos.org/devices/odin2thor/) | Android 17 on the Thor |
+| [Magisk](https://github.com/topjohnwu/Magisk) | Root access |
+| [thor-features](https://github.com/Wingdom/thor-features) | Fan, stick lights and per-screen brightness on LineageOS |
+| **Foldcade + Foldcade Thor** | Your library, plus the automatic setup above |
+| [RomM](https://romm.app) 5.4 or later | Your game library and save sync on your own server |
+| **Foldcade Moonlight** + Sunshine or Apollo | PC streaming with a companion screen |
+
+Setting it up takes an afternoon. It means unlocking the bootloader, which erases the Thor, so read the guide before you start. **[Recommended setup guide](docs/recommended-setup.md)**
+
+## Controls
 
 | Press | What it does |
 | --- | --- |
 | **D-pad** | Move between tiles. |
-| **A** | Open a folder or play the highlighted game. With the default layout, single-screen games open on top. |
-| **X** | Play a game on the other screen when supported. Games that use both screens keep both. |
-| **L1** | Open Foldcade’s menu for Home, Games, Apps, Edit home, and Settings. |
-| **R1** | Open the Thor menu for brightness, Wi-Fi, Bluetooth, battery, and notifications. |
-| **Y** | Open the highlighted tile’s menu. |
+| **A** | Play the highlighted game, or open a folder. |
+| **X** | Play on the other screen. |
+| **Y** | Open the tile's menu: **Saves**, **Open with**, **Version**, **Art** and more. |
+| **L1** | Foldcade's menu: Home, Games, Apps, Edit home and Settings. |
+| **R1** | The Thor menu: brightness, Wi-Fi, Bluetooth, battery and notifications. |
 | **Select** | Find a game or app by name. |
 | **B** | Go back. |
 
-- **All games.** Choose **L1 › Games**, or open **All games** on Home. Use **L2** and **R2** to switch tabs, or **Select** to search.
-- **Edit home.** Open **L1 › Edit home**. Choose **Tidy** to close gaps or **Hidden** to find something you removed from view. To put a game on the main grid, choose **Y › Add to › Home** on its tile.
-- **Open with.** Highlight a game, press **Y**, and find **Open with**. Use **D-pad Left** or **D-pad Right** to choose a player for that game. **Default** follows the system’s player when one is installed. The row appears when Foldcade has a choice to offer or a saved choice to clear.
+These are the default buttons. If you changed your button layout, follow the hints on screen.
 
-## More you can do
+## FAQ
 
-- **Play a recomp.** A recomp is an Android version of a game that uses your own compatible ROM. Install or update it in **Settings › Recomps**, then choose it under **Y › Open with**. Foldcade installs only verified releases from each port’s own GitHub project. The port may ask you to pick your ROM the first time. Most ports keep saves on the device. Check **Saves** on the port’s page for sync and backup options. [Recomp setup and saves](docs/integrations/recomps.md)
-- **Build a Switch game.** Install **Peanuts Native** from **Settings › Recomps**. Choose **Y › Open with › Peanuts Native** on a supported game and press **A**. Follow the lower screen to build and play in Peanuts. Foldcade can fetch your keys and firmware from RomM. [Peanuts setup and shared saves](docs/integrations/recomps.md#build-a-switch-game-in-peanuts-native)
-- **Free up space.** Open **Settings › System › Storage** to see games, saves, apps, and files kept by Foldcade. Check the list before deleting. A RomM download can be downloaded again from your server. **Only copy** means deleting the file is permanent. [Storage guide](docs/storage.md)
-- **Control the Thor.** The optional **Thor** plugin adds fan settings, stick lights, and screen controls on a Thor with root access and the matching device modules. Use **R1** to link or split the brightness sliders when available. [Thor plugin setup](docs/thor.md)
-- **Stream from your computer.** Play games over your network with **Moonlight** and a computer running Sunshine or Apollo. The optional **Foldcade Moonlight** plugin adds controls on the bottom screen. [Moonlight setup](docs/integrations/moonlight.md)
-- **Download your RomM games as you play.** Press **A** on a cloud-marked game. Foldcade downloads your file from your server before opening it. Downloaded games can play offline once ready. Supported in-game saves can sync with RomM 5.4 or later. [RomM downloads and saves](docs/integrations/romm.md)
-
-## FAQ and troubleshooting
-
-- **Do I need RomM?** No. Add folders from your Thor or SD card to play without a server.
-- **Can Foldcade be my Android home screen?** Yes. Choose **Settings › System › Set as Home**. You can switch back under **Home app**.
-- **A recomp asks for a ROM.** Open the port’s file picker and choose your own ROM. Check the [recomp guide](docs/integrations/recomps.md) for the region and version it expects.
-- **My save is missing.** Check **Y › Open with** and switch back to the emulator or port you saved in. If you use RomM, open **Y › Saves** to check whether that game and emulator can sync, and whether setup is needed.
-- **Something works differently than expected.** Some limits come from Android or another app. [Good to know](docs/good-to-know.md)
-- **A game is missing.** Check **All games** first. If it’s there, use **Y › Add to › Home**. If it’s missing there too, check folder access and the [file formats](docs/integrations/emulators.md#supported-emulators-and-formats).
+- **Do I need root?** No. Without root, Foldcade still plays, downloads and syncs saves for many emulators once you pick their save folder, and Android asks before each install. Root lets Foldcade Thor pick save folders and install emulators for you. A few emulators, such as Hokkaido for Switch 2, sync saves only with root.
+- **Do I need RomM?** No. Folders on your Thor or SD card work without a server. You'll need RomM for downloads and save sync.
+- **Does Foldcade work on stock Android?** Yes. The recommended setup uses LineageOS because thor-features, which adds the fan, light and screen controls, is built for it.
+- **My save is missing.** Open **Y › Open with** and switch back to the emulator you saved in. If you use RomM, check **Y › Saves**.
+- **A game is missing.** Look in **All games**. If the game is there, choose **Y › Add to › Home**. If it isn't, check folder access and the [file formats](docs/integrations/emulators.md#supported-emulators-and-formats).
+- **Something works differently than expected.** Some limits come from Android or from another app. [Good to know](docs/good-to-know.md)
 
 ## License and credits
 
 Foldcade’s original code, artwork, and music use the [MIT License](LICENSE). Nunito Regular uses the [SIL Open Font License](themes/afterglow/OFL-Nunito.txt). The home music uses the MuseScore General SoundFont under its [MIT license and acknowledgements](licenses/MuseScore_General_License.md). Other credits are in [Credits](licenses/CREDITS.md).
 
-Game artwork in the screenshot belongs to its owners.
+Foldcade isn't affiliated with AYN. Game artwork in the screenshots belongs to its owners.
 
 ## For developers
 

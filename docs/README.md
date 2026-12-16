@@ -3,6 +3,7 @@
 ## Play on your Thor
 
 - [Install Foldcade and get started](../README.md#install-foldcade)
+- [Recommended setup: LineageOS, root, Foldcade Thor, RomM and Moonlight](recommended-setup.md)
 - [Add your games and find missing tiles](integrations/README.md)
 - [Add game folders from your Thor or SD card](integrations/local-games.md)
 - [Connect RomM, download games, and sync saves](integrations/romm.md)
