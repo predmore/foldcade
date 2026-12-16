@@ -33,7 +33,8 @@ internal fun FoldcadeApp.setupSnapshot(work: File, includeThemes: Boolean = true
             store.moonlightPins().isNotEmpty() || all["moonlight_paired_hosts"] != null ||
                 store.restoreHolds().sources.values.any { it.any { source -> source.startsWith("moonlight:") || source == "moonlight" } },
             all.any { (key, value) -> key.startsWith("retroarch_cores_folder:") && value is String && value.isNotBlank() },
-            all.any { (key, value) -> key.startsWith("eden_folder:") && value is String && value.isNotBlank() }),
+            app.foldcade.plugins.eden.EDEN_PACKAGES.any { !store.edenFolder(it).isNullOrBlank() },
+            edenDuoFolder = !store.edenFolder(app.foldcade.plugins.eden.EDEN_DUO_PACKAGE).isNullOrBlank()),
         portable - setOf("home_board", "same_games"), home, portable["same_games"] as? String ?: "",
         art.takeIf { it.isFile }?.readText() ?: "{}", byteArrayOf(),
         playHistoryFile = play, themeFiles = themes.associateBy { it.name },

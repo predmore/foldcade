@@ -983,9 +983,13 @@ class FoldcadeApp : Application() {
         val catalog = apkPluginCatalogs[packageName]?.takeIf { it.verifiedApp?.emulator != null } ?: return
         setVerifiedAppAutoUpdate(catalog, enabled)
         if (!enabled) scope.launch { prepareLaunchSetting(packageName, restoreOnly = true) }
-        else if (SettingFix.EdenDuoUpdates in deviceControl.state.launchFixes(packageName)) {
-            scope.launch { prepareLaunchSetting(packageName, SettingFix.EdenDuoUpdates, restoreOnly = false) }
-        }
+        else if (packageName == app.foldcade.plugins.eden.EDEN_DUO_PACKAGE) scope.launch { prepareDuoUpdates() }
+    }
+
+    internal suspend fun prepareDuoUpdates() {
+        val pkg = app.foldcade.plugins.eden.EDEN_DUO_PACKAGE
+        if (SettingFix.EdenDuoUpdates in deviceControl.state.launchFixes(pkg))
+            prepareLaunchSetting(pkg, SettingFix.EdenDuoUpdates, restoreOnly = false)
     }
 
     internal suspend fun prepareLaunchSetting(pkg: String, restoreOnly: Boolean = false) {

@@ -3191,6 +3191,33 @@ class LaunchSavesTest {
         }
     }
 
+    @Test fun switchingEdensChecksTheOtherProfileBeforeLoadingTheSharedSave() = runBlocking {
+        with(SwitchGame("0100000000098000")) {
+            val duo = EdenPlayer(duo = true)
+            val root = "content://${duo.packageNames.first()}.user/tree/root"
+            duo.bindSaveFolder(root)
+            val duoFile = edenFile.replace(edenRoot, root).replace(uuid, "02" + "00".repeat(15))
+            val duoProfile = profile.replace(edenRoot, root)
+            val config = "$root/config/config.ini"
+            docs.files[config] = "[System]".toByteArray()
+            docs.files[duoProfile] = ByteArray(0x650).apply { this[0x10] = 2 }
+            for (path in listOf(duoFile, duoProfile, config)) docs.parents(path, root)
+            for ((from, to, file) in listOf(Triple(eden, duo, edenFile), Triple(duo, eden, duoFile))) {
+                val other = firstLinkCopies(SaveProtectionStore(Files.createTempDirectory("peer"))) { listOf(version()) }
+                val title = saves.spots(to, game, local).single()
+                suspend fun check() = other.checkOtherEden(route, game, from, local, title, from.packageNames.first(), 1L)
+                docs.files[file] = "current".toByteArray()
+                assertNull(check())
+                docs.files[file] = "outside progress".toByteArray()
+                val stop = requireNotNull(check())
+                assertEquals(from.id, stop.incident.playerKey)
+                assertEquals(rommSaveHash(archive("outside progress")), stop.incident.quarantinedHash)
+                assertArrayEquals("outside progress".toByteArray(), docs.files[file])
+            }
+            assertTrue(romm.calls.isEmpty())
+        }
+    }
+
     @Test fun unseenEdenProgressOutsideThePeanutsCatalogWaitsForSharedHistory() = runBlocking {
         val switch = SwitchGame("0100000000098000")
         with(switch) {

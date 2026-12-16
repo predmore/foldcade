@@ -20,7 +20,7 @@ class EdenEntry : PluginEntry {
     override val apiVersion: Int = PLUGIN_API_VERSION
     override val apiMinor: Int = PLUGIN_API_MINOR
     val player: EdenPlayer = EdenPlayer()
-    override val players: List<Player> = listOf(EdenPlayer(duo = true), player)
+    override val players: List<Player> = listOf(player, EdenPlayer(duo = true))
 }
 
 /** Eden's application ids, current build then the legacy one. The shell shares this list. */
@@ -44,6 +44,13 @@ class EdenPlayer(duo: Boolean = false) : Player, SaveFolderHolder, SaveLocationP
     override val needsLocalFile: Boolean = true
     override val startDisplay: StartDisplay = StartDisplay.PickerChoice
     override val occupiesBothDisplays: Boolean = duo
+    override val firstPlayNote: String? = if (duo) """
+        Eden Duo can show a touch companion, like a map or inventory, on the bottom screen for some games. Without one, it shows the game icon by default.
+        1. Get a companion from Eden Duo Companions on GitHub. In Eden Duo, long-press the game, open Add-ons, tap Install, choose Dual screen mods, tap Install again, then pick the file.
+        2. In Eden Duo, install the game update listed for that companion. With any other update, the companion won’t load.
+        3. Eden Duo keeps its own user, game updates and DLC. Your saves come from RomM.
+        4. On the Thor, if a game crashes at startup, try Turnip in Eden Duo’s GPU driver manager.
+    """.trimIndent() else null
     override val requiresImportedGame: Boolean = false
     override val suggestedSaveFolder: String = "content://${packageNames.first()}.user/root/root"
 

@@ -62,7 +62,12 @@ object BackupCopy {
     const val signIn = "Sign in to RomM again."
     const val pair = "Pair your computers again."
     const val cores = "Pick RetroArch’s cores folder again."
-    const val eden = "Pick Eden’s folder again."
+    fun eden(stock: Boolean, duo: Boolean) = when {
+        stock && duo -> "Pick Eden’s and Eden Duo’s folders again."
+        duo -> "Pick Eden Duo’s folder again."
+        stock -> "Pick Eden’s folder again."
+        else -> null
+    }
     fun folders(names: String): String = "Pick these folders again in Settings › Library: $names."
     fun saves(names: String): String = "Pick save folders again: $names."
     fun switchedRomm(host: String): String = "RomM changes to $host. Sign in after the restore."

@@ -50,7 +50,7 @@ Use the same emulator if you want to continue a save. Check the game's save comp
 
 Use a supported player, meet its [save setup requirements](emulators.md), and check **Settings › Emulators › Set up saves** if offered. Foldcade brings supported in-game saves down before you start and uploads progress when you return to Foldcade. An open game you resume keeps its running session. Save states (snapshots made by an emulator) stay outside RomM sync.
 
-Eden, Eden Duo and Peanuts Native share one save history for the same RomM game. [Set up the Peanuts Saves folder once](recomps.md#share-saves-with-eden-through-romm). Each Eden can keep its own data folder. All three use Eden’s slot on RomM. **Y › Saves** shows **Nintendo Switch** for Foldcade saves tagged as Eden because the tag can’t tell you which player wrote that version.
+Eden, Eden Duo and Peanuts Native share one save history for the same RomM game. For Peanuts, [set up the Peanuts Saves folder once](recomps.md#share-saves-with-eden-through-romm). Each Eden keeps its own data folder. All three use Eden’s slot on RomM. **Y › Saves** shows **Eden** (or **Eden or Peanuts Native** in Peanuts) for Foldcade saves tagged as Eden, because the tag can’t tell which of them wrote that version.
 
 For Unleashed Recomp, allow **Unleashed Recomp game files** through **Settings › Emulators › UnleashedRecomp › Save folder**. To use shared storage, choose an **Android/media folder** in the app. Mods can redirect all three save files (SYS-DATA, ACH-DATA, and EXT-DATA). Foldcade pauses sync when it detects save redirection.
 

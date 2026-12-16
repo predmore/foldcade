@@ -213,6 +213,8 @@ def eden(c):
     """Eden: a striped sunset sun, pink to violet to blue, with a palm in front of it."""
     cx, cy, R = 30, 31, 25
     stops = ((6, 26, "#FF5FA2"), (28, 32.5, "#E05AD8"), (35, 39.5, "#B45CFF"), (42.5, 46, "#8466FF"), (49.5, 52.5, "#5B7BFF"))
+    if c == "#5FA8FF":
+        stops = [(lo, hi, color) for (lo, hi, _), color in zip(stops, (c, "#4CCBF2", "#53E2CF", "#71EBB3", "#B0F49B"))]
     out = [shadow(32, 59, 24, 3)] + [body(band(cx, cy, R, y0, y1), col, gloss=0.2) for y0, y1, col in stops]
     trunk = "M43.6,55.5 Q41.6,40 44.6,21 L47.6,21 Q45.4,40 48.4,55.5 Z"
     px, py = 46, 21.5
@@ -526,7 +528,8 @@ APPS = {
     "mupen64plus_ae": (mupen64plus_ae, "#8EE04A", "Mupen64Plus AE: interlocking blocks", ["org.mupen64plusae.v3.alpha"]),
     "dolphin": (dolphin, "#3CB4F2", "Dolphin: a leaping dolphin", ["org.dolphinemu.dolphinemu"]),
     "dolphin_mmjr": (dolphin_mmjr, "#C25CFF", "Dolphin MMJR: a dolphin through a neon ring", ["org.dolphinemu.mmjr", "org.mm.jr"]),
-    "eden": (eden, "#FF5FA8", "Eden: a striped sunset sun and a palm", ["dev.eden.eden_emulator", "dev.legacy.eden_emulator", "dev.igawa6.edenduo"]),
+    "eden": (eden, "#FF5FA8", "Eden: a striped sunset sun and a palm", ["dev.eden.eden_emulator", "dev.legacy.eden_emulator"]),
+    "eden_duo": (eden, "#5FA8FF", "Eden Duo: a blue striped sun and a palm", ["dev.igawa6.edenduo"]),
     "duckstation": (duckstation, "#FFD23C", "DuckStation: a voxel duck", ["com.github.stenzek.duckstation"]),
     "nethersx2": (nethersx2, "#FF4848", "NetherSX2: a glossy red cube", ["xyz.aethersx2.android", "xyz.aethersx2.tturnip", "xyz.aethersx2.cturnip"]),
     "armsx2": (armsx2, "#6FA0FF", "ARMSX2: a glowing crystal pillar", ["com.armsx2", "come.nanodata.armsx2", "com.armsx2.nightly"]),

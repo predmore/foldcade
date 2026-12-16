@@ -51,6 +51,31 @@ internal class SaveIncidentCopies(
 ) {
     /** One background upload per game and emulator at a time; a later one uploads whatever is still queued. */
     private val uploads = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+    /** Outside play in the other Eden must reach the shared slot or a choice before this launch. */
+    suspend fun checkOtherEden(route: GameRoute, owner: Game, other: EdenPlayer, local: LaunchTarget,
+        title: SaveSpot, pkg: String, installed: Long?): FirstLinkResult.Stop? {
+        if (!other.hasSaveFolder()) return null
+        val access = saves.edenSaveAccess(other, owner) as? EdenSaveAccess.Ready ?: throw SaveNotPlaced()
+        val spot = saves.otherEdenSpot(other, access, title) ?: return null
+        val spots = listOf(spot)
+        val library = owner.backendId
+        saves.checkBridge(spot, writing = false)?.let {
+            if (it.running || it.titleBusy || it.open) throw SwitchReturnPending(other)
+        }
+        val outside = saves.changedSince(library, owner, other, spots, strict = true)
+        if (outside.slots.isEmpty()) return null
+        when (val link = holdFirstLink(route, owner, other, local, spots, outside, access.session(), pkg, installed)) {
+            is FirstLinkResult.Stop -> return link
+            FirstLinkResult.Known -> Unit
+            null -> {
+                if (preserveBeforeLaunch(owner, other, spots, outside)) return null
+                plugins.reconcile(library, owner, playerForSaveSpots(other, owner, spots), outside)
+            }
+        }
+        saves.noteHandedOver(library, owner, other, spots, outside)
+        return null
+    }
+
     /**
      * A first link stops before reconcile can replace either copy (§7.1). Players can share
      * a RomM slot while keeping independent working folders. A cache hit, even on a direct RomM launch,

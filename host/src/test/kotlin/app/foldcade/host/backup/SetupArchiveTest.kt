@@ -26,7 +26,7 @@ class SetupArchiveTest {
             }
         } - setOf("home_board", "same_games")
         return SetupBackup(BackupManifest(1793491200000, "0.15.0", 341, "Thor", BackupSummary(2, 1, 1, "Neon"),
-            listOf(BackupFolder("content://documents/tree/ROMs", "ROMs")), listOf("melonds"), true),
+            listOf(BackupFolder("content://documents/tree/ROMs", "ROMs")), listOf("melonds"), true, edenFolder = true, edenDuoFolder = true),
             settings, "v2\nslots\taG9tZS5hbGw\n", "lib:romm:1\u001fsame:genesis:game.zip", "{\"game\":{\"Tile\":\"https://art.example/cover\"}}", play,
             mapOf("neon.zip" to byteArrayOf(1, 2, 3)))
     }

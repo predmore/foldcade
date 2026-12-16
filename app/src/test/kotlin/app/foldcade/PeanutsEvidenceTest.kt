@@ -21,9 +21,9 @@ class PeanutsEvidenceTest {
     }
 
     @Test fun sharedWriterLabelOnlyAppliesToFoldcadeEdenSaves() {
-        assertEquals("Nintendo Switch", saveEmulatorLabel(PEANUTS_PLAYER, "eden", "Foldcade", "Eden"))
-        assertEquals("Nintendo Switch", saveEmulatorLabel("eden-duo", "eden", "Foldcade", "Eden"))
-        assertEquals("Nintendo Switch", saveEmulatorLabel("eden", "eden", "foldcade", "Eden"))
+        assertEquals("Eden or Peanuts Native", saveEmulatorLabel(PEANUTS_PLAYER, "eden", "Foldcade", "Eden"))
+        assertEquals("Eden", saveEmulatorLabel("eden-duo", "eden", "Foldcade", "Eden"))
+        assertEquals("Eden", saveEmulatorLabel("eden", "eden", "foldcade", "Eden"))
         assertEquals("Eden", saveEmulatorLabel(PEANUTS_PLAYER, "eden", "other", "Eden"))
         assertEquals("Other", saveEmulatorLabel(PEANUTS_PLAYER, "other", "foldcade", "Other"))
     }

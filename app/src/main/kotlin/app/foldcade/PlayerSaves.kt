@@ -1255,6 +1255,18 @@ internal class PlayerSaves(
     fun edenSaveAccess(player: Player, game: Game): EdenSaveAccess =
         player.saveDeclarations(game).singleOrNull()?.locationUri?.let { edenSaveAccess(player, it) } ?: EdenSaveAccess.Unknown
 
+    /** Reuse the title identified by the launching Eden, even if the other Eden lacks its keys. */
+    fun otherEdenSpot(player: EdenPlayer, ready: EdenSaveAccess.Ready, title: SaveSpot): SaveSpot? {
+        val profile = when (val user = ready.profile) {
+            EdenProfile.Missing -> return null
+            EdenProfile.Unreadable -> throw SaveNotPlaced()
+            is EdenProfile.User -> user
+        }
+        val program = title.folders.firstOrNull()?.name ?: throw SaveNotPlaced()
+        val parts = edenProgramSaves(program, edenFolderAccess(player, ready.save.uri), ready.save.prefix, profile)
+        return SaveSpot(EdenPlayer.SLOT, ready.save.uri, title.fileName, parts)
+    }
+
     fun unresolvedEdenSpot(player: Player, game: Game): SpotFact.Unresolved {
         val access = edenSaveAccess(player, game)
         if (player is HokkaidoPlayer) return when {

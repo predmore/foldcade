@@ -338,8 +338,8 @@ class ShellHostTest {
         assertEquals(listOf("hokkaido"), host.playersFor("switch-2").map { it.id })
         // Swap2-Native has no system of its own: it only claims Switch 2 games, see Switch2PlayerChoiceTest.
         assertEquals("", host.player("swap2-native")?.platformId)
-        assertEquals(listOf("eden-duo", "eden"), host.playersFor("nintendo-switch").map { it.id })
-        assertEquals(listOf("eden-duo", "eden"), host.playersFor("switch").map { it.id })
+        assertEquals(listOf("eden", "eden-duo"), host.playersFor("nintendo-switch").map { it.id })
+        assertEquals(listOf("eden", "eden-duo"), host.playersFor("switch").map { it.id })
         assertEquals("dreamcast", host.playersFor("dc").first().platformId)
         assertEquals("GameNative", host.library("gamenative")?.displayName)
         assertNull(host.metadata("gamenative"))

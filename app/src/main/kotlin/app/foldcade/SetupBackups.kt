@@ -213,7 +213,9 @@ internal class SetupBackups(private val root: File, private val prefs: SharedPre
                 if (backup.manifest.computers) add("computers")
                 fun chosen(prefix: String) = prefs.all.any { (key, value) -> key.startsWith(prefix) && value is String && value.isNotBlank() }
                 if (backup.manifest.retroArchCores && !chosen("retroarch_cores_folder:")) add("cores")
-                if (backup.manifest.edenFolder && !chosen("eden_folder:")) add("eden")
+                fun hasEden(pkg: String) = !prefs.getString("eden_folder:$pkg", null).isNullOrBlank()
+                if (backup.manifest.edenFolder && app.foldcade.plugins.eden.EDEN_PACKAGES.none(::hasEden)) add("eden")
+                if (backup.manifest.edenDuoFolder && !hasEden(app.foldcade.plugins.eden.EDEN_DUO_PACKAGE)) add("eden-duo")
             }
             writeDurably(result.toPath(), todo.joinToString("\n").encodeToByteArray())
             val editor = prefs.edit()

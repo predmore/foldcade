@@ -1096,7 +1096,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 }
                 if ("computers" in todo && storedComputersNeedPairing(foldcade.store, runCatching { GameStreamIdentity.existing()?.fingerprint }.getOrNull())) add(BackupCopy.pair)
                 if ("cores" in todo) add(BackupCopy.cores)
-                if ("eden" in todo) add(BackupCopy.eden)
+                BackupCopy.eden("eden" in todo, "eden-duo" in todo)?.let { add(it) }
             }
             // The before-copy offers Redo only once an Undo was what ran.
             val undone = foldcade.setupBackups.undoAction() == RestoreAction.Redo
@@ -3978,8 +3978,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     val installed = launchReading?.installFirstMillis ?: packageName?.let { name ->
                         runCatching { packageManager.getPackageInfo(name, 0).firstInstallTime }.getOrNull()
                     }
-                    foldcade.saveIncidentCopies.holdFirstLink(route, owner, player, target, spots, outside, edenSession, packageName, installed)
-                        .also { if (it is FirstLinkResult.Stop) foldcade.publishSaveGate(player, null) }
+                    checkOtherEden(route, owner, player, target, spots)
+                        ?: foldcade.saveIncidentCopies.holdFirstLink(route, owner, player, target, spots, outside, edenSession, packageName, installed)
+                            .also { if (it is FirstLinkResult.Stop) foldcade.publishSaveGate(player, null) }
                 },
                 onHeadPlaced = foldcade.saveIncidentCopies::headPlaced,
                 storageRestoreDue = foldcade.store::storageSaveRestore,
@@ -5722,6 +5723,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 val game = foldcade.runningGames.forPackage(name)
                 game?.saves?.let { foldcade.store.setPendingSaveReturn(it.storeKey, it.encode()) }
                 if (!foldcade.deviceControl.stop(name)) return@withContext false
+                // Reading the save folder below can immediately restart the documents provider.
+                if (name == EDEN_DUO_PACKAGE) foldcade.prepareDuoUpdates()
                 foldcade.runningGames.forget(name)
                 foldcade.store.noteRepairPlayerClosed(name)
                 if (foldcade.externalPlay.packageName == name) foldcade.externalPlay.endBecausePlayerGone(foldcade.plays)
@@ -6407,6 +6410,21 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         name in foldcade.closingPlayers || (running ?: foldcade.repairHasRunningTask(name))
     }
 
+    /** Both launch and Y › Saves must check the other account before negotiating the shared slot. */
+    private suspend fun checkOtherEden(route: GameRoute, owner: Game, player: Player, local: LaunchTarget?,
+        spots: List<SaveSpot>): FirstLinkResult.Stop? {
+        if (player !is EdenPlayer || local == null || !player.sharesSwitchSave(owner, spots)) return null
+        val other = foldcade.plugins.player(if (player.id == "eden") "eden-duo" else "eden") as? EdenPlayer ?: return null
+        val pkg = installedEdenPackage(other, ::packageInstalled) ?: return null
+        if (!other.hasSaveFolder()) return null
+        if (foldcade.runningGames.forPackage(pkg) != null) throw SwitchReturnPending(other)
+        foldcade.routeSaveFolder(other)
+        if (!other.hasSaveFolder()) throw SwitchReturnPending(other)
+        val installed = runCatching { packageManager.getPackageInfo(pkg, 0).firstInstallTime }.getOrNull()
+        return foldcade.saveIncidentCopies.checkOtherEden(route, owner, other, local, spots.single(), pkg, installed)
+            ?.also { foldcade.publishSaveGate(other, null) }
+    }
+
     /** Finish the previous account before another synced player can replace its return. */
     private suspend fun finishSwitchReturn(route: GameRoute, player: Player, syncing: Boolean = true) {
         if (player.independentReturn(route.saves, syncing)) return
@@ -6805,8 +6823,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         preserveOutside = foldcade.saveIncidentCopies::preserveBeforeLaunch,
                         firstLink = { route, owner, player, local, spots, observed, session ->
                             val installed = player.packageNames.firstOrNull(::packageInstalled)
-                            foldcade.saveIncidentCopies.holdFirstLink(route, owner, player, local, spots, observed, session, installed)
-                                .also { if (it is FirstLinkResult.Stop) foldcade.publishSaveGate(player, null) }
+                            checkOtherEden(route, owner, player, local, spots)
+                                ?: foldcade.saveIncidentCopies.holdFirstLink(route, owner, player, local, spots, observed, session, installed)
+                                    .also { if (it is FirstLinkResult.Stop) foldcade.publishSaveGate(player, null) }
                         },
                         protectionGate = { player, game, local ->
                             if (player.checksProviderSaveRoot || foldcade.playerSaveFolder(player)?.let(::isDataBridge) == true) withContext(Dispatchers.IO) {

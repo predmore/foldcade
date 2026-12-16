@@ -223,7 +223,8 @@ class LibraryReturnTest {
             .filterIsInstance<app.foldcade.plugins.recomp.PeanutsRecompPlayer>().single()
         val eden = app.foldcade.plugins.eden.EdenPlayer()
         val owner = Game("romm", "35", "switch", Availability.Cached, "Fantasy Life i")
-        for ((from, to) in listOf<Pair<Player, Player>>(peanuts to eden, eden to peanuts)) {
+        val duo = app.foldcade.plugins.eden.EdenPlayer(duo = true)
+        for ((from, to) in listOf<Pair<Player, Player>>(peanuts to eden, eden to peanuts, eden to duo, duo to eden)) {
             val previous = LibraryReturn("romm", owner, from)
             val error = runCatching { finishPendingSwitchSave(to, previous, running = { false }) { false } }.exceptionOrNull()
             assertTrue(error is UnresolvedSaveNotPlaced && error.incompatible)

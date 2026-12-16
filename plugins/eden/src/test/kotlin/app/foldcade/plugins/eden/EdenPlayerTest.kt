@@ -11,9 +11,11 @@ class EdenPlayerTest {
     private val game = Game("romm", "35", "nintendo-switch", Availability.Cached, "Fantasy Life i")
 
     @Test fun duoHasItsOwnLaunchAndFolderButTheSameSlot() {
-        val (duo, stock) = EdenEntry().players.map { it as EdenPlayer }
+        val (stock, duo) = EdenEntry().players.map { it as EdenPlayer }
         assertEquals("eden-duo", duo.id)
         assertTrue(duo.occupiesBothDisplays)
+        assertNull(stock.firstPlayNote)
+        assertTrue(duo.firstPlayNote!!.contains("Dual screen mods"))
         assertEquals(listOf(EDEN_DUO_PACKAGE), duo.packageNames)
         assertEquals(listOf("Android/data/$EDEN_DUO_PACKAGE/files"), duo.saveFolderPlaces)
         val request = LaunchRequest(game, LaunchTarget.ContentUri("content://romm/game.xci"), EDEN_DUO_PACKAGE)

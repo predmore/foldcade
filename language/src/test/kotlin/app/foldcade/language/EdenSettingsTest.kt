@@ -3,9 +3,17 @@ package app.foldcade.language
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EdenSettingsTest {
+    @Test fun restoreNamesOnlyTheMissingFolders() {
+        assertNull(BackupCopy.eden(false, false))
+        assertEquals("Pick Eden’s folder again.", BackupCopy.eden(true, false))
+        assertEquals("Pick Eden Duo’s folder again.", BackupCopy.eden(false, true))
+        assertEquals("Pick Eden’s and Eden Duo’s folders again.", BackupCopy.eden(true, true))
+    }
+
     @Test fun eachEdenOpensItsOwnFolderAndShowsItsOwnStatus() {
         val model = PickerModel(count = 1, rowsPerPage = 1, homeRoleHeld = true,
             signedIn = listOf(SignedInBackend("romm", "RomM")),
@@ -17,6 +25,8 @@ class EdenSettingsTest {
         assertEquals(Effect.ShowEdenFolder("eden-duo"), reduce(model.onSetting(row), Meaning.Activate).second)
         val linked = model.copy(playerSaves = listOf(PlayerSaveSetting("eden-duo", "Eden Duo", true, thorLinked = true)))
         assertEquals(RowText("Keys & firmware", SaveSetupCopy.allow), rowText(row, linked))
+        assertFalse(rowNeedsYou(row, linked))
+        assertTrue(rowNeedsYou(row, model))
     }
 
     @Test

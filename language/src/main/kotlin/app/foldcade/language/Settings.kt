@@ -634,7 +634,8 @@ fun settingsTileStatus(row: Row, model: PickerModel): TileStatus? {
  */
 fun rowNeedsYou(row: Row, model: PickerModel): Boolean = when (row) {
     Row.RetroArchCores -> model.retroArch?.cores == null
-    is Row.EdenFolder -> model.eden[row.playerId]?.fromRomm != true
+    is Row.EdenFolder -> model.eden[row.playerId]?.fromRomm != true &&
+        model.playerSaves.none { it.playerId == row.playerId && it.thorLinked }
     else -> (rowControl(row, model) as? RowControl.Value)?.let { it.attention || it.text == SaveSetupCopy.notSetUp } == true
 }
 

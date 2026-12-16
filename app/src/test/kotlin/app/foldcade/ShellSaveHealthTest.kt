@@ -375,7 +375,7 @@ class ShellSaveHealthTest {
         shell.ingestLibrary("romm", listOf(GridEntry(game.remoteKey, game.label, "", game.platformId, null, false, game)), emptyList())
         val id = homeGameId(game.backendId, game.remoteKey)
         assertEquals(SaveStatus.NotSyncing(SaveIssue.NoFolder), shell.saveHealthOf(id))
-        assertEquals(listOf("eden-duo", "eden"), shell.model.playerSaves.map { it.playerId })
+        assertEquals(listOf("eden", "eden-duo"), shell.model.playerSaves.map { it.playerId })
         // No folder yet, so no Check row.
         assertEquals(listOf(Row.PlayerSave("eden"), Row.EdenFolder("eden")), emulatorShelf(shell.model).single().rows)
         entry.player.bindSaveFolder("content://eden/tree/root")
