@@ -22,6 +22,7 @@ import app.foldcade.api.plugin.PluginEntry
 import app.foldcade.api.plugin.GameFileReader
 import app.foldcade.api.plugin.SaveDeclaration
 import app.foldcade.api.plugin.SaveFolderAccess
+import app.foldcade.api.plugin.SaveFolderPart
 import app.foldcade.api.plugin.SaveSet
 import app.foldcade.api.plugin.SaveSlot
 import app.foldcade.api.plugin.StartDisplay
@@ -63,6 +64,54 @@ import org.junit.Test
 
 /** A folder copy that plays keeps its saves on the server copy of the same file. */
 class LaunchSavesTest {
+    @Test fun swap2RequiresAnExplicitBypassWhenTheLinkedBridgeIsUnavailable() = runTest {
+        val player = app.foldcade.plugins.swap2native.Swap2NativePlayer()
+        val game = owner.copy(platformId = "nintendo-switch-2")
+        val route = GameRoute("swap", game, game)
+        var linked = false
+        val launch = LaunchSaves(saves, plugins, dataTreeLinked = { linked }, awaitLoad = {})
+        assertTrue(launch.prepare(route, player, local).spots.isEmpty())
+        linked = true
+        val failure = runCatching { launch.prepare(route, player, local) }.exceptionOrNull()
+        assertEquals(HokkaidoCopy.unavailable, (failure as UnresolvedSaveNotPlaced).detail)
+        assertTrue(failure.incompatible)
+        assertTrue(launch.prepare(route, player, local, syncing = false).skipSaveReturn)
+    }
+
+    @Test fun swap2OffersBypassForExcludedSavesButNeverForAnOpenGame() = runTest {
+        val player = app.foldcade.plugins.swap2native.Swap2NativePlayer()
+        player.bindBridge(folderDocumentUri(treeUri(DEBUG_SAVES, DATA_ID), SWAP2_HOME))
+        val game = owner.copy(platformId = "nintendo-switch-2")
+        val route = GameRoute("swap", game, game)
+        docs.names[local.uri] = "Game [04007EF01F8AE000].nup"
+        var reply = mapOf<String, Any?>("ok" to false, "error" to "unsupported")
+        val bridge = SaveBridge(DeviceTransport { _, _, _, _ -> reply }) { true }
+        val launch = LaunchSaves(PlayerSaves(docs, Marks(marks), backups, handover, bridge = bridge), plugins, awaitLoad = {})
+        val excluded = runCatching { launch.prepare(route, player, local) }.exceptionOrNull()
+        assertTrue(excluded is UnresolvedSaveNotPlaced && excluded.incompatible)
+        assertTrue(launch.prepare(route, player, local, syncing = false).skipSaveReturn)
+        reply = mapOf("ok" to true, "root" to "granted", "installed" to true, "game" to true,
+            "open" to false, "journal" to false, "titleBusy" to false)
+        assertTrue(runCatching { launch.prepare(route, player, local) }.exceptionOrNull() is HokkaidoNotPlaced)
+    }
+
+    @Test fun swap2KeepsTheLostReturnUntilItsBridgeIsBack() = runTest {
+        val player = app.foldcade.plugins.swap2native.Swap2NativePlayer()
+        val game = owner.copy(platformId = "nintendo-switch-2")
+        val folder = folderDocumentUri(treeUri(DEBUG_SAVES, DATA_ID), SWAP2_HOME)
+        val spot = SaveSpot("savedata", folder, "game.zip", listOf(SaveFolderPart("04007EF01F8AE000", "saves/04007EF01F8AE000")))
+        val pending = LibraryReturn(game.backendId, game, player, listOf(spot), local.uri)
+        val store = SessionStore(MemoryPrefs())
+        suspend fun retry() = reconcilePendingSaveReturn(store, pending, unreachable = {}) {
+            returnSpots(saves, it) == listOf(spot)
+        }
+        assertFalse(retry())
+        assertNotNull(store.pendingSaveReturn("server\u000012"))
+        player.bindBridge(folder)
+        assertTrue(retry())
+        assertNull(store.pendingSaveReturn("server\u000012"))
+    }
+
     @Test
     fun pendingFlycastReturnSkipsVmuSetupAndContinuesLaunch() = runBlocking {
         val player = EmulatorsEntry().players.filterIsInstance<FlycastPlayer>().single()

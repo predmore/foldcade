@@ -66,6 +66,7 @@ import app.foldcade.api.plugin.SaveSyncState
 import app.foldcade.api.plugin.StartDisplay
 import app.foldcade.language.hokkaidoSetupMessage
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
+import app.foldcade.plugins.swap2native.Swap2NativePlayer
 import app.foldcade.plugins.recomp.PeanutsRecompPlayer
 import app.foldcade.plugins.recomp.PeanutsTitle
 import app.foldcade.plugins.recomp.recompStorageLabel
@@ -1797,7 +1798,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     try {
                         LaunchTrace.span("saves") { prepareSaves(route, player, local, saveSyncDeclinedFor, chosenPackage) }
                     } catch (failure: Exception) {
-                        if (failure is CancellationException || failure is SaveNotPlaced || player !is HokkaidoPlayer) throw failure
+                        if (failure is CancellationException || failure is SaveNotPlaced || player !is HokkaidoPlayer && player !is Swap2NativePlayer) throw failure
                         throw SaveNotPlaced().apply { initCause(failure) }
                     }
                 } catch (cancelled: CancellationException) {
@@ -2739,7 +2740,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         } catch (failure: SaveNotPlaced) {
                             throw failure
                         } catch (failure: Exception) {
-                            if (plan.player is HokkaidoPlayer || plan.player is PeanutsRecompPlayer || (plan.player is UnleashedRecompPlayer && plan.player.hasSaveFolder())) {
+                            if (plan.player is HokkaidoPlayer || plan.player is Swap2NativePlayer || plan.player is PeanutsRecompPlayer || (plan.player is UnleashedRecompPlayer && plan.player.hasSaveFolder())) {
                                 throw SaveNotPlaced().apply { initCause(failure) }
                             }
                             // The player keeps its own save. Firmware still runs before play.
@@ -3910,6 +3911,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             // saves on this device, as it does without Foldcade Thor. Only a bound folder blocks.
             try { linkHokkaido() } catch (refused: HokkaidoNotPlaced) { if (player.hasSaveFolder()) throw refused }
         }
+        if (player is Swap2NativePlayer && saveSyncForLaunch(player, declinedFor) && foldcade.hasLinkedDataTree()) awaitSwitchBridge()
         // The last game's read-back holds the save flow; this launch's saves wait for it.
         if (foldcade.saveFlow.isLocked) foldcade.launchProgress.step(LaunchStep.FinishingLastSave)
         return foldcade.saveFlow.withLock {
@@ -3921,6 +3923,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             LaunchSaves(
                 foldcade.playerSaves,
                 foldcade.plugins,
+                dataTreeLinked = foldcade::hasLinkedDataTree,
                 protectionGate = { route, player, eden ->
                     val known = try { foldcade.plugins.saves(route.saves.backendId, route.saves).slots.isNotEmpty() }
                         catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { false }
@@ -6383,22 +6386,24 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         else foldcade.scope.launch { foldcade.store.setPendingSaveReturn(pending.storeKey, pending.encode()) }
     }
 
+    private suspend fun awaitSwitchBridge() = withContext(Dispatchers.Main.immediate) {
+        val control = foldcade.deviceControl
+        if (control.state == null) kotlinx.coroutines.withTimeoutOrNull(5_000) { control.awaitFirstState() }
+        foldcade.refreshSwitchBindings()
+    }
+
     /**
      * Read-backs an earlier process never finished. Runs only when no game is
      * open, and only once the plugins are loaded: before that no player can be
      * found, and the record would be dropped.
      */
-    internal suspend fun resumeLostReturn(hokkaidoOnly: Boolean = false) {
+    internal suspend fun resumeLostReturn(onlyPlayerId: String? = null) {
         var checkedBridge = false
         recoverLostReturns(foldcade.store, foldcade.plugins::player) { lost, stored ->
-            if (hokkaidoOnly && lost.player !is HokkaidoPlayer) return@recoverLostReturns null
-            if (lost.player is HokkaidoPlayer && !checkedBridge) {
+            if (onlyPlayerId != null && lost.player.id != onlyPlayerId) return@recoverLostReturns null
+            if (!checkedBridge && (lost.player is HokkaidoPlayer || lost.player is Swap2NativePlayer)) {
                 checkedBridge = true
-                withContext(Dispatchers.Main.immediate) {
-                    val control = foldcade.deviceControl
-                    if (control.state == null) kotlinx.coroutines.withTimeoutOrNull(5_000) { control.awaitFirstState() }
-                    foldcade.refreshSwitchBindings()
-                }
+                awaitSwitchBridge()
             }
             withContext(Dispatchers.Main.immediate) {
                 // Closing a companion resumes its Home too. Close already owns this
@@ -7319,6 +7324,8 @@ internal fun returnSpots(saves: PlayerSaves, pending: LibraryReturn): List<SaveS
         if (saves.spots(pending.player, pending.game, target) != stored) throw ReturnSpotUnavailable()
         return stored
     }
+    if (pending.player is Swap2NativePlayer && stored.isNotEmpty() && !pending.player.supportsSaveSync(pending.game))
+        throw HokkaidoNotPlaced(app.foldcade.language.HokkaidoCopy.unavailable)
     // Never attribute a newly selected VMU to an earlier session. Retry if the disc or settings are unavailable.
     if (pending.player is FlycastPlayer) {
         if (stored.isEmpty()) return emptyList()

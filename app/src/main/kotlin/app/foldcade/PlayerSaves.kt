@@ -1689,9 +1689,9 @@ internal class PlayerSaves(
             }
         }
         if (!isBridgeTree(spot.folderUri)) return null
-        val bridge = bridge ?: throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+        val bridge = bridge ?: throw BridgeUnavailable()
         if (isHokkaidoTree(spot.folderUri)) return bridge.check(spot, writing).also { hokkaidoPrograms(spot) }
-        if (!bridge.holds(spot.folderUri)) throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+        if (!bridge.holds(spot.folderUri)) throw BridgeUnavailable()
         // A search with no match yet, or a container spanning multiple units (GCI,
         // Xbox content, Wii U users), needs the provider's whole-package check.
         val unit = when {

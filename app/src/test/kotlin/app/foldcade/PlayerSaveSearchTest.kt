@@ -719,6 +719,12 @@ class PlayerSaveSearchTest {
             bridgeStatus = bad
             assertThrows(HokkaidoNotPlaced::class.java) { saves.checkBridge(spot, true) }
         }
+        bridgeStatus = mapOf("ok" to false, "error" to "unsupported")
+        val unsupported = assertThrows(HokkaidoNotPlaced::class.java) { saves.checkBridge(spot, true) }
+        assertEquals("Foldcade syncs only Swap2-Native’s default save folder, and only for games without a separate device save.", unsupported.detail)
+        bridgeStatus = mapOf("ok" to false, "error" to "busy")
+        val unknown = assertThrows(HokkaidoNotPlaced::class.java) { saves.checkBridge(spot, true) }
+        assertEquals(app.foldcade.language.HokkaidoCopy.unavailable, unknown.detail)
         bridgeStatus = ready
         val archive = saveEntries(saves.readSpot(spot, true)!!.first, setOf(switch2))!!
         assertEquals("committed", archive.getValue("$switch2/000/Auto")!!.decodeToString())

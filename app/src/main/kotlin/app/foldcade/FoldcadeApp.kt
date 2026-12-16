@@ -2667,7 +2667,7 @@ class FoldcadeApp : Application() {
     internal suspend fun routeSaveFolder(player: Player) {
         if (player is M64PlusPlayer) return bindM64(player)
         if (player is Swap2NativePlayer) return withContext(Dispatchers.Main.immediate) {
-            if (player.bindBridge(swap2Folder(dataGrant()))) shell.noteStorageSaveSyncChanged()
+            bindSwap2(player)
         }
         if (player is FlycastPlayer) return bindFlycast(player)
         if (player !is SaveFolderHolder || player is HokkaidoPlayer || player is PeanutsRecompPlayer) return
@@ -3298,23 +3298,35 @@ class FoldcadeApp : Application() {
             contentResolver.persistedUriPermissions.any { it.uri.toString() == tree && it.isReadPermission && it.isWritePermission }
     }
 
+    // The persisted grant tells us sync was linked, never that we may access it now.
+    internal fun hasLinkedDataTree() = contentResolver.persistedUriPermissions.any {
+        it.isReadPermission && it.isWritePermission && isDataBridge(it.uri.toString())
+    }
+
+    private fun bindSwap2(player: Swap2NativePlayer) {
+        val folder = swap2Folder(dataGrant())
+        if (!player.bindBridge(folder)) return
+        shell.refreshPlayerSaves()
+        shell.noteStorageSaveSyncChanged()
+        if (folder != null) retryLostReturns(player.id)
+    }
+
+    private fun retryLostReturns(playerId: String) {
+        scope.launch {
+            // Let startup recovery finish before retrying records that survived it.
+            awaitSavePreparation()
+            withContext(Dispatchers.Main.immediate) { liveHome() }?.resumeLostReturn(onlyPlayerId = playerId)
+        }
+    }
+
     internal fun refreshSwitchBindings() {
         if (!::plugins.isInitialized) return
-        val swap = plugins.player(Swap2NativePlayer.ID) as? Swap2NativePlayer
-        if (swap?.bindBridge(swap2Folder(dataGrant())) == true) {
-            shell.refreshPlayerSaves()
-            shell.noteStorageSaveSyncChanged()
-        }
+        (plugins.player(Swap2NativePlayer.ID) as? Swap2NativePlayer)?.let(::bindSwap2)
         val player = plugins.player(HokkaidoPlayer.ID) as? HokkaidoPlayer ?: return
         val tree = linkedHokkaidoTree()
         if (player.linkedTree == tree) return
         player.bindSaveFolder(tree.orEmpty())
-        if (tree != null) scope.launch {
-            // Startup recovery may still be waiting for the first device state. Let it
-            // finish, then retry only records that survived that pass.
-            awaitSavePreparation()
-            withContext(Dispatchers.Main.immediate) { liveHome() }?.resumeLostReturn(hokkaidoOnly = true)
-        }
+        if (tree != null) retryLostReturns(player.id)
         shell.refreshPlayerSaves()
         refreshSaveFolderNotes()
         scope.launch { refreshSaveProtection(player) }

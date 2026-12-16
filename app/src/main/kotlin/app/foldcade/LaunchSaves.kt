@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.language.HokkaidoCopy
 import app.foldcade.plugins.emulators.M64PlusPlayer
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import app.foldcade.plugins.swap2native.Swap2NativePlayer
@@ -49,6 +50,7 @@ internal class LaunchSaves(
                 ?: throw StorageRestoreStop(problem = StorageRestoreProblem.MissingOwner(due))
             library.restoreRommStorageSave(game, due.origin, player, due.slot, place)
         },
+    private val dataTreeLinked: () -> Boolean = { false },
     /** A save was written for the player with this save folder key, which must load it. */
     private val awaitLoad: (String) -> Unit,
 ) {
@@ -78,7 +80,12 @@ internal class LaunchSaves(
             }
         }
         val storageRestoreSkipped = due?.withoutSync == true
-        if ((player is HokkaidoPlayer || player is Swap2NativePlayer) && !player.supportsSaveSync(route.saves))
+        if (player is Swap2NativePlayer && (!syncing || storageRestoreSkipped || !player.supportsSaveSync(route.saves))) {
+            if (syncing && !storageRestoreSkipped && dataTreeLinked())
+                throw UnresolvedSaveNotPlaced(detail = HokkaidoCopy.unavailable, incompatible = true)
+            return PreparedLaunch(local, emptyList(), route.saves, unprotectedSession = true, skipSaveReturn = true)
+        }
+        if (player is HokkaidoPlayer && !player.supportsSaveSync(route.saves))
             return PreparedLaunch(local, emptyList(), route.saves)
         if (!syncing || storageRestoreSkipped) {
             if (player is PeanutsRecompPlayer) {
@@ -131,7 +138,17 @@ internal class LaunchSaves(
         val setup = mutableListOf<String>()
         val edenSession = (eden as? EdenSaveAccess.Ready)?.session()
         val resolvedSpots = saves.spots(player, route.saves, local, forLaunch = true, changed = setup, eden = eden)
-        resolvedSpots.forEach { saves.checkBridge(it, writing = true) }
+        // The plugin can disappear while the protection gate is reading the game.
+        if (player is Swap2NativePlayer && !player.supportsSaveSync(route.saves))
+            throw UnresolvedSaveNotPlaced(detail = HokkaidoCopy.unavailable, incompatible = true)
+        try {
+            resolvedSpots.forEach { saves.checkBridge(it, writing = true) }
+        } catch (blocked: BridgeUnavailable) {
+            // Only this preflight is safe to bypass. A failed write must still stop the launch.
+            if (player is Swap2NativePlayer)
+                throw UnresolvedSaveNotPlaced(detail = blocked.detail, incompatible = true)
+            throw blocked
+        }
         // A profile or a content-derived game id can be unresolved. Do not let
         // negotiation acknowledge a save this device cannot place.
         val unresolvedSlots = player.saveDeclarations(route.saves).map { it.slot }.toSet() - resolvedSpots.map { it.slot }.toSet()

@@ -53,6 +53,9 @@ internal fun bridgeStatus(reply: Map<String, Any?>?, title: Boolean = false): Br
     else -> BridgeStatus.Ready
 }
 
+internal class BridgeUnavailable(detail: String = HokkaidoCopy.unavailable) : HokkaidoNotPlaced(detail)
+
+private const val SWAP2_UNSUPPORTED = "Foldcade syncs only Swap2-Native’s default save folder, and only for games without a separate device save."
 internal const val SWAP2_HOME = "$DATA_ID/${Swap2NativePlayer.PACKAGE}/files"
 
 internal fun swap2Folder(grant: SaveFolderGrant?): String? =
@@ -132,7 +135,7 @@ internal class SaveBridge(private val transport: DeviceTransport, private val li
 
     fun check(spot: SaveSpot, writing: Boolean, document: String? = null): BridgeActivity {
         if (isDataBridge(spot.folderUri)) {
-            if (!holds(spot.folderUri)) throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+            if (!holds(spot.folderUri)) throw BridgeUnavailable()
             val pkg = dataPackage(folderDocumentId(spot.folderUri)) ?: throw SaveNotPlaced()
             val extras = buildMap {
                 if (document != null) put("document", document)
@@ -142,6 +145,8 @@ internal class SaveBridge(private val transport: DeviceTransport, private val li
                 transport.call(URI(spot.folderUri).authority, "saves.status", pkg, extras)
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
               catch (_: Exception) { null }
+            if (pkg == Swap2NativePlayer.PACKAGE && reply?.get("ok") == false && reply["error"] == "unsupported")
+                throw BridgeUnavailable(SWAP2_UNSUPPORTED)
             when (bridgeStatus(reply, "title" in extras || pkg == Swap2NativePlayer.PACKAGE)) {
                 BridgeStatus.Ready -> Unit
                 BridgeStatus.Busy -> {
@@ -151,7 +156,7 @@ internal class SaveBridge(private val transport: DeviceTransport, private val li
                     if (writing) throw HokkaidoNotPlaced("Close the game in the emulator before restoring this save.")
                 }
                 BridgeStatus.Journal -> throw HokkaidoNotPlaced("Open the game and close it normally before syncing.")
-                BridgeStatus.Unavailable -> throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
+                BridgeStatus.Unavailable -> throw BridgeUnavailable()
             }
             return BridgeActivity(reply?.get("game") == true, reply?.get("runningTitle") as? String,
                 reply?.get("titleBusy") == true, reply?.get("open") == true)
