@@ -3208,28 +3208,38 @@ class LaunchSavesTest {
     }
 
     @Test fun otherEdenRestartOffersPlayAnywayBeforeAccessingTheProvider() = runBlocking {
-        val duo = EdenPlayer(duo = true)
-        val pkg = duo.packageNames.first()
-        val stop = runCatching {
-            checkOtherEdenIdle(duo, pkg, restartPending = true, tracked = false, externalPackage = null) {
-                error("A restart is already pending")
-            }
-        }.exceptionOrNull() as UnresolvedSaveNotPlaced
-        val dialog = saveNotPlacedDialog("Game", HostScreen.Top, playAnyway = true, incompatible = stop.incompatible, detail = stop.detail)
-        assertEquals("Eden Duo needs a restart before Foldcade can check its copy of this save. Start any game in Eden Duo once, then come back and try again.", dialog.body)
-        assertEquals(listOf(DialogButton.PlayWithoutSyncing, DialogButton.NotNow), dialog.buttons)
-        assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
+        for (other in listOf(EdenPlayer(), EdenPlayer(duo = true))) {
+            val pkg = other.packageNames.first()
+            val stop = runCatching {
+                checkOtherEdenIdle(other, pkg, tracked = false, externalPackage = null,
+                    running = { false }, restartPending = { it == pkg })
+            }.exceptionOrNull() as UnresolvedSaveNotPlaced
+            val dialog = saveNotPlacedDialog("Game", HostScreen.Top, playAnyway = true, incompatible = stop.incompatible, detail = stop.detail)
+            assertEquals("${other.displayName} needs a restart before Foldcade can check its copy of this save. " +
+                "Start any game in ${other.displayName} from Foldcade once, then try this game again.", dialog.body)
+            assertEquals(listOf(DialogButton.PlayWithoutSyncing, DialogButton.NotNow), dialog.buttons)
+            assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
+        }
     }
 
-    @Test fun otherEdenMustBeIdleEvenWhenLaunchedOutsideFoldcade() = runBlocking {
+    @Test fun otherEdenOpenSignalsTakePriorityOverAPendingRestart() = runBlocking {
         val duo = EdenPlayer(duo = true)
         val pkg = duo.packageNames.first()
-        suspend fun check(tracked: Boolean, external: String?, running: Boolean) =
-            checkOtherEdenIdle(duo, pkg, false, tracked, external) { it == pkg && running }
-        assertTrue(runCatching { check(true, null, false) }.exceptionOrNull() is EdenStillRunning)
-        assertTrue(runCatching { check(false, pkg, false) }.exceptionOrNull() is EdenStillRunning)
-        assertTrue(runCatching { check(false, null, true) }.exceptionOrNull() is EdenStillRunning)
-        check(false, "other.app", false)
+        suspend fun assertOpen(tracked: Boolean, external: String?, running: Boolean) {
+            var restartChecked = false
+            val stop = runCatching {
+                checkOtherEdenIdle(duo, pkg, tracked, external, { it == pkg && running }) {
+                    restartChecked = true
+                    true
+                }
+            }.exceptionOrNull() as EdenStillRunning
+            assertEquals("Eden Duo is still open. Close Eden Duo, then try again.", stop.detail)
+            assertFalse(restartChecked)
+        }
+        assertOpen(true, null, false)
+        assertOpen(false, pkg, false)
+        assertOpen(false, null, true)
+        checkOtherEdenIdle(duo, pkg, false, "other.app", running = { false }, restartPending = { false })
     }
 
     @Test fun anotherEdenThatIsBusyOrUnreadableStopsNegotiationWithItsOwnName() = runBlocking {

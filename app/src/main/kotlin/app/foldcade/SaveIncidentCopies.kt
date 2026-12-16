@@ -40,11 +40,12 @@ internal class EdenStillRunning(other: EdenPlayer) : SaveNotPlaced() {
 }
 
 /** Check before starting a documents provider or preparing the other package's settings. */
-internal suspend fun checkOtherEdenIdle(other: EdenPlayer, pkg: String, restartPending: Boolean,
-    tracked: Boolean, externalPackage: String?, running: suspend (String) -> Boolean) {
-    if (restartPending) throw UnresolvedSaveNotPlaced(
-        detail = "${other.displayName} needs a restart before Foldcade can check its copy of this save. Start any game in ${other.displayName} once, then come back and try again.", incompatible = true)
+internal suspend fun checkOtherEdenIdle(other: EdenPlayer, pkg: String, tracked: Boolean, externalPackage: String?,
+    running: suspend (String) -> Boolean, restartPending: (String) -> Boolean) {
     if (tracked || externalPackage == pkg || running(pkg)) throw EdenStillRunning(other)
+    if (restartPending(pkg)) throw UnresolvedSaveNotPlaced(
+        detail = "${other.displayName} needs a restart before Foldcade can check its copy of this save. " +
+            "Start any game in ${other.displayName} from Foldcade once, then try this game again.", incompatible = true)
 }
 
 /** Suspect bytes never enter the library's held slot. Caller holds saveFlow. */

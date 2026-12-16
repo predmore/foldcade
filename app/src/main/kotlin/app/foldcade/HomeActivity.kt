@@ -6426,8 +6426,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val folder = other.saveDeclarations(owner).singleOrNull()?.locationUri ?: return null
         // saveFlow is already held. Closing another game here would need the same lock for its return.
         withContext(Dispatchers.Main.immediate) {
-            checkOtherEdenIdle(other, pkg, edenNeedsRestart(pkg), foldcade.runningGames.forPackage(pkg) != null,
-                foldcade.externalPlay.packageName, ::returnPlayerRunning)
+            checkOtherEdenIdle(other, pkg, foldcade.runningGames.forPackage(pkg) != null,
+                foldcade.externalPlay.packageName, ::returnPlayerRunning, ::edenNeedsRestart)
         }
         if (!isDataBridge(folder)) foldcade.prepareLaunchSetting(pkg)
         foldcade.routeSaveFolder(other)
