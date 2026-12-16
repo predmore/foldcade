@@ -1,6 +1,12 @@
 package app.foldcade
 
 import app.foldcade.api.plugin.*
+import app.foldcade.language.DEVICE_THOR
+import app.foldcade.language.DeviceCapability
+import app.foldcade.language.DeviceRoot
+import app.foldcade.language.DeviceState
+import app.foldcade.language.HokkaidoCopy
+import app.foldcade.language.SaveStatus
 import app.foldcade.plugins.gbads.GbaDsEntry
 import app.foldcade.plugins.gbads.GbaDsPlayer
 import java.io.File
@@ -8,6 +14,33 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GbaDsTest {
+    @Test fun settingsAccessNeedsTheAuthorizedAppDataGrantAndGbaDsRule() {
+        val pkg = "app.foldcade.thor.debug"
+        val ready = DeviceState(pkg, DEVICE_THOR, DeviceRoot.Granted, setOf(DeviceCapability.Saves),
+            saveRoots = setOf(APP_DATA_ROOT), savePackages = setOf(GbaDsPlayer.PACKAGE))
+        assertEquals(GbaDsPlayer.LOCAL, gbaDsSetup(null, null, false, false))
+        assertEquals("Turn on Control this device in Foldcade Thor to sync GBA DS saves.", gbaDsSetup(ready, null, true, true))
+        assertEquals(HokkaidoCopy.unavailable, gbaDsSetup(null, pkg, true, true))
+        assertEquals(HokkaidoCopy.unavailable, gbaDsSetup(ready, pkg, true, false))
+        assertEquals(HokkaidoCopy.unavailable, gbaDsSetup(ready, "another", true, true))
+        assertEquals("Give Foldcade Thor root access to sync GBA DS saves.",
+            gbaDsSetup(ready.copy(root = DeviceRoot.Denied), pkg, true, false))
+        val update = "Update Foldcade Thor to 0.18.0 or later to sync GBA DS saves."
+        for (old in listOf(ready.copy(saveRoots = setOf(DATA_ROOT)), ready.copy(savePackages = emptySet()), ready.copy(capabilities = emptySet())))
+            assertEquals(update, gbaDsSetup(old, pkg, true, true))
+        for (player in GbaDsEntry().players) {
+            val game = Game("romm", "11", player.platformId, Availability.Cached, "Test")
+            assertFalse(player.supportsSaveSync(game))
+            assertTrue(player.bindBridge(gbaDsSetup(ready, pkg, true, true)))
+            assertTrue(player.supportsSaveSync(game))
+            assertTrue(player.bindBridge(update))
+            assertFalse(player.bindBridge(update))
+            assertFalse(player.supportsSaveSync(game))
+            assertTrue(gameSaveHealth(game, player, onServer = true, waiting = false,
+                offDevice = app.foldcade.language.OffDeviceFact.OnRomm(1L)) is SaveStatus.DeviceOnly)
+        }
+    }
+
     @Test fun installOnlyTheStableAndroidApk() {
         val entry = VerifiedAppCatalog.emulators.single { it.id == "gba-ds" }
         assertEquals(GbaDsPlayer.PACKAGE, entry.packageId)
@@ -85,7 +118,8 @@ class GbaDsTest {
             "states/Game.cfg" to "save_ext = state\nauto_load = 0", launching = true))
         assertEquals(home.path, gbaDsHome(null))
         assertEquals("/storage/emulated/0/New", gbaDsHome("data_dir = /storage/emulated/0/New\ndata_dir_now = /storage/emulated/0/New".toByteArray()))
-        assertThrows(UnresolvedSaveNotPlaced::class.java) { gbaDsHome("data_dir = /new".toByteArray()) }
+        val move = assertThrows(UnresolvedSaveNotPlaced::class.java) { gbaDsHome("data_dir = /new".toByteArray()) }
+        assertEquals("Open GBA DS once so it can finish moving its folder, then try again.", move.detail)
     }
 
     @Test fun aSeparatePatchSaveBlocksBothLaunchAndReturn() {
@@ -114,6 +148,7 @@ class GbaDsTest {
     @Test fun rommOnlySeesTheResolvedFolderForThisGame() {
         val player = GbaDsEntry().players.first()
         val game = Game("romm", "11", player.platformId, Availability.Cached, "Test")
+        player.bindBridge(null)
         val spot = SaveSpot("gbads", "content://test/saves", "Test.sav")
         assertEquals(spot.folderUri, playerForSaveSpots(player, game, listOf(spot)).saveDeclarations(game).single().locationUri)
         assertNull(playerForSaveSpots(player, game, emptyList()).saveDeclarations(game).single().locationUri)

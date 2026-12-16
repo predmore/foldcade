@@ -68,6 +68,9 @@ class LaunchSavesTest {
         val launch = LaunchSaves(saves, plugins, awaitLoad = {})
         for (player in app.foldcade.plugins.gbads.GbaDsEntry().players) {
             val game = owner.copy(platformId = player.platformId)
+            val unlinked = launch.prepare(GameRoute("gba", game, game), player, local)
+            assertTrue(unlinked.skipSaveReturn && unlinked.spots.isEmpty() && unlinked.unprotectedSession)
+            player.bindBridge(null)
             val prepared = launch.prepare(GameRoute("gba", game, game), player, local, syncing = false)
             assertTrue(prepared.skipSaveReturn)
             assertTrue(prepared.spots.isEmpty())

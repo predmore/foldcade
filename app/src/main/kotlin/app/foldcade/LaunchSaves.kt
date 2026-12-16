@@ -81,7 +81,7 @@ internal class LaunchSaves(
             }
         }
         val storageRestoreSkipped = due?.withoutSync == true
-        if (player is GbaDsPlayer && (!syncing || storageRestoreSkipped))
+        if (player is GbaDsPlayer && (!syncing || storageRestoreSkipped || !player.supportsSaveSync(route.saves)))
             return PreparedLaunch(local, emptyList(), route.saves, unprotectedSession = true, skipSaveReturn = true)
         if (player is Swap2NativePlayer && (!syncing || storageRestoreSkipped || !player.supportsSaveSync(route.saves))) {
             if (syncing && !storageRestoreSkipped && dataTreeLinked())

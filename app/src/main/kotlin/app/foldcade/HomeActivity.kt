@@ -289,7 +289,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             try { contentResolver.takePersistableUriPermission(Uri.parse(tree), LINK_ACCESS) }
             catch (_: SecurityException) { persisted = false }
         }
-        foldcade.refreshSwitchBindings()
+        foldcade.refreshSaveBindings()
         foldcade.refreshSaveBridge()
         return persisted
     }
@@ -301,7 +301,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             control.check()
             kotlinx.coroutines.withTimeoutOrNull(5_000) { control.awaitIdle() }
         }
-        foldcade.refreshSwitchBindings()
+        foldcade.refreshSaveBindings()
         val expected = foldcade.offeredHokkaidoTree() ?: return@withContext
         if (foldcade.linkedHokkaidoTree() != null || isFinishing || isDestroyed) return@withContext
         val pkg = control.pluginPackage ?: return@withContext
@@ -322,7 +322,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         try {
             contentResolver.takePersistableUriPermission(Uri.parse(expected), LINK_ACCESS)
         } catch (_: SecurityException) { throw HokkaidoNotPlaced(app.foldcade.language.HokkaidoCopy.unavailable) }
-        foldcade.refreshSwitchBindings()
+        foldcade.refreshSaveBindings()
         if (foldcade.linkedHokkaidoTree() != expected) throw HokkaidoNotPlaced(app.foldcade.language.HokkaidoCopy.unavailable)
     }
 
@@ -3938,12 +3938,19 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             // saves on this device, as it does without Foldcade Thor. Only a bound folder blocks.
             try { linkHokkaido() } catch (refused: HokkaidoNotPlaced) { if (player.hasSaveFolder()) throw refused }
         }
-        if (player is Swap2NativePlayer && saveSyncForLaunch(player, declinedFor) && foldcade.hasLinkedDataTree()) awaitSwitchBridge()
+        if (saveSyncForLaunch(player, declinedFor) && (player is Swap2NativePlayer && foldcade.hasLinkedDataTree() ||
+                player is GbaDsPlayer && foldcade.authorizedSavePlugin() != null)) awaitSaveBridge()
         // The last game's read-back holds the save flow; this launch's saves wait for it.
         if (foldcade.saveFlow.isLocked) foldcade.launchProgress.step(LaunchStep.FinishingLastSave)
         return foldcade.saveFlow.withLock {
             LaunchTrace.mark("save flow lock held")
-            finishSwitchReturn(route, player, saveSyncForLaunch(player, declinedFor))
+            // A cold provider with an existing grant is not evidence that sync is off.
+            if (player is GbaDsPlayer && saveSyncForLaunch(player, declinedFor) &&
+                foldcade.deviceControl.state == null && foldcade.authorizedSavePlugin() != null && foldcade.hasLinkedAppDataTree())
+                throw UnresolvedSaveNotPlaced(detail = app.foldcade.language.HokkaidoCopy.unavailable, incompatible = true)
+            // Freeze local-only play before deciding whether an older return must finish.
+            val syncing = saveSyncForLaunch(player, declinedFor) && (player !is GbaDsPlayer || player.supportsSaveSync(route.saves))
+            finishSwitchReturn(route, player, syncing)
             foldcade.routeSaveFolder(player)
             foldcade.launchProgress.step(LaunchStep.CheckingSaves)
             var launchReading: app.foldcade.language.ProbeSnapshot? = null
@@ -3994,7 +4001,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 .let { saves ->
                     // A can stop the wait on a slow server, as its time limit would.
                     withContext(foldcade.launchProgress.newSyncWait()) {
-                        saves.prepare(route, player, local, syncing = saveSyncForLaunch(player, declinedFor), retryStorageRestore = retryStorageRestore)
+                        saves.prepare(route, player, local, syncing = syncing, retryStorageRestore = retryStorageRestore)
                     }
                 }.also { prepared ->
                     foldcade.refreshSaveReceiptSoon(prepared.owner ?: route.saves, player, prepared.spots)
@@ -6439,10 +6446,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         else foldcade.scope.launch { foldcade.store.setPendingSaveReturn(pending.storeKey, pending.encode()) }
     }
 
-    private suspend fun awaitSwitchBridge() = withContext(Dispatchers.Main.immediate) {
+    private suspend fun awaitSaveBridge() = withContext(Dispatchers.Main.immediate) {
         val control = foldcade.deviceControl
         if (control.state == null) kotlinx.coroutines.withTimeoutOrNull(5_000) { control.awaitFirstState() }
-        foldcade.refreshSwitchBindings()
+        foldcade.refreshSaveBindings()
     }
 
     /**
@@ -6454,9 +6461,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         var checkedBridge = false
         recoverLostReturns(foldcade.store, foldcade.plugins::player) { lost, stored ->
             if (onlyPlayerId != null && lost.player.id != onlyPlayerId) return@recoverLostReturns null
-            if (!checkedBridge && (lost.player is HokkaidoPlayer || lost.player is Swap2NativePlayer)) {
+            if (!checkedBridge && (lost.player is HokkaidoPlayer || lost.player is Swap2NativePlayer || lost.player is GbaDsPlayer)) {
                 checkedBridge = true
-                awaitSwitchBridge()
+                awaitSaveBridge()
             }
             withContext(Dispatchers.Main.immediate) {
                 // Closing a companion resumes its Home too. Close already owns this
@@ -7279,7 +7286,7 @@ internal data class LibraryReturn(
     /** The first-link stop this session played past, on the server it was raised for. Only it is followed on return. */
     val firstLink: FirstLinkSession? = null,
     // Keep the same identity on resume, close and process recovery, even if the start time changes.
-    val bypassId: String? = if (player.independentGameBoyReturn(game, !unprotectedSession))
+    val bypassId: String? = if (player !is GbaDsPlayer && player.independentGameBoyReturn(game, !unprotectedSession))
         java.util.UUID.randomUUID().toString() else null,
 )
 

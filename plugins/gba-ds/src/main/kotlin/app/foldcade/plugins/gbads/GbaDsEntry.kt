@@ -22,10 +22,23 @@ class GbaDsPlayer(override val platformId: String) : Player {
     override val firstPlayNote = "GBA DS shows a map or game details on the bottom screen in supported games.\n" +
         "1. Open GBA DS and allow All files access.\n" +
         "2. In GBA DS, turn off Settings › Games › Auto-load, so it doesn’t skip your synced save.\n" +
-        "3. When you’re done, save in the game, press Select + Start and choose Close GBA DS. Foldcade then syncs the save."
+        "3. When you’re done, save in the game, press Select + Start and choose Close GBA DS. Foldcade then syncs the save when it can."
+
+    // Only the host can verify the device grant and the GBA DS settings rule.
+    @Volatile var bridgeSetup: String? = LOCAL
+        private set
+
+    fun bindBridge(setup: String?): Boolean {
+        if (bridgeSetup == setup) return false
+        bridgeSetup = setup
+        return true
+    }
+
+    override fun supportsSaveSync(game: Game) = bridgeSetup == null
 
     // The host resolves the folder from the actual launch path and GBA DS settings for each game.
-    override fun saveDeclarations(game: Game) = listOf(SaveDeclaration(SLOT, null))
+    override fun saveDeclarations(game: Game) =
+        if (supportsSaveSync(game)) listOf(SaveDeclaration(SLOT, null)) else emptyList()
 
     override fun launchIntent(request: LaunchRequest): PlayerIntent {
         if (request.resolvedPackage != PACKAGE) throw PluginException.NotFound("GBA DS isn’t installed.")
@@ -41,6 +54,7 @@ class GbaDsPlayer(override val platformId: String) : Player {
     }
 
     companion object {
+        const val LOCAL = "GBA DS saves stay on this device. Sync needs Foldcade Thor on a rooted Thor."
         const val PACKAGE = "io.github.kyannon.gbads"
         const val SLOT = "gbads"
     }

@@ -1,5 +1,10 @@
 package app.foldcade
 
+import app.foldcade.language.DEVICE_THOR
+import app.foldcade.language.DeviceCapability
+import app.foldcade.language.DeviceRoot
+import app.foldcade.language.DeviceState
+import app.foldcade.language.HokkaidoCopy
 import app.foldcade.plugins.gbads.GbaDsPlayer
 import java.io.File
 import java.nio.file.Files
@@ -7,7 +12,21 @@ import kotlin.coroutines.cancellation.CancellationException
 
 private const val DEFAULT_HOME = "/storage/emulated/0/GBA DS"
 private const val UNKNOWN = "Foldcade can’t tell where GBA DS keeps this game’s save. Check Settings › System › Folders in GBA DS, then try again."
-private const val LINK = "On a rooted Thor, open GBA DS once, then allow Foldcade Thor to control this device to sync GBA DS saves. Otherwise, saves stay on this device."
+private const val UPDATE = "Update Foldcade Thor to 0.18.0 or later to sync GBA DS saves."
+private const val ROOT = "Give Foldcade Thor root access to sync GBA DS saves."
+private const val LINK = "Turn on Control this device in Foldcade Thor to sync GBA DS saves."
+private const val FIRST_RUN = "Open GBA DS once, then try again."
+
+// A general Android/data grant alone doesn't cover the private data-folder.cfg rule.
+internal fun gbaDsSetup(device: DeviceState?, authorized: String?, installed: Boolean, linked: Boolean): String? = when {
+    !installed -> GbaDsPlayer.LOCAL
+    authorized == null -> LINK
+    device == null || device.device != DEVICE_THOR || device.packageName != authorized -> HokkaidoCopy.unavailable
+    device.root != DeviceRoot.Granted -> ROOT
+    !device.has(DeviceCapability.Saves) || APP_DATA_ROOT !in device.saveRoots || GbaDsPlayer.PACKAGE !in device.savePackages -> UPDATE
+    !linked -> HokkaidoCopy.unavailable
+    else -> null
+}
 
 private fun unavailable(detail: String = UNKNOWN): Nothing =
     throw UnresolvedSaveNotPlaced(detail = detail, incompatible = true)
@@ -28,7 +47,8 @@ internal fun gbaDsHome(record: ByteArray?): String {
     fun path(key: String) = config[key]?.trimEnd('/')?.ifEmpty { null } ?: DEFAULT_HOME
     val current = path("data_dir_now")
     // Android moves the tree at startup. Wait until the move has actually completed.
-    if (current.toByteArray().size >= 480 || current != path("data_dir")) unavailable()
+    if (current.toByteArray().size >= 480) unavailable()
+    if (current != path("data_dir")) unavailable("Open GBA DS once so it can finish moving its folder, then try again.")
     return current
 }
 
@@ -94,12 +114,16 @@ internal fun gbaDsSeparateSaveNotice(slots: Collection<String?>): Boolean =
 /** A live game keeps the old image mapped, even if the file underneath it is replaced. */
 internal fun FoldcadeApp.checkGbaDsIdle() {
     val pkg = GbaDsPlayer.PACKAGE
+    gbaDsBridgeSetup()?.let { unavailable(it) }
     val plugin = authorizedSavePlugin() ?: unavailable(LINK)
     val status = ProviderTransport(this).call("$plugin.device", "app.status", pkg, emptyMap())
-    if (status?.get("ok") != true || status["files"] !is Boolean) unavailable(LINK)
+    if (status?.get("root") in setOf("denied", "absent") || status?.get("error") == "no_root") unavailable(ROOT)
+    if (status?.get("error") == "unsupported") unavailable(UPDATE)
+    if (status?.get("ok") != true || status["running"] !is Boolean) unavailable(HokkaidoCopy.unavailable)
+    if (status["files"] !is Boolean) unavailable(UPDATE)
     if (status["files"] != true || !AllFilesAccess(this).granted())
         unavailable("Give Foldcade and GBA DS All files access to sync saves.")
-    if (status["running"] != false) throw HokkaidoNotPlaced("Close GBA DS before syncing saves: press Select + Start, then choose Close GBA DS.")
+    if (status["running"] != false) throw HokkaidoNotPlaced("GBA DS is still open. Go back to it, press Select + Start and choose Close GBA DS, then try again.")
 }
 
 internal sealed interface GbaDsCheck {
@@ -123,16 +147,17 @@ internal fun PlayerSaves.gbaDsSessionSave(original: SaveSpot, folderId: String, 
 internal fun FoldcadeApp.gbaDsSpot(player: GbaDsPlayer, uri: String, check: GbaDsCheck): SaveSpot {
     try {
         checkGbaDsIdle()
-        val tree = linkedAppData() ?: unavailable(LINK)
+        val tree = linkedAppData() ?: unavailable(HokkaidoCopy.unavailable)
         val files = folderDocumentUri(tree, "$APP_DATA_ID${GbaDsPlayer.PACKAGE}/files")
-        if (!holdsSaveBridge(files)) unavailable(LINK)
+        if (!holdsSaveBridge(files)) unavailable(gbaDsBridgeSetup() ?: HokkaidoCopy.unavailable)
         val docs = playerSaves.docs
-        val names = docs.childNames(files) ?: unavailable(LINK)
+        val names = docs.childNames(files) ?: unavailable(FIRST_RUN)
         val record = if ("data-folder.cfg" in names)
             docs.readBounded(folderDocumentUri(tree, folderDocumentId(files) + "/data-folder.cfg"), 1 shl 20) ?: unavailable()
         else null
         val home = File(gbaDsHome(record))
         val rom = File(sharedPaths.pathFor(uri) ?: unavailable())
+        if (record == null && !home.exists()) unavailable(FIRST_RUN)
         if (!home.isDirectory || !home.canWrite() || !rom.isFile) unavailable()
         val save = gbaDsSaveFile(rom, home, check == GbaDsCheck.Launch) { file ->
             if (!file.isAbsolute || !file.path.startsWith("/storage/") || file.canonicalFile != file) unavailable()
@@ -161,7 +186,7 @@ internal fun FoldcadeApp.gbaDsSpot(player: GbaDsPlayer, uri: String, check: GbaD
         if (check !is GbaDsCheck.Return && !save.exists() && gbaDsImports(rom, save).any { !Files.notExists(it.toPath()) })
             unavailable("GBA DS needs to import this game’s existing save first. Choose Play anyway, then press Select + Start and choose Close GBA DS. Foldcade checks it against RomM next time.")
         if (check !is GbaDsCheck.Return && !save.exists() && java.net.URI(uri).authority == rommFolderAuthority && earlierGbaDsSave(rom))
-            unavailable("Foldcade found a save from an earlier download of this game, so it won’t sync this copy. Choose Play anyway to play without syncing.")
+            unavailable("Foldcade found a save from an earlier download of this game. GBA DS won’t load it from here, so Foldcade won’t sync this copy until it has its own save. Choose Play anyway to play without syncing.")
         return SaveSpot(GbaDsPlayer.SLOT, folder, save.name)
     } catch (failure: CancellationException) { throw failure }
       catch (failure: SaveNotPlaced) { throw failure }

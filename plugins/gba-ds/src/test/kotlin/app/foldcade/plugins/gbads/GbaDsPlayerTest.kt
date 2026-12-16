@@ -17,6 +17,10 @@ class GbaDsPlayerTest {
             assertEquals("gba-ds.${player.platformId}", player.id)
             assertTrue(player.opensByPath && player.needsLocalFile && player.occupiesBothDisplays)
             assertEquals(StartDisplay.Primary, player.startDisplay)
+            assertFalse(player.supportsSaveSync(game))
+            assertTrue(player.saveDeclarations(game).isEmpty())
+            player.bindBridge(null)
+            assertTrue(player.supportsSaveSync(game))
             assertEquals(listOf(SaveDeclaration("gbads", null)), player.saveDeclarations(game))
             assertEquals(PlayerIntent(packageName = pkg, componentClass = "$pkg.LauncherActivity",
                 action = "android.intent.action.MAIN", extras = listOf(PlayerExtra.Text("rom", path)),

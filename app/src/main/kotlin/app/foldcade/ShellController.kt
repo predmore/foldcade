@@ -4409,8 +4409,11 @@ class ShellController(
         val system = canonicalSystem(platformId).let { id -> plugins.platformDefinitions().firstOrNull { it.id == id }?.displayName }
         // The name the catalog recorded, which same-name folding matches on. A provider's document id can be opaque.
         val fileName = route.play.takeIf { it.backendId == LocalFolderBackend.ID }?.let { catalogFileNames[homeGameId(it.backendId, it.remoteKey)] }
-        return saveRoute(app.foldcade.language.SaveRouteFacts(health, route.servers.isNotEmpty(), store.rommOrigin() != null,
-            emulator?.displayName, playerSyncs, supported, installable, fileName, system, emulator?.id, switchPending))
+        val guidance = saveRoute(app.foldcade.language.SaveRouteFacts(health, route.servers.isNotEmpty(), store.rommOrigin() != null,
+            emulator?.displayName, playerSyncs, supported, installable, fileName, system, emulator?.id, switchPending)) ?: return null
+        val setup = (player as? GbaDsPlayer)?.bridgeSetup ?: return guidance
+        val local = if (setup == GbaDsPlayer.LOCAL) setup else "GBA DS saves stay on this device. $setup"
+        return guidance.copy(summary = local, banner = local)
     }
 
     /** A DroidDeck, GameNative or Moonlight tile: its player keeps its saves, and Y › Saves only says so. */

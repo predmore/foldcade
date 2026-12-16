@@ -15,6 +15,7 @@ class ShellDeviceOnlySavesTest {
     private val played = mutableSetOf<String>()
     private val plugins = PluginHost(Dispatchers.Unconfined, MemoryCredentialStore()).apply {
         register(LocalFolderEntry()); register(ExPlusEntry()); register(EmulatorsEntry())
+        register(app.foldcade.plugins.gbads.GbaDsEntry())
     }
     private val store = SessionStore(MemoryPrefs())
     private val shell = ShellController(store, plugins, lastPlayedMillis = { if (it in played) 1L else null }, playedTiles = { played.toList() }).apply {
@@ -29,6 +30,23 @@ class ShellDeviceOnlySavesTest {
     private val localId = homeGameId(local.backendId, local.remoteKey)
     private val serverId = homeGameId(server.backendId, server.remoteKey)
     private fun target(id: String, game: Game) = SavePickerTarget(id, game.backendId, game.remoteKey, shell.savePlayer(shell.launchRoute(id)!!)?.id)
+
+    @Test fun gbaDsShowsTheMissingSetupUntilTheBridgeIsReady() {
+        shell.ingestLibrary("romm", listOf(entry(server, "Tetris.gba")), emptyList())
+        val player = plugins.player("gba-ds.game-boy-advance") as app.foldcade.plugins.gbads.GbaDsPlayer
+        shell.useSavePlayer(serverId, PlayerChoice(player.id, label = player.displayName))
+        val page = target(serverId, server)
+        val update = "Update Foldcade Thor to 0.18.0 or later to sync GBA DS saves."
+        player.bindBridge(update)
+        shell.noteStorageSaveSyncChanged()
+        val guidance = shell.savePickerRoute(page)!!
+        assertEquals("GBA DS saves stay on this device. $update", guidance.summary)
+        assertEquals(guidance.summary, guidance.banner)
+        assertTrue(shell.savePickerHealth(page) is SaveStatus.DeviceOnly)
+        player.bindBridge(null)
+        shell.noteStorageSaveSyncChanged()
+        assertNull(shell.savePickerRoute(page))
+    }
 
     @Test fun everyLibraryGameOffersSavesIncludingOnesRommDoesNotHave() {
         shell.ingestLibrary("romm", listOf(entry(server, "Tetris.gba")), emptyList())
