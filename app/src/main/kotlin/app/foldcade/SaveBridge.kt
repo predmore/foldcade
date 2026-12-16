@@ -110,6 +110,16 @@ internal fun saveLocation(player: Player, uri: String): String {
     return pkg?.let { bridgePlace(player, it) } ?: storageIdentity(uri)
 }
 
+/** A documents provider can keep the process alive long after a folder read. Only Thor can
+ * distinguish that from a live activity, open save or unfinished journal. Unknown stays busy. */
+internal fun DeviceTransport.edenProviderOnly(authority: String, pkg: String, title: String): Boolean {
+    val status = try {
+        call(authority, "saves.status", pkg, mapOf("title" to title))
+    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+      catch (_: Exception) { return false }
+    return status?.get("activity") == false && bridgeStatus(status, title = true) == BridgeStatus.Ready
+}
+
 internal data class BridgeActivity(val running: Boolean, val runningTitle: String?, val titleBusy: Boolean, val open: Boolean = false)
 
 internal class SaveBridge(private val transport: DeviceTransport, private val linked: (String) -> Boolean) {

@@ -2696,7 +2696,8 @@ private fun edenSpotIssue(player: Player, access: EdenSaveAccess): SpotFact.Unre
     fun issue(kind: SpotIssue) = SpotFact.Unresolved(kind,
         if (player.id == "eden-duo") app.foldcade.language.SaveProtectionCopy.spot(kind, eden = player.displayName) else null)
     return when (access) {
-        EdenSaveAccess.Unknown, EdenSaveAccess.Uninitialized -> issue(SpotIssue.EdenLocation)
+        EdenSaveAccess.Unknown -> issue(SpotIssue.EdenLocation)
+        EdenSaveAccess.Uninitialized -> issue(SpotIssue.NoProfile)
         is EdenSaveAccess.NeedsGrant -> issue(SpotIssue.EdenGrant)
         is EdenSaveAccess.Ready -> when (access.profile) {
             EdenProfile.Missing -> issue(SpotIssue.NoProfile)

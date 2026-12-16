@@ -27,7 +27,7 @@ internal fun answerUnresolvedSaveHold(
         playWithoutSyncing()
     } else {
         cancel()
-        if (button == DialogButton.SetUpSaves) openPlayer()
+        if (button == DialogButton.SetUpSaves || button == DialogButton.OpenPlayer) openPlayer()
     }
 }
 

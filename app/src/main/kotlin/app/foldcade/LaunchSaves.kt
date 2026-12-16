@@ -183,8 +183,10 @@ internal class LaunchSaves(
                             false
                         }
                         if (incoming) {
-                            if (player is HokkaidoPlayer || player.id == "eden-duo") throw UnresolvedSaveNotPlaced(detail = saves.unresolvedEdenSpot(player, route.saves).detail)
-                            if (player.usesSwitchAccounts) throw UnresolvedSaveNotPlaced(needsEdenUser = (eden as? EdenSaveAccess.Ready)?.profile == EdenProfile.Missing)
+                            if (player is HokkaidoPlayer) throw UnresolvedSaveNotPlaced(detail = saves.unresolvedEdenSpot(player, route.saves).detail)
+                            if (eden?.setupProfile == EdenProfile.Missing) throw UnresolvedSaveNotPlaced(
+                                needsEdenUser = true, detail = app.foldcade.language.Copy.edenSaveNeedsUser(player.displayName))
+                            if (player.id == "eden-duo") throw UnresolvedSaveNotPlaced(detail = saves.unresolvedEdenSpot(player, route.saves).detail)
                             throw UnresolvedSaveNotPlaced()
                         }
                     }

@@ -3841,6 +3841,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         val unresolved = failure as? UnresolvedSaveNotPlaced
         val dialog = if (failure is PendingSaveRead && pending != null) failure.dialog(hostScreen())
+        else if (unresolved?.needsEdenUser == true && pending != null)
+            app.foldcade.language.edenUserDialog(foldcade.plugins.player(pending.playerId)?.displayName ?: Copy.eden, hostScreen())
         else app.foldcade.language.saveNotPlacedDialog(
             title, hostScreen(), pending != null, needsEdenUser = unresolved?.needsEdenUser == true,
             detail = (failure as? HokkaidoNotPlaced)?.detail ?: unresolved?.detail,
@@ -6427,9 +6429,17 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // saveFlow is already held. Closing another game here would need the same lock for its return.
         withContext(Dispatchers.Main.immediate) {
             checkOtherEdenIdle(other, pkg, foldcade.runningGames.forPackage(pkg) != null,
-                foldcade.externalPlay.packageName, ::returnPlayerRunning, ::edenNeedsRestart)
+                foldcade.externalPlay.packageName, ::returnPlayerRunning,
+                prepareUpdates = if (pkg == EDEN_DUO_PACKAGE && !isDataBridge(folder)) foldcade::prepareDuoUpdates else null,
+                providerOnly = {
+                    val tree = foldcade.offeredData()
+                    val title = spots.single().folders.firstOrNull()?.name
+                    tree != null && title != null && pkg !in foldcade.closingPlayers &&
+                        !foldcade.repairHasRunningTask(pkg) && withContext(Dispatchers.IO) {
+                            ProviderTransport(foldcade).edenProviderOnly(java.net.URI(tree).authority, pkg, title)
+                        }
+                }, restartPending = ::edenNeedsRestart)
         }
-        if (!isDataBridge(folder)) foldcade.prepareLaunchSetting(pkg)
         foldcade.routeSaveFolder(other)
         if (!other.hasSaveFolder()) throw otherEdenUnavailable(other, EdenSaveAccess.Unknown)
         val installed = runCatching { packageManager.getPackageInfo(pkg, 0).firstInstallTime }.getOrNull()

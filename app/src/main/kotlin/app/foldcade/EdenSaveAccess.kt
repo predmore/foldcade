@@ -36,6 +36,14 @@ internal sealed interface EdenSaveAccess {
     }
 }
 
+/** Only a readable, unused root is equivalent to a missing user during setup. */
+internal val EdenSaveAccess.setupProfile: EdenProfile?
+    get() = when (this) {
+        EdenSaveAccess.Uninitialized -> EdenProfile.Missing
+        is EdenSaveAccess.Ready -> profile
+        else -> null
+    }
+
 /** A null UUID here means the profile database was absent at prepare. */
 internal data class EdenSaveSession(val saveRoot: String, val nandRoot: String, val user: String?)
 

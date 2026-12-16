@@ -376,7 +376,9 @@ fun emulatorShelf(model: PickerModel): List<EmulatorShelfEntry> {
     val eden = model.eden.takeIf { model.signedIn.any { it.pluginId == "romm" } }.orEmpty()
     val retroArchOwner = retroArch?.packageName?.let { name -> players.firstOrNull { name in it.packages } }
     fun edenRows(id: String, setting: EdenSetting) = listOfNotNull(
-        Row.EdenFolder(id), Row.EdenUser(id).takeIf { setting.fromRomm && setting.setupSteps != null },
+        Row.EdenFolder(id), Row.EdenUser(id).takeIf {
+            setting.setupSteps != null && (setting.fromRomm || players.any { it.playerId == id && it.thorLinked })
+        },
     )
     val entries = players.mapNotNull { setting ->
         val fixPackage = setting.packages.firstOrNull { model.device.settingFix(it) != null }
@@ -394,7 +396,7 @@ fun emulatorShelf(model: PickerModel): List<EmulatorShelfEntry> {
                 if (setting.incident != null || (bound && !setting.peanutsSyncActive)) add(Row.SaveCheck(setting.playerId))
                 if (setting.saveConfigReadable != null) add(Row.SaveConfig(setting.playerId))
                 // The player's own setup before the saves it starts: the action comes before its result.
-                if (setting.setupSteps != null) add(Row.PlayerSetup(setting.playerId))
+                if (setting.setupSteps != null && setting.playerId !in eden) add(Row.PlayerSetup(setting.playerId))
                 if (setting.playerId != PEANUTS_ID && (setting.saveSyncing || setting.saveSyncSteps != null)) add(Row.SaveSync(setting.playerId))
                 fixPackage?.let { add(Row.SaveSetting(it)) }
                 if (setting.thorSetup != null) add(Row.ThorSetup(setting.playerId))

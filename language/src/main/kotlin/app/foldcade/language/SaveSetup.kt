@@ -476,7 +476,7 @@ object SaveSetupCopy {
     const val finishSetup = "Finish its setup"
     /** Under a saves row that waits on the player's own setup. */
     fun finishSetupToSync(name: String) = "Finish $name’s setup to start syncing."
-    const val edenUser = "Add a user in Eden"
+    fun edenUser(name: String) = "Add a user in $name"
     const val findOwn = "Foldcade finds the folders"
     const val findOwnBody = "Turn on Allow access, then come back."
     const val looking = "Looking for save folders…"
@@ -557,7 +557,7 @@ object SaveSetupCopy {
             InAppStep.HostedFolder -> hostedFolder
             InAppStep.MemoryCard -> memoryCard
             InAppStep.Setup -> finishSetup
-            InAppStep.User -> if (step.playerId == "eden-duo") "Add a user in Eden Duo" else edenUser
+            InAppStep.User -> edenUser(if (step.playerId == "eden-duo") "Eden Duo" else Copy.eden)
         }
         is SetupStep.AllFiles -> findOwn
     }

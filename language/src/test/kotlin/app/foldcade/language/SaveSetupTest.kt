@@ -83,6 +83,21 @@ class SaveSetupTest {
         assertTrue(noFolder.openSaveSetup(HostScreen.Top).tile(EDEN_SHELF_KEY).steps.single() is SetupStep.EdenFolder)
     }
 
+    @Test fun duoWithAReadableFolderHasOneUserStepEvenWithoutAKeysGrant() {
+        for (linked in listOf(true, false)) {
+            val duo = PlayerSaveSetting("eden-duo", "Eden Duo", chosen = true, installed = true,
+                setupSteps = Copy.edenUserSteps, thorLinked = linked)
+            val ready = model.copy(playerSaves = listOf(duo), eden = mapOf(duo.playerId to
+                EdenSetting(fromRomm = !linked, packageName = "dev.igawa6.edenduo", setupSteps = Copy.edenUserSteps)))
+            val tile = ready.openSaveSetup(HostScreen.Top).tile(duo.playerId)
+            val step = tile.steps.filterIsInstance<SetupStep.InApp>().single()
+            assertEquals(InAppStep.User, step.kind)
+            assertEquals("Add a user in Eden Duo", SaveSetupCopy.stepTitle(step))
+            assertEquals(Copy.edenUserSteps, step.steps)
+            assertFalse(step.done)
+        }
+    }
+
     @Test fun aPageBackAfterProcessDeathReturnsToItsTileOnceItLoads() {
         val empty = model.copy(playerSaves = emptyList(), retroArch = null, eden = emptyMap())
         val restored = empty.openSaveSetup(HostScreen.Top, target = "melonds")

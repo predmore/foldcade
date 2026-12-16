@@ -2816,7 +2816,7 @@ class FoldcadeApp : Application() {
         }
         val folder = playerSaveFolder(player)
         val (sync, setup) = withContext(Dispatchers.IO) {
-            if (folder == null) null to null else playerSaves.saveSync(player, folder) to playerSaves.setupSteps(player, folder)
+            if (folder == null) null to null else playerSaves.saveSync(player, folder) to playerSetupSteps(player, folder)
         }
         withContext(Dispatchers.Main.immediate) {
             shell.notePlayerNotes(player.id, sync, setup)
@@ -3040,22 +3040,24 @@ class FoldcadeApp : Application() {
             val uri = playerSaveFolder(player) ?: continue
             if (isDataBridge(uri) && !holdsSaveBridge(uri)) continue
             playerSaves.saveSync(player, uri)?.let { sync[player.id] = it }
-            playerSaves.setupSteps(player, uri)?.let { setup[player.id] = it }
-        }
-        // Eden keeps Switch saves per user, so one with none has nowhere to put them. Reading its
-        // provider can start Eden, so a folder that has shown a user is not read again.
-        for (eden in edenPlayers()) {
-            val folder = playerSaveFolder(eden)?.takeIf { it != edenUserFolders[eden.id] } ?: continue
-            when ((playerSaves.edenSaveAccess(eden, folder) as? EdenSaveAccess.Ready)?.profile) {
-                is app.foldcade.plugins.eden.EdenProfile.User -> edenUserFolders[eden.id] = folder
-                app.foldcade.plugins.eden.EdenProfile.Missing -> setup.putIfAbsent(eden.id, Copy.edenUserSteps)
-                else -> Unit
-            }
+            playerSetupSteps(player, uri)?.let { setup[player.id] = it }
         }
         val thor = listOfNotNull(plugins.player("azahar")).associate { player ->
             player.id to thorPresets.read(player.id, playerSaveFolder(player))!!
         }
         return PlayerFolderNotes(sync, setup, thor)
+    }
+
+    private fun playerSetupSteps(player: Player, folder: String): String? {
+        if (player !is EdenPlayer) return playerSaves.setupSteps(player, folder)
+        // Avoid starting the provider again once the folder has shown a user.
+        if (folder == edenUserFolders[player.id]) return null
+        when (playerSaves.edenSaveAccess(player, folder).setupProfile) {
+            is app.foldcade.plugins.eden.EdenProfile.User -> edenUserFolders[player.id] = folder
+            app.foldcade.plugins.eden.EdenProfile.Missing -> return Copy.edenUserSteps
+            else -> Unit
+        }
+        return null
     }
 
     /** The Eden folder last seen holding a user. Users are not taken away in passing. */

@@ -927,6 +927,15 @@ fun saveNotPlacedDialog(title: String, screen: HostScreen, playAnyway: Boolean =
     holdsLaunch = playAnyway,
 )
 
+fun edenUserDialog(name: String, screen: HostScreen) = DialogState(
+    kind = DialogKind.EdenSaveHold,
+    title = SaveSetupCopy.edenUser(name),
+    body = Copy.edenSaveNeedsUser(name),
+    subject = name,
+    buttons = listOf(DialogButton.OpenPlayer, DialogButton.PlayWithoutSyncing, DialogButton.NotNow),
+    index = 0, safeIndex = 2, screen = screen, holdsLaunch = true,
+)
+
 fun closeEdenDialog(screen: HostScreen, token: String, name: String = Copy.eden): DialogState = DialogState(
     kind = DialogKind.EdenRestart,
     title = "Close $name to finish setup?",

@@ -41,11 +41,18 @@ internal class EdenStillRunning(other: EdenPlayer) : SaveNotPlaced() {
 
 /** Check before starting a documents provider or preparing the other package's settings. */
 internal suspend fun checkOtherEdenIdle(other: EdenPlayer, pkg: String, tracked: Boolean, externalPackage: String?,
-    running: suspend (String) -> Boolean, restartPending: (String) -> Boolean) {
-    if (tracked || externalPackage == pkg || running(pkg)) throw EdenStillRunning(other)
+    running: suspend (String) -> Boolean, prepareUpdates: (suspend () -> Unit)? = null,
+    providerOnly: suspend () -> Boolean = { false }, restartPending: (String) -> Boolean) {
+    if (tracked || externalPackage == pkg) throw EdenStillRunning(other)
+    val started = running(pkg)
+    if (started && !providerOnly()) throw EdenStillRunning(other)
     if (restartPending(pkg)) throw UnresolvedSaveNotPlaced(
         detail = "${other.displayName} needs a restart before Foldcade can check its copy of this save. " +
             "Start any game in ${other.displayName} from Foldcade once, then try this game again.", incompatible = true)
+    if (!started && prepareUpdates != null) {
+        prepareUpdates()
+        if (running(pkg) && !providerOnly()) throw EdenStillRunning(other)
+    }
 }
 
 /** Suspect bytes never enter the library's held slot. Caller holds saveFlow. */
@@ -74,6 +81,8 @@ internal class SaveIncidentCopies(
         val spot = saves.otherEdenSpot(other, access, title) ?: return null
         val spots = listOf(spot)
         val library = owner.backendId
+        // Only the Thor bridge can answer here. Its game flag tracks EmulationActivity,
+        // not a documents provider process. Keep guarding the title and open save files.
         saves.checkBridge(spot, writing = false)?.let {
             if (it.running || it.titleBusy || it.open) throw EdenStillRunning(other)
         }
