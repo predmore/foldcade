@@ -3217,7 +3217,7 @@ class LaunchSavesTest {
             val busy = LaunchSaves(saves, plugins, firstLink = { _, _, _, _, _, _, _ -> throw EdenStillRunning(duo) }) { awaiting += it }
             val failure = runCatching { busy.prepare(route, eden, local) }.exceptionOrNull()
             assertTrue(failure is EdenStillRunning)
-            assertEquals("Close Eden Duo first, then try again.", serverSaveFailure(requireNotNull(failure)))
+            assertEquals("Eden Duo is still open. Close Eden Duo, then try again.", serverSaveFailure(requireNotNull(failure)))
             assertTrue(romm.calls.isEmpty())
         }
     }

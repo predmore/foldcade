@@ -6427,7 +6427,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // saveFlow is already held. Closing another game here would need the same lock for its return.
         if (foldcade.runningGames.forPackage(pkg) != null) throw EdenStillRunning(other)
         if (edenNeedsRestart(pkg)) throw UnresolvedSaveNotPlaced(
-            detail = Copy.edenRestartTitle(other.displayName), incompatible = true)
+            detail = "${other.displayName} needs a restart before Foldcade can check its copy of this save. Start any game in ${other.displayName} once, then come back and try again.", incompatible = true)
         if (!isDataBridge(folder)) foldcade.prepareLaunchSetting(pkg)
         foldcade.routeSaveFolder(other)
         if (!other.hasSaveFolder()) throw otherEdenUnavailable(other, EdenSaveAccess.Unknown)

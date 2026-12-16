@@ -36,7 +36,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal class EdenStillRunning(other: EdenPlayer) : SaveNotPlaced() {
-    val detail = "Close ${other.displayName} first, then try again."
+    val detail = "${other.displayName} is still open. Close ${other.displayName}, then try again."
 }
 
 /** Suspect bytes never enter the library's held slot. Caller holds saveFlow. */
