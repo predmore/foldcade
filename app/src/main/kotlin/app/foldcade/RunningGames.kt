@@ -490,6 +490,13 @@ internal suspend fun awaitReturnPlayerExit(
 private const val RETURN_EXIT_POLL_MS = 250L
 
 /**
+ * Only the read right after a GBA DS or RetroDS session ends waits for it to exit. Every other read holds
+ * the save flow: a player left open would hold up each retry and other games' launches, so they check once.
+ */
+internal fun waitsForPlayerExit(player: app.foldcade.api.plugin.Player, freshReturn: Boolean): Boolean =
+    freshReturn && player is app.foldcade.plugins.gbads.DualScreenPlayer
+
+/**
  * Waits until a returning player's saves have stopped changing. Some players (EX Plus emulators
  * such as GBC.emu) flush their battery save from onStop, after Home is already back, so a read
  * at resume can catch the bytes from before the flush. The wait is at least [CLOSE_SETTLE_MS]

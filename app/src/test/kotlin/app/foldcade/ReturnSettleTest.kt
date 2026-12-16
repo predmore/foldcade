@@ -91,6 +91,18 @@ class ReturnSettleTest {
     }
 
     @Test
+    fun onlyAFreshDualScreenReturnWaitsForItsPlayerToExit() {
+        val gba = app.foldcade.plugins.gbads.GbaDsPlayer("game-boy-advance")
+        val retro = app.foldcade.plugins.gbads.RetroDsPlayer("snes")
+        assertTrue(waitsForPlayerExit(gba, freshReturn = true))
+        assertTrue(waitsForPlayerExit(retro, freshReturn = true))
+        // A recovered return, a launch finishing another game's return, setup or a closed-player sweep holds the
+        // save flow: with GBA DS left open, each would wait out the cap. They read once and say it is still open.
+        assertFalse(waitsForPlayerExit(gba, freshReturn = false))
+        assertFalse(waitsForPlayerExit(retro, freshReturn = false))
+    }
+
+    @Test
     fun aPlayerThatNeverStopsWritingIsReadAtTheCap() = runBlocking {
         val clock = Clock(0)
         var n = 0
