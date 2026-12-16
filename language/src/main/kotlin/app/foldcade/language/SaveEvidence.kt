@@ -55,6 +55,10 @@ fun judgeRoots(now: ProbeSnapshot, last: LocationFact, negativeEvidence: Boolean
         if (!stick.folder?.identity.equals(bound.root.identity, ignoreCase = true))
             return RootVerdict.UsesOther(stick.folder, evidence, now.atMillis)
         if (bound.markersPresent == true) return RootVerdict.Uses(bound.root, evidence, now.atMillis)
+        // The emulator's own setting names this folder, so an older log elsewhere can't outvote it.
+        if (bound.hadMarkers && bound.markersPresent == false && bound.hasKnownSave)
+            return RootVerdict.Lost(IncidentKind.FolderEmptied, Evidence(EvidenceKind.Config, "The folder’s save markers are gone"))
+        return RootVerdict.NoNews
     }
     now.configSavePath?.let { config ->
         if (config.proves && config.expected != null && config.effective != null && !config.matches)

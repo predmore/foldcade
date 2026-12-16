@@ -20,6 +20,9 @@ class SaveEvidenceTest {
         assertTrue(judgeRoots(now.copy(memoryStick = MemoryStick(null)), last) is RootVerdict.UsesOther)
         assertEquals(RootVerdict.NoNews, judgeRoots(now.copy(roots = listOf(root().copy(markersPresent = null))), last))
         assertTrue(judgeRoots(now.copy(roots = listOf(root().copy(reachable = false))), last) is RootVerdict.Lost)
+        // A matching stick with unconfirmed markers isn't outvoted by a newer log in another folder.
+        val newerElsewhere = now.copy(roots = listOf(root().copy(markersPresent = null), root(live, signals = listOf(signal(live, 300)))))
+        assertEquals(RootVerdict.NoNews, judgeRoots(newerElsewhere, last))
     }
 
     @Test fun unreachableFolderAndRevokedEmulatorGrant() {
