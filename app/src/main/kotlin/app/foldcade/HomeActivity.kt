@@ -3916,7 +3916,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (foldcade.saveFlow.isLocked) foldcade.launchProgress.step(LaunchStep.FinishingLastSave)
         return foldcade.saveFlow.withLock {
             LaunchTrace.mark("save flow lock held")
-            finishSwitchReturn(route, player)
+            finishSwitchReturn(route, player, saveSyncForLaunch(player, declinedFor))
             foldcade.routeSaveFolder(player)
             foldcade.launchProgress.step(LaunchStep.CheckingSaves)
             var launchReading: app.foldcade.language.ProbeSnapshot? = null
@@ -6367,9 +6367,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     /** One return record per game. Finish the previous account before another player can replace it. */
-    private suspend fun finishSwitchReturn(route: GameRoute, player: Player) {
+    private suspend fun finishSwitchReturn(route: GameRoute, player: Player, syncing: Boolean = true) {
         // Swap2-Native shares Hokkaido's slot, so a pending return from either is finished first.
         if (player !is PeanutsRecompPlayer && player !is Swap2NativePlayer && !player.usesSwitchAccounts) return
+        // A Swap2 launch that plays only on this device (Play anyway, or no bridge to expect) can't read the
+        // return either. It keeps the record for a later read instead of blocking the game for good.
+        if (player is Swap2NativePlayer && (!syncing || !foldcade.swap2BridgeExpected())) return
         for (owner in (listOf(route.saves) + route.servers).distinct()) {
             val record = foldcade.store.pendingSaveReturn("${owner.backendId}\u0000${owner.remoteKey}") ?: continue
             val pending = decodeLibraryReturn(record, foldcade.plugins::player) ?: throw SaveNotPlaced()
