@@ -166,7 +166,6 @@ import app.foldcade.language.resolveFaceMap
 import app.foldcade.language.PickerModel
 import app.foldcade.language.PlayerSaveSetting
 import app.foldcade.language.FolderPick
-import app.foldcade.language.EDEN_SHELF_KEY
 import app.foldcade.language.advanceSaveSetup
 import app.foldcade.language.noteSaveSetup
 import app.foldcade.language.openSaveSetup
@@ -1401,7 +1400,7 @@ class ShellController(
         val saves: List<app.foldcade.language.PlayerSaveSetting>,
         val board: Set<String>,
         val retroArch: app.foldcade.language.RetroArchSetting?,
-        val eden: app.foldcade.language.EdenSetting?,
+        val eden: Map<String, EdenSetting>,
         val signedIn: List<app.foldcade.language.SignedInBackend>,
     )
 
@@ -4960,10 +4959,9 @@ class ShellController(
         publish(model.copy(shelfEpoch = model.shelfEpoch + 1))
     }
 
-    /** Null while Eden is not installed. */
     /** Eden's one-time setup rides with the other players' in [setupSteps], read off the main thread, under its player id, which is its shelf key. */
-    fun setEden(setting: EdenSetting?) {
-        val next = setting?.copy(setupSteps = setupSteps[EDEN_SHELF_KEY]?.takeIf { setting.fromRomm })
+    fun setEden(settings: Map<String, EdenSetting>) {
+        val next = settings.mapValues { (id, setting) -> setting.copy(setupSteps = setupSteps[id]) }
         if (model.eden != next) model = model.copy(eden = next)
         refreshSaveHealth()
     }
@@ -5314,7 +5312,7 @@ class ShellController(
         reachableSaves.keys.removeAll { it.second in changed }
         saveSync = states
         setupSteps = setup
-        model.eden?.let { eden -> model = model.copy(eden = eden.copy(setupSteps = setup[EDEN_SHELF_KEY]?.takeIf { eden.fromRomm })) }
+        model = model.copy(eden = model.eden.mapValues { (id, eden) -> eden.copy(setupSteps = setup[id]) })
         saveHealthEpoch += 1
         refreshPlayerSaves()
     }

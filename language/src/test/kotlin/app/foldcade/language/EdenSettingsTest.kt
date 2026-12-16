@@ -3,35 +3,58 @@ package app.foldcade.language
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EdenSettingsTest {
+    @Test fun restoreNamesOnlyTheMissingFolders() {
+        assertNull(BackupCopy.eden(false, false))
+        assertEquals("Pick Eden’s folder again.", BackupCopy.eden(true, false))
+        assertEquals("Pick Eden Duo’s folder again.", BackupCopy.eden(false, true))
+        assertEquals("Pick Eden’s and Eden Duo’s folders again.", BackupCopy.eden(true, true))
+    }
+
+    @Test fun eachEdenOpensItsOwnFolderAndShowsItsOwnStatus() {
+        val model = PickerModel(count = 1, rowsPerPage = 1, homeRoleHeld = true,
+            signedIn = listOf(SignedInBackend("romm", "RomM")),
+            boardEmulators = setOf("eden", "eden-duo"),
+            eden = mapOf("eden" to EdenSetting(true), "eden-duo" to EdenSetting(false, "dev.igawa6.edenduo")))
+        val row = Row.EdenFolder("eden-duo")
+        assertEquals(Copy.notSyncing, rowText(row, model).value)
+        assertEquals(Copy.edenFromRomm, rowText(Row.EdenFolder("eden"), model).value)
+        assertEquals(Effect.ShowEdenFolder("eden-duo"), reduce(model.onSetting(row), Meaning.Activate).second)
+        val linked = model.copy(playerSaves = listOf(PlayerSaveSetting("eden-duo", "Eden Duo", true, thorLinked = true)))
+        assertEquals(RowText("Keys & firmware", SaveSetupCopy.allow), rowText(row, linked))
+        assertFalse(rowNeedsYou(row, linked))
+        assertTrue(rowNeedsYou(row, model))
+    }
+
     @Test
     fun edenGetsATileForItsKeysWithBothValues() {
         val bare = PickerModel(count = 1, rowsPerPage = 1, homeRoleHeld = true)
-        assertFalse(Row.EdenFolder in settingsRows(SettingsCategory.Players, bare))
+        assertFalse(Row.EdenFolder("eden") in settingsRows(SettingsCategory.Players, bare))
         assertFalse(SettingsCategory.Players in settingsCategories(bare))
 
-        val installed = bare.copy(eden = EdenSetting(fromRomm = false))
-        assertFalse(Row.EdenFolder in settingsRows(SettingsCategory.Players, installed))
+        val installed = bare.copy(eden = mapOf("eden" to EdenSetting(fromRomm = false)))
+        assertFalse(Row.EdenFolder("eden") in settingsRows(SettingsCategory.Players, installed))
         assertFalse(SettingsCategory.Players in settingsCategories(installed))
         val rommOnly = bare.copy(signedIn = listOf(SignedInBackend("romm", "RomM")))
-        assertFalse(Row.EdenFolder in settingsRows(SettingsCategory.Players, rommOnly))
+        assertFalse(Row.EdenFolder("eden") in settingsRows(SettingsCategory.Players, rommOnly))
         val otherLibrary = installed.copy(signedIn = listOf(SignedInBackend("steam", "Steam")))
-        assertFalse(Row.EdenFolder in settingsRows(SettingsCategory.Players, otherLibrary))
+        assertFalse(Row.EdenFolder("eden") in settingsRows(SettingsCategory.Players, otherLibrary))
 
         val setup = installed.copy(signedIn = listOf(SignedInBackend("romm", "RomM")), boardEmulators = setOf(EDEN_SHELF_KEY))
         val eden = Row.SettingsTile(SettingsInner.Emulator(EDEN_SHELF_KEY))
         assertEquals(listOf(eden, Row.SaveSetup, Row.FindSaves), settingsRows(SettingsCategory.Players, setup))
-        assertEquals(listOf(Row.EdenFolder), settingsInnerRows(SettingsInner.Emulator(EDEN_SHELF_KEY), setup))
+        assertEquals(listOf(Row.EdenFolder("eden")), settingsInnerRows(SettingsInner.Emulator(EDEN_SHELF_KEY), setup))
         assertEquals(Copy.eden, rowText(eden, setup).label)
         assertEquals(TileStatus.Attention, settingsTileStatus(eden, setup))
-        assertEquals(Copy.edenKeys, rowText(Row.EdenFolder, setup).label)
-        assertEquals(Copy.notSyncing, rowText(Row.EdenFolder, setup).value)
-        assertEquals(RowControl.Value(Copy.notSyncing, attention = true, opens = true), rowControl(Row.EdenFolder, setup))
+        assertEquals(Copy.edenKeys, rowText(Row.EdenFolder("eden"), setup).label)
+        assertEquals(Copy.notSyncing, rowText(Row.EdenFolder("eden"), setup).value)
+        assertEquals(RowControl.Value(Copy.notSyncing, attention = true, opens = true), rowControl(Row.EdenFolder("eden"), setup))
 
-        val granted = setup.copy(eden = EdenSetting(fromRomm = true))
-        assertEquals(Copy.edenFromRomm, rowText(Row.EdenFolder, granted).value)
+        val granted = setup.copy(eden = mapOf("eden" to EdenSetting(fromRomm = true)))
+        assertEquals(Copy.edenFromRomm, rowText(Row.EdenFolder("eden"), granted).value)
         assertNull(settingsTileStatus(eden, granted))
 
         val both = granted.copy(retroArch = RetroArchSetting(cores = 3))
@@ -39,9 +62,9 @@ class EdenSettingsTest {
             listOf(eden, Row.SettingsTile(SettingsInner.Emulator(RETROARCH_SHELF_KEY)), Row.SaveSetup, Row.FindSaves),
             settingsRows(SettingsCategory.Players, both),
         )
-        val page = granted.onSetting(Row.EdenFolder)
+        val page = granted.onSetting(Row.EdenFolder("eden"))
         val (opened, effect) = reduce(page, Meaning.Activate)
-        assertEquals(Effect.ShowEdenFolder, effect)
+        assertEquals(Effect.ShowEdenFolder("eden"), effect)
         assertEquals(page.settings, opened.settings)
     }
 
@@ -51,7 +74,7 @@ class EdenSettingsTest {
             val dialog = saveNotPlacedDialog("Fantasy Life", HostScreen.Bottom, playAnyway = true, needsEdenUser = needsUser)
             assertEquals(DialogKind.EdenSaveHold, dialog.kind)
             assertEquals("${Copy.saveNotPlaced} Fantasy Life", dialog.title)
-            assertEquals(if (needsUser) Copy.edenSaveNeedsUser else Copy.saveUnresolved, dialog.body)
+            assertEquals(if (needsUser) Copy.edenSaveNeedsUser("Eden") else Copy.saveUnresolved, dialog.body)
             assertEquals(listOf(DialogButton.SetUpSaves, DialogButton.PlayWithoutSyncing, DialogButton.NotNow), dialog.buttons)
             assertEquals(DialogButton.SetUpSaves, dialog.buttons[dialog.index])
             assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
@@ -80,8 +103,8 @@ class EdenSettingsTest {
     fun theRestartPromptOpensOnContinueAndNotNowIsSafe() {
         val dialog = checkNotNull(previewDialogState("eden-restart", 0, HostScreen.Bottom))
         assertEquals(DialogKind.EdenRestart, dialog.kind)
-        assertEquals(Copy.edenRestartTitle, dialog.title)
-        assertEquals(Copy.edenRestartBody, dialog.body)
+        assertEquals(Copy.edenRestartTitle("Eden"), dialog.title)
+        assertEquals(Copy.edenRestartBody("Eden"), dialog.body)
         assertEquals("Restart Eden once", dialog.title)
         // A lead line, then the three steps a dialog shows as a list.
         assertEquals(
@@ -105,7 +128,7 @@ class EdenSettingsTest {
     fun theWrongFolderOffersTryAgainAndNotNowIsSafe() {
         val dialog = checkNotNull(previewDialogState("eden-wrong-folder", 0, HostScreen.Bottom))
         assertEquals(DialogKind.EdenWrongFolder, dialog.kind)
-        assertEquals(Copy.edenWrongFolderTitle, dialog.title)
+        assertEquals(Copy.edenWrongFolderTitle("Eden"), dialog.title)
         assertEquals("That isn’t Eden’s folder", dialog.title)
         assertEquals(Copy.edenWrongFolderBody, dialog.body)
         assertEquals("Tap Use this folder as soon as the picker opens.", dialog.body)

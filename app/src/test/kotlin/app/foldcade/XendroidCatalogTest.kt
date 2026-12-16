@@ -50,9 +50,9 @@ class XendroidCatalogTest {
         assertTrue(entry.experimental)
         assertEquals(setOf(entry.signerSha256), entry.updateSource().signers)
         assertEquals("https://api.github.com/repos/phforner0/Xendroid-Plus/releases?per_page=10", app.apiUrl())
-        // Only the experimental entries say so, and only they name a license yet.
+        // Only the experimental entries say so, and Eden Duo also names its license.
         assertEquals(listOf("xendroid", "hokkaido", "fractal", "swap2-native"), VerifiedAppCatalog.emulators.filter { it.experimental }.map { it.id })
-        assertEquals(listOf("xendroid", "hokkaido", "fractal", "swap2-native"), VerifiedAppCatalog.emulators.filter { it.license != null }.map { it.id })
+        assertEquals(listOf("xendroid", "hokkaido", "fractal", "swap2-native", "eden-duo"), VerifiedAppCatalog.emulators.filter { it.license != null }.map { it.id })
     }
 
     @Test fun aReleaseNamedForItsAppGivesItsVersion() {

@@ -10,7 +10,7 @@ import app.foldcade.language.DeviceState
 import app.foldcade.language.HokkaidoCopy
 import app.foldcade.plugins.aps3e.Aps3ePlayer
 import app.foldcade.plugins.dolphin.DolphinPlayer
-import app.foldcade.plugins.eden.EDEN_PACKAGES
+import app.foldcade.plugins.eden.ALL_EDEN_PACKAGES
 import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.fractal.FractalPlayer
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
@@ -76,7 +76,8 @@ internal fun bridgeLabel(pkg: String?): String? = when (pkg) {
     FlycastPlayer.PACKAGE -> "Flycast"
     FractalPlayer.PACKAGE -> "Fractal"
     "org.dolphinemu.dolphinemu" -> "Dolphin"
-    in EDEN_PACKAGES -> "Eden"
+    app.foldcade.plugins.eden.EDEN_DUO_PACKAGE -> "Eden Duo"
+    in ALL_EDEN_PACKAGES -> "Eden"
     in app.foldcade.plugins.armsx2.ArmsX2Player.PACKAGES -> "ARMSX2"
     "com.github.stenzek.duckstation" -> "DuckStation"
     "org.ppsspp.ppsspp", "org.ppsspp.ppssppgold" -> "PPSSPP"
@@ -107,6 +108,16 @@ internal fun saveLocation(player: Player, uri: String): String {
         else -> null
     }
     return pkg?.let { bridgePlace(player, it) } ?: storageIdentity(uri)
+}
+
+/** A documents provider can keep the process alive long after a folder read. Only Thor can
+ * distinguish that from a live activity, open save or unfinished journal. Unknown stays busy. */
+internal fun DeviceTransport.edenProviderOnly(authority: String, pkg: String, title: String): Boolean {
+    val status = try {
+        call(authority, "saves.status", pkg, mapOf("title" to title))
+    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+      catch (_: Exception) { return false }
+    return status?.get("activity") == false && bridgeStatus(status, title = true) == BridgeStatus.Ready
 }
 
 internal data class BridgeActivity(val running: Boolean, val runningTitle: String?, val titleBusy: Boolean, val open: Boolean = false)
@@ -140,7 +151,7 @@ internal class SaveBridge(private val transport: DeviceTransport, private val li
             val pkg = dataPackage(folderDocumentId(spot.folderUri)) ?: throw SaveNotPlaced()
             val extras = buildMap {
                 if (document != null) put("document", document)
-                if (pkg in EDEN_PACKAGES) spot.folders.firstOrNull()?.let { put("title", it.name) }
+                if (pkg in ALL_EDEN_PACKAGES) spot.folders.firstOrNull()?.let { put("title", it.name) }
             }
             val reply = try {
                 transport.call(URI(spot.folderUri).authority, "saves.status", pkg, extras)

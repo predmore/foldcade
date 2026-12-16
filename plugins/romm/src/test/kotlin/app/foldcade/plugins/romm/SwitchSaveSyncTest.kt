@@ -62,6 +62,19 @@ class SwitchSaveSyncTest {
         root.toFile().deleteRecursively()
     }
 
+    @Test fun duoContinuesEdenAndEdenCanReadDuosProgress() = runBlocking {
+        val duo = EdenPlayer(duo = true).apply { bindSaveFolder("content://dev.igawa6.edenduo.user/tree/root") }
+        val device = Device("thor")
+        device.launch(duo, head, SyncOutcome.Downloaded)
+        val next = zip("Eden Duo advanced")
+        device.returnFrom(duo, next, "upload", SyncOutcome.Uploaded)
+        assertArrayEquals(next, head)
+        assertEquals(duo.id, device.library.saves(game).slots.single().lastPlayerId)
+        action = "download"
+        Device("other").launch(eden, next, SyncOutcome.Downloaded)
+        checkWireTags()
+    }
+
     @Test fun swap2DownloadsAndUploadsAsHokkaidoButKeepsItsLocalWriter() = runBlocking {
         emulator = "hokkaido"
         val player = app.foldcade.plugins.swap2native.Swap2NativePlayer().apply { bindBridge("content://bridge") }

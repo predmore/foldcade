@@ -18,7 +18,6 @@ import app.foldcade.api.plugin.HostedSaveFolder
 import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.recomp.PeanutsRecompPlayer
-import app.foldcade.plugins.recomp.PeanutsCatalog
 import app.foldcade.plugins.romm.rommSyncedSave
 import app.foldcade.language.Evidence
 import app.foldcade.language.EvidenceKind
@@ -36,6 +35,26 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+internal class EdenStillRunning(other: EdenPlayer) : SaveNotPlaced() {
+    val detail = "${other.displayName} is still open. Close ${other.displayName}, then try again."
+}
+
+/** Check before starting a documents provider or preparing the other package's settings. */
+internal suspend fun checkOtherEdenIdle(other: EdenPlayer, pkg: String, tracked: Boolean, externalPackage: String?,
+    running: suspend (String) -> Boolean, prepareUpdates: (suspend () -> Unit)? = null,
+    providerOnly: suspend () -> Boolean = { false }, restartPending: (String) -> Boolean) {
+    if (tracked || externalPackage == pkg) throw EdenStillRunning(other)
+    val started = running(pkg)
+    if (started && !providerOnly()) throw EdenStillRunning(other)
+    if (restartPending(pkg)) throw UnresolvedSaveNotPlaced(
+        detail = "${other.displayName} needs a restart before Foldcade can check its copy of this save. " +
+            "Start any game in ${other.displayName} from Foldcade once, then try this game again.", incompatible = true)
+    if (!started && prepareUpdates != null) {
+        prepareUpdates()
+        if (running(pkg) && !providerOnly()) throw EdenStillRunning(other)
+    }
+}
+
 /** Suspect bytes never enter the library's held slot. Caller holds saveFlow. */
 internal class SaveIncidentCopies(
     private val saves: PlayerSaves,
@@ -52,6 +71,35 @@ internal class SaveIncidentCopies(
 ) {
     /** One background upload per game and emulator at a time; a later one uploads whatever is still queued. */
     private val uploads = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+    /** Outside play in the other Eden must reach the shared slot or a choice before this launch. */
+    suspend fun checkOtherEden(route: GameRoute, owner: Game, other: EdenPlayer, local: LaunchTarget,
+        title: SaveSpot, pkg: String, installed: Long?): FirstLinkResult.Stop? {
+        if (!other.hasSaveFolder()) return null
+        val access = saves.edenSaveAccess(other, owner)
+        if (access == EdenSaveAccess.Uninitialized) return null
+        if (access !is EdenSaveAccess.Ready) throw otherEdenUnavailable(other, access)
+        val spot = saves.otherEdenSpot(other, access, title) ?: return null
+        val spots = listOf(spot)
+        val library = owner.backendId
+        // Only the Thor bridge can answer here. Its game flag tracks EmulationActivity,
+        // not a documents provider process. Keep guarding the title and open save files.
+        saves.checkBridge(spot, writing = false)?.let {
+            if (it.running || it.titleBusy || it.open) throw EdenStillRunning(other)
+        }
+        val outside = saves.changedSince(library, owner, other, spots, strict = true)
+        if (outside.slots.isEmpty()) return null
+        when (val link = holdFirstLink(route, owner, other, local, spots, outside, access.session(), pkg, installed)) {
+            is FirstLinkResult.Stop -> return link
+            FirstLinkResult.Known -> Unit
+            null -> {
+                if (preserveBeforeLaunch(owner, other, spots, outside)) return null
+                plugins.reconcile(library, owner, playerForSaveSpots(other, owner, spots), outside)
+            }
+        }
+        saves.noteHandedOver(library, owner, other, spots, outside)
+        return null
+    }
+
     /**
      * A first link stops before reconcile can replace either copy (§7.1). Players can share
      * a RomM slot while keeping independent working folders. A cache hit, even on a direct RomM launch,
@@ -510,7 +558,7 @@ internal fun firstLinkDiffers(hash: String, slot: String, versions: List<app.fol
 
 internal fun Player.sharesSwitchSave(game: Game, spots: List<SaveSpot>) =
     game.backendId == ROMM_LIBRARY_ID && (this is PeanutsRecompPlayer || this is HokkaidoPlayer || this is Swap2NativePlayer || this is EdenPlayer &&
-        spots.singleOrNull()?.folders?.firstOrNull()?.name?.let(PeanutsCatalog::hasTitleId) == true)
+        spots.singleOrNull()?.slot == EdenPlayer.SLOT)
 
 private fun Player.firstLinkFolderIdentity(uri: String) =
     storageIdentity(if (this is PeanutsRecompPlayer) peanutsFolderKey(uri) else uri)

@@ -35,7 +35,7 @@ A file ending helps Foldcade identify the game. Some endings, like `.iso`, need 
 | GameCube | `gamecube` | `.gcm`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/) |
 | Wii | `wii` | `.wbfs`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/) |
 | Wii U | `wiiu` | `.wua`, `.wux`, `.wud`, `.iso`, `.rpx`, `.wuhb`, a game folder with `code`, `content` and `meta` | [Fractal](https://github.com/dfdx047/Fractal/releases) (experimental, beta) |
-| Nintendo Switch | `switch` | `.nsp`, `.xci`, `.nutshell`, plus `.nsz`, `.xcz` and `.nup` in a Switch folder | Eden, [Peanuts Native](recomps.md#build-a-switch-game-in-peanuts-native) (experimental, required for `.nutshell` and `.nup`) |
+| Nintendo Switch | `switch` | `.nsp`, `.xci`, `.nutshell`, plus `.nsz`, `.xcz` and `.nup` in a Switch folder | Eden, [Eden Duo](https://github.com/igawa6/eden-duo/releases), [Peanuts Native](recomps.md#build-a-switch-game-in-peanuts-native) (experimental, required for `.nutshell` and `.nup`) |
 | Nintendo Switch 2 | `switch2` | `.nsp`, `.xci`, `.nsz`, `.xcz`, `.nup`, a game folder with `base/exefs` and `base/romfs`, only in a Switch 2 folder | [Hokkaido](https://github.com/pavelgajdo/Hokkaido/releases/latest) (experimental), [Swap2-Native](https://github.com/mamcjr/Swap2-Native/releases) (experimental, beta, `.nup` and game folders only) |
 | Nintendo DS / DSi | `ds` | `.nds`, `.dsi` | [melonDS](https://github.com/rafaelvcaetano/melonDS-android/releases/latest) |
 | Nintendo 3DS | `3ds` | `.cci`, `.zcci`, `.3ds` | [Azahar](https://github.com/azahar-emu/azahar/releases/latest) |
@@ -77,7 +77,7 @@ On a rooted AYN Thor, give [Foldcade Thor](../thor.md) **0.8.0** or later root a
 
 If you need to choose a folder manually, some emulators have their own entry in the picker. Android 17 blocks ordinary picks under `Android/data`. If the picker blocks your folder, move it to shared storage in the emulator first, then choose the same folder in Foldcade.
 
-[GBA DS](#gba-ds-game-boy-advance) · [Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Fractal](#fractal-wii-u) · [Eden](#eden-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [Swap2-Native](#swap2-native-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube) · [M64Plus](#nintendo-64)
+[GBA DS](#gba-ds-game-boy-advance) · [Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Fractal](#fractal-wii-u) · [Eden](#eden-nintendo-switch) · [Eden Duo](#eden-duo-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [Swap2-Native](#swap2-native-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube) · [M64Plus](#nintendo-64)
 
 When a change could hide local progress, Foldcade asks first. **Not now** keeps your setting. To change it later, open **Settings › Emulators**, choose the emulator, then **RomM saves setup**. Your existing saves stay where they are.
 
@@ -227,6 +227,18 @@ With Foldcade Thor, Foldcade can close Eden to finish setup. If a game is open, 
 
 With Foldcade Thor 0.4.0 or later, Eden’s default save folder links automatically. For keys and firmware, or to link saves without the plugin, open **Settings › Emulators › Eden › Saves, keys & firmware**. When the picker opens at Eden’s own entry, tap **Use this folder**, then **Allow** before opening any folder inside it. Foldcade syncs supported saves for Eden’s current profile. To [share progress with Peanuts Native through RomM](recomps.md#share-saves-with-eden-through-romm), keep Eden’s data folder and select **Peanuts Saves** in Peanuts. Check **Y › Saves** before switching players. If you use a custom save folder and see **Fix it**, follow the prompt to allow the folder Eden uses. [Switch keys and firmware](romm.md#switch-keys-and-firmware)
 
+### Eden Duo (Nintendo Switch)
+
+[Eden Duo](https://github.com/igawa6/eden-duo) is a version of Eden that shows a touch companion on the bottom screen. Install it from **Settings › Emulators**. Automatic keeps using Eden when both are installed. Choose **Eden Duo** under **Y › Open with** for one game, or select **Nintendo Switch** in **Settings › Emulators › Systems** for every Switch game.
+
+Open Eden Duo once so it sets up its user. With Foldcade Thor 0.19.0 or later, Eden Duo’s save folder links automatically. Then choose **Settings › Emulators › Eden Duo › Keys & firmware** so Foldcade can add missing keys and firmware from RomM. Without Foldcade Thor, choose **Saves, keys & firmware** instead. When the picker opens at Eden Duo’s own entry, tap **Use this folder**, then **Allow**, before opening any folder inside it.
+
+Eden and Eden Duo each keep their own user, game updates and DLC. Your progress moves between them through RomM. Foldcade loads your newest save before a game starts and uploads it when you come back. Use the same game update in both, because a save from a newer update may not open in an older one. Check **Y › Saves** before you move a game from one Eden to the other. A few games also keep data outside your user. That part stays in the app that made it.
+
+For a map or inventory on the bottom screen, download your game’s companion from [Eden Duo Companions](https://github.com/igawa6/eden-duo-companions). In Eden Duo, long-press the game, open **Add-ons**, tap **Install**, choose **Dual screen mods**, tap **Install** again, then pick the file. Each companion works only with the game update named on its page. With any other update, Eden Duo shows a notice and the companion doesn’t load. Without a companion, the bottom screen shows the game icon by default.
+
+Some games crash at startup on the Thor’s system driver. If one does, try Turnip in Eden Duo’s **Settings › GPU driver manager**. Tap **Fetch**, then choose a Turnip driver. Fantasy Life i crashed on the system driver and ran with Turnip T23.
+
 ### Hokkaido: Nintendo Switch 2
 
 Hokkaido is experimental. Many Switch 2 games don’t run yet, and its authors haven’t tested it on the AYN Thor. It needs Android 13 or newer and Vulkan 1.3. A game’s first start can take a while.
@@ -252,7 +264,7 @@ On the Thor’s own Qualcomm driver, Switch 2 games crash in Hokkaido within sec
 - If you delete Foldcade’s driver file in Hokkaido, Foldcade takes that as your choice. The row is hidden until your next game. Before that game starts, Foldcade puts the system driver back, the row reads **Restored**, and Foldcade doesn’t add the driver again, even after Clear storage.
 - If you add a driver and remove it again before your next game, Foldcade can’t tell and still sets Turnip.
 
-Put Switch 2 games in a Switch 2 folder, such as `switch2` or `Switch 2`. A Switch 2 `.nsp` or `.xci` file looks like a Switch one, and Foldcade can’t tell them apart without your console’s keys, so the folder decides. Anywhere else, these files are Switch games and open in Eden. Hokkaido is offered only for Switch 2 games, and Eden only for Switch games.
+Put Switch 2 games in a Switch 2 folder, such as `switch2` or `Switch 2`. A Switch 2 `.nsp` or `.xci` file looks like a Switch one, and Foldcade can’t tell them apart without your console’s keys, so the folder decides. Anywhere else, these files are Switch games and open in Eden or Eden Duo. Hokkaido is offered only for Switch 2 games.
 
 In your Switch 2 folder, Foldcade lists each of these as one game:
 

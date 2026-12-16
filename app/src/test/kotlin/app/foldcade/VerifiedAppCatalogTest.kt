@@ -34,6 +34,21 @@ class VerifiedAppCatalogTest {
         assertFalse(installable.any { it.source.packageName == outside })
     }
 
+    @Test fun edenDuoInstallsStableArm64ReleasesWhileStockStaysALink() {
+        val entry = entries.getValue("eden-duo")
+        val app = VerifiedApp(entry.updateSource(), emulator = entry)
+        assertEquals("dev.igawa6.edenduo", entry.packageId)
+        assertEquals("igawa6/eden-duo", entry.repository)
+        assertEquals("91e91c79fa67c0e0a372106e599b49910b2237f194f5285d11b796e49d3bf4d1", entry.signerSha256)
+        assertEquals(33, entry.minSdk)
+        assertEquals(listOf("arm64-v8a"), entry.abis)
+        assertTrue(app.acceptsRelease("v1.4.1", prerelease = false))
+        assertFalse(app.acceptsRelease("v1.4.1", prerelease = true))
+        assertTrue(app.matchesAsset("EdenDuo-1.4.1.apk", 33))
+        assertFalse(app.matchesAsset("Eden-1.4.1.apk", 33))
+        assertEquals("link-out", entries.getValue("eden").mode)
+    }
+
     @Test fun installerPreflightRequiresTheExactPinnedSignerOnTheStagedArchive() {
         val source = app.foldcade.language.PluginSource(
             packageName = "com.example.viewer", label = "Viewer", name = "Viewer", detail = "", mark = "",
@@ -57,7 +72,7 @@ class VerifiedAppCatalogTest {
             .mapNotNull { queries.childNodes.item(it).attributes?.getNamedItemNS(namespace, "name")?.nodeValue }
             .toSet()
         val emulatorApps = VerifiedAppCatalog.installable.mapNotNull { it.emulator }
-        assertEquals(16, emulatorApps.size)
+        assertEquals(17, emulatorApps.size)
         assertEquals(9, entries.values.count { it.mode == "link-out" })
         assertEquals(emulatorApps.toSet(), entries.values.filter { it.linkOutUrl == null }.toSet())
         assertTrue(entries.getValue("eden").installCandidate)
@@ -459,7 +474,7 @@ class VerifiedAppCatalogTest {
         // the checksum and the two-day hold are what protect it. No other entry may pin it.
         val publicButPinned = mapOf("9d09b2001be0dde93ea0444c536b72270fab3eb1a2fccfd56e1a3c46cc0d7af1" to "hokkaido")
         val pins = entries.values.mapNotNull { entry -> entry.signerSha256?.let { it to entry.id } }
-        assertEquals(16, pins.size)
+        assertEquals(17, pins.size)
         assertTrue(pins.none { (pin, _) -> pin in known })
         assertEquals(publicButPinned.toList(), pins.filter { (pin, _) -> pin in publicButPinned })
         // ...and says so: its copy is never shown as Verified.

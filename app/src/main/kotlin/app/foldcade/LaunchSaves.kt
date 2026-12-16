@@ -184,7 +184,9 @@ internal class LaunchSaves(
                         }
                         if (incoming) {
                             if (player is HokkaidoPlayer) throw UnresolvedSaveNotPlaced(detail = saves.unresolvedEdenSpot(player, route.saves).detail)
-                            if (player.usesSwitchAccounts) throw UnresolvedSaveNotPlaced(needsEdenUser = (eden as? EdenSaveAccess.Ready)?.profile == EdenProfile.Missing)
+                            if (eden?.setupProfile == EdenProfile.Missing) throw UnresolvedSaveNotPlaced(
+                                needsEdenUser = true, detail = app.foldcade.language.Copy.edenSaveNeedsUser(player.displayName))
+                            if (player.id == "eden-duo") throw UnresolvedSaveNotPlaced(detail = saves.unresolvedEdenSpot(player, route.saves).detail)
                             throw UnresolvedSaveNotPlaced()
                         }
                     }
@@ -367,7 +369,9 @@ internal class LaunchSaves(
             return Negotiated(owner, spots, placement)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (stop: SaveProtectionStop) {
+        } catch (stop: EdenStillRunning) {
+            throw stop
+        } catch (stop: UnresolvedSaveNotPlaced) {
             throw stop
         } catch (stop: HokkaidoNotPlaced) {
             throw stop

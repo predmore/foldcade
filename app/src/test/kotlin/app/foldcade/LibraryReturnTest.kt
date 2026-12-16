@@ -223,12 +223,14 @@ class LibraryReturnTest {
             .filterIsInstance<app.foldcade.plugins.recomp.PeanutsRecompPlayer>().single()
         val eden = app.foldcade.plugins.eden.EdenPlayer()
         val owner = Game("romm", "35", "switch", Availability.Cached, "Fantasy Life i")
-        for ((from, to) in listOf<Pair<Player, Player>>(peanuts to eden, eden to peanuts)) {
+        val duo = app.foldcade.plugins.eden.EdenPlayer(duo = true)
+        for ((from, to) in listOf<Pair<Player, Player>>(peanuts to eden, eden to peanuts, eden to duo, duo to eden)) {
             val previous = LibraryReturn("romm", owner, from)
             val error = runCatching { finishPendingSwitchSave(to, previous, running = { false }) { false } }.exceptionOrNull()
             assertTrue(error is UnresolvedSaveNotPlaced && error.incompatible)
             val dialog = (error as PendingSaveRead).dialog(HostScreen.Bottom)
             assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
+            assertTrue(DialogButton.PlayWithoutSyncing in dialog.buttons)
             if (from == peanuts) {
                 assertEquals(PEANUTS_SAVE_RECOVERY, dialog.body)
                 assertEquals(listOf(DialogButton.OpenPeanuts, DialogButton.PlayWithoutSyncing, DialogButton.NotNow), dialog.buttons)
@@ -243,6 +245,75 @@ class LibraryReturnTest {
             assertEquals(listOf(previous.encode()), store.pendingSaveReturns())
             var read = false
             finishPendingSwitchSave(to, previous, running = { false }) { read = it == previous; true }
+            assertTrue(read)
+        }
+    }
+
+    @Test fun switchingBetweenEdensNeverReadsAnOpenGame() = runBlocking {
+        val eden = app.foldcade.plugins.eden.EdenPlayer()
+        val duo = app.foldcade.plugins.eden.EdenPlayer(duo = true)
+        val owner = Game("romm", "35", "switch", Availability.Cached, "Fantasy Life i")
+        for ((from, to) in listOf(eden to duo, duo to eden)) {
+            val pending = LibraryReturn("romm", owner, from)
+            val blocked = runCatching {
+                finishPendingSwitchSave(to, pending, running = { it in from.packageNames }) { error("Read a live save") }
+            }.exceptionOrNull() as PendingSaveRead
+            val dialog = blocked.dialog(HostScreen.Bottom)
+            assertEquals("${from.displayName} is still open. Close ${from.displayName}, then try again.", dialog.body)
+            assertEquals(listOf(DialogButton.PlayWithoutSyncing, DialogButton.NotNow), dialog.buttons)
+            assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
+        }
+    }
+
+    @Test fun unreadableReturnsOnlyBlockPlayersThatRequireThePreviousSave() {
+        val psp = PpssppEntry().players.single()
+        val game = Game("romm", "49", psp.platformId, Availability.Cached, "PSP game")
+        val stored = LibraryReturn("romm", game, psp).encode()
+        assertEquals(psp.id, decodeReturnForLaunch(stored, psp) { psp }?.player?.id)
+        assertNull(decodeReturnForLaunch(stored, psp) { null })
+        assertNull(decodeReturnForLaunch("broken", psp) { psp })
+
+        val guarded = listOf(
+            app.foldcade.plugins.eden.EdenPlayer(), app.foldcade.plugins.eden.EdenPlayer(duo = true),
+            app.foldcade.plugins.hokkaido.HokkaidoPlayer(), app.foldcade.plugins.swap2native.Swap2NativePlayer(),
+            app.foldcade.plugins.gbads.GbaDsEntry().players.first(),
+            app.foldcade.plugins.recomp.RecompEntry().players.filterIsInstance<app.foldcade.plugins.recomp.PeanutsRecompPlayer>().single(),
+        )
+        for (player in guarded) {
+            assertTrue(player.id, runCatching { decodeReturnForLaunch(stored, player) { null } }.exceptionOrNull() is SaveNotPlaced)
+            assertTrue(player.id, runCatching { decodeReturnForLaunch("broken", player) { player } }.exceptionOrNull() is SaveNotPlaced)
+        }
+    }
+
+    @Test fun differentPlayersSharingAPs2CardMustFinishTheStoredReturnBeforeSwitching() = runBlocking {
+        fun emulator(name: String) = object : Player by player {
+            override val id = name
+            override val displayName = name
+            override val packageNames = listOf("test.$name")
+            override fun saveDeclarations(game: Game) = listOf(SaveDeclaration("card1", "content://$name"))
+        }
+        val first = emulator("first")
+        val second = emulator("second")
+        val store = SessionStore(MemoryPrefs())
+        val key = "${game.backendId}\u0000${game.remoteKey}"
+        for ((from, to) in listOf(first to second, second to first)) {
+            val pending = LibraryReturn(game.backendId, game, from)
+            store.setPendingSaveReturn(key, pending.encode())
+            val record = requireNotNull(store.pendingSaveReturn(key))
+            val previous = requireNotNull(decodeLibraryReturn(record) { id -> from.takeIf { it.id == id } })
+            finishPendingSwitchSave(emulator(from.id), previous, running = { false }) { error("An ordinary same-player launch can continue") }
+            val failure = runCatching { finishPendingSwitchSave(to, previous, running = { false }) { false } }.exceptionOrNull()
+            val dialog = (failure as PendingSaveRead).dialog(HostScreen.Bottom)
+            assertEquals("Open ${game.label} in ${from.displayName} and close it so Foldcade can finish its save.", dialog.body)
+            assertEquals(listOf(DialogButton.PlayWithoutSyncing, DialogButton.NotNow), dialog.buttons)
+            assertTrue(to.independentReturn(game, syncing = false))
+            val bypass = LibraryReturn(game.backendId, game, to, unprotectedSession = true, preserveAsBackup = true)
+            store.setPendingSaveReturn(bypass.storeKey, bypass.encode())
+            assertEquals(2, store.pendingSaveReturns().size)
+            assertTrue(reconcilePendingSaveReturn(store, bypass, {}) { true })
+            assertEquals(record, store.pendingSaveReturn(key))
+            var read = false
+            finishPendingSwitchSave(to, previous, running = { false }) { read = it.player === from; true }
             assertTrue(read)
         }
     }

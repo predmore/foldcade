@@ -28,6 +28,7 @@ data class BackupManifest(
     val edenFolder: Boolean = false,
     /** Local before-copy direction; normal exports omit it. Absent means Undo. */
     val redoRestore: Boolean = false,
+    val edenDuoFolder: Boolean = false,
 )
 data class SetupBackup(
     val manifest: BackupManifest,
@@ -244,6 +245,7 @@ object SetupArchive {
         put("computers", manifest.computers)
         put("retroArchCores", manifest.retroArchCores)
         put("edenFolder", manifest.edenFolder)
+        if (manifest.edenDuoFolder) put("edenDuoFolder", true)
         if (manifest.redoRestore) put("redoRestore", true)
     }
 
@@ -261,6 +263,7 @@ object SetupArchive {
             root["retroArchCores"]?.jsonPrimitive?.boolean ?: false,
             root["edenFolder"]?.jsonPrimitive?.boolean ?: false,
             root["redoRestore"]?.jsonPrimitive?.boolean ?: false,
+            root["edenDuoFolder"]?.jsonPrimitive?.boolean ?: false,
         )
     }
 }

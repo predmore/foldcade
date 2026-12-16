@@ -84,7 +84,7 @@ import app.foldcade.plugins.romm.RomFolderDocuments
 import app.foldcade.plugins.romm.ROMM_MEDIA_PATH
 import app.foldcade.plugins.romm.ROMM_ORIGIN_KEY
 import app.foldcade.plugins.romm.RommArtwork
-import app.foldcade.plugins.eden.EDEN_PACKAGES
+import app.foldcade.plugins.eden.ALL_EDEN_PACKAGES
 import app.foldcade.plugins.duckstation.DuckStationPlayer
 import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
@@ -983,6 +983,13 @@ class FoldcadeApp : Application() {
         val catalog = apkPluginCatalogs[packageName]?.takeIf { it.verifiedApp?.emulator != null } ?: return
         setVerifiedAppAutoUpdate(catalog, enabled)
         if (!enabled) scope.launch { prepareLaunchSetting(packageName, restoreOnly = true) }
+        else if (packageName == app.foldcade.plugins.eden.EDEN_DUO_PACKAGE) scope.launch { prepareDuoUpdates() }
+    }
+
+    internal suspend fun prepareDuoUpdates() {
+        val pkg = app.foldcade.plugins.eden.EDEN_DUO_PACKAGE
+        if (SettingFix.EdenDuoUpdates in deviceControl.state.launchFixes(pkg))
+            prepareLaunchSetting(pkg, SettingFix.EdenDuoUpdates, restoreOnly = false)
     }
 
     internal suspend fun prepareLaunchSetting(pkg: String, restoreOnly: Boolean = false) {
@@ -1485,7 +1492,7 @@ class FoldcadeApp : Application() {
                         !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false) && libraryTrees().isNotEmpty()
                     ) reloadFolder(startup = true)
                     if (changed in RETROARCH_PACKAGES) refreshRetroArchCores()
-                    if (changed in EDEN_PACKAGES) refreshEdenSetting()
+                    if (changed in ALL_EDEN_PACKAGES) refreshEdenSetting()
                 }
             }
         }
@@ -2714,7 +2721,7 @@ class FoldcadeApp : Application() {
                 // Eden's explicit, per-package data-folder choice also supplies keys and firmware.
                 // Keep it ahead of discovery; its external-files place is useful with an older SAF grant.
                 val edenPackage = if (player is EdenPlayer) installedEdenPackage(player, ::packageInstalled) else null
-                if (player is EdenPlayer && (edenPackage == null || !edenSaveReadsAllowed())) continue
+                if (player is EdenPlayer && (edenPackage == null || !edenSaveReadsAllowed(player))) continue
                 val edenChoice = edenPackage?.let(store::edenFolder)
                 val bridgeAvailable = grants.any { grant -> grant.bridgePackages.any { it in player.packageNames } }
                 if (edenChoice != null && !isDataBridge(edenChoice) && !bridgeAvailable && !saveRoutes.containsKey(player.id)) continue
@@ -2809,7 +2816,7 @@ class FoldcadeApp : Application() {
         }
         val folder = playerSaveFolder(player)
         val (sync, setup) = withContext(Dispatchers.IO) {
-            if (folder == null) null to null else playerSaves.saveSync(player, folder) to playerSaves.setupSteps(player, folder)
+            if (folder == null) null to null else playerSaves.saveSync(player, folder) to playerSetupSteps(player, folder)
         }
         withContext(Dispatchers.Main.immediate) {
             shell.notePlayerNotes(player.id, sync, setup)
@@ -3033,17 +3040,7 @@ class FoldcadeApp : Application() {
             val uri = playerSaveFolder(player) ?: continue
             if (isDataBridge(uri) && !holdsSaveBridge(uri)) continue
             playerSaves.saveSync(player, uri)?.let { sync[player.id] = it }
-            playerSaves.setupSteps(player, uri)?.let { setup[player.id] = it }
-        }
-        // Eden keeps Switch saves per user, so one with none has nowhere to put them. Reading its
-        // provider can start Eden, so a folder that has shown a user is not read again.
-        val eden = plugins.player("eden") as? EdenPlayer
-        eden?.let(::playerSaveFolder)?.takeIf { it != edenUserFolder }?.let { folder ->
-            when ((playerSaves.edenSaveAccess(eden, folder) as? EdenSaveAccess.Ready)?.profile) {
-                is app.foldcade.plugins.eden.EdenProfile.User -> edenUserFolder = folder
-                app.foldcade.plugins.eden.EdenProfile.Missing -> setup.putIfAbsent(eden.id, Copy.edenUserSteps)
-                else -> Unit
-            }
+            playerSetupSteps(player, uri)?.let { setup[player.id] = it }
         }
         val thor = listOfNotNull(plugins.player("azahar")).associate { player ->
             player.id to thorPresets.read(player.id, playerSaveFolder(player))!!
@@ -3051,9 +3048,20 @@ class FoldcadeApp : Application() {
         return PlayerFolderNotes(sync, setup, thor)
     }
 
+    private fun playerSetupSteps(player: Player, folder: String): String? {
+        if (player !is EdenPlayer) return playerSaves.setupSteps(player, folder)
+        // Avoid starting the provider again once the folder has shown a user.
+        if (folder == edenUserFolders[player.id]) return null
+        when (playerSaves.edenSaveAccess(player, folder).setupProfile) {
+            is app.foldcade.plugins.eden.EdenProfile.User -> edenUserFolders[player.id] = folder
+            app.foldcade.plugins.eden.EdenProfile.Missing -> return Copy.edenUserSteps
+            else -> Unit
+        }
+        return null
+    }
+
     /** The Eden folder last seen holding a user. Users are not taken away in passing. */
-    @Volatile
-    private var edenUserFolder: String? = null
+    private val edenUserFolders = ConcurrentHashMap<String, String>()
 
     private data class PlayerFolderNotes(
         val sync: Map<String, app.foldcade.api.plugin.SaveSyncState>,
@@ -3159,7 +3167,15 @@ class FoldcadeApp : Application() {
 
     /** The granted Eden folder, per installed package. */
     internal val edenFolderReader: EdenFolderReader by lazy {
-        EdenFolderReader(this, { pkg -> routedFolder("eden", store.edenFolder(pkg) ?: store.playerSaveFolder("eden")) })
+        EdenFolderReader(this, { pkg ->
+            val id = app.foldcade.plugins.eden.edenPlayerId(pkg)
+            routedFolder(id, store.edenFolder(pkg) ?: store.playerSaveFolder(id))
+        })
+    }
+
+    // The Thor route only exposes saves. Keep using the explicit grant for keys and firmware.
+    internal val edenSetupFolder: EdenFolderReader by lazy {
+        EdenFolderReader(this, { pkg -> store.edenFolder(pkg) ?: store.playerSaveFolder(app.foldcade.plugins.eden.edenPlayerId(pkg)) })
     }
 
     /**
@@ -3167,15 +3183,15 @@ class FoldcadeApp : Application() {
      * Set from the install's worker as each file lands. Cleared when the device
      * boot count changes, or when Eden is in the stopped state Force stop sets.
      */
-    internal fun edenRestartPending(): EdenRestartPending? = store.edenRestartPending()
+    internal fun edenRestartPending(pkg: String): EdenRestartPending? = store.edenRestartPending(pkg)
 
     /** Records [Settings.Global.BOOT_COUNT], or -1 when Android does not report one. */
     internal fun noteEdenRestartPending(packageName: String) {
         store.setEdenRestartPending(packageName, deviceBootCount())
     }
 
-    internal fun clearEdenRestartPending() {
-        store.clearEdenRestartPending()
+    internal fun clearEdenRestartPending(pkg: String) {
+        store.clearEdenRestartPending(pkg)
     }
 
     private fun deviceBootCount(): Int =
@@ -3201,7 +3217,7 @@ class FoldcadeApp : Application() {
     internal val edenInstaller: EdenInstaller by lazy {
         EdenInstaller(
             openTree = { packageName ->
-                val tree = edenFolderReader.granted(packageName) ?: return@EdenInstaller null
+                val tree = edenSetupFolder.granted(packageName) ?: return@EdenInstaller null
                 if (isDataBridge(tree.toString())) return@EdenInstaller null
                 EdenDocumentTree(contentResolver, tree)
             },
@@ -3378,20 +3394,23 @@ class FoldcadeApp : Application() {
         routedFolder(player.saveFolderId(), store.playerSaveFolder(player.saveFolderId()))
     } else null
 
-    private fun edenSaveReadsAllowed(): Boolean {
-        val pending = edenRestartPending() ?: return true
-        // Querying Eden's provider can start it and clear Android's stopped flag before the launch checks it.
-        return EDEN_PACKAGES.firstOrNull(::packageInstalled) != pending.packageName
+    // Opening a provider can clear its stopped flag before the launch checks it.
+    private fun edenSaveReadsAllowed(player: Player): Boolean =
+        installedEdenPackage(player, ::packageInstalled)?.let(::edenRestartPending) == null
+
+    private fun edenPlayers() = plugins.playerIds().mapNotNull { plugins.player(it) as? EdenPlayer }
+
+    internal fun refreshEdenSetting() {
+        shell.setEden(edenPlayers().mapNotNull { player ->
+            val pkg = installedEdenPackage(player, ::packageInstalled)
+            val folder = pkg?.let { edenFolderReader.granted(it)?.toString() }
+            player.bindSaveFolder(folder.orEmpty())
+            if (pkg == null) return@mapNotNull null
+            val setup = edenSetupFolder.granted(pkg)?.toString()
+            player.id to EdenSetting(fromRomm = setup != null && !isDataBridge(setup), packageName = pkg)
+        }.toMap())
     }
 
-    /** Settings › Emulators › Eden keys and firmware. Null while Eden is not installed. */
-    internal fun refreshEdenSetting() {
-        val installed = EDEN_PACKAGES.firstOrNull(::packageInstalled)
-        val folder = installed?.let { edenFolderReader.granted(it)?.toString() }
-        (plugins.player("eden") as? EdenPlayer)?.bindSaveFolder(folder.orEmpty())
-        val setting = installed?.let { EdenSetting(fromRomm = folder != null && !isDataBridge(folder), packageName = it) }
-        shell.setEden(setting)
-    }
     private val retroArchRead = Mutex()
 
     /** Any RetroArch player. They share one view of the cores. */

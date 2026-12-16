@@ -76,7 +76,7 @@ sealed interface SetupStep {
     data class Folder(val playerId: String, val pick: FolderPick, val findable: Boolean, override val done: Boolean) : SetupStep
 
     /** Eden's own files, which hold its saves, keys and firmware. */
-    data class EdenFolder(override val done: Boolean) : SetupStep
+    data class EdenFolder(override val done: Boolean, val playerId: String, val thorLinked: Boolean = false) : SetupStep
 
     /** RetroArch's cores folder, so Foldcade can tell which cores it has. */
     data class Cores(override val done: Boolean) : SetupStep
@@ -158,8 +158,8 @@ fun setupSteps(entry: EmulatorShelfEntry, model: PickerModel): List<SetupStep> {
             if (setting(row.playerId)?.saveSyncLabel != null) InAppStep.Setup else InAppStep.MemoryCard, setting(row.playerId)?.saveSyncSteps, done)
         is Row.PlayerSetup -> SetupStep.InApp(row.playerId, InAppStep.Setup, setting(row.playerId)?.setupSteps, done)
         Row.RetroArchCores -> SetupStep.Cores(done)
-        Row.EdenFolder -> SetupStep.EdenFolder(done)
-        Row.EdenUser -> SetupStep.InApp(EDEN_SHELF_KEY, InAppStep.User, model.eden?.setupSteps, done)
+        is Row.EdenFolder -> SetupStep.EdenFolder(done, row.playerId, setting(row.playerId)?.thorLinked == true)
+        is Row.EdenUser -> SetupStep.InApp(row.playerId, InAppStep.User, model.eden[row.playerId]?.setupSteps, done)
         else -> null
     }
 }
@@ -341,7 +341,7 @@ fun applySaveSetup(model: PickerModel, page: SaveSetupPage, meaning: Meaning, re
 private fun stepEffect(step: SetupStep): Effect = when (step) {
     is SetupStep.Fix -> Effect.OpenSaveFix(step.incidentId)
     is SetupStep.Folder -> Effect.ChoosePlayerSave(step.playerId)
-    is SetupStep.EdenFolder -> Effect.ShowEdenFolder
+    is SetupStep.EdenFolder -> Effect.ShowEdenFolder(step.playerId)
     is SetupStep.Cores -> Effect.ShowRetroArchCores
     is SetupStep.InApp -> step.fixPackage?.let { Effect.ShowSaveSetting(it) } ?: Effect.OpenPlayer(step.playerId)
     is SetupStep.AllFiles -> Effect.OpenAllFilesAccess
@@ -476,7 +476,7 @@ object SaveSetupCopy {
     const val finishSetup = "Finish its setup"
     /** Under a saves row that waits on the player's own setup. */
     fun finishSetupToSync(name: String) = "Finish $name’s setup to start syncing."
-    const val edenUser = "Add a user in Eden"
+    fun edenUser(name: String) = "Add a user in $name"
     const val findOwn = "Foldcade finds the folders"
     const val findOwnBody = "Turn on Allow access, then come back."
     const val looking = "Looking for save folders…"
@@ -550,13 +550,14 @@ object SaveSetupCopy {
     fun stepTitle(step: SetupStep?, emulator: String? = null): String? = when (step) {
         null -> null
         is SetupStep.Fix -> emulator?.let(SaveProtectionCopy::fixTitle) ?: "Fix the save folder"
-        is SetupStep.Folder, is SetupStep.EdenFolder -> seeSaves
+        is SetupStep.Folder -> seeSaves
+        is SetupStep.EdenFolder -> if (step.thorLinked) "Add keys & firmware" else seeSaves
         is SetupStep.Cores -> seeRetroArch
         is SetupStep.InApp -> when (step.kind) {
             InAppStep.HostedFolder -> hostedFolder
             InAppStep.MemoryCard -> memoryCard
             InAppStep.Setup -> finishSetup
-            InAppStep.User -> edenUser
+            InAppStep.User -> edenUser(if (step.playerId == "eden-duo") "Eden Duo" else Copy.eden)
         }
         is SetupStep.AllFiles -> findOwn
     }

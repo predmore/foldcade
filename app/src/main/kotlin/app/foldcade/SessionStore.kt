@@ -571,21 +571,23 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
      * Eden has not started since Foldcade added files to [EdenRestartPending.packageName].
      * Written with [apply] from the install worker as each file lands.
      */
-    fun edenRestartPending(): EdenRestartPending? {
-        val packageName = prefs.getString(KEY_EDEN_RESTART_PACKAGE, null)?.takeIf { it.isNotEmpty() } ?: return null
+    fun edenRestartPending(pkg: String): EdenRestartPending? {
+        val key = EDEN_RESTART_PREFIX + pkg
+        if (prefs.contains(key)) return EdenRestartPending(pkg, prefs.getInt(key, -1))
+        // Releases before Eden Duo stored one pending package.
+        val packageName = prefs.getString(KEY_EDEN_RESTART_PACKAGE, null)?.takeIf { it == pkg } ?: return null
         return EdenRestartPending(packageName, prefs.getInt(KEY_EDEN_RESTART_BOOT, -1))
     }
 
     fun setEdenRestartPending(packageName: String, bootCount: Int) {
         if (packageName.isEmpty()) return
-        prefs.edit()
-            .putString(KEY_EDEN_RESTART_PACKAGE, packageName)
-            .putInt(KEY_EDEN_RESTART_BOOT, bootCount)
-            .apply()
+        prefs.edit().putInt(EDEN_RESTART_PREFIX + packageName, bootCount).apply()
     }
 
-    fun clearEdenRestartPending() {
-        prefs.edit().remove(KEY_EDEN_RESTART_PACKAGE).remove(KEY_EDEN_RESTART_BOOT).apply()
+    fun clearEdenRestartPending(pkg: String) {
+        val edit = prefs.edit().remove(EDEN_RESTART_PREFIX + pkg)
+        if (prefs.getString(KEY_EDEN_RESTART_PACKAGE, null) == pkg) edit.remove(KEY_EDEN_RESTART_PACKAGE).remove(KEY_EDEN_RESTART_BOOT)
+        edit.apply()
     }
 
     /**
@@ -952,6 +954,7 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
          */
         private const val ALL_FILES_NOTE_DECLINED_PREFIX = "all_files_note_declined:"
         private const val KEY_EDEN_RESTART_PACKAGE = "eden_restart_package"
+        private const val EDEN_RESTART_PREFIX = "eden_restart_boot:"
         private const val KEY_EDEN_RESTART_BOOT = "eden_restart_boot"
         private const val KEY_REFUSED_EDEN_FIRMWARE = "refused_eden_firmware"
         private const val KEY_REFUSED_HOKKAIDO_FIRMWARE = "refused_hokkaido_firmware"

@@ -7,7 +7,7 @@ import app.foldcade.api.plugin.SaveFolderAccess
 import app.foldcade.language.HokkaidoCopy
 import app.foldcade.language.SaveProtectionCopy
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
-import app.foldcade.plugins.eden.EDEN_PACKAGES
+import app.foldcade.plugins.eden.ALL_EDEN_PACKAGES
 import app.foldcade.plugins.eden.EdenProfile
 import app.foldcade.plugins.eden.readEdenProfile
 import app.foldcade.plugins.eden.readEdenStorageConfig
@@ -18,6 +18,8 @@ internal data class EdenSaveDirectory(val identity: String, val uri: String, val
 
 internal sealed interface EdenSaveAccess {
     data object Unknown : EdenSaveAccess
+    /** A readable data root with neither a config nor a default profile. Never a placement target. */
+    data object Uninitialized : EdenSaveAccess
     data class NeedsGrant(val documentId: String) : EdenSaveAccess
     data class Ready(
         val dataUri: String,
@@ -33,6 +35,14 @@ internal sealed interface EdenSaveAccess {
         }
     }
 }
+
+/** Only a readable, unused root is equivalent to a missing user during setup. */
+internal val EdenSaveAccess.setupProfile: EdenProfile?
+    get() = when (this) {
+        EdenSaveAccess.Uninitialized -> EdenProfile.Missing
+        is EdenSaveAccess.Ready -> profile
+        else -> null
+    }
 
 /** A null UUID here means the profile database was absent at prepare. */
 internal data class EdenSaveSession(val saveRoot: String, val nandRoot: String, val user: String?)
@@ -88,12 +98,21 @@ internal fun resolveEdenSaveAccess(
     dataUri: String,
     access: (String) -> SaveFolderAccess,
     granted: (String) -> String?,
+    packages: List<String> = ALL_EDEN_PACKAGES,
 ): EdenSaveAccess {
     val authority = URI(dataUri).authority
     val documentId = folderDocumentId(dataUri)
-    val pkg = EDEN_PACKAGES.firstOrNull { edenDataRoot(it, authority, documentId) } ?: return EdenSaveAccess.Unknown
+    val pkg = packages.firstOrNull { edenDataRoot(it, authority, documentId) } ?: return EdenSaveAccess.Unknown
     val dataId = "primary:Android/data/$pkg/files"
-    val config = readEdenStorageConfig(access(dataUri)) ?: return EdenSaveAccess.Unknown
+    val data = access(dataUri)
+    val config = readEdenStorageConfig(data)
+    if (config == null) {
+        // The strict listing throws on inaccessible ancestors. An existing but unreadable config
+        // or a profile left behind after a settings reset must still stop a cross-player launch.
+        if (data.list("config")?.any { it.name == "config.ini" } == true ||
+            readEdenProfile(data, "nand", 0) != EdenProfile.Missing) return EdenSaveAccess.Unknown
+        return EdenSaveAccess.Uninitialized
+    }
     val nandId = config.nandDirectory?.let { edenStorageDocumentId(it) ?: return EdenSaveAccess.Unknown } ?: "$dataId/nand"
     val saveId = config.saveDirectory?.let { edenStorageDocumentId(it) ?: return EdenSaveAccess.Unknown } ?: nandId
 

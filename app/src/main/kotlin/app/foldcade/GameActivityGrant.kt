@@ -9,7 +9,7 @@ import android.net.Uri
 import app.foldcade.api.plugin.Player
 import app.foldcade.plugins.armsx2.ArmsX2Player
 import app.foldcade.plugins.azahar.activityClass
-import app.foldcade.plugins.eden.EDEN_PACKAGES
+import app.foldcade.plugins.eden.ALL_EDEN_PACKAGES
 import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.explus.ExPlusPlayer
 import app.foldcade.plugins.melonds.EMULATOR_ACTIVITY as MELONDS_GAME_ACTIVITY
@@ -28,7 +28,7 @@ internal data class GameActivityGrant(val uri: String, val uid: Int) {
 /** These launches name the activity record the emulator removes on native game close. */
 internal fun supportsGameActivityGrant(packageName: String, activity: String?): Boolean = when (activity) {
     ArmsX2Player.MAIN_ACTIVITY -> packageName in ArmsX2Player.PACKAGES
-    EdenPlayer.EMULATION_ACTIVITY -> packageName in EDEN_PACKAGES
+    EdenPlayer.EMULATION_ACTIVITY -> packageName in ALL_EDEN_PACKAGES
     MELONDS_GAME_ACTIVITY -> packageName in MelonDsPlayer.PACKAGES
     else -> activity != null && activity == activityClass(packageName)
 }

@@ -1765,7 +1765,9 @@ class LaunchSavesTest {
 
         val nand = EdenSaveDirectory("primary:nand", "content://$pkg.user/tree/root", "nand")
         val recovered = EdenSaveAccess.Ready(nand.uri, nand, nand, app.foldcade.plugins.eden.EdenProfile.Missing, configured = false)
-        probes.check(player, snapshot.copy(atMillis = 200), eden = recovered)
+        assertEquals(RootVerdict.NoNews, probes.check(player, snapshot.copy(atMillis = 150), eden = recovered))
+        probes.check(player, snapshot.copy(atMillis = 200), eden = recovered.copy(
+            profile = app.foldcade.plugins.eden.EdenProfile.User("01" + "00".repeat(15))))
         assertEquals(LocationFact.Verified(root, Evidence(EvidenceKind.OwnProvider, "Eden’s own folder"), 200), probes.location(player, snapshot))
     }
 
@@ -3189,13 +3191,218 @@ class LaunchSavesTest {
         }
     }
 
-    @Test fun gamesOnlyEdenRecognizesRetainTheirExistingOfflineFlow() = runBlocking {
+    @Test fun freshDuoWithARommSaveOffersToOpenDuoBeforeNegotiating() = runBlocking {
+        with(SwitchGame()) {
+            val duo = EdenPlayer(duo = true)
+            val root = folderDocumentUri(treeUri(RELEASE_SAVES, DATA_ID), bridgePlace(duo, duo.packageNames.first()))
+            duo.bindSaveFolder(root)
+            val before = docs.files.toMap()
+            val access = saves.edenSaveAccess(duo, game)
+            assertEquals(EdenSaveAccess.Uninitialized, access)
+            assertEquals(app.foldcade.plugins.eden.EdenProfile.Missing, access.setupProfile)
+            assertEquals(SpotIssue.NoProfile, saves.unresolvedEdenSpot(duo, game).reason)
+            val stop = runCatching {
+                LaunchSaves(saves, plugins) { error("Acknowledged an unplaced save") }.prepare(route, duo, local)
+            }.exceptionOrNull() as UnresolvedSaveNotPlaced
+            assertTrue(stop.needsEdenUser)
+            val dialog = edenUserDialog(duo.displayName, HostScreen.Top)
+            assertEquals("Add a user in Eden Duo", dialog.title)
+            assertEquals(Copy.edenSaveNeedsUser("Eden Duo"), stop.detail)
+            assertEquals(stop.detail, dialog.body)
+            val button = dialog.buttons[dialog.index]
+            assertEquals("Open Eden Duo", dialogButtonLabel(button, dialog.subject))
+            val actions = mutableListOf<String>()
+            answerUnresolvedSaveHold(button, { actions += "cancel" }, { actions += "open" }, { error("Played") })
+            assertEquals(listOf("cancel", "open"), actions)
+            assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
+            assertEquals(before, docs.files)
+            assertTrue(marks.isEmpty())
+            assertTrue(romm.calls.isEmpty())
+        }
+    }
+
+    @Test fun otherEdenSettingsAndIdleChecksPrecedeProviderReadsEvenOnRetry() = runBlocking {
+        with(SwitchGame()) {
+            val duo = EdenPlayer(duo = true)
+            val pkg = duo.packageNames.first()
+            val root = "content://$pkg.user/tree/root"
+            duo.bindSaveFolder(root)
+            val title = saves.spots(eden, game, local).single()
+            val events = mutableListOf<String>()
+            var started = false
+            var status = mapOf("ok" to true, "root" to "granted", "installed" to true, "game" to false,
+                "activity" to false, "open" to false, "journal" to false, "titleBusy" to false)
+            val transport = DeviceTransport { authority, method, name, extras ->
+                assertEquals(RELEASE_SAVES, authority)
+                assertEquals("saves.status", method)
+                assertEquals(pkg, name)
+                assertEquals(titleId, extras["title"])
+                events += "status"
+                status
+            }
+            docs.onList = { uri ->
+                if (uri == root && events.lastOrNull() != "read") {
+                    events += "read"
+                    started = true
+                }
+            }
+            suspend fun check(startsDuringSetup: Boolean = false) {
+                checkOtherEdenIdle(duo, pkg, false, null, running = { events += "process"; started },
+                    prepareUpdates = { events += "settings"; started = startsDuringSetup },
+                    providerOnly = { transport.edenProviderOnly(RELEASE_SAVES, pkg, titleId) }, restartPending = { false })
+                copies().checkOtherEden(route, game, duo, local, title, pkg, 1L)
+            }
+            check()
+            assertEquals(listOf("process", "settings", "process", "read"), events)
+            events.clear()
+            check()
+            assertEquals(listOf("process", "status", "read"), events)
+            val idle = status
+            events.clear()
+            started = false
+            status = idle + ("game" to true)
+            assertTrue(runCatching { check(startsDuringSetup = true) }.exceptionOrNull() is EdenStillRunning)
+            assertEquals(listOf("process", "settings", "process", "status"), events)
+            for (flag in listOf("game", "activity", "open", "titleBusy", "journal")) {
+                events.clear()
+                status = idle + (flag to true)
+                assertTrue(runCatching { check() }.exceptionOrNull() is EdenStillRunning)
+                assertEquals(listOf("process", "status"), events)
+            }
+            status = idle - "activity"
+            assertTrue(runCatching { check() }.exceptionOrNull() is EdenStillRunning)
+        }
+    }
+
+    @Test fun aFreshDuoDoesNotBlockTheStockEdenSave() = runBlocking {
+        with(SwitchGame()) {
+            val duo = EdenPlayer(duo = true)
+            val root = treeUri(RELEASE_SAVES, "primary:Android/data/${duo.packageNames.first()}/files")
+            duo.bindSaveFolder(root)
+            val copies = copies()
+            val launch = LaunchSaves(saves, plugins, firstLink = { route, owner, _, target, spots, _, _ ->
+                copies.checkOtherEden(route, owner, duo, requireNotNull(target), spots.single(), duo.packageNames.first(), 1L)
+            }) { awaiting += it }
+            assertEquals(EdenSaveAccess.Uninitialized, saves.edenSaveAccess(duo, game))
+            launch.prepare(route, eden, local)
+            assertEquals("current", docs.files.getValue(edenFile).decodeToString())
+            assertFalse(docs.files.keys.any { it.startsWith(root) })
+        }
+    }
+
+    @Test fun otherEdenRestartOffersPlayAnywayBeforeAccessingTheProvider() = runBlocking {
+        for (other in listOf(EdenPlayer(), EdenPlayer(duo = true))) {
+            val pkg = other.packageNames.first()
+            val stop = runCatching {
+                checkOtherEdenIdle(other, pkg, tracked = false, externalPackage = null,
+                    running = { false }, restartPending = { it == pkg })
+            }.exceptionOrNull() as UnresolvedSaveNotPlaced
+            val dialog = saveNotPlacedDialog("Game", HostScreen.Top, playAnyway = true, incompatible = stop.incompatible, detail = stop.detail)
+            assertEquals("${other.displayName} needs a restart before Foldcade can check its copy of this save. " +
+                "Start any game in ${other.displayName} from Foldcade once, then try this game again.", dialog.body)
+            assertEquals(listOf(DialogButton.PlayWithoutSyncing, DialogButton.NotNow), dialog.buttons)
+            assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
+        }
+    }
+
+    @Test fun otherEdenOpenSignalsTakePriorityOverAPendingRestart() = runBlocking {
+        val duo = EdenPlayer(duo = true)
+        val pkg = duo.packageNames.first()
+        suspend fun assertOpen(tracked: Boolean, external: String?, running: Boolean) {
+            var restartChecked = false
+            val stop = runCatching {
+                checkOtherEdenIdle(duo, pkg, tracked, external, { it == pkg && running }) {
+                    restartChecked = true
+                    true
+                }
+            }.exceptionOrNull() as EdenStillRunning
+            assertEquals("Eden Duo is still open. Close Eden Duo, then try again.", stop.detail)
+            assertFalse(restartChecked)
+        }
+        assertOpen(true, null, false)
+        assertOpen(false, pkg, false)
+        assertOpen(false, null, true)
+        checkOtherEdenIdle(duo, pkg, false, "other.app", running = { false }, restartPending = { false })
+    }
+
+    @Test fun anotherEdenThatIsBusyOrUnreadableStopsNegotiationWithItsOwnName() = runBlocking {
+        with(SwitchGame()) {
+            val duo = EdenPlayer(duo = true)
+            val root = "content://${duo.packageNames.first()}.user/tree/root"
+            duo.bindSaveFolder(root)
+            val copies = copies()
+            val launch = LaunchSaves(saves, plugins, firstLink = { route, owner, _, target, spots, _, _ ->
+                copies.checkOtherEden(route, owner, duo, requireNotNull(target), spots.single(), duo.packageNames.first(), 1L)
+            }) { awaiting += it }
+            suspend fun blocked() = runCatching { launch.prepare(route, eden, local) }.exceptionOrNull()
+            docs.denied += root
+            val denied = blocked() as UnresolvedSaveNotPlaced
+            docs.denied -= root
+            assertTrue(denied.incompatible)
+            assertEquals("Foldcade couldn’t check where Eden Duo keeps this save.", denied.detail)
+            val config = "$root/config/config.ini"
+            val user = profile.replace(edenRoot, root)
+            docs.files[user] = ByteArray(0x650).apply { this[0x10] = 1 }
+            docs.parents(user, root)
+            // A reset config with an existing user is not a fresh install.
+            assertTrue(blocked() is UnresolvedSaveNotPlaced)
+            docs.files[config] = "[System]".toByteArray()
+            docs.parents(config, root)
+            val progress = edenFile.replace(edenRoot, root)
+            docs.parents(progress, root)
+            docs.files[progress] = "outside".toByteArray()
+            docs.denied += progress
+            assertTrue(blocked() is SaveNotPlaced)
+            docs.denied -= progress
+            docs.files[user] = byteArrayOf(1)
+            val unreadable = blocked() as UnresolvedSaveNotPlaced
+            assertTrue(unreadable.incompatible)
+            assertEquals("Foldcade couldn’t read Eden Duo’s selected user. Check Eden Duo’s Profile Manager.", serverSaveFailure(unreadable))
+            assertEquals("Allow access to Eden’s folder in Foldcade.",
+                otherEdenUnavailable(eden, EdenSaveAccess.NeedsGrant("primary:Games")).detail)
+            val busy = LaunchSaves(saves, plugins, firstLink = { _, _, _, _, _, _, _ -> throw EdenStillRunning(duo) }) { awaiting += it }
+            val failure = runCatching { busy.prepare(route, eden, local) }.exceptionOrNull()
+            assertTrue(failure is EdenStillRunning)
+            assertEquals("Eden Duo is still open. Close Eden Duo, then try again.", serverSaveFailure(requireNotNull(failure)))
+            assertTrue(romm.calls.isEmpty())
+        }
+    }
+
+    @Test fun switchingEdensChecksTheOtherProfileBeforeLoadingTheSharedSave() = runBlocking {
+        with(SwitchGame("0100000000098000")) {
+            val duo = EdenPlayer(duo = true)
+            val root = "content://${duo.packageNames.first()}.user/tree/root"
+            duo.bindSaveFolder(root)
+            val duoFile = edenFile.replace(edenRoot, root).replace(uuid, "02" + "00".repeat(15))
+            val duoProfile = profile.replace(edenRoot, root)
+            val config = "$root/config/config.ini"
+            docs.files[config] = "[System]".toByteArray()
+            docs.files[duoProfile] = ByteArray(0x650).apply { this[0x10] = 2 }
+            for (path in listOf(duoFile, duoProfile, config)) docs.parents(path, root)
+            for ((from, to, file) in listOf(Triple(eden, duo, edenFile), Triple(duo, eden, duoFile))) {
+                val other = firstLinkCopies(SaveProtectionStore(Files.createTempDirectory("peer"))) { listOf(version()) }
+                val title = saves.spots(to, game, local).single()
+                suspend fun check() = other.checkOtherEden(route, game, from, local, title, from.packageNames.first(), 1L)
+                docs.files[file] = "current".toByteArray()
+                assertNull(check())
+                docs.files[file] = "outside progress".toByteArray()
+                val stop = requireNotNull(check())
+                assertEquals(from.id, stop.incident.playerKey)
+                assertEquals(rommSaveHash(archive("outside progress")), stop.incident.quarantinedHash)
+                assertArrayEquals("outside progress".toByteArray(), docs.files[file])
+            }
+            assertTrue(romm.calls.isEmpty())
+        }
+    }
+
+    @Test fun unseenEdenProgressOutsideThePeanutsCatalogWaitsForSharedHistory() = runBlocking {
         val switch = SwitchGame("0100000000098000")
         with(switch) {
             docs.files[edenFile] = "only Eden".toByteArray()
-            val copies = firstLinkCopies(store) { error("Eden-only games do not need a Switch handover check") }
-            firstLinkLaunch(copies).prepare(route, eden, local)
-            assertEquals(listOf("reconcile:45", "prepareLaunch:45"), romm.calls)
+            val copies = firstLinkCopies(store) { error("offline") }
+            assertTrue(runCatching { firstLinkLaunch(copies).prepare(route, eden, local) }.exceptionOrNull() is SaveNotPlaced)
+            assertArrayEquals("only Eden".toByteArray(), docs.files[edenFile])
+            assertTrue(romm.calls.isEmpty())
             assertTrue(store.incidents().isEmpty())
         }
     }
@@ -3560,6 +3767,7 @@ class LaunchSavesTest {
         val files = HashMap<String, ByteArray>()
         val folders = HashSet<String>()
         val denied = HashSet<String>()
+        var onList: (String) -> Unit = {}
         fun parents(file: String, root: String) {
             var parent = file.substringBeforeLast('/')
             while (parent != root) {
@@ -3595,6 +3803,7 @@ class LaunchSavesTest {
         }
         override fun head(uri: String, size: Int): ByteArray? = read(uri)?.take(size)?.toByteArray()
         override fun children(folderUri: String, path: String): List<SaveChild>? {
+            onList(folderUri)
             if (unreadable || folderUri in denied) return null
             val prefix = folderUri + "/" + if (path.isEmpty()) "" else "$path/"
             return files.filterKeys { it.startsWith(prefix) && '/' !in it.removePrefix(prefix) }

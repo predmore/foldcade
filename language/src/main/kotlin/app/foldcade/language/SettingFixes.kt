@@ -19,6 +19,7 @@ enum class SettingFix(val id: String, val packages: Set<String>, val option: Str
     Arms("armsx2.perGameCardOff", setOf("com.armsx2", "com.armsx2.nightly"),
         "Per-Game Memory Cards · Off", "on each game’s own card", true),
     Analytics("dolphin.analyticsAsked", setOf("org.dolphinemu.dolphinemu"), "Usage statistics", launch = true),
+    EdenDuoUpdates("eden-duo.updateChecksOff", setOf("dev.igawa6.edenduo"), "Update checks", launch = true),
     EdenUpdates("eden.updateChecksOff", setOf("dev.eden.eden_emulator"), "Update checks", launch = true),
     HokkaidoUpdates("hokkaido.updateChecksOff", setOf("dev.lichii.android"), "Update checks", launch = true),
     PspUpdates("ppsspp.updateCheckOff", setOf("org.ppsspp.ppsspp"), "Update checks", launch = true),

@@ -302,7 +302,7 @@ internal class PlayerSaves(
     private val backups: Path,
     private val handover: Path,
     private val edenGrant: (String) -> String? = { null },
-    private val edenReadsAllowed: () -> Boolean = { true },
+    private val edenReadsAllowed: (Player) -> Boolean = { true },
     private val sharedStorageAuthority: String? = null,
     private val storageRestorePending: (Game) -> Boolean = { false },
     private val edenRoot: () -> String? = { null },
@@ -1255,6 +1255,18 @@ internal class PlayerSaves(
     fun edenSaveAccess(player: Player, game: Game): EdenSaveAccess =
         player.saveDeclarations(game).singleOrNull()?.locationUri?.let { edenSaveAccess(player, it) } ?: EdenSaveAccess.Unknown
 
+    /** Reuse the title identified by the launching Eden, even if the other Eden lacks its keys. */
+    fun otherEdenSpot(player: EdenPlayer, ready: EdenSaveAccess.Ready, title: SaveSpot): SaveSpot? {
+        val profile = when (val user = ready.profile) {
+            EdenProfile.Missing -> return null
+            EdenProfile.Unreadable -> throw otherEdenUnavailable(player, ready)
+            is EdenProfile.User -> user
+        }
+        val program = title.folders.firstOrNull()?.name ?: throw SaveNotPlaced()
+        val parts = edenProgramSaves(program, edenFolderAccess(player, ready.save.uri), ready.save.prefix, profile)
+        return SaveSpot(EdenPlayer.SLOT, ready.save.uri, title.fileName, parts)
+    }
+
     fun unresolvedEdenSpot(player: Player, game: Game): SpotFact.Unresolved {
         val access = edenSaveAccess(player, game)
         if (player is HokkaidoPlayer) return when {
@@ -1264,15 +1276,7 @@ internal class PlayerSaves(
             access.profile !is EdenProfile.User -> SpotFact.Unresolved(SpotIssue.PlayerSetup, HokkaidoCopy.profile)
             else -> SpotFact.Unresolved(SpotIssue.NoTitleId, HokkaidoCopy.title)
         }
-        return when (access) {
-            EdenSaveAccess.Unknown -> SpotFact.Unresolved(SpotIssue.EdenLocation)
-            is EdenSaveAccess.NeedsGrant -> SpotFact.Unresolved(SpotIssue.EdenGrant)
-            is EdenSaveAccess.Ready -> when (access.profile) {
-                EdenProfile.Missing -> SpotFact.Unresolved(SpotIssue.NoProfile)
-                EdenProfile.Unreadable -> SpotFact.Unresolved(SpotIssue.EdenProfile)
-                is EdenProfile.User -> SpotFact.Unresolved(SpotIssue.NoTitleId, "Foldcade couldn’t find this Switch game’s save folder.")
-            }
-        }
+        return edenSpotIssue(player, access)
     }
 
     private fun hokkaidoSetupIssue(player: HokkaidoPlayer): String {
@@ -1292,7 +1296,7 @@ internal class PlayerSaves(
         if (player is HokkaidoPlayer) {
             if (bridge?.holds(folderUri) == true) resolveHokkaidoAccess(folderUri, edenFolderAccess(player, folderUri))
             else EdenSaveAccess.Unknown
-        } else if (edenReadsAllowed()) resolveEdenSaveAccess(folderUri, { edenFolderAccess(player, it) }, edenGrant) else EdenSaveAccess.Unknown
+        } else if (edenReadsAllowed(player)) resolveEdenSaveAccess(folderUri, { edenFolderAccess(player, it) }, edenGrant, player.packageNames) else EdenSaveAccess.Unknown
     } catch (cancelled: CancellationException) { throw cancelled }
       catch (_: Exception) { EdenSaveAccess.Unknown }
 
@@ -2678,5 +2682,27 @@ internal fun publishNewFirmware(docs: SaveDocuments, folder: String, name: Strin
     } finally {
         // Opaque ids may survive rename. Only clean up when publication did not finish.
         if (!published) runCatching { docs.delete(renamed ?: temp) }
+    }
+}
+
+/** Use the failed reading itself, without starting the provider again to explain the failure. */
+internal fun otherEdenUnavailable(other: EdenPlayer, access: EdenSaveAccess): UnresolvedSaveNotPlaced {
+    val issue = edenSpotIssue(other, access)
+    return UnresolvedSaveNotPlaced(detail = issue.detail ?: app.foldcade.language.SaveProtectionCopy.spot(issue.reason),
+        incompatible = true)
+}
+
+private fun edenSpotIssue(player: Player, access: EdenSaveAccess): SpotFact.Unresolved {
+    fun issue(kind: SpotIssue) = SpotFact.Unresolved(kind,
+        if (player.id == "eden-duo") app.foldcade.language.SaveProtectionCopy.spot(kind, eden = player.displayName) else null)
+    return when (access) {
+        EdenSaveAccess.Unknown -> issue(SpotIssue.EdenLocation)
+        EdenSaveAccess.Uninitialized -> issue(SpotIssue.NoProfile)
+        is EdenSaveAccess.NeedsGrant -> issue(SpotIssue.EdenGrant)
+        is EdenSaveAccess.Ready -> when (access.profile) {
+            EdenProfile.Missing -> issue(SpotIssue.NoProfile)
+            EdenProfile.Unreadable -> issue(SpotIssue.EdenProfile)
+            is EdenProfile.User -> SpotFact.Unresolved(SpotIssue.NoTitleId, "Foldcade couldn’t find this Switch game’s save folder.")
+        }
     }
 }

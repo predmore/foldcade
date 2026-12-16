@@ -373,9 +373,13 @@ fun emulatorShelf(model: PickerModel): List<EmulatorShelfEntry> {
     val players = model.playerSaves.filter { it.installed }
     val retroArch = model.retroArch
     // Eden's keys come from RomM, so its row waits for a RomM server.
-    val eden = model.eden?.takeIf { _ -> model.signedIn.any { it.pluginId == "romm" } }
+    val eden = model.eden.takeIf { model.signedIn.any { it.pluginId == "romm" } }.orEmpty()
     val retroArchOwner = retroArch?.packageName?.let { name -> players.firstOrNull { name in it.packages } }
-    val edenOwner = eden?.packageName?.let { name -> players.firstOrNull { name in it.packages } }
+    fun edenRows(id: String, setting: EdenSetting) = listOfNotNull(
+        Row.EdenFolder(id), Row.EdenUser(id).takeIf {
+            setting.setupSteps != null && (setting.fromRomm || players.any { it.playerId == id && it.thorLinked })
+        },
+    )
     val entries = players.mapNotNull { setting ->
         val fixPackage = setting.packages.firstOrNull { model.device.settingFix(it) != null }
         if (setting.settingOnly && (!setting.chosen || fixPackage == null)) return@mapNotNull null
@@ -392,15 +396,12 @@ fun emulatorShelf(model: PickerModel): List<EmulatorShelfEntry> {
                 if (setting.incident != null || (bound && !setting.peanutsSyncActive)) add(Row.SaveCheck(setting.playerId))
                 if (setting.saveConfigReadable != null) add(Row.SaveConfig(setting.playerId))
                 // The player's own setup before the saves it starts: the action comes before its result.
-                if (setting.setupSteps != null) add(Row.PlayerSetup(setting.playerId))
+                if (setting.setupSteps != null && setting.playerId !in eden) add(Row.PlayerSetup(setting.playerId))
                 if (setting.playerId != PEANUTS_ID && (setting.saveSyncing || setting.saveSyncSteps != null)) add(Row.SaveSync(setting.playerId))
                 fixPackage?.let { add(Row.SaveSetting(it)) }
                 if (setting.thorSetup != null) add(Row.ThorSetup(setting.playerId))
                 if (setting === retroArchOwner) add(Row.RetroArchCores)
-                if (setting === edenOwner) {
-                    add(Row.EdenFolder)
-                    if (eden?.fromRomm == true && eden.setupSteps != null) add(Row.EdenUser)
-                }
+                eden[setting.playerId]?.let { addAll(edenRows(setting.playerId, it)) }
             },
         )
     }
@@ -408,10 +409,9 @@ fun emulatorShelf(model: PickerModel): List<EmulatorShelfEntry> {
         retroArch?.takeIf { retroArchOwner == null }?.let {
             EmulatorShelfEntry(RETROARCH_SHELF_KEY, Copy.retroArch, it.packageName, listOf(Row.RetroArchCores))
         },
-        eden?.takeIf { edenOwner == null }?.let {
-            EmulatorShelfEntry(EDEN_SHELF_KEY, Copy.eden, it.packageName, listOfNotNull(Row.EdenFolder, Row.EdenUser.takeIf { _ -> it.fromRomm && it.setupSteps != null }))
-        },
-    )
+    ) + eden.filterKeys { id -> players.none { it.playerId == id } }.map { (id, setting) ->
+        EmulatorShelfEntry(id, if (id == "eden-duo") "Eden Duo" else Copy.eden, setting.packageName, edenRows(id, setting))
+    }
     return (entries + loose).sortedBy { it.label.lowercase() }
 }
 
@@ -636,7 +636,8 @@ fun settingsTileStatus(row: Row, model: PickerModel): TileStatus? {
  */
 fun rowNeedsYou(row: Row, model: PickerModel): Boolean = when (row) {
     Row.RetroArchCores -> model.retroArch?.cores == null
-    Row.EdenFolder -> model.eden?.fromRomm != true
+    is Row.EdenFolder -> model.eden[row.playerId]?.fromRomm != true &&
+        model.playerSaves.none { it.playerId == row.playerId && it.thorLinked }
     else -> (rowControl(row, model) as? RowControl.Value)?.let { it.attention || it.text == SaveSetupCopy.notSetUp } == true
 }
 
@@ -858,12 +859,12 @@ fun rowControl(row: Row, model: PickerModel, value: String? = rowText(row, model
     // An emulator's own rows each open something: a state, the check once it is as it should be,
     // and the way-in mark, so the one row on the page says what A does.
     is Row.SaveCheck, is Row.PlayerSave, is Row.HostedSaves, is Row.SaveSync, is Row.PlayerSetup, is Row.ThorSetup, is Row.SaveSetting,
-    Row.RetroArchCores, Row.EdenFolder, Row.EdenUser,
+    Row.RetroArchCores, is Row.EdenFolder, is Row.EdenUser,
     -> value?.takeIf { it.isNotEmpty() }?.let { RowControl.Value(it, attention = emulatorRowAttention(row, model, it), opens = true, healthy = emulatorRowHealthy(row, model)) }
         ?: RowControl.Opens
     else -> value?.takeIf { it.isNotEmpty() }?.let {
         RowControl.Value(it, attention = (it == Copy.notSyncing || it == Copy.savesNotSyncing) &&
-            (row is Row.PlayerSave || row is Row.HostedSaves || row is Row.SaveSync || row is Row.PlayerSetup || row == Row.EdenUser || row == Row.EdenFolder))
+            (row is Row.PlayerSave || row is Row.HostedSaves || row is Row.SaveSync || row is Row.PlayerSetup || row is Row.EdenUser || row is Row.EdenFolder))
     } ?: RowControl.None
 }
 
@@ -907,7 +908,7 @@ private fun emulatorRowHealthy(row: Row, model: PickerModel): Boolean {
             emulatorShelf(model).firstOrNull { row in it.rows }?.rows?.none { it !is Row.SaveSetting && rowNeedsYou(it, model) } == true
         is Row.ThorSetup -> setting(row.playerId)?.thorSetup?.status == ThorSetupStatus.Applied
         Row.RetroArchCores -> model.retroArch?.cores != null
-        Row.EdenFolder -> model.eden?.fromRomm == true
+        is Row.EdenFolder -> model.eden[row.playerId]?.fromRomm == true
         else -> false
     }
 }

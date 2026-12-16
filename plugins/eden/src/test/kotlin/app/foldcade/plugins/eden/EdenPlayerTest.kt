@@ -10,6 +10,26 @@ import org.junit.Test
 class EdenPlayerTest {
     private val game = Game("romm", "35", "nintendo-switch", Availability.Cached, "Fantasy Life i")
 
+    @Test fun duoHasItsOwnLaunchAndFolderButTheSameSlot() {
+        val (stock, duo) = EdenEntry().players.map { it as EdenPlayer }
+        assertEquals("eden-duo", duo.id)
+        assertTrue(duo.occupiesBothDisplays)
+        assertNull(stock.firstPlayNote)
+        val note = requireNotNull(duo.firstPlayNote)
+        assertTrue("Dual screen mods, tap Install again" in note)
+        assertTrue("game update named on the companion’s page" in note)
+        assertTrue("doesn’t share Eden’s game updates or DLC" in note)
+        assertTrue("tap Fetch, then choose a Turnip driver" in note)
+        assertEquals(listOf(EDEN_DUO_PACKAGE), duo.packageNames)
+        assertEquals(listOf("Android/data/$EDEN_DUO_PACKAGE/files"), duo.saveFolderPlaces)
+        val request = LaunchRequest(game, LaunchTarget.ContentUri("content://romm/game.xci"), EDEN_DUO_PACKAGE)
+        assertEquals(EdenPlayer.EMULATION_ACTIVITY, duo.launchIntent(request).componentClass)
+        assertThrows(PluginException.NotFound::class.java) { stock.launchIntent(request) }
+        duo.bindSaveFolder("content://$EDEN_DUO_PACKAGE.user/tree/root")
+        assertEquals("savedata", duo.saveDeclarations(game).single().slot)
+        assertFalse(stock.hasSaveFolder())
+    }
+
     @Test fun serviceAndIdentity() {
         assertEquals("eden", ServiceLoader.load(PluginEntry::class.java).filterIsInstance<EdenEntry>().single().player.id)
         val player = EdenPlayer()

@@ -427,22 +427,24 @@ class SettingsPersistenceTest {
     fun anEdenRestartRoundTripsUntilCleared() {
         val prefs = MemoryPrefs()
         val store = SessionStore(prefs)
-        assertNull(store.edenRestartPending())
+        assertNull(store.edenRestartPending("dev.eden.eden_emulator"))
         store.setEdenRestartPending("", 3)
-        assertNull(SessionStore(prefs).edenRestartPending())
+        assertNull(SessionStore(prefs).edenRestartPending("dev.eden.eden_emulator"))
         store.setEdenRestartPending("dev.eden.eden_emulator", 7)
         assertEquals(
             EdenRestartPending("dev.eden.eden_emulator", 7),
-            SessionStore(prefs).edenRestartPending(),
+            SessionStore(prefs).edenRestartPending("dev.eden.eden_emulator"),
         )
         store.setEdenRestartPending("dev.eden.eden_emulator", -1)
         assertEquals(
             EdenRestartPending("dev.eden.eden_emulator", -1),
-            SessionStore(prefs).edenRestartPending(),
+            SessionStore(prefs).edenRestartPending("dev.eden.eden_emulator"),
         )
-        store.clearEdenRestartPending()
-        assertNull(SessionStore(prefs).edenRestartPending())
-        assertNull(store.edenRestartPending())
+        store.setEdenRestartPending("dev.igawa6.edenduo", 9)
+        store.clearEdenRestartPending("dev.eden.eden_emulator")
+        assertEquals(9, SessionStore(prefs).edenRestartPending("dev.igawa6.edenduo")?.bootCount)
+        assertNull(SessionStore(prefs).edenRestartPending("dev.eden.eden_emulator"))
+        assertNull(store.edenRestartPending("dev.eden.eden_emulator"))
     }
 
     @Test

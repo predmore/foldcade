@@ -20,8 +20,9 @@ class PeanutsEvidenceTest {
         assertEquals("Save sync was skipped for this launch.", player.saveNotice(true, false, null))
     }
 
-    @Test fun sharedWriterLabelOnlyAppliesToFoldcadeEdenSavesWhenPlayingWithPeanuts() {
+    @Test fun sharedWriterLabelOnlyAppliesToFoldcadeEdenSaves() {
         assertEquals("Eden or Peanuts Native", saveEmulatorLabel(PEANUTS_PLAYER, "eden", "Foldcade", "Eden"))
+        assertEquals("Eden", saveEmulatorLabel("eden-duo", "eden", "Foldcade", "Eden"))
         assertEquals("Eden", saveEmulatorLabel("eden", "eden", "foldcade", "Eden"))
         assertEquals("Eden", saveEmulatorLabel(PEANUTS_PLAYER, "eden", "other", "Eden"))
         assertEquals("Other", saveEmulatorLabel(PEANUTS_PLAYER, "other", "foldcade", "Other"))

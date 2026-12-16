@@ -24,7 +24,7 @@ class SaveSetupTest {
         focus = GridFocus(cellIndex = 3, lastColumn = 1),
         playerSaves = listOf(retroArch, duck, arms, aps3e, melon),
         retroArch = RetroArchSetting(cores = null, packageName = "com.retroarch.aarch64"),
-        eden = EdenSetting(fromRomm = false, packageName = "dev.eden.eden_emulator"),
+        eden = mapOf("eden" to EdenSetting(fromRomm = false, packageName = "dev.eden.eden_emulator")),
         signedIn = listOf(SignedInBackend("romm", "RomM")),
     )
 
@@ -68,7 +68,7 @@ class SaveSetupTest {
     }
 
     @Test fun edenWithoutAUserIsOneInEmulatorStep() {
-        val ready = model.copy(eden = EdenSetting(fromRomm = true, packageName = "dev.eden.eden_emulator", setupSteps = Copy.edenUserSteps))
+        val ready = model.copy(eden = mapOf("eden" to EdenSetting(fromRomm = true, packageName = "dev.eden.eden_emulator", setupSteps = Copy.edenUserSteps)))
         val eden = ready.openSaveSetup(HostScreen.Top).tile(EDEN_SHELF_KEY)
         val step = eden.step as SetupStep.InApp
         assertEquals(InAppStep.User, step.kind)
@@ -76,15 +76,30 @@ class SaveSetupTest {
         assertEquals("Add a user in Eden", SaveSetupCopy.stepTitle(step))
         assertEquals("Make a user profile, then come back.", SaveSetupCopy.stepBody(eden))
         assertEquals(EDEN_SHELF_KEY, step.playerId)
-        val settled = ready.copy(eden = ready.eden!!.copy(setupSteps = null)).openSaveSetup(HostScreen.Top).tile(EDEN_SHELF_KEY)
+        val settled = ready.copy(eden = ready.eden.mapValues { it.value.copy(setupSteps = null) }).openSaveSetup(HostScreen.Top).tile(EDEN_SHELF_KEY)
         assertTrue(settled.done)
         // Without Eden's folder, the folder comes first and no user step shows.
-        val noFolder = model.copy(eden = EdenSetting(fromRomm = false, packageName = "dev.eden.eden_emulator", setupSteps = Copy.edenUserSteps))
+        val noFolder = model.copy(eden = mapOf("eden" to EdenSetting(fromRomm = false, packageName = "dev.eden.eden_emulator", setupSteps = Copy.edenUserSteps)))
         assertTrue(noFolder.openSaveSetup(HostScreen.Top).tile(EDEN_SHELF_KEY).steps.single() is SetupStep.EdenFolder)
     }
 
+    @Test fun duoWithAReadableFolderHasOneUserStepEvenWithoutAKeysGrant() {
+        for (linked in listOf(true, false)) {
+            val duo = PlayerSaveSetting("eden-duo", "Eden Duo", chosen = true, installed = true,
+                setupSteps = Copy.edenUserSteps, thorLinked = linked)
+            val ready = model.copy(playerSaves = listOf(duo), eden = mapOf(duo.playerId to
+                EdenSetting(fromRomm = !linked, packageName = "dev.igawa6.edenduo", setupSteps = Copy.edenUserSteps)))
+            val tile = ready.openSaveSetup(HostScreen.Top).tile(duo.playerId)
+            val step = tile.steps.filterIsInstance<SetupStep.InApp>().single()
+            assertEquals(InAppStep.User, step.kind)
+            assertEquals("Add a user in Eden Duo", SaveSetupCopy.stepTitle(step))
+            assertEquals(Copy.edenUserSteps, step.steps)
+            assertFalse(step.done)
+        }
+    }
+
     @Test fun aPageBackAfterProcessDeathReturnsToItsTileOnceItLoads() {
-        val empty = model.copy(playerSaves = emptyList(), retroArch = null, eden = null)
+        val empty = model.copy(playerSaves = emptyList(), retroArch = null, eden = emptyMap())
         val restored = empty.openSaveSetup(HostScreen.Top, target = "melonds")
         // Some emulators load first: the focus waits elsewhere, and the restored tile is still wanted.
         val partial = restored.settle { it.copy(playerSaves = listOf(retroArch)) }
@@ -134,7 +149,7 @@ class SaveSetupTest {
         assertTrue(armsSteps[0].done)
         assertEquals(SetupStep.InApp("armsx2", InAppStep.MemoryCard, "Make a folder card.", done = false), tiles.getValue("armsx2").step)
         assertEquals(listOf(SetupStep.Folder("aps3e", FolderPick.OwnProvider, findable = false, done = false)), tiles.getValue("aps3e").steps)
-        assertEquals(listOf(SetupStep.EdenFolder(done = false)), tiles.getValue("eden").steps)
+        assertEquals(listOf(SetupStep.EdenFolder(done = false, playerId = "eden")), tiles.getValue("eden").steps)
         // Every trip through Android's picker has one title, one verb, and says what to tap.
         for (key in listOf("aps3e", "eden", "melonds")) {
             assertEquals(SaveSetupCopy.seeSaves, SaveSetupCopy.stepTitle(tiles.getValue(key).step))
@@ -154,7 +169,7 @@ class SaveSetupTest {
             playerSaves = listOf(retroArch.copy(chosen = true), duck.copy(hostedInUse = true), arms.copy(saveSyncing = true, saveSyncSteps = null),
                 aps3e.copy(chosen = true, setupSteps = "Install firmware in aPS3e."), melon.copy(chosen = true)),
             retroArch = RetroArchSetting(cores = 12, packageName = "com.retroarch.aarch64"),
-            eden = EdenSetting(fromRomm = true, packageName = "dev.eden.eden_emulator"),
+            eden = mapOf("eden" to EdenSetting(fromRomm = true, packageName = "dev.eden.eden_emulator")),
         )
         val tiles = ready.openSaveSetup(HostScreen.Top).tiles()
         // With a game on Home for each, a tile wears the cloud exactly while its step waits.
@@ -231,7 +246,7 @@ class SaveSetupTest {
             "aps3e" to Effect.ChoosePlayerSave("aps3e"),
             "armsx2" to Effect.OpenPlayer("armsx2"),
             "duckstation" to Effect.OpenPlayer("duckstation"),
-            "eden" to Effect.ShowEdenFolder,
+            "eden" to Effect.ShowEdenFolder("eden"),
             "melonds" to Effect.ChoosePlayerSave("melonds"),
             "retroarch.nes" to Effect.ChoosePlayerSave("retroarch.nes"),
         )
@@ -580,7 +595,7 @@ class SaveSetupTest {
         val ready = model.copy(
             playerSaves = listOf(melon.copy(chosen = true)),
             retroArch = null,
-            eden = null,
+            eden = emptyMap(),
         )
         assertFalse(saveSetupWanted(ready))
         // Find saves alone is optional, never a reason to open the page.
