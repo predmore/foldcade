@@ -6376,8 +6376,21 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         for (owner in (listOf(route.saves) + route.servers).distinct()) {
             val record = foldcade.store.pendingSaveReturn("${owner.backendId}\u0000${owner.remoteKey}") ?: continue
             val pending = decodeLibraryReturn(record, foldcade.plugins::player) ?: throw SaveNotPlaced()
-            finishPendingSwitchSave(player, pending) {
-                reconcileLocked(it, settleSince = it.sessionEndedAtMillis ?: 0L).done
+            try {
+                finishPendingSwitchSave(player, pending) {
+                    reconcileLocked(it, settleSince = it.sessionEndedAtMillis ?: 0L).done
+                }
+            } catch (unread: SaveNotPlaced) {
+                // A Swap2 launch whose bridge can't read the stored return gets the same Play anyway as an
+                // unreachable bridge; the record stays for a later sync. An open game still stops the launch.
+                if (player !is Swap2NativePlayer) throw unread
+                val detail = when (unread) {
+                    is BridgeUnavailable -> unread.detail
+                    is SwitchReturnPending -> app.foldcade.language.HokkaidoCopy.unavailable
+                    is HokkaidoNotPlaced -> unread.detail.takeIf { it == app.foldcade.language.HokkaidoCopy.unavailable }
+                    else -> null
+                } ?: throw unread
+                throw UnresolvedSaveNotPlaced(detail = detail, incompatible = true)
             }
         }
     }
