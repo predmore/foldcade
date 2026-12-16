@@ -54,7 +54,7 @@ class GbaDsPlayer(override val platformId: String) : Player {
     }
 
     companion object {
-        const val LOCAL = "GBA DS saves stay on this device. Sync needs Foldcade Thor on a rooted Thor."
+        const val LOCAL = "Sync needs Foldcade Thor on a rooted Thor."
         const val PACKAGE = "io.github.kyannon.gbads"
         const val SLOT = "gbads"
     }

@@ -4412,8 +4412,7 @@ class ShellController(
         val guidance = saveRoute(app.foldcade.language.SaveRouteFacts(health, route.servers.isNotEmpty(), store.rommOrigin() != null,
             emulator?.displayName, playerSyncs, supported, installable, fileName, system, emulator?.id, switchPending)) ?: return null
         val setup = (player as? GbaDsPlayer)?.bridgeSetup ?: return guidance
-        val local = if (setup == GbaDsPlayer.LOCAL) setup else "GBA DS saves stay on this device. $setup"
-        return guidance.copy(summary = local, banner = local)
+        return guidance.copy(summary = setup, banner = setup)
     }
 
     /** A DroidDeck, GameNative or Moonlight tile: its player keeps its saves, and Y › Saves only says so. */

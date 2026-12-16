@@ -40,7 +40,7 @@ class ShellDeviceOnlySavesTest {
         player.bindBridge(update)
         shell.noteStorageSaveSyncChanged()
         val guidance = shell.savePickerRoute(page)!!
-        assertEquals("GBA DS saves stay on this device. $update", guidance.summary)
+        assertEquals(update, guidance.summary)
         assertEquals(guidance.summary, guidance.banner)
         assertTrue(shell.savePickerHealth(page) is SaveStatus.DeviceOnly)
         player.bindBridge(null)
