@@ -67,6 +67,24 @@ class RetroDsTest {
         assertNull(firmwareWrittenNotice(written.copy(missing = listOf("US BIOS")), player, "PlayStation"))
     }
 
+    @Test fun anotherDiscStillOwnsItsCardAfterACueDownload() {
+        val root = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            val dir = root.resolve("roms/36/f39").apply { mkdirs() }
+            val old = dir.resolve("Previous.srm").apply { writeText("card") }
+            val card = dir.resolve("Castle.srm")
+            for (ext in listOf("chd", "iso", "pbp", "img", "m3u", "BIN", "zip", "7z")) {
+                val sibling = dir.resolve("Previous.$ext").apply { writeText("disc") }
+                assertThrows(UnresolvedSaveNotPlaced::class.java) {
+                    ds.recoverBattery(dir.resolve("Castle.cue"), card, move = true) { _, _ -> true }
+                }
+                assertEquals("card", old.readText())
+                assertFalse(card.exists())
+                sibling.delete()
+            }
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun neverAdoptAnOrphanedPatchSaveAsTheRetailCard() {
         val root = kotlin.io.path.createTempDirectory().toFile()
         try {

@@ -34,7 +34,7 @@ class ShellDeviceOnlySavesTest {
 
     @Test fun retroDsIsOnlyOfferedForSupportedPlayStationDiscs() {
         val disc = server.copy(platformId = "playstation")
-        for (ext in listOf("cue", "chd", "pbp", "img", "iso", "m3u")) {
+        for (ext in listOf("cue", "chd", "pbp", "img", "iso", "m3u", "BIN", "zip", "7z")) {
             shell.ingestLibrary("romm", listOf(entry(disc, "Game.$ext")), emptyList())
             val options = shell.playerOptionsForGame(serverId, disc.platformId, disc)
             assertEquals(ext, ext == "cue", options.any { it.playerId == "retrods.playstation" })

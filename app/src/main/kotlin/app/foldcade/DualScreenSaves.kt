@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.api.plugin.PluginException
 import app.foldcade.plugins.gbads.DsApp
 import app.foldcade.language.DEVICE_THOR
 import app.foldcade.language.DeviceCapability
@@ -10,6 +11,9 @@ import app.foldcade.plugins.gbads.DualScreenPlayer
 import java.io.File
 import java.nio.file.Files
 import kotlin.coroutines.cancellation.CancellationException
+
+internal val unsupportedRetroDsDiscs = setOf("chd", "iso", "pbp", "img", "m3u", "bin", "zip", "7z")
+private val batteryOwners = unsupportedRetroDsDiscs + setOf("gba", "gb", "gbc", "sfc", "smc", "swc", "fig", "cue")
 
 private val DsApp.tab get() = if (this == DsApp.Retro) "System" else "fast-forward"
 private val DsApp.DEFAULT_HOME get() = "/storage/emulated/0/$title"
@@ -125,7 +129,7 @@ internal fun DsApp.recoverBattery(rom: File, save: File, move: Boolean, sameVolu
     // A second ROM in this game's folder can still use its own battery.
     if (source.parentFile?.listFiles()?.any {
             it != rom && it.nameWithoutExtension.equals(source.nameWithoutExtension, true) &&
-                it.extension.lowercase() in setOf("gba", "gb", "gbc", "zip", "7z", "sfc", "smc", "swc", "fig", "cue")
+                it.extension.lowercase() in batteryOwners
         } != false) blocked()
     try {
         // A move across volumes can fall back to copy-and-delete.
@@ -205,7 +209,8 @@ internal fun FoldcadeApp.dsSpot(player: DualScreenPlayer, uri: String, check: Ds
         val home = dsDataFolder(player.app)
         val rom = File(sharedPaths.pathFor(uri) ?: unavailable())
         if (!home.isDirectory || !home.canWrite() || !rom.isFile) unavailable()
-        player.validatePath(rom.path)
+        try { player.validatePath(rom.path) }
+        catch (failure: PluginException) { unavailable(failure.message ?: UNKNOWN) }
         val save = batteryFile(rom, home, check == DsCheck.Launch || check == DsCheck.Diagnose) { file ->
             if (!file.isAbsolute || !file.path.startsWith("/storage/") || file.canonicalFile != file) unavailable()
             when {

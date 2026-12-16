@@ -889,7 +889,7 @@ class ShellController(
     private fun playersForFile(platformId: String, gameId: String?, game: Game?): List<Player> {
         val players = plugins.playersFor(platformId)
         val name = catalogFileNames[game?.let { homeGameId(it.backendId, it.remoteKey) } ?: gameId ?: return players] ?: return players
-        return if (name.substringAfterLast('.', "").lowercase() in setOf("chd", "iso", "pbp", "img", "m3u"))
+        return if (name.substringAfterLast('.', "").lowercase() in unsupportedRetroDsDiscs)
             players.filterNot { it is app.foldcade.plugins.gbads.RetroDsPlayer && it.platformId == "playstation" }
         else players
     }
