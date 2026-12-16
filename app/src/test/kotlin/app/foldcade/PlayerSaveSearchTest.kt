@@ -721,7 +721,7 @@ class PlayerSaveSearchTest {
         }
         bridgeStatus = mapOf("ok" to false, "error" to "unsupported")
         val unsupported = assertThrows(HokkaidoNotPlaced::class.java) { saves.checkBridge(spot, true) }
-        assertEquals("Foldcade syncs only Swap2-Native’s default save folder, and not games with a separate device save. Play anyway to keep this save on this device.", unsupported.detail)
+        assertEquals("Foldcade syncs only Swap2-Native’s default save folder, and not games with a separate device save. Play anyway to save only on this device.", unsupported.detail)
         bridgeStatus = mapOf("ok" to false, "error" to "busy")
         val unknown = assertThrows(HokkaidoNotPlaced::class.java) { saves.checkBridge(spot, true) }
         assertEquals(app.foldcade.language.HokkaidoCopy.unavailable, unknown.detail)

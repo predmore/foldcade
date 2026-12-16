@@ -4693,6 +4693,7 @@ internal fun receiptReachability(reachable: Boolean, found: RefreshSpot): Receip
 
 internal data class ReceiptNote(val spot: app.foldcade.language.SpotFact.Unresolved?)
 
-/** See [FoldcadeApp.swap2BridgeExpected]. A null [state] is a plugin that hasn't answered yet. */
+/** See [FoldcadeApp.swap2BridgeExpected]. A null [state] hasn't answered yet; lost root must still block, as Hokkaido does. */
 internal fun swap2BridgeExpected(linked: Boolean, state: app.foldcade.language.DeviceState?): Boolean =
-    linked && (state == null || app.foldcade.plugins.swap2native.Swap2NativePlayer.PACKAGE in state.savePackages)
+    linked && (state == null || state.root != app.foldcade.language.DeviceRoot.Granted ||
+        app.foldcade.plugins.swap2native.Swap2NativePlayer.PACKAGE in state.savePackages)

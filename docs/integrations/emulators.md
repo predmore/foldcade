@@ -281,7 +281,7 @@ Before your first game in Swap2-Native, Foldcade reminds you once:
 
 Foldcade opens a game in Swap2-Native by its path: the `.nup` file, or the game folder itself. So a game opens only from your device’s own storage or SD card. To play another game, quit the running one in Swap2-Native first.
 
-On a rooted AYN Thor with [Foldcade Thor](../thor.md) **0.17.0** or later, give the plugin root access and turn on **Control this device**. Keep Swap2-Native’s default save folder. Foldcade syncs the game’s save with RomM in the same slot as Hokkaido. Close the game in Swap2-Native before syncing. Without the plugin, saves stay on this device.
+On a rooted AYN Thor with [Foldcade Thor](../thor.md) **0.17.0** or later, give the plugin root access and turn on **Control this device**. Keep Swap2-Native’s default save folder. Foldcade syncs the game’s save with RomM in the same slot as Hokkaido. Close the game in Swap2-Native before syncing. With an older Foldcade Thor or without it, saves stay on this device.
 
 If you picked a different save folder or the game has a separate device save, Foldcade explains why it can’t sync. Choose **Play anyway** to play without syncing or **Not now** to cancel. You also get that choice if you linked the save folder and Foldcade Thor can’t reach it.
 

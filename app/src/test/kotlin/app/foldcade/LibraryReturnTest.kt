@@ -84,6 +84,9 @@ class LibraryReturnTest {
         assertTrue(swap2BridgeExpected(true, state("com.swap2native", "com.flycast.emulator")))
         // Foldcade Thor 0.16 links the data tree for Flycast but doesn't offer Swap2-Native: play as unlinked.
         assertFalse(swap2BridgeExpected(true, state("com.flycast.emulator")))
+        // Root denied hides every package; that must still block rather than play unsynced.
+        assertTrue(swap2BridgeExpected(true, app.foldcade.language.parseDeviceState("app.foldcade.thor",
+            mapOf("ok" to true, "root" to "denied", "device" to "ayn-thor"))))
     }
 
     private val game = Game("romm", "37", "playstation-2", Availability.Cached, "NFSU2")
