@@ -2374,6 +2374,9 @@ class FoldcadeApp : Application() {
 
     private suspend fun refreshHomeSaveReceipt(route: GameRoute, player: Player, game: Game, prior: Game) {
         val backend = plugins.library(game.backendId) ?: return
+        // An open GBA DS or RetroDS holds its battery, and its return reads it. A check now only finds the app open,
+        // which is not a save that isn't syncing: keep what the last read found.
+        if (player is app.foldcade.plugins.gbads.DualScreenPlayer && dsRunning(player.app) == true) return
         val previous = receiptSpots[prior]
         var target: LaunchTarget? = null
         suspend fun local(): LaunchTarget? = target ?: (if (player is app.foldcade.plugins.gbads.DualScreenPlayer &&

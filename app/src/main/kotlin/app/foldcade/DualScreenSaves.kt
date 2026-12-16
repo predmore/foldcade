@@ -148,10 +148,18 @@ internal fun DsApp.needsSeparateSaveNotice(slots: Collection<String?>): Boolean 
 /** A live game keeps the old image mapped, even if the file underneath it is replaced. */
 internal val DsApp.stillOpen get() = "$title is still open. Go back to it, press $menu and choose Close $title, then try again."
 
+private fun FoldcadeApp.dsStatus(app: DsApp, plugin: String) =
+    ProviderTransport(this).call("$plugin.device", "app.status", app.pkg, emptyMap())
+
+/** Whether [app]'s process is up, as [checkDsIdle] reads it. Null when the bridge can't say. */
+internal fun FoldcadeApp.dsRunning(app: DsApp): Boolean? = try {
+    authorizedSavePlugin()?.let { dsStatus(app, it) }?.takeIf { it["ok"] == true }?.get("running") as? Boolean
+} catch (failure: CancellationException) { throw failure } catch (_: Exception) { null }
+
 internal fun FoldcadeApp.checkDsIdle(app: DsApp) = with(app) {
     dsBridgeSetup(this@with)?.let { unavailable(it) }
     val plugin = authorizedSavePlugin() ?: unavailable(LINK)
-    val status = ProviderTransport(this@checkDsIdle).call("$plugin.device", "app.status", pkg, emptyMap())
+    val status = dsStatus(this, plugin)
     if (status?.get("root") in setOf("denied", "absent") || status?.get("error") == "no_root") unavailable(ROOT)
     if (status?.get("error") == "unsupported") unavailable(UPDATE)
     if (status?.get("ok") != true || status["running"] !is Boolean) unavailable(HokkaidoCopy.unavailable)

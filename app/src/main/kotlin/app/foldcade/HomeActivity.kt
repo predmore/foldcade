@@ -7061,6 +7061,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 foldcade.refreshSaveReceiptSoon(pending.game, pending.player, emptyList())
                 return@reconcilePendingSaveReturn true
             }
+            // Home is back before a closed GBA DS or RetroDS process has exited. Reading it then finds the
+            // app open and marks a fine save as not syncing until a later read, so let it exit first.
+            if (pending.player is DualScreenPlayer) withContext(Dispatchers.IO) {
+                val app = pending.player.app
+                if (!awaitReturnPlayerExit({ foldcade.dsRunning(app) })) Log.i("Foldcade", "return read-back ${pending.game.remoteKey}: ${app.title} still running")
+            }
             val legacyBackup = foldcade.saveIncidentCopies.preserveUnsupportedRetroArchReturn(pending)
             // Read the card again, and do not set one up: the player has just been holding it.
             val spots = if (legacyBackup) emptyList() else eden?.spots ?: returnSpots(saves, pending)

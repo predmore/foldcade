@@ -67,6 +67,30 @@ class ReturnSettleTest {
     }
 
     @Test
+    fun aClosedGbaDsIsReadOnlyOnceItsProcessHasExited() = runBlocking {
+        // On the Thor, Close GBA DS brought Home back about 600 ms before its process died. A read then
+        // found it open and the tile said Saves not syncing until a later read.
+        val clock = Clock(0)
+        assertTrue(awaitReturnPlayerExit({ clock.millis < 600 }, clock::pause, clock::millis))
+        assertEquals(listOf(250L, 250L, 250L), clock.pauses)
+    }
+
+    @Test
+    fun anExitedOrUnknownPlayerIsReadAtOnce() = runBlocking {
+        val clock = Clock(0)
+        assertTrue(awaitReturnPlayerExit({ false }, clock::pause, clock::millis))
+        assertTrue(awaitReturnPlayerExit({ null }, clock::pause, clock::millis))
+        assertTrue(clock.pauses.isEmpty())
+    }
+
+    @Test
+    fun aPlayerStillOpenIsReadAtTheCapSoItsRealStateShows() = runBlocking {
+        val clock = Clock(0)
+        assertFalse(awaitReturnPlayerExit({ true }, clock::pause, clock::millis))
+        assertEquals(RETURN_EXIT_CAP_MS, clock.millis)
+    }
+
+    @Test
     fun aPlayerThatNeverStopsWritingIsReadAtTheCap() = runBlocking {
         val clock = Clock(0)
         var n = 0
