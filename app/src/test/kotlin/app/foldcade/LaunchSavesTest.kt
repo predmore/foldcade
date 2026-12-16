@@ -3191,6 +3191,37 @@ class LaunchSavesTest {
         }
     }
 
+    @Test fun anotherEdenThatIsBusyOrUnreadableStopsNegotiationWithItsOwnName() = runBlocking {
+        with(SwitchGame()) {
+            val duo = EdenPlayer(duo = true)
+            val root = "content://${duo.packageNames.first()}.user/tree/root"
+            duo.bindSaveFolder(root)
+            val copies = copies()
+            val launch = LaunchSaves(saves, plugins, firstLink = { route, owner, _, target, spots, _, _ ->
+                copies.checkOtherEden(route, owner, duo, requireNotNull(target), spots.single(), duo.packageNames.first(), 1L)
+            }) { awaiting += it }
+            suspend fun blocked() = runCatching { launch.prepare(route, eden, local) }.exceptionOrNull()
+            val missing = blocked() as UnresolvedSaveNotPlaced
+            assertTrue(missing.incompatible)
+            assertEquals("Foldcade couldn’t check where Eden Duo keeps this save.", missing.detail)
+            val config = "$root/config/config.ini"
+            val user = profile.replace(edenRoot, root)
+            docs.files[config] = "[System]".toByteArray()
+            docs.files[user] = byteArrayOf(1)
+            for (path in listOf(config, user)) docs.parents(path, root)
+            val unreadable = blocked() as UnresolvedSaveNotPlaced
+            assertTrue(unreadable.incompatible)
+            assertEquals("Foldcade couldn’t read Eden Duo’s selected user. Check Eden Duo’s Profile Manager.", serverSaveFailure(unreadable))
+            assertEquals("Allow access to Eden’s folder in Foldcade.",
+                otherEdenUnavailable(eden, EdenSaveAccess.NeedsGrant("primary:Games")).detail)
+            val busy = LaunchSaves(saves, plugins, firstLink = { _, _, _, _, _, _, _ -> throw EdenStillRunning(duo) }) { awaiting += it }
+            val failure = runCatching { busy.prepare(route, eden, local) }.exceptionOrNull()
+            assertTrue(failure is EdenStillRunning)
+            assertEquals("Close Eden Duo first, then try again.", serverSaveFailure(requireNotNull(failure)))
+            assertTrue(romm.calls.isEmpty())
+        }
+    }
+
     @Test fun switchingEdensChecksTheOtherProfileBeforeLoadingTheSharedSave() = runBlocking {
         with(SwitchGame("0100000000098000")) {
             val duo = EdenPlayer(duo = true)

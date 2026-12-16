@@ -35,6 +35,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+internal class EdenStillRunning(other: EdenPlayer) : SaveNotPlaced() {
+    val detail = "Close ${other.displayName} first, then try again."
+}
+
 /** Suspect bytes never enter the library's held slot. Caller holds saveFlow. */
 internal class SaveIncidentCopies(
     private val saves: PlayerSaves,
@@ -55,12 +59,13 @@ internal class SaveIncidentCopies(
     suspend fun checkOtherEden(route: GameRoute, owner: Game, other: EdenPlayer, local: LaunchTarget,
         title: SaveSpot, pkg: String, installed: Long?): FirstLinkResult.Stop? {
         if (!other.hasSaveFolder()) return null
-        val access = saves.edenSaveAccess(other, owner) as? EdenSaveAccess.Ready ?: throw SaveNotPlaced()
+        val access = saves.edenSaveAccess(other, owner)
+        if (access !is EdenSaveAccess.Ready) throw otherEdenUnavailable(other, access)
         val spot = saves.otherEdenSpot(other, access, title) ?: return null
         val spots = listOf(spot)
         val library = owner.backendId
         saves.checkBridge(spot, writing = false)?.let {
-            if (it.running || it.titleBusy || it.open) throw SwitchReturnPending(other)
+            if (it.running || it.titleBusy || it.open) throw EdenStillRunning(other)
         }
         val outside = saves.changedSince(library, owner, other, spots, strict = true)
         if (outside.slots.isEmpty()) return null

@@ -367,9 +367,9 @@ internal class LaunchSaves(
             return Negotiated(owner, spots, placement)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (stop: SwitchReturnPending) {
+        } catch (stop: EdenStillRunning) {
             throw stop
-        } catch (stop: SaveProtectionStop) {
+        } catch (stop: UnresolvedSaveNotPlaced) {
             throw stop
         } catch (stop: HokkaidoNotPlaced) {
             throw stop

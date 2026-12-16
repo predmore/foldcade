@@ -230,6 +230,7 @@ class LibraryReturnTest {
             assertTrue(error is UnresolvedSaveNotPlaced && error.incompatible)
             val dialog = (error as PendingSaveRead).dialog(HostScreen.Bottom)
             assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
+            assertTrue(DialogButton.PlayWithoutSyncing in dialog.buttons)
             if (from == peanuts) {
                 assertEquals(PEANUTS_SAVE_RECOVERY, dialog.body)
                 assertEquals(listOf(DialogButton.OpenPeanuts, DialogButton.PlayWithoutSyncing, DialogButton.NotNow), dialog.buttons)
@@ -248,9 +249,27 @@ class LibraryReturnTest {
         }
     }
 
+    @Test fun switchingBetweenEdensNeverReadsAnOpenGame() = runBlocking {
+        val eden = app.foldcade.plugins.eden.EdenPlayer()
+        val duo = app.foldcade.plugins.eden.EdenPlayer(duo = true)
+        val owner = Game("romm", "35", "switch", Availability.Cached, "Fantasy Life i")
+        for ((from, to) in listOf(eden to duo, duo to eden)) {
+            val pending = LibraryReturn("romm", owner, from)
+            val blocked = runCatching {
+                finishPendingSwitchSave(to, pending, running = { it in from.packageNames }) { error("Read a live save") }
+            }.exceptionOrNull() as PendingSaveRead
+            val dialog = blocked.dialog(HostScreen.Bottom)
+            assertEquals("${from.displayName} is still open. Close ${from.displayName}, then try again.", dialog.body)
+            assertEquals(listOf(DialogButton.PlayWithoutSyncing, DialogButton.NotNow), dialog.buttons)
+            assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
+        }
+    }
+
     @Test fun differentPlayersSharingAPs2CardMustFinishTheStoredReturnBeforeSwitching() = runBlocking {
         fun emulator(name: String) = object : Player by player {
             override val id = name
+            override val displayName = name
+            override val packageNames = listOf("test.$name")
             override fun saveDeclarations(game: Game) = listOf(SaveDeclaration("card1", "content://$name"))
         }
         val first = emulator("first")
@@ -262,12 +281,19 @@ class LibraryReturnTest {
             store.setPendingSaveReturn(key, pending.encode())
             val record = requireNotNull(store.pendingSaveReturn(key))
             val previous = requireNotNull(decodeLibraryReturn(record) { id -> from.takeIf { it.id == id } })
-            finishPendingSwitchSave(emulator(from.id), previous) { error("An ordinary same-player launch can continue") }
-            val failure = runCatching { finishPendingSwitchSave(to, previous) { false } }.exceptionOrNull()
-            assertTrue(failure is SwitchReturnPending)
+            finishPendingSwitchSave(emulator(from.id), previous, running = { false }) { error("An ordinary same-player launch can continue") }
+            val failure = runCatching { finishPendingSwitchSave(to, previous, running = { false }) { false } }.exceptionOrNull()
+            val dialog = (failure as PendingSaveRead).dialog(HostScreen.Bottom)
+            assertEquals("Open ${game.label} in ${from.displayName} and close it so Foldcade can finish its save.", dialog.body)
+            assertEquals(listOf(DialogButton.PlayWithoutSyncing, DialogButton.NotNow), dialog.buttons)
+            assertTrue(to.independentReturn(game, syncing = false))
+            val bypass = LibraryReturn(game.backendId, game, to, unprotectedSession = true, preserveAsBackup = true)
+            store.setPendingSaveReturn(bypass.storeKey, bypass.encode())
+            assertEquals(2, store.pendingSaveReturns().size)
+            assertTrue(reconcilePendingSaveReturn(store, bypass, {}) { true })
             assertEquals(record, store.pendingSaveReturn(key))
             var read = false
-            finishPendingSwitchSave(to, previous) { read = it.player === from; true }
+            finishPendingSwitchSave(to, previous, running = { false }) { read = it.player === from; true }
             assertTrue(read)
         }
     }

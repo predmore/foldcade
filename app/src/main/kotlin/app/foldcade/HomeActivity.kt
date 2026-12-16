@@ -3800,6 +3800,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     private fun showSaveNotPlaced(title: String, pending: PendingBackendLaunch?, failure: SaveNotPlaced) {
+        if (failure is EdenStillRunning) {
+            foldcade.shell.showDialog(playerNotice(title, failure.detail, hostScreen()))
+            return
+        }
         if (failure is StorageRestoreStop) {
             val problem = failure.problem
             val dialog = when (problem) {
@@ -5661,24 +5665,27 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
-    /**
-     * True when [packageName] still has to restart, so this launch must not open Eden.
-     * A reboot or a force stop clears the pending restart and the launch continues.
-     * Showing the prompt, dismissing it, or finding another dialog already open leaves it pending.
-     */
-    private suspend fun edenRestartBlocks(packageName: String, generation: Int): Boolean {
+    /** Check before touching the provider, which starts the process and clears FLAG_STOPPED. */
+    private fun edenNeedsRestart(packageName: String): Boolean {
         val pending = foldcade.edenRestartPending(packageName) ?: return false
-        if (pending.packageName != packageName) return false
         val currentBoot = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
         val stopped = try {
             (packageManager.getApplicationInfo(packageName, 0).flags and ApplicationInfo.FLAG_STOPPED) != 0
         } catch (_: PackageManager.NameNotFoundException) {
             false
         }
-        if (!edenRestartStillNeeded(pending.bootCount, currentBoot, stopped)) {
-            foldcade.clearEdenRestartPending(packageName)
-            return false
-        }
+        if (edenRestartStillNeeded(pending.bootCount, currentBoot, stopped)) return true
+        foldcade.clearEdenRestartPending(packageName)
+        return false
+    }
+
+    /**
+     * True when [packageName] still has to restart, so this launch must not open Eden.
+     * A reboot or a force stop clears the pending restart and the launch continues.
+     * Showing the prompt, dismissing it, or finding another dialog already open leaves it pending.
+     */
+    private suspend fun edenRestartBlocks(packageName: String, generation: Int): Boolean {
+        if (!edenNeedsRestart(packageName)) return false
         if (foldcade.deviceControl.apps) {
             val allowed = withContext(Dispatchers.Main.immediate) {
                 if (!launchCurrent(generation)) return@withContext false
@@ -6416,10 +6423,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (player !is EdenPlayer || local == null || !player.sharesSwitchSave(owner, spots)) return null
         val other = foldcade.plugins.player(if (player.id == "eden") "eden-duo" else "eden") as? EdenPlayer ?: return null
         val pkg = installedEdenPackage(other, ::packageInstalled) ?: return null
-        if (!other.hasSaveFolder()) return null
-        if (foldcade.runningGames.forPackage(pkg) != null) throw SwitchReturnPending(other)
+        val folder = other.saveDeclarations(owner).singleOrNull()?.locationUri ?: return null
+        // saveFlow is already held. Closing another game here would need the same lock for its return.
+        if (foldcade.runningGames.forPackage(pkg) != null) throw EdenStillRunning(other)
+        if (edenNeedsRestart(pkg)) throw UnresolvedSaveNotPlaced(
+            detail = Copy.edenRestartTitle(other.displayName), incompatible = true)
+        if (!isDataBridge(folder)) foldcade.prepareLaunchSetting(pkg)
         foldcade.routeSaveFolder(other)
-        if (!other.hasSaveFolder()) throw SwitchReturnPending(other)
+        if (!other.hasSaveFolder()) throw otherEdenUnavailable(other, EdenSaveAccess.Unknown)
         val installed = runCatching { packageManager.getPackageInfo(pkg, 0).firstInstallTime }.getOrNull()
         return foldcade.saveIncidentCopies.checkOtherEden(route, owner, other, local, spots.single(), pkg, installed)
             ?.also { foldcade.publishSaveGate(other, null) }
