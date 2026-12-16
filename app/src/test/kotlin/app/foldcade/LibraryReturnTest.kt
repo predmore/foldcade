@@ -585,7 +585,7 @@ class LibraryReturnTest {
     @Test fun aRecoveredPspReturnWithAnUnreadableGameKeepsItsRecordAndShowsTheProblem() = runBlocking {
         val store = SessionStore(MemoryPrefs())
         val host = PluginHost(Dispatchers.Unconfined, MemoryCredentialStore()).apply { register(LocalFolderEntry()) }
-        val ppsspp = PpssppEntry().also(host::register).players.single() as PpssppPlayer
+        val ppsspp = PpssppEntry().also(host::register).players.single { it.id == "ppsspp.psp" } as PpssppPlayer
         val folder = "content://psp/tree/saves"
         ppsspp.bindSaveFolder(folder)
         val shell = ShellController(store, host)

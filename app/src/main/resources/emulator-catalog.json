@@ -272,6 +272,14 @@
       "siteUrl": "https://redream.io/"
     },
     {
+      "id": "ppsspp-duo",
+      "title": "PPSSPP Duo",
+      "mode": "link-out",
+      "packageId": "org.ppsspp.ppssppduo",
+      "linkOutUrl": "https://github.com/mkaflowski/PPSSPP-Duo/releases/latest",
+      "systems": "PSP"
+    },
+    {
       "id": "ppsspp-gold",
       "title": "PPSSPP Gold",
       "mode": "link-out",

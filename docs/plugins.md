@@ -132,11 +132,13 @@ API minor 24 adds defaulted `Player.canPlaceSave(slot, bytes)`. The host wraps a
 
 ### PSP and GameCube saves
 
-`:plugins:ppsspp` owns `ppsspp.psp`; `:plugins:dolphin` owns `dolphin.gamecube`. Their former table IDs stay stable so existing game/system choices still work. Dolphin’s Wii player stays launch-only in the Dolphin plugin; MMJR remains in the shared table. Slots are `savedata` and `gci`, with the player ID as RomM's emulator name, following the existing Foldcade slot convention. The ZIP layout follows Argosy; slots are intentionally separate from Argosy's `autosave`.
+`:plugins:ppsspp` owns `ppsspp.psp` and `ppsspp-duo.psp`; `:plugins:dolphin` owns `dolphin.gamecube`. Their former table IDs stay stable so existing game/system choices still work. Dolphin’s Wii player stays launch-only in the Dolphin plugin; MMJR remains in the shared table. Slots are `savedata` and `gci`, with the player ID as RomM's emulator name, following the existing Foldcade slot convention. The ZIP layout follows Argosy; slots are intentionally separate from Argosy's `autosave`.
 
 API minor 22 adds defaulted `findSaveFolderParts(slot, game, folder)` and `saveArchiveFilter(slot, game)`. The first resolves parts from the game and read-only player settings before the older search/header hooks. A **single** `SaveFolderPart` with an empty `name` archives its files at the ZIP root. The optional `SaveArchiveFilter` checks each local file's bounded header and every incoming ZIP file before any write. Filtered-out files are never deleted; an incoming filename already owned by a filtered-out file is refused. Flat archives use the same durable backup, pending/torn marks, rollback, and read-back checks as other folder saves.
 
 PSP reads `PSP_GAME/PARAM.SFO` from ISO 9660, CSO v1 metadata frames (raw DEFLATE or plain), or the PBP SFO section. `DISC_ID` must be four uppercase letters and five digits; malformed/unreadable metadata has no destination. `SAVEDATA/<DISC_ID…>/…` folders are zipped under their original folder names. The folder search's broad serial match is narrowed to an exact prefix before reading or placing. No filename/title guess or save states are used.
+
+PPSSPP Duo launches `org.ppsspp.ppsspp.PpssppActivity` in `org.ppsspp.ppssppduo` on the primary screen and manages both displays. Foldcade keeps stock first and links to Duo’s releases because the published APK uses a public debug key. Each player has its own Memory Stick binding. Foldcade Thor reads the selected package’s private `files/memstick_dir.txt`. Both players use `ppsspp.psp` and `savedata` on RomM, with the actual writer recorded locally. Only matching folders under `SAVEDATA` sync. `PPSSPP_STATE` stays local.
 
 PBP SFO bounds follow PPSSPP's adjacent-section offset rule. Empty optional sections can share offsets; a zero ICON0 offset does not make later offsets a safe SFO boundary, since PPSSPP itself reads no SFO in that case.
 

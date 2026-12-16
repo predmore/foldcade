@@ -729,6 +729,11 @@
       "tint": false,
       "accent": "#5D9BE0"
     },
+    "app.org.ppsspp.ppssppduo": {
+      "file": "icons/app_ppsspp_duo.xml",
+      "tint": false,
+      "accent": "#38C9AF"
+    },
     "app.org.ppsspp.ppssppgold": {
       "file": "icons/app_ppsspp_gold.xml",
       "tint": false,

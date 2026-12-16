@@ -23,7 +23,7 @@ import org.junit.Test
 class SwitchSaveSyncTest {
     private val server = TinyServer()
     private val root = Files.createTempDirectory("romm-switch")
-    private val game = Game("romm", "1234", "nintendo-switch", Availability.Cached, "Super Mario Odyssey")
+    private var game = Game("romm", "1234", "nintendo-switch", Availability.Cached, "Super Mario Odyssey")
     private val eden = EdenPlayer().apply { bindSaveFolder("content://eden/tree/root") }
     private val peanuts = RecompEntry().players.filterIsInstance<PeanutsRecompPlayer>().single().apply {
         bindSaveFolder("content://com.android.externalstorage.documents/tree/primary%3APeanuts%20Saves")
@@ -72,6 +72,23 @@ class SwitchSaveSyncTest {
         assertEquals(duo.id, device.library.saves(game).slots.single().lastPlayerId)
         action = "download"
         Device("other").launch(eden, next, SyncOutcome.Downloaded)
+        checkWireTags()
+    }
+
+    @Test fun duoDownloadsStockProgressAndStockSeesDuosNextSave() = runBlocking {
+        game = Game("romm", "1234", "psp", Availability.Cached, "PSP fixture")
+        emulator = "ppsspp.psp"
+        val duo = app.foldcade.plugins.ppsspp.PpssppPlayer(duo = true).apply { bindSaveFolder("content://duo/tree/PSP") }
+        val stock = app.foldcade.plugins.ppsspp.PpssppPlayer().apply { bindSaveFolder("content://stock/tree/PSP") }
+        head = zip("stock", "ULUS12345GAME/DATA.BIN")
+        val device = Device("thor")
+        device.launch(duo, head, SyncOutcome.Downloaded)
+        val next = zip("duo", "ULUS12345GAME/DATA.BIN")
+        device.returnFrom(duo, next, "upload", SyncOutcome.Uploaded)
+        assertArrayEquals(next, head)
+        action = "download"
+        Device("second").launch(stock, next, SyncOutcome.Downloaded)
+        assertEquals(1, uploads.size)
         checkWireTags()
     }
 
@@ -180,9 +197,9 @@ class SwitchSaveSyncTest {
     private fun multipartBytes(body: ByteArray) = body.toString(Charsets.ISO_8859_1)
         .substringAfter("\r\n\r\n").substringBeforeLast("\r\n--").toByteArray(Charsets.ISO_8859_1)
 
-    private fun zip(progress: String): ByteArray = ByteArrayOutputStream().also { out ->
+    private fun zip(progress: String, path: String = "0100000000010000/systemdata"): ByteArray = ByteArrayOutputStream().also { out ->
         ZipOutputStream(out).use {
-            it.putNextEntry(ZipEntry("0100000000010000/systemdata"))
+            it.putNextEntry(ZipEntry(path))
             it.write(progress.toByteArray())
             it.closeEntry()
         }

@@ -43,7 +43,7 @@ A file ending helps Foldcade identify the game. Some endings, like `.iso`, need 
 | PlayStation 2 | `ps2` | `.iso`, `.chd`, `.m3u` | [ARMSX2](https://github.com/ARMSX2/ARMSX2/releases/latest), EmuCoreX |
 | PlayStation 3 | `ps3` | `.iso` (decrypted) | [aPS3e](https://github.com/aenu1/aps3e/releases/latest) |
 | Xbox 360 | `xbox360` | `.iso`, `.zar`, an extracted game folder with `default.xex`, Games on Demand and arcade packages | [Xendroid+](https://github.com/phforner0/Xendroid-Plus/releases/latest) (experimental) |
-| PSP | `psp` | `.cso`, `.iso`, `.pbp` | [PPSSPP](https://www.ppsspp.org/download/) |
+| PSP | `psp` | `.cso`, `.iso`, `.pbp` | [PPSSPP](https://www.ppsspp.org/download/), [PPSSPP Duo](https://github.com/mkaflowski/PPSSPP-Duo/releases/latest) |
 | Sega CD | `segacd` | `.cue`, `.chd`, `.iso`, `.m3u` | MD.emu |
 | Genesis / Mega Drive | `genesis` | `.gen`, `.smd`, `.md` | MD.emu, Pizza Boy SC |
 | Master System | `sms` | `.sms` | MD.emu, Pizza Boy SC |
@@ -324,6 +324,12 @@ If you picked a different save folder, the game has a separate device save, or F
 ### PPSSPP: PSP
 
 PPSSPP chooses its own save folder, and Foldcade can’t change it. Set up the **Memory Stick Folder** in PPSSPP first. Without automatic linking, open **Settings › Emulators › PPSSPP** in Foldcade and choose the same PSP folder. It contains `SAVEDATA` and `SYSTEM`. ISO, CSO v1, and PBP games can sync supported in-game saves. Use **Fix it** if Foldcade finds the save in a different readable folder.
+
+### PPSSPP Duo: PSP
+
+[Get PPSSPP Duo on GitHub](https://github.com/mkaflowski/PPSSPP-Duo/releases/latest). Duo handles its own updates. Choose **Open with › PPSSPP Duo** for one game or set it as the PSP player in **Settings › Systems**. The game starts on the top screen and Duo runs its dashboard on the other screen.
+
+Give Duo a separate **Memory Stick Folder** so each app keeps its own settings. Foldcade Thor 0.20.0 or later can follow Duo’s folder, including the private one you get with **Skip for now**. Without automatic linking, choose a shared storage folder such as `Duo/PSP` in Duo, then pick that same **PSP** folder in **Settings › Emulators › PPSSPP Duo**. RomM shares in-game saves between PPSSPP and Duo. Save states stay on the device.
 
 ### Dolphin: GameCube
 

@@ -76,6 +76,7 @@ internal fun FoldcadeApp.repairWork(incident: SaveIncident): SaveRepairWork? {
     }
     val boundUri = reachable(bound) ?: return null
     val liveUri = reachable(live) ?: return null
+    if (memoryStickOwner(player, liveUri, packageName, store::playerSaveFolder) != null) throw RepairFoldersUnavailable()
 
     return object : SaveRepairWork {
         override val slot = slot
@@ -164,7 +165,8 @@ internal fun FoldcadeApp.repairWork(incident: SaveIncident): SaveRepairWork? {
             return !saveIncidentCopies.hasQueued(game, player)
         }
 
-        override suspend fun bind() {
+        override suspend fun bind() = withContext(Dispatchers.Main.immediate) {
+            if (memoryStickOwner(player, liveUri, packageName, store::playerSaveFolder) != null) throw RepairFoldersUnavailable()
             if (running()) throw RepairGameRunning()
             val before = playerSaveFolder(player) ?: throw RepairFoldersUnavailable()
             when (storageIdentity(before, packageName)) {

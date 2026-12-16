@@ -2345,7 +2345,7 @@ internal fun SaveSyncReport.toResult(): SyncResult {
 }
 
 /**
- * Eden Duo and Peanuts share Eden's title ZIP and Swap2-Native shares Hokkaido's. RomM also filters by emulator,
+ * PPSSPP Duo shares PPSSPP’s saves, Eden Duo and Peanuts share Eden's title ZIP and Swap2-Native shares Hokkaido's. RomM also filters by emulator,
  * including on a first launch with no local slot. Keep the real writer in Foldcade's ledger
  * so a retry without a running player can make the same translation.
  */
@@ -2353,6 +2353,7 @@ private fun rommEmulator(playerId: String?, slot: String? = null): String? =
     if (slot != null && slot != "savedata") playerId else when (playerId) {
         "eden-duo", "recomp.peanuts-native" -> "eden"
         "swap2-native" -> "hokkaido"
+        "ppsspp-duo.psp" -> "ppsspp.psp"
         else -> playerId
     }
 

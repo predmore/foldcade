@@ -80,6 +80,7 @@ internal fun bridgeLabel(pkg: String?): String? = when (pkg) {
     in ALL_EDEN_PACKAGES -> "Eden"
     in app.foldcade.plugins.armsx2.ArmsX2Player.PACKAGES -> "ARMSX2"
     "com.github.stenzek.duckstation" -> "DuckStation"
+    "org.ppsspp.ppssppduo" -> "PPSSPP Duo"
     "org.ppsspp.ppsspp", "org.ppsspp.ppssppgold" -> "PPSSPP"
     "me.magnum.melonds", "me.magnum.melonds.nightly" -> "melonDS"
     "com.explusalpha.GbaEmu" -> "GBA.emu"

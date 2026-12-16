@@ -25,6 +25,24 @@ class ActiveSaveLocationTest {
     private fun setting(player: Player, text: String) =
         activeSaveLocation(player, player.packageNames.first(), privateTree, null) { text.toByteArray() }
 
+    @Test fun duoReadsOnlyItsOwnStickAndCannotClaimAnotherPlayersTree() {
+        val duo = PpssppPlayer(duo = true)
+        val pkg = duo.packageNames.single()
+        val root = "$DATA_ID/$pkg/files"
+        val location = activeSaveLocation(duo, pkg, privateTree, null) { uri ->
+            assertEquals("appdata:$pkg/files/memstick_dir.txt", folderDocumentId(uri))
+            "/storage/emulated/0/Android/data/$pkg/files".toByteArray()
+        }
+        assertEquals("$root/PSP", location?.id)
+        assertNull(activeSaveLocation(duo, "org.ppsspp.ppsspp", privateTree, null) { error("wrong package") })
+        assertNull(setting(duo, "/storage/emulated/0/Android/data/org.ppsspp.ppsspp/files")?.id)
+        val stock = treeUri(external, "primary:PSP")
+        val alias = folderDocumentUri(all.uri, "primary:psp")
+        assertEquals("ppsspp.psp", memoryStickOwner(duo, alias, "app.foldcade") { stock })
+        assertEquals("ppsspp-duo.psp", memoryStickOwner(PpssppPlayer(), stock, "app.foldcade") { alias })
+        assertNull(memoryStickOwner(duo, treeUri(external, "primary:Duo/PSP"), "app.foldcade") { stock })
+    }
+
     @Test fun privateSettingsLinkSeparatelyAndNeverActAsSaveFolders() {
         val plugin = "app.foldcade.thor.debug"
         fun offered(vararg roots: String) = parseDeviceState(plugin, mapOf("device" to DEVICE_THOR, "root" to "granted",

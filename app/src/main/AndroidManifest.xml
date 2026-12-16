@@ -92,6 +92,7 @@
         <package android:name="com.sbro.emucorex" />
         <package android:name="org.ppsspp.ppssppgold" />
         <package android:name="org.ppsspp.ppsspp" />
+        <package android:name="org.ppsspp.ppssppduo" />
         <package android:name="com.explusalpha.MdEmu" />
         <package android:name="it.dbtecno.pizzaboyscpro" />
         <package android:name="it.dbtecno.pizzaboyscbasic" />

@@ -6,18 +6,18 @@ import app.foldcade.api.plugin.*
 class PpssppEntry : PluginEntry {
     override val apiVersion = PLUGIN_API_VERSION
     override val apiMinor = PLUGIN_API_MINOR
-    override val players: List<Player> = listOf(PpssppPlayer())
+    override val players: List<Player> = listOf(PpssppPlayer(), PpssppPlayer(duo = true))
 }
 
-class PpssppPlayer : Player, SaveFolderHolder, SaveLocationProbe {
+class PpssppPlayer(val duo: Boolean = false) : Player, SaveFolderHolder, SaveLocationProbe {
     // Keep the former table id, including saved per-game emulator choices.
-    override val id = "ppsspp.psp"
-    override val displayName = "PPSSPP"
+    override val id = if (duo) DUO_ID else STOCK_ID
+    override val displayName = if (duo) "PPSSPP Duo" else "PPSSPP"
     override val platformId = "psp"
-    override val packageNames = listOf("org.ppsspp.ppssppgold", "org.ppsspp.ppsspp")
+    override val packageNames = if (duo) listOf(DUO_PACKAGE) else listOf("org.ppsspp.ppssppgold", "org.ppsspp.ppsspp")
     override val needsLocalFile = true
-    override val startDisplay = StartDisplay.PickerChoice
-    override val occupiesBothDisplays = false
+    override val startDisplay = if (duo) StartDisplay.Primary else StartDisplay.PickerChoice
+    override val occupiesBothDisplays = duo
     override val requiresImportedGame = false
     @Volatile private var folder: String? = null
     override fun bindSaveFolder(contentUri: String) { folder = contentUri.takeIf { it.startsWith("content:") } }
@@ -25,11 +25,11 @@ class PpssppPlayer : Player, SaveFolderHolder, SaveLocationProbe {
     // PPSSPP Core/Config.cpp GetSysDirectory and UI/MemStickScreen.cpp:
     // https://github.com/hrydgard/ppsspp/tree/3bc60270eae3069f13dfbfdb7292a7e1375de6f6
     // Pick PSP itself, whose children include SAVEDATA and SYSTEM.
-    override val saveFolderPlaces = listOf("PSP",
+    override val saveFolderPlaces = if (duo) listOf("Android/data/$DUO_PACKAGE/files/PSP") else listOf("PSP",
         "Android/data/org.ppsspp.ppsspp/files/PSP", "Android/data/org.ppsspp.ppssppgold/files/PSP")
     override val saveFolderMarkers = setOf("SAVEDATA", "SYSTEM")
     override val saveFolderPickedInPlayer = true
-    override val suggestedSaveFolder = "content://com.android.externalstorage.documents/document/primary%3APSP"
+    override val suggestedSaveFolder = if (duo) null else "content://com.android.externalstorage.documents/document/primary%3APSP"
     override fun saveDeclarations(game: Game) = listOf(SaveDeclaration(SLOT, folder))
 
     // The active Memory Stick selection is in PPSSPP's private memstick_dir.txt.
@@ -56,13 +56,18 @@ class PpssppPlayer : Player, SaveFolderHolder, SaveLocationProbe {
     }
 
     override fun launchIntent(request: LaunchRequest): PlayerIntent {
-        if (request.resolvedPackage !in packageNames) throw PluginException.NotFound("PPSSPP is not installed.")
+        if (request.resolvedPackage !in packageNames) throw PluginException.NotFound("$displayName is not installed.")
         val uri = (request.target as? LaunchTarget.ContentUri)?.uri?.takeIf { it.startsWith("content:") }
-            ?: throw PluginException.NotFound("PPSSPP needs a content URI.")
+            ?: throw PluginException.NotFound(if (duo) "PPSSPP Duo can’t open this game file." else "PPSSPP needs a content URI.")
         return PlayerIntent(request.resolvedPackage, "org.ppsspp.ppsspp.PpssppActivity", "android.intent.action.VIEW",
             dataUri = uri, grantReadUri = true,
             flags = setOf(LaunchFlag.NewTask, LaunchFlag.ClearTop, LaunchFlag.ClearTask))
     }
 
-    companion object { const val SLOT = "savedata" }
+    companion object {
+        const val SLOT = "savedata"
+        const val STOCK_ID = "ppsspp.psp"
+        const val DUO_ID = "ppsspp-duo.psp"
+        const val DUO_PACKAGE = "org.ppsspp.ppssppduo"
+    }
 }

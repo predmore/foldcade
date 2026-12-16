@@ -5,6 +5,15 @@ import app.foldcade.api.plugin.Player
 import app.foldcade.plugins.duckstation.DuckStationPlayer
 import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.fractal.FractalPlayer
+import app.foldcade.plugins.ppsspp.PpssppPlayer
+
+/** Both apps save their own settings alongside SAVEDATA. A tree can have only one owner. */
+internal fun memoryStickOwner(player: Player?, uri: String, appPackage: String, stored: (String) -> String?): String? {
+    if (player !is PpssppPlayer) return null
+    val other = if (player.duo) PpssppPlayer.STOCK_ID else PpssppPlayer.DUO_ID
+    val folder = stored(other) ?: return null
+    return other.takeIf { storageIdentity(folder, appPackage).equals(storageIdentity(uri, appPackage), ignoreCase = true) }
+}
 
 internal fun savePlaceId(path: String) = if (':' in path.substringBefore('/')) path else "primary:$path"
 

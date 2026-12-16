@@ -6126,6 +6126,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             return useEdenFolder(uri, continueLaunch = false, playerId = player.id)
         }
         val identity = storageIdentity(uri.toString(), packageName)
+        memoryStickOwner(player, uri.toString(), packageName, foldcade.store::playerSaveFolder)?.let { owner ->
+            val name = foldcade.plugins.player(owner)?.displayName ?: return false
+            foldcade.shell.present(playerNotice(Copy.saveFolderTitle, SaveProtectionCopy.otherMemoryStick(name), hostScreen()))
+            return false
+        }
         val beside = if (player?.probesContentSaves == true)
             foldcade.saveProtection.incidents().filter { it.playerKey == player.saveFolderId() && it.besideGame && it.blocksLaunch }
         else emptyList()
