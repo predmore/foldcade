@@ -82,9 +82,11 @@ internal fun gbaDsSaveFile(rom: File, home: File, launching: Boolean, read: (Fil
             unavailable("This game’s patch keeps its own save. Choose Play anyway, press Select + Start, open Patches and turn off Separate battery save, then choose Close GBA DS.")
     }
     if (launching) {
-        val auto = config(states.resolve("$base.cfg"))["auto_load"] ?: prefs["auto_load"]
+        val override = config(states.resolve("$base.cfg"))["auto_load"]
+        val auto = override ?: prefs["auto_load"]
         if (auto == null || auto.lowercase() in setOf("1", "true", "yes", "on")) {
-            unavailable("In GBA DS, turn off Settings › Games › Auto-load, then close GBA DS. If you see this message again, choose Play anyway, press Select + Start, open the fast-forward tab and turn off Auto-load under This game, then choose Close GBA DS.")
+            if (override != null) unavailable("Choose Play anyway, press Select + Start, open the fast-forward tab and turn off Auto-load under This game, then choose Close GBA DS.")
+            unavailable("In GBA DS, turn off Settings › Games › Auto-load, then close GBA DS.")
         }
     }
     return dir.resolve("$base.$ext").also { if (it.path.toByteArray().size >= 1024) unavailable() }
@@ -99,7 +101,9 @@ internal fun gbaDsImports(rom: File, save: File): Set<File> {
 
 // A rescan can change the ROM's stem or file-id directory. Only the launch may
 // adopt a unique orphan. A status check must never move a player's progress.
-internal fun recoverGbaDsBattery(rom: File, save: File, move: Boolean) {
+internal fun recoverGbaDsBattery(rom: File, save: File, move: Boolean, sameVolume: (File, File) -> Boolean) {
+    // An old download never supersedes a live battery. Leave it intact for manual recovery.
+    if (save.exists()) return
     val parent = rom.parentFile ?: unavailable()
     val root = if (parent.parentFile?.name == "roms") parent else parent.parentFile ?: unavailable()
     if (root.parentFile?.name != "roms" || root.name.toLongOrNull() == null) unavailable()
@@ -111,7 +115,7 @@ internal fun recoverGbaDsBattery(rom: File, save: File, move: Boolean) {
     }
     val source = old.firstOrNull() ?: return
     fun blocked(): Nothing = unavailable(
-        "Foldcade found ${source.name} from an earlier download of this game. It can’t safely move that save. Choose Play anyway to play without syncing.")
+        "Foldcade found ${source.name} from an earlier download of this game and can’t safely move it. Put the save you want in GBA DS’s save folder as ${save.name}, or choose Play anyway to play without syncing.")
     if (!move || old.size != 1 || !Files.isRegularFile(source.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) ||
         source.length() == 0L || !Files.notExists(save.toPath()) || imports.any { !Files.notExists(it.toPath()) }) blocked()
     // A second ROM in this game's folder can still use its own battery.
@@ -120,6 +124,8 @@ internal fun recoverGbaDsBattery(rom: File, save: File, move: Boolean) {
                 it.extension.lowercase() in setOf("gba", "gb", "gbc", "zip", "7z")
         } != false) blocked()
     try {
+        // A move across volumes can fall back to copy-and-delete.
+        if (!sameVolume(source, save.parentFile ?: blocked())) blocked()
         Files.move(source.toPath(), save.toPath()) // no REPLACE_EXISTING
     } catch (_: java.io.IOException) { blocked() }
 }
@@ -199,7 +205,10 @@ internal fun FoldcadeApp.gbaDsSpot(player: GbaDsPlayer, uri: String, check: GbaD
         val grants = finder.grants(emptyList()).filter { it.allFiles || java.net.URI(it.uri).authority == SharedPaths.EXTERNAL_STORAGE_AUTHORITY }
         val folder = finder.finder(player, grants).reachable(id) ?: unavailable()
         if (check !is GbaDsCheck.Return && java.net.URI(uri).authority == rommFolderAuthority)
-            recoverGbaDsBattery(rom, save, move = check == GbaDsCheck.Launch)
+            recoverGbaDsBattery(rom, save, move = check == GbaDsCheck.Launch) { source, destination ->
+                try { android.system.Os.stat(source.path).st_dev == android.system.Os.stat(destination.path).st_dev }
+                catch (_: android.system.ErrnoException) { false }
+            }
         val children = docs.children(folder, "") ?: unavailable()
         if (children.any { it.name.equals(save.name, true) && (it.name != save.name || it.isFolder) }) unavailable()
         if (save.exists() != children.any { it.name == save.name }) unavailable()

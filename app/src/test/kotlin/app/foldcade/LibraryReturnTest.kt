@@ -13,6 +13,9 @@ import app.foldcade.api.plugin.StartDisplay
 import app.foldcade.host.PluginHost
 import app.foldcade.language.Copy
 import app.foldcade.language.Evidence
+import app.foldcade.language.DialogButton
+import app.foldcade.language.HostScreen
+import app.foldcade.language.PEANUTS_SAVE_RECOVERY
 import app.foldcade.language.EvidenceKind
 import app.foldcade.language.FolderRef
 import app.foldcade.language.LocationFact
@@ -67,7 +70,11 @@ class LibraryReturnTest {
                 assertEquals(!syncCapable, next.independentReturn(owner, syncing = true))
                 if (syncCapable) {
                     val blocked = runCatching { finishPendingSwitchSave(next, original) { false } }.exceptionOrNull()
-                    assertTrue(blocked is UnresolvedSaveNotPlaced && blocked.incompatible && "GBA DS" in blocked.detail.orEmpty())
+                    assertTrue(blocked is PendingSaveRead && blocked.incompatible && "Select + Start" in blocked.detail.orEmpty())
+                    val dialog = (blocked as PendingSaveRead).dialog(HostScreen.Bottom)
+                    assertEquals("Finish syncing your save", dialog.title)
+                    assertEquals(listOf(DialogButton.PlayWithoutSyncing, DialogButton.NotNow), dialog.buttons)
+                    assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
                     val reason = "GBA DS is still open."
                     val busy = runCatching { finishPendingSwitchSave(next, original) { throw HokkaidoNotPlaced(reason) } }.exceptionOrNull()
                     assertEquals(reason, (busy as UnresolvedSaveNotPlaced).detail)
@@ -84,7 +91,7 @@ class LibraryReturnTest {
                 assertEquals(bypass.firstLink, recovered.firstLink)
                 assertEquals(bypass.preserveAsBackup, recovered.preserveAsBackup)
                 val unread = runCatching { finishPendingSwitchSave(next, recovered) { false } }.exceptionOrNull()
-                assertTrue(unread is UnresolvedSaveNotPlaced && unread.incompatible && next.displayName in unread.detail.orEmpty())
+                assertTrue(unread is PendingSaveRead && unread.incompatible && "last ${next.displayName} save" in unread.detail.orEmpty())
                 assertFalse(reconcilePendingSaveReturn(restarted, recovered, {}) { false })
                 assertEquals(original.encode(), restarted.pendingSaveReturn(original.storeKey))
                 assertTrue(reconcilePendingSaveReturn(restarted, recovered, {}) { true })
@@ -180,7 +187,12 @@ class LibraryReturnTest {
             val previous = LibraryReturn("romm", owner, from)
             val error = runCatching { finishPendingSwitchSave(to, previous) { false } }.exceptionOrNull()
             assertTrue(error is UnresolvedSaveNotPlaced && error.incompatible)
-            assertTrue(from.displayName in serverSaveFailure(error!!))
+            val dialog = (error as PendingSaveRead).dialog(HostScreen.Bottom)
+            assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
+            if (from == peanuts) {
+                assertEquals(PEANUTS_SAVE_RECOVERY, dialog.body)
+                assertEquals(listOf(DialogButton.OpenPeanuts, DialogButton.PlayWithoutSyncing, DialogButton.NotNow), dialog.buttons)
+            } else assertEquals("Open Fantasy Life i in ${from.displayName} and close it so Foldcade can finish its save.", dialog.body)
             assertTrue(to.independentReturn(owner, syncing = false))
             val store = SessionStore(MemoryPrefs())
             store.setPendingSaveReturn(previous.storeKey, previous.encode())

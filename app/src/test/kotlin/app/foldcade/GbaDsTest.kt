@@ -90,12 +90,12 @@ class GbaDsTest {
             val old = folder.resolve("f1").apply { mkdirs() }
             val next = folder.resolve("f2").apply { mkdirs() }.resolve("New.gba")
             val target = next.resolveSibling("New.sav")
-            recoverGbaDsBattery(next, target, move = true)
+            recoverGbaDsBattery(next, target, move = true) { _, _ -> true }
             assertFalse(target.exists())
             old.resolve("Game.SAV").writeText("offline")
             folder.resolve("Game.srm").writeText("save")
             old.resolve("Game.gba.verified").writeText("marker")
-            val conflict = assertThrows(UnresolvedSaveNotPlaced::class.java) { recoverGbaDsBattery(next, target, move = true) }
+            val conflict = assertThrows(UnresolvedSaveNotPlaced::class.java) { recoverGbaDsBattery(next, target, move = true) { _, _ -> true } }
             assertTrue("Game." in conflict.detail.orEmpty())
             assertFalse(target.exists())
             assertFalse(hasDownloadFiles(folder.toPath()))
@@ -114,21 +114,30 @@ class GbaDsTest {
             val other = root.resolve("roms/12").apply { mkdirs() }.resolve("Game.sav").apply { writeText("other") }
             for (ext in listOf("sav", "srm")) {
                 val source = old.resolve("Game.$ext").apply { writeText("progress") }
-                assertThrows(UnresolvedSaveNotPlaced::class.java) { recoverGbaDsBattery(next, target, move = false) }
+                assertThrows(UnresolvedSaveNotPlaced::class.java) { recoverGbaDsBattery(next, target, move = false) { _, _ -> true } }
                 assertFalse(target.exists())
                 target.writeText("current")
-                val conflict = assertThrows(UnresolvedSaveNotPlaced::class.java) { recoverGbaDsBattery(next, target, move = true) }
-                assertTrue(source.name in conflict.detail.orEmpty())
+                for (move in listOf(true, false)) recoverGbaDsBattery(next, target, move) { _, _ -> error("live save") }
                 assertEquals("progress", source.readText())
                 assertEquals("current", target.readText())
                 target.delete()
+                val crossVolume = assertThrows(UnresolvedSaveNotPlaced::class.java) {
+                    recoverGbaDsBattery(next, target, move = true) { from, dir ->
+                        assertEquals(source, from)
+                        assertEquals(target.parentFile, dir)
+                        false
+                    }
+                }
+                assertTrue(source.name in crossVolume.detail.orEmpty() && target.name in crossVolume.detail.orEmpty())
+                assertEquals("progress", source.readText())
+                assertFalse(target.exists())
                 val active = old.resolve("Game.gba").apply { writeText("other rom") }
-                assertThrows(UnresolvedSaveNotPlaced::class.java) { recoverGbaDsBattery(next, target, move = true) }
+                assertThrows(UnresolvedSaveNotPlaced::class.java) { recoverGbaDsBattery(next, target, move = true) { _, _ -> true } }
                 active.delete()
-                recoverGbaDsBattery(next, target, move = true)
+                recoverGbaDsBattery(next, target, move = true) { _, _ -> true }
                 assertFalse(source.exists())
                 assertEquals("progress", target.readText())
-                recoverGbaDsBattery(next, target, move = true)
+                recoverGbaDsBattery(next, target, move = true) { _, _ -> true }
                 target.delete()
             }
             assertEquals("other", other.readText())
@@ -170,6 +179,20 @@ class GbaDsTest {
                 assertEquals(File("/games/Test.sav"), save("/games/Test.gba", prefs, "states/Test.patches" to choices, launching = launch))
             }
         }
+    }
+
+    @Test fun autoLoadNamesOnlyTheSettingThatControlsThisGame() {
+        val global = "states/prefs.cfg" to "auto_load = 1"
+        val game = "states/Game.cfg" to "auto_load = 1"
+        val all = assertThrows(UnresolvedSaveNotPlaced::class.java) { save("/games/Game.gb", global, launching = true) }
+        assertEquals("In GBA DS, turn off Settings › Games › Auto-load, then close GBA DS.", all.detail)
+        for (value in 0..1) {
+            val perGame = assertThrows(UnresolvedSaveNotPlaced::class.java) {
+                save("/games/Game.gb", global.first to "auto_load = $value", game, launching = true)
+            }
+            assertTrue("fast-forward tab" in perGame.detail.orEmpty() && "Settings" !in perGame.detail.orEmpty())
+        }
+        assertEquals(File("/games/Game.sav"), save("/games/Game.gb", global, game.first to "auto_load = 0", launching = true))
     }
 
     @Test fun neverBindAStateOrGuessDuringSetup() {

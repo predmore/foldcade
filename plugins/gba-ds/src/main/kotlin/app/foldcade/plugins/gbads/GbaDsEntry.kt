@@ -22,7 +22,7 @@ class GbaDsPlayer(override val platformId: String) : Player {
     override val firstPlayNote = "GBA DS shows a map or game details on the bottom screen in supported games.\n" +
         "1. Open GBA DS and allow All files access.\n" +
         "2. In GBA DS, turn off Settings › Games › Auto-load, so it doesn’t skip your synced save.\n" +
-        "3. When you’re done, save in the game, press Select + Start and choose Close GBA DS. Foldcade then syncs the save when it can."
+        "3. When you’re done, save in the game, press Select + Start and choose Close GBA DS. If sync is set up, Foldcade then syncs the save."
 
     // Only the host can verify the device grant and the GBA DS settings rule.
     @Volatile var bridgeSetup: String? = LOCAL

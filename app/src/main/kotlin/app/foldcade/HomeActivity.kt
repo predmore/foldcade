@@ -3834,11 +3834,13 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             return
         }
         val unresolved = failure as? UnresolvedSaveNotPlaced
-        foldcade.shell.showDialog(app.foldcade.language.saveNotPlacedDialog(
+        val dialog = if (failure is PendingSaveRead && pending != null) failure.dialog(hostScreen())
+        else app.foldcade.language.saveNotPlacedDialog(
             title, hostScreen(), pending != null, needsEdenUser = unresolved?.needsEdenUser == true,
             detail = (failure as? HokkaidoNotPlaced)?.detail ?: unresolved?.detail,
             incompatible = unresolved?.incompatible == true, programConflicts = unresolved?.programConflicts.orEmpty(),
-        ))
+        )
+        foldcade.shell.showDialog(dialog)
         if (pending != null) foldcade.hostedAsk = HostedAsk(pending.playerId, pending)
     }
 
@@ -3936,10 +3938,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (foldcade.saveFlow.isLocked) foldcade.launchProgress.step(LaunchStep.FinishingLastSave)
         return foldcade.saveFlow.withLock {
             LaunchTrace.mark("save flow lock held")
-            // A cold provider with an existing grant is not evidence that sync is off.
+            // A previously linked bridge needs an explicit opt-out even if it lost root or its settings rule.
             if (player is GbaDsPlayer && saveSyncForLaunch(player, declinedFor) &&
-                foldcade.deviceControl.state == null && foldcade.authorizedSavePlugin() != null && foldcade.hasLinkedAppDataTree())
-                throw UnresolvedSaveNotPlaced(detail = app.foldcade.language.HokkaidoCopy.unavailable, incompatible = true)
+                foldcade.authorizedSavePlugin() != null && foldcade.hasLinkedAppDataTree()) {
+                foldcade.gbaDsBridgeSetup()?.let { throw UnresolvedSaveNotPlaced(detail = it, incompatible = true) }
+            }
             // Freeze local-only play before deciding whether an older return must finish.
             val syncing = saveSyncForLaunch(player, declinedFor) && (player !is GbaDsPlayer || player.supportsSaveSync(route.saves))
             finishSwitchReturn(route, player, syncing)
@@ -4759,7 +4762,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             DialogKind.EdenSaveHold -> {
                 val ask = foldcade.hostedAsk
                 foldcade.hostedAsk = null
-                answerUnresolvedSaveHold(
+                if (effect.button == DialogButton.OpenPeanuts) {
+                    cancelLaunches()
+                    openPlayerApp(PEANUTS_PLAYER)
+                } else answerUnresolvedSaveHold(
                     effect.button,
                     cancel = ::cancelLaunches,
                     openPlayer = { ask?.playerId?.let(::openPlayerApp) },
@@ -7299,21 +7305,40 @@ internal suspend fun reconcileClosedPlayerReturns(
     }
 }
 
+internal class PendingSaveRead(detail: String, private val peanuts: Boolean) :
+    UnresolvedSaveNotPlaced(detail = detail, incompatible = true) {
+    fun dialog(screen: HostScreen): DialogState {
+        val buttons = buildList {
+            if (peanuts) add(DialogButton.OpenPeanuts)
+            add(DialogButton.PlayWithoutSyncing)
+            add(DialogButton.NotNow)
+        }
+        return DialogState(kind = DialogKind.EdenSaveHold, title = "Finish syncing your save",
+            body = checkNotNull(detail), buttons = buttons, index = if (peanuts) 0 else buttons.lastIndex,
+            safeIndex = buttons.lastIndex, screen = screen, holdsLaunch = true)
+    }
+}
+
 internal suspend fun finishPendingSwitchSave(player: Player, previous: LibraryReturn, read: suspend (LibraryReturn) -> Boolean) {
     if (previous.bypassId == null && player !is PeanutsRecompPlayer && previous.player !is PeanutsRecompPlayer &&
         previous.player !is HokkaidoPlayer && previous.player !is Swap2NativePlayer &&
         previous.player !is GbaDsPlayer && player !is GbaDsPlayer) return
     val detail = try {
         if (read(previous)) return
-        if (player is Swap2NativePlayer) app.foldcade.language.HokkaidoCopy.unavailable
-        else "Open ${previous.game.label} in ${previous.player.displayName} and close it from Foldcade to finish its save."
+        when {
+            player is Swap2NativePlayer -> HokkaidoCopy.unavailable
+            previous.player is PeanutsRecompPlayer -> PEANUTS_SAVE_RECOVERY
+            previous.player.id == player.id -> "Foldcade hasn’t finished syncing your last ${player.displayName} save. Choose Play anyway to play without syncing this time. Foldcade tries again next time you start the game."
+            previous.player is GbaDsPlayer -> "Open ${previous.game.label} in GBA DS, press Select + Start and choose Close GBA DS so Foldcade can finish its save."
+            else -> "Open ${previous.game.label} in ${previous.player.displayName} and close it so Foldcade can finish its save."
+        }
     } catch (blocked: HokkaidoNotPlaced) {
         // Swap2 shares a live account with Hokkaido. Never bypass an open game there.
         if (player is Swap2NativePlayer && blocked !is BridgeUnavailable &&
             blocked.detail != app.foldcade.language.HokkaidoCopy.unavailable) throw blocked
         blocked.detail
     }
-    throw UnresolvedSaveNotPlaced(detail = detail, incompatible = true)
+    throw PendingSaveRead(detail, previous.player is PeanutsRecompPlayer)
 }
 
 /** Wait for the read-backs themselves, including time queued behind the save lock. */
