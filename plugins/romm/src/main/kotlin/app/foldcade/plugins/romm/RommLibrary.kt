@@ -2323,12 +2323,16 @@ internal fun SaveSyncReport.toResult(): SyncResult {
 }
 
 /**
- * Peanuts uses Eden's existing title-directory ZIP and slot. RomM also filters by emulator,
+ * Peanuts shares Eden's title ZIP and Swap2-Native shares Hokkaido's. RomM also filters by emulator,
  * including on a first launch with no local slot. Keep the real writer in Foldcade's ledger
  * so a retry without a running player can make the same translation.
  */
 private fun rommEmulator(playerId: String?, slot: String? = null): String? =
-    if (playerId == "recomp.peanuts-native" && (slot == null || slot == "savedata")) "eden" else playerId
+    if (slot != null && slot != "savedata") playerId else when (playerId) {
+        "recomp.peanuts-native" -> "eden"
+        "swap2-native" -> "hokkaido"
+        else -> playerId
+    }
 
 /**
  * The saves held for [romId], one per slot. A slot's player is the one that

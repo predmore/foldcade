@@ -31,6 +31,7 @@ class SwitchSaveSyncTest {
     private val libraries = mutableListOf<RommLibrary>()
     @Volatile private var head = zip("existing Eden save")
     @Volatile private var action = "download"
+    @Volatile private var emulator = "eden"
 
     init {
         server.route("POST", "/api/devices") { e, _ -> json(e, 201, """{"device_id":"device-1"}""") }
@@ -41,7 +42,7 @@ class SwitchSaveSyncTest {
             json(e, 200, """
                 {"session_id":42, "total_upload":0, "total_download":0, "total_conflict":0, "total_no_op":0, "total_delete":0,
                  "operations":[{"action":"$action", "rom_id":1234, "save_id":99, "file_name":"savedata.sav",
-                    "slot":"savedata", "emulator":"eden", "reason":"test", "server_content_hash":"${rommSaveHash(head)}"}]}
+                    "slot":"savedata", "emulator":"$emulator", "reason":"test", "server_content_hash":"${rommSaveHash(head)}"}]}
             """.trimIndent())
         }
         server.route("GET", "/api/saves/99/content") { e, _ -> bytes(e, 200, head) }
@@ -59,6 +60,18 @@ class SwitchSaveSyncTest {
         runBlocking { libraries.forEach { it.disconnect() } }
         server.close()
         root.toFile().deleteRecursively()
+    }
+
+    @Test fun swap2DownloadsAndUploadsAsHokkaidoButKeepsItsLocalWriter() = runBlocking {
+        emulator = "hokkaido"
+        val player = app.foldcade.plugins.swap2native.Swap2NativePlayer().apply { bindBridge("content://bridge") }
+        val device = Device("thor")
+        device.launch(player, head, SyncOutcome.Downloaded)
+        val next = zip("Swap2 advanced")
+        device.returnFrom(player, next, "upload", SyncOutcome.Uploaded)
+        assertArrayEquals(next, head)
+        assertEquals(1, uploads.size)
+        checkWireTags()
     }
 
     @Test fun eitherPlayerCanStartFreshAndAnUnchangedSwitchCannotUndoTheOtherDevicesProgress() = runBlocking {
@@ -139,14 +152,14 @@ class SwitchSaveSyncTest {
     private fun checkWireTags() {
         for (hit in server.recorded.filter { it.path == "/api/sync/negotiate" }) {
             val request = Json.parseToJsonElement(hit.body.decodeToString()).jsonObject
-            assertEquals(listOf(JsonPrimitive("eden")), request.getValue("emulators").jsonArray)
+            assertEquals(listOf(JsonPrimitive(emulator)), request.getValue("emulators").jsonArray)
             for (save in request.getValue("saves").jsonArray) {
-                assertEquals(JsonPrimitive("eden"), save.jsonObject["emulator"])
+                assertEquals(JsonPrimitive(emulator), save.jsonObject["emulator"])
                 assertEquals(JsonPrimitive("savedata"), save.jsonObject["slot"])
             }
         }
         for (upload in uploads) {
-            assertTrue("emulator=eden" in upload.query.orEmpty().split('&'))
+            assertTrue("emulator=$emulator" in upload.query.orEmpty().split('&'))
             assertTrue("overwrite=false" in upload.query.orEmpty().split('&'))
         }
     }

@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.swap2native.Swap2NativePlayer
 import app.foldcade.plugins.emulators.M64PlusPlayer
 import app.foldcade.plugins.emulators.FlycastPlayer
 import android.os.Bundle
@@ -1190,7 +1191,7 @@ class FoldcadeApp : Application() {
                         runningGames.noteHolding(game.packageName, activityGrant = game.activityGrant)
                     }
                 }
-                refreshHokkaidoBinding()
+                refreshSwitchBindings()
                 refreshSaveBridge()
             },
             wantedScreens = ::wantedDeviceScreens,
@@ -2665,6 +2666,9 @@ class FoldcadeApp : Application() {
 
     internal suspend fun routeSaveFolder(player: Player) {
         if (player is M64PlusPlayer) return bindM64(player)
+        if (player is Swap2NativePlayer) return withContext(Dispatchers.Main.immediate) {
+            bindSwap2(player)
+        }
         if (player is FlycastPlayer) return bindFlycast(player)
         if (player !is SaveFolderHolder || player is HokkaidoPlayer || player is PeanutsRecompPlayer) return
         val saved = if (player is EdenPlayer) installedEdenPackage(player, ::packageInstalled)?.let(store::edenFolder)
@@ -2686,6 +2690,7 @@ class FoldcadeApp : Application() {
             val grants = android.grants(players.filterIsInstance<SaveFolderHolder>())
             val appData = linkedAppData()
             val packages = deviceControl.state?.savePackages.orEmpty()
+            if (only == null) (plugins.player(Swap2NativePlayer.ID) as? Swap2NativePlayer)?.let { routeSaveFolder(it) }
             if (only == null) (plugins.player(FlycastPlayer.ID) as? FlycastPlayer)?.let { bindFlycast(it) }
             plugins.playerIds().mapNotNull(plugins::player).filterIsInstance<M64PlusPlayer>()
                 .filter { only == null || it == only }.forEach { bindM64(it) }
@@ -3293,18 +3298,41 @@ class FoldcadeApp : Application() {
             contentResolver.persistedUriPermissions.any { it.uri.toString() == tree && it.isReadPermission && it.isWritePermission }
     }
 
-    internal fun refreshHokkaidoBinding() {
+    // The persisted grant tells us sync was linked, never that we may access it now.
+    internal fun hasLinkedDataTree() = contentResolver.persistedUriPermissions.any {
+        it.isReadPermission && it.isWritePermission && isDataBridge(it.uri.toString())
+    }
+
+    /**
+     * A Swap2-Native launch can expect a bridge: the data tree is linked, and the plugin either hasn't answered yet
+     * or offers Swap2-Native. An older plugin that doesn't offer it plays without sync, as with no link at all.
+     */
+    internal fun swap2BridgeExpected(): Boolean = swap2BridgeExpected(hasLinkedDataTree(), deviceControl.state)
+
+    private fun bindSwap2(player: Swap2NativePlayer) {
+        val folder = swap2Folder(dataGrant())
+        if (!player.bindBridge(folder)) return
+        shell.refreshPlayerSaves()
+        shell.noteStorageSaveSyncChanged()
+        if (folder != null) retryLostReturns(player.id)
+    }
+
+    private fun retryLostReturns(playerId: String) {
+        scope.launch {
+            // Let startup recovery finish before retrying records that survived it.
+            awaitSavePreparation()
+            withContext(Dispatchers.Main.immediate) { liveHome() }?.resumeLostReturn(onlyPlayerId = playerId)
+        }
+    }
+
+    internal fun refreshSwitchBindings() {
         if (!::plugins.isInitialized) return
+        (plugins.player(Swap2NativePlayer.ID) as? Swap2NativePlayer)?.let(::bindSwap2)
         val player = plugins.player(HokkaidoPlayer.ID) as? HokkaidoPlayer ?: return
         val tree = linkedHokkaidoTree()
         if (player.linkedTree == tree) return
         player.bindSaveFolder(tree.orEmpty())
-        if (tree != null) scope.launch {
-            // Startup recovery may still be waiting for the first device state. Let it
-            // finish, then retry only records that survived that pass.
-            awaitSavePreparation()
-            withContext(Dispatchers.Main.immediate) { liveHome() }?.resumeLostReturn(hokkaidoOnly = true)
-        }
+        if (tree != null) retryLostReturns(player.id)
         shell.refreshPlayerSaves()
         refreshSaveFolderNotes()
         scope.launch { refreshSaveProtection(player) }
@@ -3315,6 +3343,8 @@ class FoldcadeApp : Application() {
         installedEdenPackage(player, ::packageInstalled)?.let { edenFolderReader.granted(it)?.toString() }
     } else if (player is M64PlusPlayer) {
         player.location?.uri
+    } else if (player is Swap2NativePlayer) {
+        swap2Folder(dataGrant())
     } else if (player is FlycastPlayer) {
         flycastFolder(dataGrant())
     } else if (player is HokkaidoPlayer) {
@@ -4662,3 +4692,8 @@ internal fun receiptReachability(reachable: Boolean, found: RefreshSpot): Receip
 }
 
 internal data class ReceiptNote(val spot: app.foldcade.language.SpotFact.Unresolved?)
+
+/** See [FoldcadeApp.swap2BridgeExpected]. A null [state] hasn't answered yet; lost root must still block, as Hokkaido does. */
+internal fun swap2BridgeExpected(linked: Boolean, state: app.foldcade.language.DeviceState?): Boolean =
+    linked && (state == null || state.root != app.foldcade.language.DeviceRoot.Granted ||
+        app.foldcade.plugins.swap2native.Swap2NativePlayer.PACKAGE in state.savePackages)

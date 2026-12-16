@@ -851,6 +851,7 @@ fun emulatorMismatch(emulator: String?, player: String?): Boolean = !emulator.is
     saveFamily(emulator) != saveFamily(player)
 
 private fun saveFamily(id: String) = if (id.equals("recomp.peanuts-native", ignoreCase = true)) "eden"
+    else if (id.equals("swap2-native", ignoreCase = true)) "hokkaido"
     else id.substringBefore('.').lowercase()
 
 /**

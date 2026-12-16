@@ -1,7 +1,9 @@
 package app.foldcade
 
+import app.foldcade.language.HokkaidoCopy
 import app.foldcade.plugins.emulators.M64PlusPlayer
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
+import app.foldcade.plugins.swap2native.Swap2NativePlayer
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.LaunchTarget
 import app.foldcade.api.plugin.ObservedSaves
@@ -48,6 +50,7 @@ internal class LaunchSaves(
                 ?: throw StorageRestoreStop(problem = StorageRestoreProblem.MissingOwner(due))
             library.restoreRommStorageSave(game, due.origin, player, due.slot, place)
         },
+    private val dataTreeLinked: () -> Boolean = { false },
     /** A save was written for the player with this save folder key, which must load it. */
     private val awaitLoad: (String) -> Unit,
 ) {
@@ -77,7 +80,13 @@ internal class LaunchSaves(
             }
         }
         val storageRestoreSkipped = due?.withoutSync == true
-        if (player is HokkaidoPlayer && !player.hasSaveFolder()) return PreparedLaunch(local, emptyList(), route.saves)
+        if (player is Swap2NativePlayer && (!syncing || storageRestoreSkipped || !player.supportsSaveSync(route.saves))) {
+            if (syncing && !storageRestoreSkipped && dataTreeLinked())
+                throw UnresolvedSaveNotPlaced(detail = HokkaidoCopy.unavailable, incompatible = true)
+            return PreparedLaunch(local, emptyList(), route.saves, unprotectedSession = true, skipSaveReturn = true)
+        }
+        if (player is HokkaidoPlayer && !player.supportsSaveSync(route.saves))
+            return PreparedLaunch(local, emptyList(), route.saves)
         if (!syncing || storageRestoreSkipped) {
             if (player is PeanutsRecompPlayer) {
                 val title = player.resolveGame(route.play)?.title?.titleId
@@ -129,7 +138,20 @@ internal class LaunchSaves(
         val setup = mutableListOf<String>()
         val edenSession = (eden as? EdenSaveAccess.Ready)?.session()
         val resolvedSpots = saves.spots(player, route.saves, local, forLaunch = true, changed = setup, eden = eden)
-        resolvedSpots.forEach { saves.checkBridge(it, writing = true) }
+        // The plugin can disappear while the protection gate is reading the game.
+        if (player is Swap2NativePlayer && !player.supportsSaveSync(route.saves))
+            throw UnresolvedSaveNotPlaced(detail = HokkaidoCopy.unavailable, incompatible = true)
+        // No title id from the file name or the game itself: its save can't be found, so never play "synced" without one.
+        if (player is Swap2NativePlayer && resolvedSpots.isEmpty())
+            throw UnresolvedSaveNotPlaced(detail = SWAP2_UNKNOWN_TITLE, incompatible = true)
+        try {
+            resolvedSpots.forEach { saves.checkBridge(it, writing = true) }
+        } catch (blocked: BridgeUnavailable) {
+            // Only this preflight is safe to bypass. A failed write must still stop the launch.
+            if (player is Swap2NativePlayer)
+                throw UnresolvedSaveNotPlaced(detail = blocked.detail, incompatible = true)
+            throw blocked
+        }
         // A profile or a content-derived game id can be unresolved. Do not let
         // negotiation acknowledge a save this device cannot place.
         val unresolvedSlots = player.saveDeclarations(route.saves).map { it.slot }.toSet() - resolvedSpots.map { it.slot }.toSet()
@@ -146,7 +168,7 @@ internal class LaunchSaves(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
-                            if (player.usesSwitchAccounts) throw failure
+                            if (player.usesSwitchAccounts || player is Swap2NativePlayer) throw failure
                             // Unsupported PSP/GC images still play offline. No destination means
                             // no negotiation, writes or acknowledgement; the unsynced signal stays.
                             false
@@ -169,7 +191,7 @@ internal class LaunchSaves(
             }
             // No known incoming save: allow first-run setup or unsupported-image offline play.
             // Return discovery can hand over a resolved save without a baseline from this launch.
-            if (resolvedSpots.isEmpty() && (player.usesSwitchAccounts || player is PpssppPlayer || player is DolphinPlayer ||
+            if (resolvedSpots.isEmpty() && (player.usesSwitchAccounts || player is Swap2NativePlayer || player is PpssppPlayer || player is DolphinPlayer ||
                     player is ExPlusPlayer || player is FlycastPlayer || player is M64PlusPlayer))
                 return PreparedLaunch(local, emptyList(), route.saves, edenSession = edenSession)
         }

@@ -129,17 +129,21 @@ class Swap2NativePlayerTest {
         assertNull(gamePath("/"))
     }
 
-    @Test fun savesStayOnTheDevice() {
+    @Test fun onlyTheBridgeEnablesSaves() {
         assertFalse((player as Any) is SaveFolderHolder)
         assertFalse(player.supportsSaveSync(game))
         assertEquals(emptyList<Any>(), player.saveDeclarations(game))
         assertEquals(null, player.setupSteps(null))
+        assertTrue(player.bindBridge("content://bridge"))
+        assertTrue(player.supportsSaveSync(game))
+        assertEquals("savedata", player.saveDeclarations(game).single().slot)
+        assertTrue(player.bindBridge(null))
+        assertTrue(player.saveDeclarations(game).isEmpty())
     }
 
     @Test fun theFirstPlayNoteSaysWhatSwap2NativeNeedsAndPromisesNothing() {
         val note = player.firstPlayNote
         assertTrue(note, "experimental" in note)
-        assertTrue(note, "untested on the AYN Thor" in note)
         assertTrue(note, "only some Switch 2 games" in note)
         assertTrue(note, "All files access" in note)
         // Swap2-Native asks for it on its own Home: the note's Open goes there, not to Android's settings.

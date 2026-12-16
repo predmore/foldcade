@@ -688,6 +688,58 @@ class PlayerSaveSearchTest {
     private var bridgeStatus = mapOf<String, Any?>("ok" to true, "installed" to true, "root" to "granted",
         "running" to false, "titleBusy" to false, "journal" to false)
 
+    @Test fun swap2SharesOnlyThisCommittedTitleAndRefusesAnUnverifiedOrBusyBridge() {
+        val player = app.foldcade.plugins.swap2native.Swap2NativePlayer()
+        val tree = treeUri(DEBUG_SAVES, DATA_ID)
+        val grant = SaveFolderGrant(tree, true, true, bridgePackages = setOf("com.swap2native"))
+        assertNull(swap2Folder(grant.copy(write = false)))
+        assertNull(swap2Folder(grant.copy(bridgePackages = emptySet())))
+        val folder = swap2Folder(grant)!!
+        player.bindBridge(folder)
+        val bridge = SaveBridge(DeviceTransport { _, method, arg, extras ->
+            assertEquals("saves.status", method)
+            assertEquals("com.swap2native", arg)
+            assertEquals(mapOf("document" to "$SWAP2_HOME/saves/$switch2"), extras)
+            bridgeStatus
+        }) { it == folder }
+        saves = PlayerSaves(docs, marks, backups, backups.resolve("handover"), bridge = bridge)
+        val target = LaunchTarget.ContentUri(ROM)
+        val game = GAME.copy(backendId = "romm", platformId = "nintendo-switch-2")
+        docs.names[ROM] = "Game.nup"
+        assertTrue(saves.spots(player, game, target).isEmpty())
+        docs.names[ROM] = "Game [$switch2].nup"
+        val spots = saves.spots(player, game, target)
+        assertTrue(player.sharesSwitchSave(game, spots))
+        val spot = spots.single()
+        docs.file("saves/$switch2/000/Auto", "committed")
+        docs.file("saves/$switch2.work/000/Auto", "working")
+        val ready = bridgeStatus + mapOf("game" to false, "open" to false)
+        for (bad in listOf(ready - "titleBusy", ready + ("game" to true), ready + ("titleBusy" to true),
+            ready + ("journal" to true), ready + ("open" to true))) {
+            bridgeStatus = bad
+            assertThrows(HokkaidoNotPlaced::class.java) { saves.checkBridge(spot, true) }
+        }
+        bridgeStatus = mapOf("ok" to false, "error" to "unsupported")
+        val unsupported = assertThrows(HokkaidoNotPlaced::class.java) { saves.checkBridge(spot, true) }
+        assertEquals("Foldcade syncs only Swap2-Native’s default save folder, and not games with a separate device save. Play anyway to save only on this device.", unsupported.detail)
+        bridgeStatus = mapOf("ok" to false, "error" to "busy")
+        val unknown = assertThrows(HokkaidoNotPlaced::class.java) { saves.checkBridge(spot, true) }
+        assertEquals(app.foldcade.language.HokkaidoCopy.unavailable, unknown.detail)
+        bridgeStatus = ready
+        val archive = saveEntries(saves.readSpot(spot, true)!!.first, setOf(switch2))!!
+        assertEquals("committed", archive.getValue("$switch2/000/Auto")!!.decodeToString())
+        assertNull(saves.incomingFolderEntries(spot, saveZip(mapOf("0400A3A01EE4C000/000/Auto" to byteArrayOf(1)))))
+        val incoming = saveZip(mapOf("$switch2/000/" to null, "$switch2/000/Auto" to "restored".toByteArray()))
+        docs.library[SERVER] = incoming
+        val placed = listOf(PlacedSave("savedata", SERVER, md5Hex(incoming)))
+        assertFalse(saves.place("romm", game, player, spots, placed))
+        val outside = saves.changedSince("romm", game, player, spots, strict = true)
+        saves.noteHandedOver("romm", game, player, spots, outside)
+        assertTrue(saves.place("romm", game, player, spots, placed))
+        assertEquals("restored", docs.text("saves/$switch2/000/Auto"))
+        assertEquals("working", docs.text("saves/$switch2.work/000/Auto"))
+    }
+
     private fun hokkaido(): HokkaidoPlayer {
         val tree = HokkaidoPlayer.DEBUG_TREE
         val bridge = SaveBridge(DeviceTransport { authority, method, arg, extras ->

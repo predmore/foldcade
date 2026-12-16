@@ -61,6 +61,34 @@ class LibraryReturnTest {
         }
     }
 
+    @Test fun hokkaidoAndSwap2FinishEachOthersPendingReturnFirst() = runBlocking {
+        // They share one RomM slot, so a return either left behind must be read before the other plays.
+        val hokkaido = app.foldcade.plugins.hokkaido.HokkaidoPlayer()
+        val swap2 = app.foldcade.plugins.swap2native.Swap2NativePlayer()
+        val owner = Game("romm", "66", "switch-2", Availability.Cached, "Fire Emblem")
+        for ((from, to) in listOf<Pair<Player, Player>>(hokkaido to swap2, swap2 to hokkaido)) {
+            val previous = LibraryReturn("romm", owner, from)
+            assertTrue(runCatching { finishPendingSwitchSave(to, previous) { false } }.exceptionOrNull() is SwitchReturnPending)
+            var read = false
+            finishPendingSwitchSave(to, previous) { read = it == previous; true }
+            assertTrue(read)
+        }
+    }
+
+    @Test fun anOlderPluginWithoutSwap2DoesNotBlockItsLaunches() {
+        fun state(vararg saves: String) = app.foldcade.language.parseDeviceState("app.foldcade.thor", mapOf("ok" to true,
+            "root" to "granted", "device" to "ayn-thor", "capabilities" to arrayOf("saves"), "saveRoots" to arrayOf("android-data"), "savePackages" to arrayOf(*saves)))
+        assertFalse(swap2BridgeExpected(false, null))
+        // Not answered yet: wait for it, as Hokkaido does.
+        assertTrue(swap2BridgeExpected(true, null))
+        assertTrue(swap2BridgeExpected(true, state("com.swap2native", "com.flycast.emulator")))
+        // Foldcade Thor 0.16 links the data tree for Flycast but doesn't offer Swap2-Native: play as unlinked.
+        assertFalse(swap2BridgeExpected(true, state("com.flycast.emulator")))
+        // Root denied hides every package; that must still block rather than play unsynced.
+        assertTrue(swap2BridgeExpected(true, app.foldcade.language.parseDeviceState("app.foldcade.thor",
+            mapOf("ok" to true, "root" to "denied", "device" to "ayn-thor"))))
+    }
+
     private val game = Game("romm", "37", "playstation-2", Availability.Cached, "NFSU2")
     private val player = object : Player {
         override val id = "armsx2"
