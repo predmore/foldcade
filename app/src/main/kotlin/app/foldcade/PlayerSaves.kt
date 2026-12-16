@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.gbads.GbaDsPlayer
 import app.foldcade.plugins.swap2native.Swap2NativePlayer
 import app.foldcade.plugins.emulators.M64PlusPlayer
 import app.foldcade.plugins.emulators.M64Location
@@ -95,6 +96,8 @@ internal data class SaveSpot(
     /** Pending returns can remember that a filter was used, but cannot store the filter itself. */
     val requiresFilter: Boolean = filter != null,
     val m64Package: String? = null,
+    /** GBA DS verified absence after placement. Older records have no such proof. */
+    val emptyAtLaunch: Boolean = false,
 ) {
     val missingFilter: Boolean get() = requiresFilter && filter == null
 }
@@ -305,6 +308,8 @@ internal class PlayerSaves(
     private val edenRoot: () -> String? = { null },
     private val peanutsInstall: () -> Long? = { 0L },
     private val bridge: SaveBridge? = null,
+    val gbaDsSpot: (GbaDsPlayer, String, GbaDsCheck) -> SaveSpot = { _, _, _ -> throw SaveNotPlaced() },
+    private val gbaDsIdle: () -> Unit = { throw SaveNotPlaced() },
     private val m64Name: (String, M64Rom) -> String? = { _, _ -> null },
     private val m64Route: (String) -> Pair<M64Location, String>? = { null },
     private val gameFile: (String) -> GameFileReader = { _ -> UnreadableGameFile },
@@ -345,6 +350,12 @@ internal class PlayerSaves(
             is LaunchTarget.SharedFile -> target.uri
             else -> return emptyList()
         }
+        if (player is GbaDsPlayer) return try {
+            listOf(gbaDsSpot(player, uri, if (forLaunch) GbaDsCheck.Launch else GbaDsCheck.Inspect))
+        } catch (failure: SaveNotPlaced) {
+            if (forLaunch) throw failure
+            emptyList()
+        }
         val romName = docs.displayName(uri) ?: return emptyList()
         val header by lazy {
             if (player.romHeaderSize > 0) docs.head(uri, player.romHeaderSize) ?: ByteArray(0) else ByteArray(0)
@@ -384,6 +395,14 @@ internal class PlayerSaves(
     fun unresolvedSpot(player: Player, game: Game, target: LaunchTarget): app.foldcade.language.SpotFact.Unresolved {
         try {
             val uri = when (target) { is LaunchTarget.ContentUri -> target.uri; is LaunchTarget.SharedFile -> target.uri; else -> null }
+            if (player is GbaDsPlayer && uri != null) {
+                val detail = try {
+                    gbaDsSpot(player, uri, GbaDsCheck.Diagnose)
+                    null
+                } catch (failure: UnresolvedSaveNotPlaced) { failure.detail }
+                  catch (failure: HokkaidoNotPlaced) { failure.detail }
+                return SpotFact.Unresolved(SpotIssue.PlayerSetup, detail)
+            }
             val name = uri?.let(docs::displayName)
             if (name != null && player.usesSwitchAccounts) return unresolvedEdenSpot(player, game)
             var gameCardRead = false
@@ -1368,7 +1387,7 @@ internal class PlayerSaves(
             if (entries.values.none { it != null }) return null
             return Snapshot(saveZip(entries), null, held.physical)
         }
-        if (isDataBridge(spot.folderUri) || spot.m64Package != null) {
+        if (isDataBridge(spot.folderUri) || spot.m64Package != null || spot.slot == GbaDsPlayer.SLOT) {
             fun file() = readableChildren(spot.folderUri, spot.fileName.substringBeforeLast('/', ""))
                 ?.singleOrNull { it.name == spot.fileName.substringAfterLast('/') }
             return guardedRead(spot, ::file) {
@@ -1377,6 +1396,7 @@ internal class PlayerSaves(
                 val bytes = readSave(child.uri, limit) ?: throw SaveNotPlaced()
                 if ((child.size >= 0 || isDataBridge(spot.folderUri)) && bytes.size.toLong() != child.size) throw SaveNotPlaced()
                 if (spot.m64Package != null && !M64PlusPlayer.validSize(spot.slot, bytes.size)) throw SaveNotPlaced()
+                if (spot.slot == GbaDsPlayer.SLOT && bytes.isEmpty()) throw SaveNotPlaced()
                 if (spot.slot == FlycastPlayer.SLOT && bytes.size != FlycastPlayer.CARD_SIZE) throw SaveNotPlaced()
                 Snapshot(bytes, child.uri)
             }
@@ -1666,6 +1686,7 @@ internal class PlayerSaves(
     }
 
     fun checkBridge(spot: SaveSpot, writing: Boolean): BridgeActivity? {
+        if (spot.slot == GbaDsPlayer.SLOT) gbaDsIdle()
         if (spot.slot.startsWith("m64-") || isAppDataBridge(spot.folderUri)) {
             val pkg = spot.m64Package ?: throw SaveNotPlaced()
             val (location, plugin) = m64Route(pkg) ?: throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
@@ -1956,6 +1977,7 @@ internal class PlayerSaves(
         private fun markedFileName(playerId: String, spot: SaveSpot) =
             when {
                 playerId == PEANUTS_PLAYER -> "${peanutsFolderKey(spot.folderUri)}\u0000${spot.fileName}"
+                spot.slot == GbaDsPlayer.SLOT -> "${folderDocumentId(spot.folderUri)}\u0000${spot.fileName}"
                 spot.m64Package != null -> "${spot.m64Package}\u0000${folderDocumentId(spot.folderUri)}\u0000${spot.fileName}"
                 else -> spot.fileName
             }

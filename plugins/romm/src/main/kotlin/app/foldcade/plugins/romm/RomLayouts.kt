@@ -66,7 +66,11 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
      * Called under the game's file lock, so no download is writing a partial at the target. Stage the marker
      * first, so an interrupted rename leaves the complete file marked on whichever side it reached.
      */
-    fun restore(boot: Path, spec: RomBytes) {
+    fun restore(
+        boot: Path, spec: RomBytes,
+        moveBattery: (Path, Path) -> Unit = { from, to -> Files.move(from, to) },
+        moveRom: (Path, Path) -> Unit = { from, to -> Files.move(from, to, ATOMIC_MOVE) },
+    ) {
         var bootFolder: Path? = null
         fun move(target: Path, size: Long?, md5: String?): Path? {
             // An add-on with no hash comes first from the folder the game file came from; elsewhere only when
@@ -78,7 +82,31 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
             Files.deleteIfExists(target.side(".partial"))
             Files.deleteIfExists(target.side(".partial.validator"))
             writeDurably(target.side(".verified"), Files.readAllBytes(source.side(".verified")))
-            Files.move(source, target, ATOMIC_MOVE)
+            // Keep both batteries beside the old boot file if the atomic rename fails.
+            moveRom(source, target)
+            // Never replace either save format at the destination.
+            if (target == boot) {
+                val stem = source.fileName.toString().substringBeforeLast('.')
+                val names = listOf("$stem.sav", "$stem.srm")
+                if (names.all { Files.notExists(target.resolveSibling(it), NOFOLLOW_LINKS) }) {
+                    var moved: Path? = null
+                    try {
+                        for (name in names) {
+                            val battery = source.resolveSibling(name)
+                            if (!Files.isRegularFile(battery, NOFOLLOW_LINKS)) continue
+                            moveBattery(battery, target.resolveSibling(name))
+                            moved = battery
+                        }
+                    } catch (failure: Exception) {
+                        // Keep the pair together if the second rename fails. Never overwrite a new save.
+                        moved?.let { original ->
+                            try { Files.move(target.resolveSibling(original.fileName), original) }
+                            catch (rollback: Exception) { failure.addSuppressed(rollback) }
+                        }
+                        throw failure
+                    }
+                }
+            }
             forceDirectory(target.parent)
             forceDirectory(source.parent)
             Files.deleteIfExists(source.side(".verified"))

@@ -509,6 +509,11 @@
       "tint": false,
       "accent": "#2FD3C4"
     },
+    "app.io.github.kyannon.gbads": {
+      "file": "icons/app_gba_ds.xml",
+      "tint": false,
+      "accent": "#8174F7"
+    },
     "app.io.github.lime3ds.android": {
       "file": "icons/app_azahar.xml",
       "tint": false,

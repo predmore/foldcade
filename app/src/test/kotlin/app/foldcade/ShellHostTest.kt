@@ -232,6 +232,7 @@ class ShellHostTest {
                 "app.foldcade.plugins.explus.ExPlusEntry",
                 "app.foldcade.plugins.fractal.FractalEntry",
                 "app.foldcade.plugins.gamenative.GameNativeEntry",
+                "app.foldcade.plugins.gbads.GbaDsEntry",
                 "app.foldcade.plugins.hokkaido.HokkaidoEntry",
                 "app.foldcade.plugins.melonds.MelonDsEntry",
                 "app.foldcade.plugins.moonlight.MoonlightEntry",
@@ -295,6 +296,7 @@ class ShellHostTest {
                 "app.foldcade.plugins.emulators.EmulatorsEntry",
                 "app.foldcade.plugins.explus.ExPlusEntry",
                 "app.foldcade.plugins.gamenative.GameNativeEntry",
+                "app.foldcade.plugins.gbads.GbaDsEntry",
                 "app.foldcade.plugins.hokkaido.HokkaidoEntry",
                 "app.foldcade.plugins.melonds.MelonDsEntry",
                 "app.foldcade.plugins.moonlight.MoonlightEntry",
@@ -320,7 +322,7 @@ class ShellHostTest {
         assertEquals(setOf("melonds", "retroarch.nintendo-ds"), host.playersFor("nds").map { it.id }.toSet())
         assertTrue(host.playerIds().containsAll(listOf("azahar", "melonds", "gamenative", "moonlight")))
         assertEquals(
-            listOf("my-boy.game-boy-advance", "pizza-boy-gba.game-boy-advance", "gba-emu.game-boy-advance"),
+            listOf("my-boy.game-boy-advance", "pizza-boy-gba.game-boy-advance", "gba-emu.game-boy-advance", "gba-ds.game-boy-advance"),
             host.playersFor("gba").sortedBy(::playerRank).map { it.id }.filterNot { it.startsWith("retroarch.") },
         )
         assertTrue("retroarch.game-boy-advance" in host.playersFor("gba").map { it.id })

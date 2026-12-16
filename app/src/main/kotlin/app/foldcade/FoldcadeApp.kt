@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.gbads.GbaDsPlayer
 import app.foldcade.plugins.swap2native.Swap2NativePlayer
 import app.foldcade.plugins.emulators.M64PlusPlayer
 import app.foldcade.plugins.emulators.FlycastPlayer
@@ -251,6 +252,8 @@ class FoldcadeApp : Application() {
             filesDir.toPath().resolve("save-backups"),
             filesDir.toPath().resolve("save-handover"),
             bridge = SaveBridge(ProviderTransport(this), ::holdsSaveBridge),
+            gbaDsSpot = ::gbaDsSpot,
+            gbaDsIdle = ::checkGbaDsIdle,
             m64Name = ::m64Name,
             m64Route = { pkg ->
                 m64Player(pkg)?.let { m64Location(it, pkg) }?.let { location -> authorizedSavePlugin()?.let { location to it } }
@@ -1120,6 +1123,8 @@ class FoldcadeApp : Application() {
                         apkPluginsLoaded = true
                         shell.setApkPlugins(rows)
                         deviceControl.use(device)
+                        // A plugin installed without consent never emits a device state.
+                        if (device == null && this@FoldcadeApp::plugins.isInitialized) bindGbaDs()
                         apkPluginCatalogs.values.forEach { it.reassess() }
                     }
                 }
@@ -1191,7 +1196,7 @@ class FoldcadeApp : Application() {
                         runningGames.noteHolding(game.packageName, activityGrant = game.activityGrant)
                     }
                 }
-                refreshSwitchBindings()
+                refreshSaveBindings()
                 refreshSaveBridge()
             },
             wantedScreens = ::wantedDeviceScreens,
@@ -2335,7 +2340,7 @@ class FoldcadeApp : Application() {
             withContext(Dispatchers.IO) { readSaveReceipt(playerSaves, backend, game, spots) }
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (_: Exception) { app.foldcade.language.OffDeviceFact.Unknown }
-        withContext(Dispatchers.Main.immediate) { shell.setSaveDestination(game, destination) }
+        withContext(Dispatchers.Main.immediate) { shell.setSaveDestination(game, destination, player, spots.singleOrNull()) }
     }
 
     /** Resolve only Home games with held saves, using current bindings and local ROMs. Let a launch through between games. */
@@ -2363,8 +2368,10 @@ class FoldcadeApp : Application() {
         val backend = plugins.library(game.backendId) ?: return
         val previous = receiptSpots[prior]
         var target: LaunchTarget? = null
-        suspend fun local(): LaunchTarget? = target ?: (app.foldcade.plugins.romm.cachedRommSaveTarget(backend, game)
-            ?: if (route.play.backendId == LocalFolderBackend.ID) plugins.ensureLocal(route.play.backendId, route.play) else null)
+        suspend fun local(): LaunchTarget? = target ?: (if (player is app.foldcade.plugins.gbads.GbaDsPlayer &&
+            route.play.backendId == LocalFolderBackend.ID) plugins.ensureLocal(route.play.backendId, route.play)
+            else app.foldcade.plugins.romm.cachedRommSaveTarget(backend, game)
+                ?: if (route.play.backendId == LocalFolderBackend.ID) plugins.ensureLocal(route.play.backendId, route.play) else null)
             .also { target = it }
         val spots = try {
             resolveReceiptSpots(playerSaves, backend, game, player, cached = previous?.takeIf { it.first.id == player.id }?.second) { local() }
@@ -2690,6 +2697,7 @@ class FoldcadeApp : Application() {
             val grants = android.grants(players.filterIsInstance<SaveFolderHolder>())
             val appData = linkedAppData()
             val packages = deviceControl.state?.savePackages.orEmpty()
+            if (only == null) withContext(Dispatchers.Main.immediate) { bindGbaDs() }
             if (only == null) (plugins.player(Swap2NativePlayer.ID) as? Swap2NativePlayer)?.let { routeSaveFolder(it) }
             if (only == null) (plugins.player(FlycastPlayer.ID) as? FlycastPlayer)?.let { bindFlycast(it) }
             plugins.playerIds().mapNotNull(plugins::player).filterIsInstance<M64PlusPlayer>()
@@ -3277,7 +3285,7 @@ class FoldcadeApp : Application() {
         dataGrant()?.let { it.uri == folderGrantUri(uri) && it.serves(folderDocumentId(uri)) } == true
     } else isHokkaidoTree(uri) && uri == linkedHokkaidoTree()
 
-    private fun authorizedSavePlugin(): String? {
+    internal fun authorizedSavePlugin(): String? {
         val control = deviceControl
         val pkg = control.pluginPackage ?: return null
         val plugin = installedApkPlugins.firstOrNull { it.packageName == pkg && it.device != null } ?: return null
@@ -3299,6 +3307,10 @@ class FoldcadeApp : Application() {
     }
 
     // The persisted grant tells us sync was linked, never that we may access it now.
+    internal fun hasLinkedAppDataTree() = contentResolver.persistedUriPermissions.any {
+        it.isReadPermission && it.isWritePermission && isAppDataBridge(it.uri.toString())
+    }
+
     internal fun hasLinkedDataTree() = contentResolver.persistedUriPermissions.any {
         it.isReadPermission && it.isWritePermission && isDataBridge(it.uri.toString())
     }
@@ -3308,6 +3320,18 @@ class FoldcadeApp : Application() {
      * or offers Swap2-Native. An older plugin that doesn't offer it plays without sync, as with no link at all.
      */
     internal fun swap2BridgeExpected(): Boolean = swap2BridgeExpected(hasLinkedDataTree(), deviceControl.state)
+
+    internal fun gbaDsBridgeSetup(): String? = gbaDsSetup(deviceControl.state, authorizedSavePlugin(),
+        installedApkPlugins.any { it.device == app.foldcade.language.DEVICE_THOR }, linkedAppData() != null)
+
+    private fun bindGbaDs() {
+        val setup = gbaDsBridgeSetup()
+        val changed = plugins.playerIds().mapNotNull(plugins::player)
+            .filterIsInstance<GbaDsPlayer>().filter { it.bindBridge(setup) }
+        if (changed.isEmpty()) return
+        shell.noteStorageSaveSyncChanged()
+        if (setup == null) changed.forEach { retryLostReturns(it.id) }
+    }
 
     private fun bindSwap2(player: Swap2NativePlayer) {
         val folder = swap2Folder(dataGrant())
@@ -3325,8 +3349,9 @@ class FoldcadeApp : Application() {
         }
     }
 
-    internal fun refreshSwitchBindings() {
+    internal fun refreshSaveBindings() {
         if (!::plugins.isInitialized) return
+        bindGbaDs()
         (plugins.player(Swap2NativePlayer.ID) as? Swap2NativePlayer)?.let(::bindSwap2)
         val player = plugins.player(HokkaidoPlayer.ID) as? HokkaidoPlayer ?: return
         val tree = linkedHokkaidoTree()

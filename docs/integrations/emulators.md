@@ -26,9 +26,9 @@ A file ending helps Foldcade identify the game. Some endings, like `.iso`, need 
 
 | System | Example folder | Recognized game formats | Standalone emulators |
 | --- | --- | --- | --- |
-| Game Boy | `gb` | `.gb` | My OldBoy!, Pizza Boy GBC, GBC.emu |
-| Game Boy Color | `gbc` | `.gbc` | My OldBoy!, Pizza Boy GBC, GBC.emu |
-| Game Boy Advance | `gba` | `.gba` | My Boy!, Pizza Boy GBA, GBA.emu |
+| Game Boy | `gb` | `.gb` | My OldBoy!, Pizza Boy GBC, GBC.emu, GBA DS |
+| Game Boy Color | `gbc` | `.gbc` | My OldBoy!, Pizza Boy GBC, GBC.emu, GBA DS |
+| Game Boy Advance | `gba` | `.gba` | [GBA DS](https://github.com/kyannon/gba-ds/releases/latest), My Boy!, Pizza Boy GBA, GBA.emu |
 | NES / Famicom | `nes` | `.nes`, `.fds` | NES.emu |
 | Super Nintendo | `snes` | `.sfc`, `.smc` | Snes9x EX+ |
 | Nintendo 64 | `n64` | `.n64`, `.z64`, `.v64` | [M64Plus FZ, Mupen64Plus AE](#nintendo-64) |
@@ -77,9 +77,21 @@ On a rooted AYN Thor, give [Foldcade Thor](../thor.md) **0.8.0** or later root a
 
 If you need to choose a folder manually, some emulators have their own entry in the picker. Android 17 blocks ordinary picks under `Android/data`. If the picker blocks your folder, move it to shared storage in the emulator first, then choose the same folder in Foldcade.
 
-[Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Fractal](#fractal-wii-u) · [Eden](#eden-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [Swap2-Native](#swap2-native-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube) · [M64Plus](#nintendo-64)
+[GBA DS](#gba-ds-game-boy-advance) · [Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Fractal](#fractal-wii-u) · [Eden](#eden-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [Swap2-Native](#swap2-native-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube) · [M64Plus](#nintendo-64)
 
 When a change could hide local progress, Foldcade asks first. **Not now** keeps your setting. To change it later, open **Settings › Emulators**, choose the emulator, then **RomM saves setup**. Your existing saves stay where they are.
+
+### GBA DS: Game Boy Advance
+
+GBA DS shows a map or game details on the bottom screen in supported Game Boy Advance games. Installing it doesn’t change which emulator plays your Game Boy games. Choose GBA DS under **Y › Open with** or **Settings › Emulators › Systems**.
+
+Open GBA DS once. Give it and Foldcade **All files access**. In GBA DS, turn off **Settings › Games › Auto-load** so a resume point won’t hide a newer save. GBA DS also has its own updater. Turn off **Automatic checks** under **Settings › System › Updates** so updates come through Foldcade, which checks each one.
+
+On a rooted Thor with [Foldcade Thor](../thor.md) **0.18.0** or later, give the plugin root access and turn on **Control this device**. When you’re done playing, save in the game, press **Select + Start** and choose **Close GBA DS**. Foldcade then syncs the save with RomM. With an older Foldcade Thor or without it, saves stay on this device.
+
+If Foldcade can’t find the save or verify its folder, it says why. Choose **Play anyway** to play without syncing or **Not now** to cancel.
+
+Foldcade reads the save folder and file type set in GBA DS each time. By default the save file sits beside the game file, including games downloaded from RomM. GBA DS keeps its own save in RomM, separate from other emulators. If another emulator already has a save, Foldcade tells you before you start a separate one. Save states stay on the device.
 
 ### Azahar: Nintendo 3DS
 

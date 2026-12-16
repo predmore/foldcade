@@ -424,9 +424,14 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         prefs.edit().putString(SAVE_CLEANUP_LOG_PREFIX + gameKey, lines.joinToString("\n")).commit()
     }
 
-    /** Launched games whose saves have not been read back yet, one per game. Survives the process. */
+    /** Unfinished read-backs, including independent Play anyway sessions. Survives the process. */
     fun pendingSaveReturns(): List<String> =
         prefs.all.filterKeys { it.startsWith(PENDING_SAVE_RETURN_PREFIX) }.values.filterIsInstance<String>()
+
+    internal fun pendingBypassReturns(gameKey: String): List<String> {
+        val prefix = PENDING_SAVE_RETURN_PREFIX + bypassReturnPrefix(gameKey)
+        return prefs.all.filterKeys { it.startsWith(prefix) }.values.filterIsInstance<String>()
+    }
 
     fun pendingSaveReturn(gameKey: String): String? = prefs.getString(PENDING_SAVE_RETURN_PREFIX + gameKey, null)
 

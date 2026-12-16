@@ -188,7 +188,8 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
 
     private suspend fun inactiveDownloads(roots: List<Path>): List<StorageTarget> = buildList {
         for (root in roots) for (folder in directories(root.resolve("roms"))) {
-            val bytes = files.diskFiles(folder) { !isPartial(it) }.sumOf { it.size }
+            if (!hasDownloadFiles(folder)) continue
+            val bytes = files.diskFiles(folder, ::isDownloadData).sumOf { it.size }
             if (bytes == 0L) continue
             val volume = files.volume(folder.toFile())
             add(StorageTarget(StorageItem(downloadId(root, folder.fileName.toString()), StorageKind.RommGame, StorageCopy.rommDownload(folder.fileName.toString()),
@@ -217,12 +218,12 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
 
     private suspend fun measureDownload(copy: RommStorageDownload, game: LibraryGame): StorageTarget? {
         val dir = copy.root.resolve("roms").resolve(copy.game.remoteKey)
-        val data = files.diskFiles(dir) { !isPartial(it) }
+        val data = files.diskFiles(dir, ::isDownloadData)
         // A transfer-only folder is tracked in Unfinished downloads.
         if (data.none { it.path.fileName.toString() != "rom.json" && !it.path.fileName.toString().endsWith(".verified") }) return null
         val row = downloadRow(copy, game).measured(mapOf(files.volume(dir.toFile()) to data.sumOf { it.size }))
         return StorageTarget(row) {
-            val current = files.diskFiles(dir) { !isPartial(it) }
+            val current = files.diskFiles(dir, ::isDownloadData)
             if (current.toSet() != data.toSet()) return@StorageTarget StorageRemoval.Refused(StorageCopy.gameChanged)
             val bytes = current.sumOf { it.size } + files.diskFiles(dir, ::isPartial).sumOf { it.size }
             when (val result = app.removeDownloadCopy(copy.game, copy)) {
@@ -464,15 +465,20 @@ internal fun provisionalRommRow(
 )
 
 /** Ignore transfer-only folders and their sidecars before taking the more expensive tree measurement. */
-private fun hasDownloadFiles(folder: Path): Boolean = storageRead {
-    Files.list(folder).use { children ->
+internal fun hasDownloadFiles(folder: Path): Boolean = storageRead {
+    Files.walk(folder).use { children ->
         children.anyMatch { file ->
             val name = file.fileName.toString()
-            name != "rom.json" && !name.endsWith(".verified") && !isPartial(file) &&
-                (Files.isRegularFile(file, NOFOLLOW_LINKS) || Files.isDirectory(file, NOFOLLOW_LINKS))
+            name != "rom.json" && !name.endsWith(".verified") && isDownloadData(file) &&
+                Files.isRegularFile(file, NOFOLLOW_LINKS)
         }
     }
 } == true
+
+private fun isDownloadData(file: Path): Boolean {
+    val name = file.fileName.toString()
+    return !isPartial(file) && !name.endsWith(".sav", true) && !name.endsWith(".srm", true)
+}
 
 /** SameGames supplies the tile identity. Only a completed catalog listing proves the server copy. */
 internal fun listedRommTiles(games: List<Pair<Game, String>>, listed: Set<String>): Set<String> =

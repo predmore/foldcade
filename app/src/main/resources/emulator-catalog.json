@@ -30,6 +30,22 @@
       "systems": "Nintendo DS"
     },
     {
+      "id": "gba-ds",
+      "title": "GBA DS",
+      "mode": "install",
+      "packageId": "io.github.kyannon.gbads",
+      "source": "github-release",
+      "assetGlob": "gba-ds-v*-android.apk",
+      "signerSha256": "95241fdd11b567f6d680c4c7678ebbf6463c52a6e3c9505b14c6a7962f046958",
+      "minSdk": 26,
+      "repository": "kyannon/gba-ds",
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a"
+      ],
+      "systems": "Game Boy Advance / Game Boy / Game Boy Color"
+    },
+    {
       "id": "flycast",
       "title": "Flycast",
       "mode": "install",

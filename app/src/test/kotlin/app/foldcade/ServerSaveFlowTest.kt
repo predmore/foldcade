@@ -18,11 +18,13 @@ class ServerSaveFlowTest {
     private val marks = mutableMapOf<String, String>()
     private val docs = Documents()
     private var restorePending: (Game) -> Boolean = { false }
+    private var inspectBattery: (GbaDsCheck) -> SaveSpot = { error("Unexpected GBA DS check") }
     private val saves = PlayerSaves(docs, object : SaveMarks {
         override fun mark(key: String) = marks[key]
         override fun setMark(key: String, hash: String) { marks[key] = hash }
         override fun clearMark(key: String) { marks.remove(key) }
-    }, root.resolve("backups"), root.resolve("handover"), storageRestorePending = { restorePending(it) })
+    }, root.resolve("backups"), root.resolve("handover"), storageRestorePending = { restorePending(it) },
+        gbaDsSpot = { _, _, check -> inspectBattery(check) }, gbaDsIdle = {})
     private val library = Library()
     private val plugins = PluginHost(Dispatchers.Unconfined, MemoryCredentialStore()).apply {
         register(object : PluginEntry {
@@ -61,6 +63,30 @@ class ServerSaveFlowTest {
     private var onPrepareLaunch: (() -> Placement)? = null
 
     @After fun cleanup() { root.toFile().deleteRecursively() }
+
+    @Test fun gbaDsSyncAndPlayInspectWithoutLaunchingAndKeepTheReasonForABlockedSave() = runBlocking {
+        val gba = app.foldcade.plugins.gbads.GbaDsPlayer("game-boy-advance").apply { bindBridge(null) }
+        val owner = game.copy(platformId = gba.platformId)
+        val pick = SavePickerRequest(target.copy(playerId = gba.id), GameRoute("original-tile", owner, owner), owner, gba)
+        val blocked = UnresolvedSaveNotPlaced(detail = "Separate battery save")
+        inspectBattery = { check ->
+            assertEquals(GbaDsCheck.Inspect, check)
+            throw blocked
+        }
+        for (id in listOf(null, "chosen-id")) {
+            assertSame(blocked, runCatching { flow.perform(pick, id) }.exceptionOrNull())
+        }
+        assertEquals(listOf("local:original", "local:original"), events)
+
+        inspectBattery = { check ->
+            assertEquals(GbaDsCheck.Inspect, check)
+            SaveSpot(app.foldcade.plugins.gbads.GbaDsPlayer.SLOT, "content://folder/tree/primary%3ASaves", "Game.sav")
+        }
+        docs.current = "battery".toByteArray()
+        flow.perform(pick, null)
+        assertEquals(md5Hex("battery".toByteArray()), library.observed.single().contentHash)
+        assertEquals("sync:original", events.last())
+    }
 
     @Test fun capturesCurrentProgressAndMarksFreshLoadBeforeChoosingAndPlacing() = runBlocking {
         docs.current = "current progress".toByteArray()
