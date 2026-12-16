@@ -64,7 +64,7 @@ internal fun gbaDsSaveFile(rom: File, home: File, launching: Boolean, read: (Fil
     if (launching) {
         val auto = config(states.resolve("$base.cfg"))["auto_load"] ?: prefs["auto_load"]
         if (auto == null || auto.lowercase() in setOf("1", "true", "yes", "on")) {
-            unavailable("In GBA DS, turn off Settings › Games › Auto-load, then close GBA DS. If this game still starts where you left off, choose Play anyway, press Select + Start, open the fast-forward tab and turn off Auto-load under This game, then choose Close GBA DS.")
+            unavailable("In GBA DS, turn off Settings › Games › Auto-load, then close GBA DS. If you see this message again, choose Play anyway, press Select + Start, open the fast-forward tab and turn off Auto-load under This game, then choose Close GBA DS.")
         }
     }
     return dir.resolve("$base.$ext").also { if (it.path.toByteArray().size >= 1024) unavailable() }
@@ -116,7 +116,7 @@ internal fun PlayerSaves.gbaDsSessionSave(original: SaveSpot, folderId: String, 
         catch (busy: HokkaidoNotPlaced) { throw busy }
         catch (_: SaveNotPlaced) { null }
     if (held == null) throw HokkaidoNotPlaced(
-        "Foldcade can’t find ${original.fileName} in ${folderPathLabel(original.folderUri)}. Close GBA DS, check Settings › System › Folders, then try again.")
+        "Foldcade can’t find ${original.fileName} in ${folderPathLabel(original.folderUri)}. Check Settings › System › Folders in GBA DS, close GBA DS, then try again.")
     return original
 }
 
@@ -161,7 +161,7 @@ internal fun FoldcadeApp.gbaDsSpot(player: GbaDsPlayer, uri: String, check: GbaD
         if (check !is GbaDsCheck.Return && !save.exists() && gbaDsImports(rom, save).any { !Files.notExists(it.toPath()) })
             unavailable("GBA DS needs to import this game’s existing save first. Choose Play anyway, then press Select + Start and choose Close GBA DS. Foldcade checks it against RomM next time.")
         if (check !is GbaDsCheck.Return && !save.exists() && java.net.URI(uri).authority == rommFolderAuthority && earlierGbaDsSave(rom))
-            unavailable("Foldcade found a save from an earlier download of this game, so it won’t sync this one yet. Choose Play anyway to play without syncing.")
+            unavailable("Foldcade found a save from an earlier download of this game, so it won’t sync this copy. Choose Play anyway to play without syncing.")
         return SaveSpot(GbaDsPlayer.SLOT, folder, save.name)
     } catch (failure: CancellationException) { throw failure }
       catch (failure: SaveNotPlaced) { throw failure }
