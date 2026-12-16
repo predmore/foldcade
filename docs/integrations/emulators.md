@@ -103,7 +103,7 @@ Open RetroDS once and give it and Foldcade **All files access**. Turn off **Sett
 
 To sync with RomM on a rooted Thor, give [Foldcade Thor](../thor.md) **0.20.0** or later root access and turn on **Control this device**. Save in the game, press **L3** and choose **Close RetroDS**. Foldcade waits for RetroDS to close before syncing. Without the plugin, saves stay on this device. If Foldcade can’t verify the save, choose **Play anyway** to skip sync this time or **Not now** to cancel.
 
-RetroDS keeps its own save in RomM. By default, the `.srm` file sits beside the game. Each PlayStation `.cue` has its own memory card, so saves don’t carry over between discs. Foldcade checks the folder and file type each time. Save states stay on the device.
+RetroDS keeps its own save in RomM. By default, the `.srm` file sits beside the game. If another emulator already saves to that file, choose a different save folder in RetroDS before playing. Each PlayStation `.cue` has its own memory card, so saves don’t carry over between discs. Foldcade checks the folder and file type each time. Save states stay on the device.
 
 ### Azahar: Nintendo 3DS
 

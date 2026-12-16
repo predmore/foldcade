@@ -889,14 +889,16 @@ class ShellController(
     // images here and check the actual shared path again before touching any saves.
     private fun playersForFile(platformId: String, gameId: String?, game: Game?): List<Player> {
         val players = plugins.playersFor(platformId)
-        if (platformId != "playstation") return players
+        if (platformId != "playstation" && platformId != "snes") return players
         val id = game?.let { homeGameId(it.backendId, it.remoteKey) } ?: gameId ?: return players
-        val name = catalogFileNames[id]
+        val ext = catalogFileNames[id]?.substringAfterLast('.', "")?.lowercase()
         val record = game ?: libraryGames[id]
-        return if (name?.substringAfterLast('.', "")?.lowercase() in unsupportedRetroDsDiscs ||
-            record != null && plugins.library(record.backendId)?.rommUsesPlaylist(record) == true)
-            players.filterNot { it is app.foldcade.plugins.gbads.RetroDsPlayer && it.platformId == "playstation" }
-        else players
+        val unsupported = when (platformId) {
+            "snes" -> ext != "zip" && (ext == "cue" || ext in unsupportedRetroDsDiscs)
+            else -> ext in unsupportedRetroDsDiscs ||
+                record != null && plugins.library(record.backendId)?.rommUsesPlaylist(record) == true
+        }
+        return if (unsupported) players.filterNot { it is app.foldcade.plugins.gbads.RetroDsPlayer } else players
     }
 
     internal fun playerResolution(

@@ -32,6 +32,16 @@ class ShellDeviceOnlySavesTest {
     private val serverId = homeGameId(server.backendId, server.remoteKey)
     private fun target(id: String, game: Game) = SavePickerTarget(id, game.backendId, game.remoteKey, shell.savePlayer(shell.launchRoute(id)!!)?.id)
 
+    @Test fun retroDsAcceptsSnesZipsButNotDiscImagesOr7z() {
+        val snes = server.copy(platformId = "snes")
+        val supported = listOf("sfc", "smc", "swc", "fig", "ZIP")
+        for (ext in supported + listOf("7z", "bin", "cue", "chd", "pbp", "img", "iso", "m3u")) {
+            shell.ingestLibrary("romm", listOf(entry(snes, "Game.$ext")), emptyList())
+            val options = shell.playerOptionsForGame(serverId, snes.platformId, snes)
+            assertEquals(ext, ext in supported, options.any { it.playerId == "retrods.snes" })
+        }
+    }
+
     @Test fun retroDsIsOnlyOfferedForSupportedPlayStationDiscs() {
         val disc = server.copy(platformId = "playstation")
         for (ext in listOf("cue", "chd", "pbp", "img", "iso", "m3u", "BIN", "zip", "7z")) {
