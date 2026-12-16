@@ -445,6 +445,13 @@ private val pokeDigests = mapOf(
     "v1.7.0" to "0917f9b1fc91aab13533a41a63abcef38e3b379116674c8b44e1dc6c434c9c63",
 )
 
+// The two-day hold counts from these, as the index listed them on 2026-12-16. Its own
+// published_at is ignored, so a backdated index can't end the hold early.
+private val pokePublished = mapOf(
+    "v1.7.1" to Instant.parse("2026-12-15T15:45:00Z"),
+    "v1.7.0" to Instant.parse("2026-12-03T18:00:00Z"),
+)
+
 internal fun parseSiteRelease(json: String, source: VerifiedReleaseSource): PluginRelease? {
     val root = JSONObject(json)
     if (source == VerifiedReleaseSource.Dolphin) {
@@ -484,6 +491,7 @@ internal fun siteRelease(source: VerifiedReleaseSource, tag: String, published: 
         VerifiedReleaseSource.GitHub -> error("GitHub assets come from release metadata")
         VerifiedReleaseSource.FDroidPinned -> error("A pinned F-Droid build comes from the catalog")
     }
-    return PluginRelease(tag, url, bytes = 0, published = published, asset = url.substringAfterLast('/'),
-        digest = if (source == VerifiedReleaseSource.PokeDaisy) pokeDigests.getValue(tag) else null)
+    val poke = source == VerifiedReleaseSource.PokeDaisy
+    return PluginRelease(tag, url, bytes = 0, published = if (poke) pokePublished.getValue(tag) else published,
+        asset = url.substringAfterLast('/'), digest = if (poke) pokeDigests.getValue(tag) else null)
 }

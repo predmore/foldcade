@@ -50,6 +50,13 @@ class PokeDaisyTest {
         assertEquals("a4af0f80b1b6ec8f50e63ef66b0bd050794af250c2176ff06d4647c49fa3406d", stable.digest)
         assertTrue(pokeReleases("[" + row.replace("1.7.1", "1.7.2") + "]").isEmpty())
         assertNotNull(verifiedReleaseHoldUntil(stable, stable.published!!.toEpochMilli()))
+        // A backdated index can't end the hold early: the pinned date wins.
+        val pinned = java.time.Instant.parse("2026-12-15T15:45:00Z")
+        val backdated = pokeReleases("[" + row.replace("2026-12-15T15:45:00Z", "2020-01-01T00:00:00Z") + "]").single()
+        assertEquals(pinned, backdated.published)
+        assertNotNull(verifiedReleaseHoldUntil(backdated, pinned.toEpochMilli() + 60_000))
+        assertNull(verifiedReleaseHoldUntil(backdated, pinned.toEpochMilli() + VERIFIED_APP_HOLD_MILLIS))
+        assertEquals(pinned, siteRelease(VerifiedReleaseSource.PokeDaisy, "v1.7.1", java.time.Instant.EPOCH).published)
         for (bad in listOf(row.replaceFirst("false", "true"), row.replace("prerelease\":false", "prerelease\":true"),
             row.replace("1.7.1", "1.7.1-beta"), row.replace("52569915", "0"), row.replace("52569915", "999999999"),
             row.replace("pokedaisy.com", "example.org"), row.replaceFirst(".apk", ".ipa"))) {
@@ -126,6 +133,24 @@ class PokeDaisyTest {
                 listOf("${zip.nameWithoutExtension}.srm")
             }.name)
         } finally { zip.delete() }
+    }
+
+    @Test fun aDefaultFolderLinkIsNeverASave() {
+        val dir = kotlin.io.path.createTempDirectory().toFile().canonicalFile
+        try {
+            val outside = dir.resolve("outside.bin").apply { writeBytes(ByteArray(16)) }
+            val link = dir.resolve("Game.sav")
+            java.nio.file.Files.createSymbolicLink(link.toPath(), outside.toPath())
+            assertFalse(pokeDefaultSaveSafe(link))
+            link.delete()
+            java.nio.file.Files.createSymbolicLink(link.toPath(), dir.resolve("missing.bin").toPath())
+            assertFalse(pokeDefaultSaveSafe(link))
+            link.delete()
+            assertTrue(pokeDefaultSaveSafe(link))
+            link.writeBytes(ByteArray(16))
+            assertTrue(pokeDefaultSaveSafe(link))
+            assertFalse(pokeDefaultSaveSafe(dir))
+        } finally { dir.deleteRecursively() }
     }
 
     @Test fun separateSlotRejectsCompressedBatteries() {

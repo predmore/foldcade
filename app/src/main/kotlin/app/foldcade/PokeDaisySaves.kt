@@ -6,6 +6,8 @@ import app.foldcade.plugins.gbads.PokeDaisyPlayer.Companion.PACKAGE
 import app.foldcade.plugins.gbads.PokeDaisyPlayer.Companion.SLOT
 import java.io.File
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.util.zip.ZipFile
 
 private const val FIRST = "Open PokeDaisy once and finish setup, then try again."
@@ -94,6 +96,17 @@ internal fun FoldcadeApp.pokeCloudSync(): Boolean = try {
     false
 }
 
+/**
+ * Foldcade Thor already hides and refuses a link in the default folder: it walks with O_NOFOLLOW and
+ * serves only single-link regular files. Where this process can also see the file, it must agree.
+ * A missing or hidden path passes, since the bridge is what reads and writes it.
+ */
+internal fun pokeDefaultSaveSafe(save: File): Boolean {
+    val path = save.toPath()
+    if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return true
+    return Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && save.canonicalFile == save
+}
+
 internal fun FoldcadeApp.pokeSpot(player: PokeDaisyPlayer, uri: String, check: DsCheck): SaveSpot {
     checkPokeIdle(stopIdle = check == DsCheck.Launch || check == DsCheck.Sync || check is DsCheck.Return)
     if (check is DsCheck.Return) return playerSaves.heldSessionSave(check.original)
@@ -131,6 +144,7 @@ internal fun FoldcadeApp.pokeSpot(player: PokeDaisyPlayer, uri: String, check: D
     if (dir.path != DEFAULT && !dir.canWrite()) pokeFolderUnavailable()
     if (dir.path != DEFAULT && (save.exists() && (!save.isFile || !save.canWrite()) ||
             save.canonicalFile != save)) pokeFolderUnavailable()
+    if (dir.path == DEFAULT && !pokeDefaultSaveSafe(save)) pokeFolderUnavailable()
     val spot = SaveSpot(SLOT, folder, save.name)
     if (cart.ds && dir == rom.parentFile && java.net.URI(uri).authority == rommFolderAuthority) {
         DsApp.Poke.recoverBattery(rom, save, move = check == DsCheck.Launch) { source, destination ->
