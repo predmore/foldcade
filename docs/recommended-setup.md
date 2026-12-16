@@ -31,7 +31,7 @@ Turn on USB debugging first, so `adb` can reach the Thor: in Android's **Setting
 ## 1. Back up
 
 1. **Sync your saves.** If you already use Foldcade with RomM, save in each game you care about, quit through the emulator's own menu, and return to Foldcade while online. Check **Y › Saves** for a finished upload.
-2. **Copy everything else to a computer.** That includes your ROM folders, BIOS files, and each emulator's data or save folder. Some emulators keep saves in `Android/data/<app>`, which most file managers can't open. Copy those from your computer with `adb pull /sdcard/Android/data/<app>`, then open the copy and check that your save files are there and not empty. An empty folder isn't a backup. Some keep saves private to the app where no file manager can reach them. For those, use the emulator's own export or backup option and copy the export off the Thor.
+2. **Copy everything else to a computer.** That includes your ROM folders, BIOS files, and each emulator's data or save folder. Some emulators keep saves in `Android/data/<app>`, which most file managers can't open. Copy those from your computer with `adb pull /sdcard/Android/data/<app>`, then open the copy and check that your save files are there and not empty. An empty folder isn't a backup: if the pull fails or comes back empty, use the emulator's own export or backup option instead, and don't continue until you have the files. Some keep saves private to the app where no file manager can reach them. For those, use the emulator's own export or backup option and copy the export off the Thor.
 3. **Back up Foldcade.** Open **Settings › System › Backup** and choose **Back up**. This saves your Home, collections, hidden games, settings, themes and play time to one file. It doesn't include saves or sign-ins. Copy the file off the Thor.
 4. **Take out the SD card** until the install is done.
 
@@ -53,7 +53,7 @@ Then follow the official [LineageOS install guide for the Thor](https://wiki.lin
 1. Install the latest [Magisk APK](https://github.com/topjohnwu/Magisk/releases/latest) on the Thor.
 2. Turn on USB debugging again on LineageOS, then copy `init_boot.img` to the Thor: `adb push init_boot.img /sdcard/Download/`
 3. In Magisk, choose **Install › Patch firmware / image › Select from storage**, pick `init_boot.img`, and start the install. Magisk saves a `magisk_patched-….img` file in **Download**.
-4. Find the patched file's name with `adb shell ls /sdcard/Download/magisk_patched*`, then copy it back with `adb pull /sdcard/Download/<that name>`. Run `adb reboot bootloader` to enter fastboot mode, then `fastboot flash init_boot <that name>` and `fastboot reboot`.
+4. Find the patched file's name with `adb shell 'ls /sdcard/Download/magisk_patched*'`, then copy it back with `adb pull /sdcard/Download/<that name>`. Run `adb reboot bootloader` to enter fastboot mode, then `fastboot flash init_boot <that name>` and `fastboot reboot`.
 5. Open Magisk. If it asks to fix its environment, accept and let it restart the Thor. When the install worked, Magisk shows a version number next to **Installed**.
 
 If the Thor doesn't start after this, flash the unpatched `init_boot.img` the same way and try again.
