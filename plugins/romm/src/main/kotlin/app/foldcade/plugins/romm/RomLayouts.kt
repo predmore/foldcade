@@ -78,6 +78,18 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
             Files.deleteIfExists(target.side(".partial"))
             Files.deleteIfExists(target.side(".partial.validator"))
             writeDurably(target.side(".verified"), Files.readAllBytes(source.side(".verified")))
+            // Move a beside-ROM battery file only with its verified boot file. Never replace
+            // either format at the destination. A failed move leaves the ROM in its old layout.
+            if (target == boot) {
+                val stem = source.fileName.toString().substringBeforeLast('.')
+                val names = listOf("$stem.sav", "$stem.srm")
+                if (names.all { Files.notExists(target.resolveSibling(it), NOFOLLOW_LINKS) }) {
+                    for (name in names) {
+                        val battery = source.resolveSibling(name)
+                        if (Files.isRegularFile(battery, NOFOLLOW_LINKS)) Files.move(battery, target.resolveSibling(name))
+                    }
+                }
+            }
             Files.move(source, target, ATOMIC_MOVE)
             forceDirectory(target.parent)
             forceDirectory(source.parent)

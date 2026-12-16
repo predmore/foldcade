@@ -185,7 +185,7 @@ internal fun playerRank(player: Player): Int = when {
     player is app.foldcade.plugins.recomp.RecompPlayer -> 10 + player.entry.rank +
         if (player.entry.experimental) 1000 else 0
     player is RetroArchPlayer && player.system.aheadOfStandalone -> 0
-    player is GbaDsPlayer -> if (player.platformId == "game-boy-advance") -1 else 5
+    player is GbaDsPlayer -> 5
     player is ArmsX2Player -> 1
     // Preserve the old table order after the save-capable apps moved to plugins.
     player.id.startsWith("md-emu.") -> 1

@@ -81,6 +81,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RommLibraryTest {
+    @Test fun verifiedBootMovesItsBatteryWithoutReplacingExistingSaves() {
+        for (ext in listOf("sav", "srm")) for (occupied in listOf(false, true)) {
+            val root = Files.createTempDirectory("battery-layout")
+            try {
+                val dir = Files.createDirectories(root.resolve("roms/11"))
+                val boot = Files.writeString(dir.resolve("Game.v2.gba"), "game")
+                val old = Files.writeString(dir.resolve("Game.v2.$ext"), "offline")
+                assertTrue(RommClient.adoptLocalRom(boot, 4, null))
+                val next = Files.createDirectories(dir.resolve("f2"))
+                val battery = next.resolve(old.fileName)
+                if (occupied) Files.writeString(battery, "current")
+                RomLayouts(root, 11, null).restore(next.resolve(boot.fileName), RomBytes("Game.v2.gba", listOf(2), 4))
+                assertEquals(if (occupied) "current" else "offline", Files.readString(battery))
+                assertEquals(occupied, Files.exists(old))
+                if (occupied) assertEquals("offline", Files.readString(old))
+            } finally { root.toFile().deleteRecursively() }
+        }
+    }
+
     @Test fun aRescanFindsTheVerifiedGameBeforeLaunchAndMovesItWithoutDownloading() = runBlocking {
         val ops = ScriptedOps()
         val listed = rom("3ds", 3).copy(

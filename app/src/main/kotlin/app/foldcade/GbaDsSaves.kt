@@ -6,8 +6,8 @@ import java.nio.file.Files
 import kotlin.coroutines.cancellation.CancellationException
 
 private const val DEFAULT_HOME = "/storage/emulated/0/GBA DS"
-private const val UNKNOWN = "Foldcade can’t find the save. Check Settings › System › Folders in GBA DS."
-private const val LINK = "Open GBA DS once, then link saves in Foldcade Thor so Foldcade can check the save folder."
+private const val UNKNOWN = "Foldcade can’t tell where GBA DS keeps this game’s save. Check Settings › System › Folders in GBA DS."
+private const val LINK = "Open GBA DS once. Then turn on Control this device for Foldcade Thor so Foldcade can find GBA DS’s saves."
 
 private fun unavailable(detail: String = UNKNOWN): Nothing =
     throw UnresolvedSaveNotPlaced(detail = detail, incompatible = true)
@@ -53,10 +53,18 @@ internal fun gbaDsSaveFile(rom: File, home: File, launching: Boolean, read: (Fil
     if (folder.toByteArray().size >= 512 || ext !in setOf("sav", "srm") || !prefs["save_from"].isNullOrEmpty()) unavailable()
     val dir = if (folder.isEmpty()) rom.parentFile ?: unavailable() else File(folder)
     if (!dir.isAbsolute || !states.isAbsolute) unavailable()
+    // paths.c patch_choice_load and game_paths_patched. Only the emulator knows whether a
+    // selected patch applies. Never verify the unpatched file while it could be using another.
+    read(states.resolve("$base.patches"))?.let { bytes ->
+        val lines = bytes.decodeToString(throwOnInvalidSequence = true).split('\n').map { it.removeSuffix("\r") }
+        if (lines.any { it.toByteArray().size >= 510 || '\u0000' in it }) unavailable()
+        if (lines.any { it.startsWith("on ") } && lines.lastOrNull { it.startsWith("separate_save ") } != "separate_save 0")
+            unavailable("This patch can use a separate save. Turn it off in GBA DS under Patches, then choose Close GBA DS.")
+    }
     if (launching) {
         val auto = config(states.resolve("$base.cfg"))["auto_load"] ?: prefs["auto_load"]
         if (auto == null || auto.lowercase() in setOf("1", "true", "yes", "on")) {
-            unavailable("In GBA DS, turn off Settings › Games › Auto-load, then quit. Otherwise a resume point can hide your synced save.")
+            unavailable("In GBA DS, turn off Settings › Games › Auto-load, then close GBA DS. If this game still starts where you left off, turn off Auto-load in its pause menu under Speed too.")
         }
     }
     return dir.resolve("$base.$ext").also { if (it.path.toByteArray().size >= 1024) unavailable() }
@@ -69,6 +77,20 @@ internal fun gbaDsImports(rom: File, save: File): Set<File> {
     return setOf(save.resolveSibling(alternate), rom.resolveSibling(save.name), rom.resolveSibling(alternate)) - save
 }
 
+// A rescan or a fresh download after removal can leave a battery file in an old file-id folder.
+// A renamed game or a different version cannot safely adopt it based on its name alone.
+internal fun earlierGbaDsSave(rom: File): Boolean {
+    val parent = rom.parentFile ?: unavailable()
+    val root = if (parent.parentFile?.name == "roms") parent else parent.parentFile ?: unavailable()
+    if (root.parentFile?.name != "roms" || root.name.toLongOrNull() == null) unavailable()
+    return Files.walk(root.toPath(), 2).use { paths ->
+        paths.anyMatch { file -> file.toFile().extension.lowercase() in setOf("sav", "srm") }
+    }
+}
+
+internal fun gbaDsSeparateSaveNotice(slots: Collection<String?>): Boolean =
+    GbaDsPlayer.SLOT !in slots && slots.any { it == "battery" || it == "srm" }
+
 /** A live game keeps the old image mapped, even if the file underneath it is replaced. */
 internal fun FoldcadeApp.checkGbaDsIdle() {
     val pkg = GbaDsPlayer.PACKAGE
@@ -77,10 +99,28 @@ internal fun FoldcadeApp.checkGbaDsIdle() {
     if (status?.get("ok") != true || status["files"] !is Boolean) unavailable(LINK)
     if (status["files"] != true || !AllFilesAccess(this).granted())
         unavailable("Give Foldcade and GBA DS All files access to sync saves.")
-    if (status["running"] != false) throw HokkaidoNotPlaced("Quit GBA DS before syncing saves.")
+    if (status["running"] != false) throw HokkaidoNotPlaced("Close GBA DS before syncing saves: press Select + Start, then choose Close GBA DS.")
 }
 
-internal fun FoldcadeApp.gbaDsSpot(player: GbaDsPlayer, uri: String, launching: Boolean): SaveSpot {
+internal sealed interface GbaDsCheck {
+    data object Launch : GbaDsCheck
+    data object Inspect : GbaDsCheck
+    data class Return(val original: SaveSpot) : GbaDsCheck
+}
+
+// A folder change takes effect next time. Read the file the session had open, even if the
+// new folder has not been created yet. Only a freshly resolved spot can earn a receipt.
+internal fun PlayerSaves.gbaDsSessionSave(original: SaveSpot, folderId: String, name: String): SaveSpot? {
+    if (name == original.fileName && folderId == folderDocumentId(original.folderUri)) return null
+    val held = try { readSpot(original, strict = true) }
+        catch (busy: HokkaidoNotPlaced) { throw busy }
+        catch (_: SaveNotPlaced) { null }
+    if (held == null) throw HokkaidoNotPlaced(
+        "Foldcade can’t find ${original.fileName} in ${folderPathLabel(original.folderUri)}. Close GBA DS, check Settings › System › Folders, then try again.")
+    return original
+}
+
+internal fun FoldcadeApp.gbaDsSpot(player: GbaDsPlayer, uri: String, check: GbaDsCheck): SaveSpot {
     try {
         checkGbaDsIdle()
         val tree = linkedAppData() ?: unavailable(LINK)
@@ -94,7 +134,7 @@ internal fun FoldcadeApp.gbaDsSpot(player: GbaDsPlayer, uri: String, launching: 
         val home = File(gbaDsHome(record))
         val rom = File(sharedPaths.pathFor(uri) ?: unavailable())
         if (!home.isDirectory || !home.canWrite() || !rom.isFile) unavailable()
-        val save = gbaDsSaveFile(rom, home, launching) { file ->
+        val save = gbaDsSaveFile(rom, home, check == GbaDsCheck.Launch) { file ->
             if (!file.isAbsolute || !file.path.startsWith("/storage/") || file.canonicalFile != file) unavailable()
             when {
                 Files.notExists(file.toPath()) -> null
@@ -103,7 +143,6 @@ internal fun FoldcadeApp.gbaDsSpot(player: GbaDsPlayer, uri: String, launching: 
             }
         }
         val dir = save.parentFile ?: unavailable()
-        if (!dir.isDirectory || !dir.canWrite() || dir.canonicalFile != dir) unavailable()
         val id = storageIdentity(dir.path).let {
             if (it.startsWith("primary:")) it else {
                 val volume = dir.path.removePrefix("/storage/").substringBefore('/')
@@ -111,14 +150,18 @@ internal fun FoldcadeApp.gbaDsSpot(player: GbaDsPlayer, uri: String, launching: 
                 "$volume:" + dir.path.removePrefix("/storage/$volume/")
             }
         }
+        if (check is GbaDsCheck.Return) playerSaves.gbaDsSessionSave(check.original, id, save.name)?.let { return it }
+        if (!dir.isDirectory || !dir.canWrite() || dir.canonicalFile != dir) unavailable()
         val finder = AndroidSaveFolderFinder(this)
         val grants = finder.grants(emptyList()).filter { it.allFiles || java.net.URI(it.uri).authority == SharedPaths.EXTERNAL_STORAGE_AUTHORITY }
         val folder = finder.finder(player, grants).reachable(id) ?: unavailable()
         val children = docs.children(folder, "") ?: unavailable()
         if (children.any { it.name.equals(save.name, true) && (it.name != save.name || it.isFolder) }) unavailable()
         if (save.exists() != children.any { it.name == save.name }) unavailable()
-        if (!save.exists() && gbaDsImports(rom, save).any { !Files.notExists(it.toPath()) })
-            unavailable("Open this game in GBA DS once to import its existing save, then choose Close GBA DS.")
+        if (check !is GbaDsCheck.Return && !save.exists() && gbaDsImports(rom, save).any { !Files.notExists(it.toPath()) })
+            unavailable("Open this game in GBA DS once to import its existing save. Press Select + Start and choose Close GBA DS.")
+        if (check !is GbaDsCheck.Return && !save.exists() && java.net.URI(uri).authority == rommFolderAuthority && earlierGbaDsSave(rom))
+            unavailable("There’s a save in an older download folder. Check the save folder in GBA DS before playing.")
         return SaveSpot(GbaDsPlayer.SLOT, folder, save.name)
     } catch (failure: CancellationException) { throw failure }
       catch (failure: SaveNotPlaced) { throw failure }

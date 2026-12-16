@@ -2741,7 +2741,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         } catch (failure: SaveNotPlaced) {
                             throw failure
                         } catch (failure: Exception) {
-                            if (plan.player is HokkaidoPlayer || plan.player is Swap2NativePlayer || plan.player is PeanutsRecompPlayer || (plan.player is UnleashedRecompPlayer && plan.player.hasSaveFolder())) {
+                            if (plan.player is GbaDsPlayer || plan.player is HokkaidoPlayer || plan.player is Swap2NativePlayer || plan.player is PeanutsRecompPlayer || (plan.player is UnleashedRecompPlayer && plan.player.hasSaveFolder())) {
                                 throw SaveNotPlaced().apply { initCause(failure) }
                             }
                             // The player keeps its own save. Firmware still runs before play.
@@ -2775,6 +2775,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         } else {
             emptyList()
         }
+        if (plan is GameLaunch.Installed && plan.player is GbaDsPlayer && !confirmGbaDsSave(owner, generation)) return
         // A player that still needs its own setup, such as firmware, does not start.
         suspend fun libraryReturn(player: Player, startedAt: Long): LibraryReturn? {
             if (skipSaveReturn || unleashedSaveSetup != null) return null
@@ -3146,6 +3147,31 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             return null
         }
         return pending.await()
+    }
+
+    private suspend fun confirmGbaDsSave(game: Game, generation: Int): Boolean {
+        if (game.backendId != RommCredentials.PLUGIN_ID) return true
+        val origin = foldcade.store.rommOrigin() ?: return true
+        val key = "gba-ds.save:$origin:${game.remoteKey}"
+        if (foldcade.store.firstPlayNoteSeen(key)) return true
+        // The held set can omit other emulators' slots. Check the server before starting an empty cartridge.
+        val slots = try {
+            val held = foldcade.plugins.saves(game.backendId, game).slots.map { it.slot }
+            if (GbaDsPlayer.SLOT in held) return true
+            val listed = kotlinx.coroutines.withTimeoutOrNull(5000L) {
+                app.foldcade.plugins.romm.rommRepairSaves(foldcade.plugins.library(game.backendId), game, origin).map { it.slot }
+            }
+            listed ?: held.takeIf(::gbaDsSeparateSaveNotice)
+        } catch (cancelled: CancellationException) { throw cancelled }
+          catch (_: Exception) { null }
+        if (slots != null && !gbaDsSeparateSaveNotice(slots)) return true
+        val body = if (slots == null) "Foldcade couldn’t check RomM. GBA DS uses its own save. Saves from other emulators stay with them."
+            else "Your RomM save stays with the other emulator. GBA DS starts a separate save for this game."
+        return withContext(Dispatchers.Main.immediate) {
+            val play = launchCurrent(generation) && launchPrompt("GBA DS uses its own save", body, listOf(DialogButton.Play)) == DialogButton.Play
+            if (play && slots != null) foldcade.store.setFirstPlayNoteSeen(key)
+            play
+        }
     }
 
     private suspend fun launchPrompt(
@@ -7091,7 +7117,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 foldcade.saveIncidentCopies.keepSoon(pending.game, pending.player)
             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { Unit }
             foldcade.refreshSaveProtection(pending.player, flowHeld = true)
-            foldcade.refreshSaveReceiptSoon(pending.game, pending.player, spots)
+            // A session can finish in the old folder. Only the current location can earn a receipt.
+            val current = if (pending.player is GbaDsPlayer && pending.targetUri != null)
+                saves.spots(pending.player, pending.game, LaunchTarget.ContentUri(pending.targetUri)) else spots
+            foldcade.refreshSaveReceiptSoon(pending.game, pending.player, current)
             true
         }
         if (done && quarantined) foldcade.resumeSaveRepairs()
@@ -7340,13 +7369,13 @@ internal fun returnSpots(saves: PlayerSaves, pending: LibraryReturn): List<SaveS
         else spot
     }
     if (pending.player is GbaDsPlayer) {
-        val target = LaunchTarget.ContentUri(pending.targetUri ?: throw ReturnSpotUnavailable())
-        val fresh = saves.spots(pending.player, pending.game, target).singleOrNull()
-        val original = stored.singleOrNull()
-        if (fresh == null || original == null || fresh.fileName != original.fileName ||
-            folderDocumentId(fresh.folderUri) != folderDocumentId(original.folderUri))
-            throw HokkaidoNotPlaced("Quit GBA DS and check its save folder to finish syncing.")
-        return listOf(fresh)
+        val original = stored.singleOrNull() ?: throw ReturnSpotUnavailable()
+        val uri = pending.targetUri ?: throw ReturnSpotUnavailable()
+        return try {
+            listOf(saves.gbaDsSpot(pending.player, uri, GbaDsCheck.Return(original)))
+        } catch (blocked: UnresolvedSaveNotPlaced) {
+            throw HokkaidoNotPlaced(blocked.detail ?: throw ReturnSpotUnavailable())
+        }
     }
     if (pending.player is M64PlusPlayer) {
         if (stored.isEmpty()) return emptyList()

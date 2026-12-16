@@ -388,7 +388,9 @@ fun withFileAccess(playerId: String, note: String): String = when (playerId) {
         .joinToString("\n") { it.replaceFirst("3. If games", "2. If games") }
     "swap2-native" -> note.lines().filterNot { it.startsWith("1. Open Swap2-Native and tap Allow") }
         .joinToString("\n") { it.removePrefix("2. ") }
-    "gba-ds.game-boy-advance", "gba-ds.game-boy", "gba-ds.game-boy-color" -> note.removePrefix("Give GBA DS All files access. ")
+    "gba-ds.game-boy-advance", "gba-ds.game-boy", "gba-ds.game-boy-color" ->
+        note.lines().filterNot { it.startsWith("1. Give GBA DS All files access.") }
+            .joinToString("\n") { it.replaceFirst("2. In GBA DS", "1. In GBA DS").replaceFirst("3. When", "2. When") }
     "xendroid" -> note.replace(" Give it All files access so it can read your games.", "")
     else -> note
 }

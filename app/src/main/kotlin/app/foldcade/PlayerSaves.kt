@@ -306,7 +306,7 @@ internal class PlayerSaves(
     private val edenRoot: () -> String? = { null },
     private val peanutsInstall: () -> Long? = { 0L },
     private val bridge: SaveBridge? = null,
-    private val gbaDsSpot: (GbaDsPlayer, String, Boolean) -> SaveSpot = { _, _, _ -> throw SaveNotPlaced() },
+    val gbaDsSpot: (GbaDsPlayer, String, GbaDsCheck) -> SaveSpot = { _, _, _ -> throw SaveNotPlaced() },
     private val gbaDsIdle: () -> Unit = { throw SaveNotPlaced() },
     private val m64Name: (String, M64Rom) -> String? = { _, _ -> null },
     private val m64Route: (String) -> Pair<M64Location, String>? = { null },
@@ -349,7 +349,7 @@ internal class PlayerSaves(
             else -> return emptyList()
         }
         if (player is GbaDsPlayer) return try {
-            listOf(gbaDsSpot(player, uri, forLaunch))
+            listOf(gbaDsSpot(player, uri, if (forLaunch) GbaDsCheck.Launch else GbaDsCheck.Inspect))
         } catch (failure: SaveNotPlaced) {
             if (forLaunch) throw failure
             emptyList()
@@ -395,7 +395,7 @@ internal class PlayerSaves(
             val uri = when (target) { is LaunchTarget.ContentUri -> target.uri; is LaunchTarget.SharedFile -> target.uri; else -> null }
             if (player is GbaDsPlayer && uri != null) {
                 val detail = try {
-                    gbaDsSpot(player, uri, true)
+                    gbaDsSpot(player, uri, GbaDsCheck.Launch)
                     null
                 } catch (failure: UnresolvedSaveNotPlaced) { failure.detail }
                   catch (failure: HokkaidoNotPlaced) { failure.detail }

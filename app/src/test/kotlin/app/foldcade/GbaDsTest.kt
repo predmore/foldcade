@@ -20,15 +20,48 @@ class GbaDsTest {
         assertFalse(entry.matchesAsset("gba-ds-v1.9.2-android.apk.sha256", 36))
     }
 
-    @Test fun automaticPrefersBothScreensOnlyForAdvance() {
+    @Test fun automaticKeepsExistingPlayersForAllThreeSystems() {
         val others = app.foldcade.plugins.retroarch.RetroArchEntry().players +
             app.foldcade.plugins.emulators.EmulatorsEntry().players + app.foldcade.plugins.explus.ExPlusEntry().players
         for (player in GbaDsEntry().players) {
             val existing = others.filter { it.platformId == player.platformId }
             val automatic = preferredPlayer(existing + player, { true }, ::playerRank, { true })
-            if (player.platformId == "game-boy-advance") assertSame(player, automatic)
-            else assertSame(existing.minBy(::playerRank), automatic)
+            assertSame(existing.minBy(::playerRank), automatic)
+            for (other in existing) assertTrue(playerRank(other) < playerRank(player))
         }
+    }
+
+    @Test fun separateSaveNoticeOnlyForAnotherPlayersProgress() {
+        assertTrue(gbaDsSeparateSaveNotice(listOf("srm")))
+        assertTrue(gbaDsSeparateSaveNotice(listOf("battery", null)))
+        assertFalse(gbaDsSeparateSaveNotice(listOf("srm", "gbads")))
+        assertFalse(gbaDsSeparateSaveNotice(listOf(null)))
+        assertFalse(gbaDsSeparateSaveNotice(emptyList()))
+    }
+
+    @Test fun grantedAccessSkipsOnlyTheFirstStep() {
+        for (player in GbaDsEntry().players) {
+            val note = app.foldcade.language.withFileAccess(player.id, player.firstPlayNote)
+            assertFalse("All files" in note)
+            assertTrue("1. In GBA DS" in note && "2. When" in note && "Select + Start" in note)
+        }
+    }
+
+    @Test fun batteryFilesAloneAreNotDownloadsAndAreFoundAfterARename() {
+        val root = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            val folder = root.resolve("roms/11")
+            val old = folder.resolve("f1").apply { mkdirs() }
+            val next = folder.resolve("f2").apply { mkdirs() }.resolve("New.gba")
+            assertFalse(earlierGbaDsSave(next))
+            old.resolve("Game.SAV").writeText("offline")
+            folder.resolve("Game.srm").writeText("save")
+            old.resolve("Game.gba.verified").writeText("marker")
+            assertTrue(earlierGbaDsSave(next))
+            assertFalse(hasDownloadFiles(folder.toPath()))
+            next.writeText("game")
+            assertTrue(hasDownloadFiles(folder.toPath()))
+        } finally { root.deleteRecursively() }
     }
 
     private val home = File("/storage/emulated/0/GBA DS")
@@ -50,6 +83,21 @@ class GbaDsTest {
         assertEquals(home.path, gbaDsHome(null))
         assertEquals("/storage/emulated/0/New", gbaDsHome("data_dir = /storage/emulated/0/New\ndata_dir_now = /storage/emulated/0/New".toByteArray()))
         assertThrows(UnresolvedSaveNotPlaced::class.java) { gbaDsHome("data_dir = /new".toByteArray()) }
+    }
+
+    @Test fun aSeparatePatchSaveBlocksBothLaunchAndReturn() {
+        val prefs = "states/prefs.cfg" to "auto_load = 0"
+        for (launch in listOf(true, false)) {
+            for (choices in listOf("on Patch.ips", "on Patch.ips\r\nseparate_save 1", "separate_save 0\non Patch\nseparate_save 1")) {
+                val failure = assertThrows(UnresolvedSaveNotPlaced::class.java) {
+                    save("/games/Test.gba", prefs, "states/Test.patches" to choices, launching = launch)
+                }
+                assertTrue(failure.detail!!.contains("Patches"))
+            }
+            for (choices in listOf("separate_save 1", "on Patch.ips\nseparate_save 0")) {
+                assertEquals(File("/games/Test.sav"), save("/games/Test.gba", prefs, "states/Test.patches" to choices, launching = launch))
+            }
+        }
     }
 
     @Test fun neverBindAStateOrGuessDuringSetup() {

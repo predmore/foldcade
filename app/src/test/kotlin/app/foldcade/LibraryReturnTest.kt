@@ -51,16 +51,31 @@ class LibraryReturnTest {
         val stored = SaveSpot("gbads", treeUri("test", "primary:Games"), "Test.sav")
         val pending = LibraryReturn("romm", owner, gba, listOf(stored), "content://roms/Test.gba")
         var live: SaveSpot? = stored
-        val saves = PlayerSaves(shelf().docs, Marks(), Files.createTempDirectory("return-backups"),
-            Files.createTempDirectory("return-handover"), gbaDsSpot = { _, uri, _ ->
+        var exists = true
+        val docs = object : SaveDocuments by shelf().docs {
+            override fun children(folderUri: String, path: String) =
+                if (exists && folderUri == stored.folderUri) listOf(SaveChild(stored.fileName, "file", false, 1)) else emptyList()
+            override fun read(uri: String) = byteArrayOf(1)
+        }
+        lateinit var saves: PlayerSaves
+        saves = PlayerSaves(docs, Marks(), Files.createTempDirectory("return-backups"),
+            Files.createTempDirectory("return-handover"), gbaDsIdle = {}, gbaDsSpot = { _, uri, check ->
+                assertEquals(GbaDsCheck.Return(stored), check)
                 assertEquals(pending.targetUri, uri)
-                live ?: throw SaveNotPlaced()
+                val fresh = live ?: throw SaveNotPlaced()
+                saves.gbaDsSessionSave(stored, folderDocumentId(fresh.folderUri), fresh.fileName) ?: fresh
             })
         assertEquals(listOf(stored), returnSpots(saves, pending))
-        for (changed in listOf(stored.copy(folderUri = treeUri("test", "primary:New")), stored.copy(fileName = "Test.srm"), null)) {
+        for (changed in listOf(stored.copy(folderUri = treeUri("test", "primary:New")), stored.copy(fileName = "Test.srm"))) {
             live = changed
-            assertThrows(SaveNotPlaced::class.java) { returnSpots(saves, pending) }
+            exists = true
+            assertEquals(listOf(stored), returnSpots(saves, pending))
+            exists = false
+            val error = assertThrows(HokkaidoNotPlaced::class.java) { returnSpots(saves, pending) }
+            assertTrue("Games" in error.detail && "Test.sav" in error.detail)
         }
+        live = null
+        assertThrows(SaveNotPlaced::class.java) { returnSpots(saves, pending) }
     }
 
     @Test fun switchingPlayersWaitsForTheOriginalSaveEvenIfItsFolderIsOffline() = runBlocking {
