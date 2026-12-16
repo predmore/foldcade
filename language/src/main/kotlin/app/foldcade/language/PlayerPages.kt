@@ -27,6 +27,7 @@ object PlayerPages {
         "Fractal" to "https://github.com/dfdx047/Fractal/releases",
         // https://github.com/mamcjr/Swap2-Native: every release is a beta, so it has no latest release.
         "Swap2-Native" to "https://github.com/mamcjr/Swap2-Native/releases",
+        "PPSSPP Duo" to "https://github.com/mkaflowski/PPSSPP-Duo/releases/latest",
         "PPSSPP" to "https://www.ppsspp.org/download/",
         "Dolphin" to "https://dolphin-emu.org/download/",
         // Not Google Play's build, which cannot open games from other apps.

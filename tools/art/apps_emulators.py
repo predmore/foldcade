@@ -547,6 +547,7 @@ APPS = {
     "aps3e_premium": (aps3e, "#E6B23A", "aPS3e Premium: a raised white 3 with gold sides", ["aenu.aps3e.premium"]),
     "play": (play, "#6464FF", "Play!: a raised white exclamation mark with blue sides", ["com.virtualapplications.play"]),
     "ppsspp": (ppsspp, "#5D9BE0", "PPSSPP: four arrow keys in a cross", ["org.ppsspp.ppsspp"]),
+    "ppsspp_duo": (ppsspp, "#38C9AF", "PPSSPP Duo: four teal arrow keys in a cross", ["org.ppsspp.ppssppduo"]),
     "ppsspp_gold": (ppsspp, "#F2B51E", "PPSSPP Gold: four gold arrow keys in a cross", ["org.ppsspp.ppssppgold"]),
     "yaba_sanshiro": (yaba_sanshiro, "#7F94C6", "Yaba Sanshiro: a Saturn-style pad with six buttons", ["org.devmiyax.yabasanshioro2", "org.devmiyax.yabasanshioro2.pro"]),
     "flycast": (flycast, "#8C7CFF", "Flycast: a thick spiral", ["com.flycast.emulator"]),

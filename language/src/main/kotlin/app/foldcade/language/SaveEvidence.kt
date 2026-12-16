@@ -27,8 +27,12 @@ data class ConfigSavePath(val expected: String?, val effective: String?, val liv
     val matches: Boolean get() = proves && effective != null && expected == effective
 }
 
+/** A readable Memory Stick setting can name a folder the emulator can no longer open. */
+data class MemoryStick(val folder: FolderRef?)
+
 data class ProbeSnapshot(val atMillis: Long, val installFirstMillis: Long?, val packageName: String, val roots: List<RootReading>,
-    val configSavePath: ConfigSavePath? = null, val configUnavailable: Boolean = false, val configDetail: String? = null)
+    val configSavePath: ConfigSavePath? = null, val configUnavailable: Boolean = false, val configDetail: String? = null,
+    val memoryStick: MemoryStick? = null)
 sealed interface RootVerdict {
     data class Uses(val root: FolderRef, val evidence: Evidence, val atMillis: Long) : RootVerdict
     data class UsesOther(val live: FolderRef?, val evidence: Evidence, val atMillis: Long) : RootVerdict
@@ -46,6 +50,16 @@ sealed interface SessionVerdict {
 fun judgeRoots(now: ProbeSnapshot, last: LocationFact, negativeEvidence: Boolean = SAVE_NEGATIVE_EVIDENCE_ENABLED): RootVerdict {
     val bound = now.roots.singleOrNull { it.bound } ?: return RootVerdict.NoNews
     if (!bound.reachable) return RootVerdict.Lost(IncidentKind.LostAccess, Evidence(EvidenceKind.Config, "Folder access is gone"))
+    now.memoryStick?.let { stick ->
+        val evidence = Evidence(EvidenceKind.Config, "Memory Stick folder")
+        if (!stick.folder?.identity.equals(bound.root.identity, ignoreCase = true))
+            return RootVerdict.UsesOther(stick.folder, evidence, now.atMillis)
+        if (bound.markersPresent == true) return RootVerdict.Uses(bound.root, evidence, now.atMillis)
+        // The emulator's own setting names this folder, so an older log elsewhere can't outvote it.
+        if (bound.hadMarkers && bound.markersPresent == false && bound.hasKnownSave)
+            return RootVerdict.Lost(IncidentKind.FolderEmptied, Evidence(EvidenceKind.Config, "The folder’s save markers are gone"))
+        return RootVerdict.NoNews
+    }
     now.configSavePath?.let { config ->
         if (config.proves && config.expected != null && config.effective != null && !config.matches)
             return RootVerdict.UsesOther(config.live, Evidence(EvidenceKind.Config, "RetroArch configured ${config.effective}"), now.atMillis)

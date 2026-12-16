@@ -13,6 +13,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PlayerChoiceTest {
+    @Test fun duoIsSelectableWithoutChangingAnExistingPspDefault() {
+        val players = app.foldcade.plugins.ppsspp.PpssppEntry().players
+        val options = playerOptions(players, installed = { true }, rank = ::playerRank)
+        assertEquals(listOf("PPSSPP", "PPSSPP Duo"), options.map { it.label })
+        val duo = options.last()
+        assertEquals("ppsspp.psp", resolvePlayer(players, installed = { true }, rank = ::playerRank).player?.id)
+        assertEquals(duo.playerId, resolvePlayer(players, systemChoice = duo, installed = { true }).player?.id)
+        assertEquals(duo.playerId, resolvePlayer(players, gameChoice = duo, systemChoice = options.first(), installed = { true }).player?.id)
+        assertEquals(duo.playerId, resolvePlayer(players, installed = { it.id == duo.playerId }).player?.id)
+    }
+
     @Test fun extractingSavePlayersPreservesStandalonePreference() {
         val all = app.foldcade.plugins.explus.ExPlusEntry().players +
             app.foldcade.plugins.emulators.EmulatorsEntry().players

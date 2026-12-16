@@ -8,6 +8,40 @@ import java.util.zip.Deflater
 import java.util.ServiceLoader
 
 class PpssppTest {
+    @Test fun onlyOfferPrivateStorageWhenTheBridgeCanLinkIt() {
+        assertNull(PpssppPlayer().firstPlayNote)
+        val duo = PpssppPlayer(duo = true)
+        val manual = requireNotNull(duo.firstPlayNote)
+        assertFalse(manual.contains("Skip for now"))
+        assertTrue(manual.contains("On its Welcome screen, create a new folder such as Duo/PSP."))
+        assertTrue(duo.duoSetup(true).contains("choose Skip for now, or create a new folder"))
+        assertTrue(manual.contains("Don’t choose the PSP folder PPSSPP already uses."))
+    }
+
+    @Test fun duoHasItsOwnStickAndOwnsBothDisplays() {
+        val players = PpssppEntry().players.filterIsInstance<PpssppPlayer>()
+        assertEquals(listOf("ppsspp.psp", "ppsspp-duo.psp"), players.map { it.id })
+        val (stock, duo) = players
+        assertEquals(listOf("org.ppsspp.ppssppgold", "org.ppsspp.ppsspp"), stock.packageNames)
+        assertEquals(listOf("org.ppsspp.ppssppduo"), duo.packageNames)
+        assertTrue(duo.occupiesBothDisplays)
+        assertEquals(StartDisplay.Primary, duo.startDisplay)
+        assertFalse(duo.pinsSaveFolder(duo.packageNames.single(), 22))
+        val game = Game("test", "1", "psp", Availability.LocalOnly, "Game")
+        duo.bindSaveFolder("content://duo/tree/PSP")
+        assertFalse(stock.hasSaveFolder())
+        assertEquals(listOf(SaveDeclaration("savedata", "content://duo/tree/PSP")), duo.saveDeclarations(game))
+        val target = LaunchTarget.ContentUri("content://games/psp.iso")
+        val intent = duo.launchIntent(LaunchRequest(game, target, duo.packageNames.single()))
+        assertEquals("org.ppsspp.ppsspp.PpssppActivity", intent.componentClass)
+        assertEquals("android.intent.action.VIEW", intent.action)
+        assertTrue(intent.grantReadUri)
+        assertTrue(intent.extras.isEmpty())
+        val disc = reader(iso("ULUS12345"))
+        assertEquals(SaveFolderSearch("SAVEDATA", "ULUS12345"), duo.findSaveFolders("savedata", disc, EmptyFolder, true))
+        assertFalse(duo.saveArchiveFilter("savedata", disc)!!.accepts("PPSSPP_STATE/ULUS12345.ppst", byteArrayOf()))
+    }
+
     @Test fun isoCsoAndPbpUseTheSfoAndNeverTheName() {
         val iso = iso("ULUS12345")
         assertEquals("ULUS12345", pspDiscId(reader(iso)))

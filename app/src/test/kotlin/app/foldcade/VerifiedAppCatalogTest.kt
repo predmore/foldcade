@@ -73,8 +73,11 @@ class VerifiedAppCatalogTest {
             .toSet()
         val emulatorApps = VerifiedAppCatalog.installable.mapNotNull { it.emulator }
         assertEquals(18, emulatorApps.size)
-        assertEquals(9, entries.values.count { it.mode == "link-out" })
+        assertEquals(10, entries.values.count { it.mode == "link-out" })
         assertEquals(emulatorApps.toSet(), entries.values.filter { it.linkOutUrl == null }.toSet())
+        val duo = entries.getValue("ppsspp-duo")
+        assertEquals("https://github.com/mkaflowski/PPSSPP-Duo/releases/latest", duo.linkOutUrl)
+        assertFalse(duo.installCandidate)
         assertTrue(entries.getValue("eden").installCandidate)
         for (entry in entries.values) {
             assertTrue(entry.packageId, entry.packageId in visible)

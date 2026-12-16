@@ -738,7 +738,7 @@ These are written as `locationSteps`, one numbered line each, in the voice of `D
 - **Azahar:** `1. In Azahar, choose Select User Folder.` / `2. Choose the folder that should keep your saves, then Use this folder › Allow.` (AZ `strings.xml:106`.)
 - **melonDS:** `1. Settings › Save Files › Save next to ROM file: Off.` / `2. Save file directory › choose your saves folder.`
 - **ARMSX2:** `1. ☰ › Setup / Change Folders › App Data Folder.` / `2. Choose the folder that holds bios and memcards.`
-- **PPSSPP:** `1. Settings › System › Memory Stick Folder.` / `2. Create or Choose a PSP folder › choose your PSP folder.`
+- **PPSSPP:** `1. Settings › System › Memory Stick folder.` / `2. Create or Choose a PSP folder › choose your PSP folder.`
 - **RetroArch:** `1. Settings › Directory › Save Files › choose RetroArch/saves.` / `2. Settings › Saving: Sort Saves into Folders by Core On; by Content Directory Off; Write Saves to Content Directory Off.`
 - **EX family:** `1. Options › File Paths › Saves › Select Folder.` / `2. Options › System › Launch Mode › Main Slot (No State).`
 - **Dolphin:** `1. Settings › Config › GameCube › GameCube Slot A Device › GCI Folder.` / `2. Check the game’s Game Settings for its own card.` (= `Copy.dolphinFolderCard` sense)

@@ -43,7 +43,7 @@ A file ending helps Foldcade identify the game. Some endings, like `.iso`, need 
 | PlayStation 2 | `ps2` | `.iso`, `.chd`, `.m3u` | [ARMSX2](https://github.com/ARMSX2/ARMSX2/releases/latest), EmuCoreX |
 | PlayStation 3 | `ps3` | `.iso` (decrypted) | [aPS3e](https://github.com/aenu1/aps3e/releases/latest) |
 | Xbox 360 | `xbox360` | `.iso`, `.zar`, an extracted game folder with `default.xex`, Games on Demand and arcade packages | [Xendroid+](https://github.com/phforner0/Xendroid-Plus/releases/latest) (experimental) |
-| PSP | `psp` | `.cso`, `.iso`, `.pbp` | [PPSSPP](https://www.ppsspp.org/download/) |
+| PSP | `psp` | `.cso`, `.iso`, `.pbp` | [PPSSPP](https://www.ppsspp.org/download/), [PPSSPP Duo](https://github.com/mkaflowski/PPSSPP-Duo/releases/latest) |
 | Sega CD | `segacd` | `.cue`, `.chd`, `.iso`, `.m3u` | MD.emu |
 | Genesis / Mega Drive | `genesis` | `.gen`, `.smd`, `.md` | MD.emu, Pizza Boy SC |
 | Master System | `sms` | `.sms` | MD.emu, Pizza Boy SC |
@@ -77,7 +77,7 @@ On a rooted AYN Thor, give [Foldcade Thor](../thor.md) **0.8.0** or later root a
 
 If you need to choose a folder manually, some emulators have their own entry in the picker. Android 17 blocks ordinary picks under `Android/data`. If the picker blocks your folder, move it to shared storage in the emulator first, then choose the same folder in Foldcade.
 
-[GBA DS](#gba-ds-game-boy-advance) · [RetroDS](#retrods-super-nintendo-and-playstation) · [Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Fractal](#fractal-wii-u) · [Eden](#eden-nintendo-switch) · [Eden Duo](#eden-duo-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [Swap2-Native](#swap2-native-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube) · [M64Plus](#nintendo-64)
+[GBA DS](#gba-ds-game-boy-advance) · [RetroDS](#retrods-super-nintendo-and-playstation) · [Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Fractal](#fractal-wii-u) · [Eden](#eden-nintendo-switch) · [Eden Duo](#eden-duo-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [Swap2-Native](#swap2-native-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [PPSSPP Duo](#ppsspp-duo-psp) · [Dolphin](#dolphin-gamecube) · [M64Plus](#nintendo-64)
 
 When a change could hide local progress, Foldcade asks first. **Not now** keeps your setting. To change it later, open **Settings › Emulators**, choose the emulator, then **RomM saves setup**. Your existing saves stay where they are.
 
@@ -323,7 +323,19 @@ If you picked a different save folder, the game has a separate device save, or F
 
 ### PPSSPP: PSP
 
-PPSSPP chooses its own save folder, and Foldcade can’t change it. Set up the **Memory Stick Folder** in PPSSPP first. Without automatic linking, open **Settings › Emulators › PPSSPP** in Foldcade and choose the same PSP folder. It contains `SAVEDATA` and `SYSTEM`. ISO, CSO v1, and PBP games can sync supported in-game saves. Use **Fix it** if Foldcade finds the save in a different readable folder.
+PPSSPP chooses its own save folder, and Foldcade can’t change it. Set up the **Memory Stick folder** in PPSSPP first. Without automatic linking, open **Settings › Emulators › PPSSPP** in Foldcade and choose the same PSP folder. It contains `SAVEDATA` and `SYSTEM`. ISO, CSO v1, and PBP games can sync supported in-game saves. Use **Fix it** if Foldcade finds the save in a different readable folder.
+
+### PPSSPP Duo: PSP
+
+The game plays on the top screen. The bottom screen shows PPSSPP Duo’s dashboard, with save states, fast forward and rewind, a touch gamepad, or a companion screen for supported games.
+
+Foldcade doesn’t install PPSSPP Duo for you. Its releases are signed with a public test key, so Foldcade can’t confirm that a download came from its developer. [Get PPSSPP Duo on GitHub](https://github.com/mkaflowski/PPSSPP-Duo/releases/latest), and update it from there.
+
+PPSSPP stays the default for PSP. To play one game in PPSSPP Duo, choose it under **Y › Open with**. To use it for every PSP game, choose it in **Settings › Emulators › Systems**.
+
+Give PPSSPP Duo its own **Memory Stick folder**. Both apps keep their settings in that folder, so sharing one lets each overwrite the other’s, and Foldcade won’t link the same folder to both. With Foldcade Thor 0.21.0 or later, choose **Skip for now** on PPSSPP Duo’s Welcome screen and Foldcade links it for you. Otherwise choose **Create or Choose a PSP folder**, make a new folder such as `Duo/PSP`, then pick that same **PSP** folder in **Settings › Emulators › PPSSPP Duo**.
+
+PPSSPP and PPSSPP Duo share in-game saves through RomM. Close the game in one before playing it in the other. Save states stay on the device.
 
 ### Dolphin: GameCube
 

@@ -455,11 +455,17 @@ object SaveProtectionCopy {
     }
     private fun exLaunchStep(automatic: Boolean) = if (automatic) SettingFixCopy.automatic
         else "Options › System › Launch Mode › Main Slot (No State)."
-    fun locationSteps(key: String, automaticLaunchMode: Boolean = false): String? = when (key.substringBefore('.')) {
+    fun outsideBackup(name: String) = "Your progress from $name is in Y › Saves under Backups."
+    fun otherMemoryStick(owner: String, name: String) = "$owner already uses this folder. In $name, choose a different Memory Stick folder, then choose that folder here."
+    fun locationSteps(key: String, automaticLaunchMode: Boolean = false, privateStick: Boolean = false): String? = when (key.substringBefore('.')) {
         "azahar" -> "1. In Azahar, choose Select User Folder.\n2. Choose the folder that should keep your saves, then Use this folder › Allow."
         "melonds" -> "1. Settings › Save Files › Save next to ROM file: Off.\n2. Save file directory › choose your saves folder."
         "armsx2" -> "1. ☰ › Setup / Change Folders › App Data Folder.\n2. Choose the folder that holds bios and memcards."
-        "ppsspp" -> "1. Settings › System › Memory Stick Folder.\n2. Create or Choose a PSP folder › choose your PSP folder."
+        "ppsspp-duo" -> if (privateStick)
+            "1. On PPSSPP Duo’s Welcome screen, choose Skip for now. Foldcade Thor links the folder for you.\n" +
+                "2. Already past Welcome? In Settings › System › Memory Stick folder, choose Use App Private Data."
+        else "1. Settings › System › Memory Stick folder.\n2. Create or Choose a PSP folder › make a new folder, such as Duo/PSP. Don’t pick the one PPSSPP uses."
+        "ppsspp" -> "1. Settings › System › Memory Stick folder.\n2. Create or Choose a PSP folder › choose your PSP folder."
         "retroarch" -> "1. In Settings › Directory › Save Files, choose the folder Foldcade watches.\n2. In Settings › Saving, turn on sorting by core. Turn off sorting by content directory and writing saves to content directory.\n3. Check Quick Menu › Overrides for the game, its content directory and its core. Save your configuration."
         "gba-emu", "gbc-emu", "nes-emu", "snes9x-ex", "md-emu" -> "1. Options › File Paths › Saves › Select Folder.\n2. ${exLaunchStep(automaticLaunchMode)}"
         "dolphin" -> "1. Settings › Config › GameCube › GameCube Slot A Device › GCI Folder.\n2. Check the game’s Game Settings for its own card."

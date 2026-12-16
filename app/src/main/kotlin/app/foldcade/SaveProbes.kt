@@ -19,6 +19,7 @@ import app.foldcade.plugins.dolphin.gameCubeDisc
 import app.foldcade.plugins.dolphin.readDolphinCard
 import app.foldcade.plugins.eden.EdenPlayer
 import app.foldcade.plugins.emulators.FlycastPlayer
+import app.foldcade.plugins.ppsspp.PpssppPlayer
 import app.foldcade.plugins.retroarch.RetroArchPlayer
 import app.foldcade.plugins.retroarch.SHARED_STORAGE
 import app.foldcade.plugins.retroarch.absoluteRetroArchPath
@@ -171,6 +172,9 @@ internal class SaveProbes(
             listOf(bound) + adjacent + roots, outside ?: dolphinPath,
             configUnavailable = probe?.saveConfigPrivate == true && configured == null || arms != null && armsConfig?.nativeReadable != true ||
                 player is DolphinPlayer && (dolphinCard == null || dolphinCard == DolphinCard.Unknown) || aps3eSavePath == Aps3eSavePath.Unreadable,
+            memoryStick = if (player is PpssppPlayer && player.duo && configured != null) MemoryStick(
+                configured.identity?.let { FolderRef(it, bridgeLabel(dataPackage(it)) ?: it.removePrefix("primary:")) }
+            ) else null,
             configDetail = if (player is Aps3ePlayer && aps3eSavePath != Aps3eSavePath.Unreadable) aps3eSaveConfigDetail(aps3eSavePath) else null)
     }
 
@@ -253,6 +257,8 @@ internal class SaveProbes(
                     cardOutside = snapshot.configSavePath != null)
             player.checksProviderSaveRoot && (snapshot.configUnavailable || snapshot.configDetail != null) ->
                 LocationFact.Bound(bound, configUnavailable = snapshot.configUnavailable, configDetail = snapshot.configDetail)
+            player is PpssppPlayer && player.duo && snapshot.configUnavailable && last is LocationFact.Verified &&
+                last.evidence.kind == EvidenceKind.Config -> LocationFact.Bound(bound, configUnavailable = true)
             last is LocationFact.Bound && snapshot.configUnavailable -> last.copy(configUnavailable = true)
             else -> last
         }

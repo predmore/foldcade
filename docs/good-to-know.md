@@ -18,7 +18,7 @@ Android can close Azahar in the background to free memory, and it doesn’t tell
 
 PPSSPP decides where its saves go. Foldcade can’t change that.
 
-**What to do:** choose PPSSPP’s **Memory Stick Folder** in Foldcade too. Foldcade checks where saves actually land and offers **Fix it** if they turn up somewhere else. [PPSSPP save setup](integrations/emulators.md#ppsspp-psp)
+**What to do:** choose PPSSPP’s **Memory Stick folder** in Foldcade too. Foldcade checks where saves actually land and offers **Fix it** if they turn up somewhere else. [PPSSPP save setup](integrations/emulators.md#ppsspp-psp)
 
 ## GameNative’s library
 

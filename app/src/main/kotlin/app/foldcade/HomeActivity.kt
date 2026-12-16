@@ -5121,7 +5121,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val fromSettings = foldcade.shell.model.let { it.settings != null || it.saveSetup != null }
         // A launch this incident stopped: the finished page can carry it on.
         val held = foldcade.hostedAsk?.pending?.takeIf { incident.appliesTo(it.route.saves) }
-        val page = foldcade.shell.openSaveFix(incident, steps ?: app.foldcade.language.SaveProtectionCopy.locationSteps(incident.playerKey, automatic), player?.id,
+        val page = foldcade.shell.openSaveFix(incident, steps ?: SaveProtectionCopy.locationSteps(incident.playerKey, automatic,
+            privateStick = player is PpssppPlayer && player.duo && canLinkPrivateStick()), player?.id,
             owner = owner, offline = !foldcade.hasValidatedNetwork(), playerManagesFolder = hosted, fromSettings = fromSettings,
             // The picker opens at a provider emulator's own root, and at the folder a fix ends on: nothing to find.
             pickerOpensThere = player?.checksProviderSaveRoot == true, heldGame = held?.title)
@@ -5555,6 +5556,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
+    private fun canLinkPrivateStick() = PpssppPlayer.DUO_PACKAGE in foldcade.dataGrant()?.bridgePackages.orEmpty() &&
+        foldcade.linkedAppData() != null
+
     private fun setupCopy(player: Player, note: String): String {
         if (!foldcade.deviceControl.apps || !player.needsFileAccess() || player.packageNames.none(::playerFiles)) return note
         return app.foldcade.language.withFileAccess(player.id, note)
@@ -5571,7 +5575,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * the start goes ahead, and the note waits for the next one.
      */
     private fun firstPlayHeld(player: Player, generation: Int, returnTo: String, retry: () -> Unit): Boolean {
-        val note = player.firstPlayNote(foldcade.shell.model) ?: return false
+        val note = if (player is PpssppPlayer && player.duo) {
+            player.duoSetup(privateStick = canLinkPrivateStick())
+        } else player.firstPlayNote(foldcade.shell.model) ?: return false
         if (!launchCurrent(generation) || foldcade.store.firstPlayNoteSeen(player.id)) return false
         val shown = foldcade.shell.present(firstPlayDialog(player.displayName, setupCopy(player, note), hostScreen(), inGame = player.firstPlayNoteInGame))
         if (shown) firstPlayHold = FirstPlayHold(player.id, generation, returnTo, retry)
@@ -6126,6 +6132,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             return useEdenFolder(uri, continueLaunch = false, playerId = player.id)
         }
         val identity = storageIdentity(uri.toString(), packageName)
+        memoryStickOwner(player, uri.toString(), packageName, foldcade.store::playerSaveFolder)?.let { owner ->
+            val ownerName = foldcade.plugins.player(owner)?.displayName ?: return false
+            val name = player?.displayName ?: return false
+            foldcade.shell.present(playerNotice(Copy.saveFolderTitle, SaveProtectionCopy.otherMemoryStick(ownerName, name), hostScreen()))
+            return false
+        }
         val beside = if (player?.probesContentSaves == true)
             foldcade.saveProtection.incidents().filter { it.playerKey == player.saveFolderId() && it.besideGame && it.blocksLaunch }
         else emptyList()

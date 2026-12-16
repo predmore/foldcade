@@ -11,6 +11,20 @@ class SaveEvidenceTest {
     private fun root(ref: FolderRef = bound, hash: String? = "old", signals: List<SignalReading> = emptyList()) = RootReading(ref, ref == bound, signals, hash, true, true, null)
     private fun snap(vararg roots: RootReading, at: Long = 500) = ProbeSnapshot(at, 1, "azahar", roots.toList())
 
+    @Test fun memoryStickSelectionOutweighsAStaleGrantButNeedsReadableMarkers() {
+        val now = snap(root().copy(emulatorHolds = true)).copy(memoryStick = MemoryStick(bound))
+        assertTrue(judgeRoots(now, last) is RootVerdict.Uses)
+        val alias = bound.copy(identity = bound.identity.lowercase())
+        assertTrue(judgeRoots(now.copy(memoryStick = MemoryStick(alias)), last) is RootVerdict.Uses)
+        assertEquals(live, (judgeRoots(now.copy(memoryStick = MemoryStick(live)), last) as RootVerdict.UsesOther).live)
+        assertTrue(judgeRoots(now.copy(memoryStick = MemoryStick(null)), last) is RootVerdict.UsesOther)
+        assertEquals(RootVerdict.NoNews, judgeRoots(now.copy(roots = listOf(root().copy(markersPresent = null))), last))
+        assertTrue(judgeRoots(now.copy(roots = listOf(root().copy(reachable = false))), last) is RootVerdict.Lost)
+        // A matching stick with unconfirmed markers isn't outvoted by a newer log in another folder.
+        val newerElsewhere = now.copy(roots = listOf(root().copy(markersPresent = null), root(live, signals = listOf(signal(live, 300)))))
+        assertEquals(RootVerdict.NoNews, judgeRoots(newerElsewhere, last))
+    }
+
     @Test fun unreachableFolderAndRevokedEmulatorGrant() {
         assertEquals(RootVerdict.NoNews, judgeRoots(snap(root().copy(spotReadable = false, markersPresent = null)), last))
         val lost = judgeRoots(snap(root().copy(reachable = false)), last) as RootVerdict.Lost
