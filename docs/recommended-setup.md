@@ -31,7 +31,7 @@ Turn on USB debugging first, so `adb` can reach the Thor: in Android's **Setting
 ## 1. Back up
 
 1. **Sync your saves.** If you already use Foldcade with RomM, save in each game you care about, quit through the emulator's own menu, and return to Foldcade while online. Check **Y › Saves** for a finished upload.
-2. **Copy everything else to a computer.** That includes your ROM folders, BIOS files, and each emulator's data or save folder. Some emulators keep saves in `Android/data/<app>`. Copy those with `adb pull` or a file manager while you still have access. Some keep saves private to the app where no file manager can reach them. For those, use the emulator's own export or backup option and copy the export off the Thor.
+2. **Copy everything else to a computer.** That includes your ROM folders, BIOS files, and each emulator's data or save folder. Some emulators keep saves in `Android/data/<app>`, which most file managers can't open. Copy those from your computer with `adb pull /sdcard/Android/data/<app>`, then open the copy and check that your save files are there and not empty. An empty folder isn't a backup. Some keep saves private to the app where no file manager can reach them. For those, use the emulator's own export or backup option and copy the export off the Thor.
 3. **Back up Foldcade.** Open **Settings › System › Backup** and choose **Back up**. This saves your Home, collections, hidden games, settings, themes and play time to one file. It doesn't include saves or sign-ins. Copy the file off the Thor.
 4. **Take out the SD card** until the install is done.
 
