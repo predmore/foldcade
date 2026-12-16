@@ -7336,10 +7336,12 @@ internal suspend fun finishPendingSwitchSave(
         previous.player !is GbaDsPlayer && player !is GbaDsPlayer) return
     if (previous.stillPlaying(running)) {
         val detail = if (previous.player is GbaDsPlayer) GBA_DS_STILL_OPEN
-            else "${previous.game.label} is still open in ${previous.player.displayName}. Close it there, then try again."
-        // A second start in the same emulator can just resume the existing game.
+            else "${previous.player.displayName} is still open. Close ${previous.player.displayName}, then try again."
+        // A second start in the same emulator can just resume the existing game. Swap2 shares a live
+        // account with Hokkaido, so an open Hokkaido is never bypassed from Swap2 either.
         throw PendingSaveRead(detail, peanuts = false, allowBypass = previous.player.id != player.id &&
-            previous.player.packageNames.none { it in player.packageNames })
+            previous.player.packageNames.none { it in player.packageNames } &&
+            !(player is Swap2NativePlayer && previous.player is HokkaidoPlayer))
     }
     val detail = try {
         if (read(previous)) return

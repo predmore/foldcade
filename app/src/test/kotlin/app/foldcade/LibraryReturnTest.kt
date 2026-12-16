@@ -65,7 +65,7 @@ class LibraryReturnTest {
                 }
             }.exceptionOrNull() as PendingSaveRead
             val dialog = blocked.dialog(HostScreen.Bottom)
-            assertEquals(if (from == gba) GBA_DS_STILL_OPEN else "Game is still open in ${from.displayName}. Close it there, then try again.", dialog.body)
+            assertEquals(if (from == gba) GBA_DS_STILL_OPEN else "${from.displayName} is still open. Close ${from.displayName}, then try again.", dialog.body)
             assertEquals(from != to, DialogButton.PlayWithoutSyncing in dialog.buttons)
             assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
             assertEquals(pending.encode(), store.pendingSaveReturn(pending.storeKey))
@@ -78,6 +78,17 @@ class LibraryReturnTest {
             }
             assertEquals(2, reads)
         }
+    }
+
+    @Test fun anOpenHokkaidoIsNeverBypassedFromSwap2() = runBlocking {
+        val hokkaido = app.foldcade.plugins.hokkaido.HokkaidoEntry().players.first()
+        val swap2 = app.foldcade.plugins.swap2native.Swap2NativeEntry().players.first()
+        val game = Game("romm", "12", "switch-2", Availability.Cached, "Game")
+        val pending = LibraryReturn("romm", game, hokkaido)
+        val blocked = runCatching {
+            finishPendingSwitchSave(swap2, pending, running = { it in hokkaido.packageNames }) { error("Read a live save") }
+        }.exceptionOrNull() as PendingSaveRead
+        assertEquals(false, DialogButton.PlayWithoutSyncing in blocked.dialog(HostScreen.Bottom).buttons)
     }
 
     @Test fun gameBoyBypassesSurviveRestartWithoutClearingTheUnreadBattery() = runBlocking {
