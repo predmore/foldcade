@@ -96,6 +96,8 @@ internal data class SaveSpot(
     /** Pending returns can remember that a filter was used, but cannot store the filter itself. */
     val requiresFilter: Boolean = filter != null,
     val m64Package: String? = null,
+    /** GBA DS verified absence after placement. Older records have no such proof. */
+    val emptyAtLaunch: Boolean = false,
 ) {
     val missingFilter: Boolean get() = requiresFilter && filter == null
 }
@@ -395,7 +397,7 @@ internal class PlayerSaves(
             val uri = when (target) { is LaunchTarget.ContentUri -> target.uri; is LaunchTarget.SharedFile -> target.uri; else -> null }
             if (player is GbaDsPlayer && uri != null) {
                 val detail = try {
-                    gbaDsSpot(player, uri, GbaDsCheck.Launch)
+                    gbaDsSpot(player, uri, GbaDsCheck.Diagnose)
                     null
                 } catch (failure: UnresolvedSaveNotPlaced) { failure.detail }
                   catch (failure: HokkaidoNotPlaced) { failure.detail }

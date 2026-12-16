@@ -1815,10 +1815,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 withContext(Dispatchers.Main.immediate) {
                     if (!launchCurrent(generation) || pendingLaunch != index) return@withContext
                     notPlaced?.let { failure ->
-                        if (failure is SwitchReturnPending) {
-                            foldcade.shell.present(failure.dialog(hostScreen()))
-                            return@withContext
-                        }
                         val pending = unresolvedSaveHold(failure) { PendingBackendLaunch(game.title, apiGame.platformId, route, player.id, launchScreen, false) }
                         showSaveNotPlaced(game.title, pending, failure)
                     }
@@ -2762,10 +2758,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             } catch (failure: SaveNotPlaced) {
                 withContext(Dispatchers.Main.immediate) {
                     if (launchCurrent(generation)) {
-                        if (failure is SwitchReturnPending) {
-                            foldcade.shell.present(failure.dialog(hostScreen()))
-                            return@withContext
-                        }
                         val pending = unresolvedSaveHold(failure) { PendingBackendLaunch(title, platformId, route, plan.player.id, launchScreen, fresh) }
                         showSaveNotPlaced(title, pending, failure)
                     }
@@ -6402,39 +6394,26 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     /** Finish the previous account before another synced player can replace its return. */
     private suspend fun finishSwitchReturn(route: GameRoute, player: Player, syncing: Boolean = true) {
-        // Swap2-Native shares Hokkaido's slot, so a pending return from either is finished first.
-        if (!player.isGameBoyPlayer && player !is PeanutsRecompPlayer && player !is Swap2NativePlayer && !player.usesSwitchAccounts) return
-        if (player.independentGameBoyReturn(route.saves, syncing)) return
-        // A Swap2 launch that plays only on this device (Play anyway, or no bridge to expect) can't read the
-        // return either. It keeps the record for a later read instead of blocking the game for good.
-        if (player is Swap2NativePlayer && (!syncing || !foldcade.swap2BridgeExpected())) return
+        if (player.independentReturn(route.saves, syncing)) return
+        if (player is Swap2NativePlayer && !foldcade.swap2BridgeExpected()) return
+        suspend fun finish(pending: LibraryReturn) {
+            finishPendingSwitchSave(player, pending) {
+                val read = reconcileLocked(it, settleSince = it.sessionEndedAtMillis ?: 0L)
+                if (!read.done && read.detail != null) throw HokkaidoNotPlaced(read.detail)
+                read.done
+            }
+        }
         for (owner in (listOf(route.saves) + route.servers).distinct()) {
             val key = "${owner.backendId}\u0000${owner.remoteKey}"
-            // Before placing a new head, finish this player's own outstanding Backup or first-link
-            // read. A different player's independent session is recovered on its own return.
-            if (player.isGameBoyPlayer) for (stored in foldcade.store.pendingBypassReturns(key)) {
+            // A bypass can still owe a Backup or first-link read. Only this player's
+            // outstanding bypasses must finish before we place a new head for it.
+            for (stored in foldcade.store.pendingBypassReturns(key)) {
                 val bypass = decodeLibraryReturn(stored, foldcade.plugins::player) ?: continue
-                if (bypass.player.id == player.id && !reconcileLocked(bypass, settleSince = bypass.sessionEndedAtMillis ?: 0L).done)
-                    throw SwitchReturnPending(bypass.player)
+                if (bypass.player.id == player.id) finish(bypass)
             }
+            if (!player.isGameBoyPlayer && player !is PeanutsRecompPlayer && player !is Swap2NativePlayer && !player.usesSwitchAccounts) continue
             val record = foldcade.store.pendingSaveReturn(key) ?: continue
-            val pending = decodeLibraryReturn(record, foldcade.plugins::player) ?: throw SaveNotPlaced()
-            try {
-                finishPendingSwitchSave(player, pending) {
-                    reconcileLocked(it, settleSince = it.sessionEndedAtMillis ?: 0L).done
-                }
-            } catch (unread: SaveNotPlaced) {
-                // A Swap2 launch whose bridge can't read the stored return gets the same Play anyway as an
-                // unreachable bridge; the record stays for a later sync. An open game still stops the launch.
-                if (player !is Swap2NativePlayer) throw unread
-                val detail = when (unread) {
-                    is BridgeUnavailable -> unread.detail
-                    is SwitchReturnPending -> app.foldcade.language.HokkaidoCopy.unavailable
-                    is HokkaidoNotPlaced -> unread.detail.takeIf { it == app.foldcade.language.HokkaidoCopy.unavailable }
-                    else -> null
-                } ?: throw unread
-                throw UnresolvedSaveNotPlaced(detail = detail, incompatible = true)
-            }
+            finish(decodeLibraryReturn(record, foldcade.plugins::player) ?: throw SaveNotPlaced())
         }
     }
 
@@ -6984,7 +6963,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
-    private data class ReadBack(val done: Boolean, val settlement: ReturnSettlement)
+    private data class ReadBack(val done: Boolean, val settlement: ReturnSettlement, val detail: String?)
 
     /**
      * The caller holds saveFlow, including any shutdown settling time before this read.
@@ -6995,7 +6974,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     ): ReadBack {
         var settlement = ReturnSettlement.BestEffort
         var quarantined = false
+        var detail: String? = null
         val done = reconcilePendingSaveReturn(foldcade.store, pending, unreachable = { issue ->
+            detail = issue.detail
             withContext(Dispatchers.Main.immediate) {
                 foldcade.shell.noteSaveReachable(pending.game, pending.player.id, false, issue)
             }
@@ -7138,7 +7119,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             true
         }
         if (done && quarantined) foldcade.resumeSaveRepairs()
-        return ReadBack(done, settlement)
+        return ReadBack(done, settlement, detail)
     }
 
 }
@@ -7265,8 +7246,8 @@ private val Player.isGameBoyPlayer: Boolean
 
 // A launch-only emulator has no sync offer to decline. Both it and an explicit Play anyway
 // can start while the previous player is unavailable, without taking over its pending return.
-internal fun Player.independentGameBoyReturn(game: Game, syncing: Boolean): Boolean =
-    isGameBoyPlayer && (!syncing || !supportsSaveSync(game))
+internal fun Player.independentReturn(game: Game, syncing: Boolean): Boolean =
+    !syncing || isGameBoyPlayer && !supportsSaveSync(game)
 
 internal data class LibraryReturn(
     val libraryId: String,
@@ -7286,7 +7267,7 @@ internal data class LibraryReturn(
     /** The first-link stop this session played past, on the server it was raised for. Only it is followed on return. */
     val firstLink: FirstLinkSession? = null,
     // Keep the same identity on resume, close and process recovery, even if the start time changes.
-    val bypassId: String? = if (player !is GbaDsPlayer && player.independentGameBoyReturn(game, !unprotectedSession))
+    val bypassId: String? = if (player !is GbaDsPlayer && player.independentReturn(game, !unprotectedSession))
         java.util.UUID.randomUUID().toString() else null,
 )
 
@@ -7318,19 +7299,21 @@ internal suspend fun reconcileClosedPlayerReturns(
     }
 }
 
-internal class SwitchReturnPending(private val previous: Player) : SaveNotPlaced() {
-    val recovery = if (previous is PeanutsRecompPlayer) PEANUTS_SAVE_RECOVERY
-        else "Check ${previous.displayName}’s save folder and connection to RomM, then try again."
-
-    fun dialog(screen: HostScreen) = if (previous is PeanutsRecompPlayer) peanutsRecoveryDialog(screen)
-        else playerNotice("Finish syncing your save", recovery, screen)
-}
-
 internal suspend fun finishPendingSwitchSave(player: Player, previous: LibraryReturn, read: suspend (LibraryReturn) -> Boolean) {
-    if (player !is PeanutsRecompPlayer && previous.player !is PeanutsRecompPlayer && previous.player !is HokkaidoPlayer &&
-        previous.player !is Swap2NativePlayer && previous.player !is GbaDsPlayer && player !is GbaDsPlayer) return
-    if (read(previous)) return
-    throw SwitchReturnPending(previous.player)
+    if (previous.bypassId == null && player !is PeanutsRecompPlayer && previous.player !is PeanutsRecompPlayer &&
+        previous.player !is HokkaidoPlayer && previous.player !is Swap2NativePlayer &&
+        previous.player !is GbaDsPlayer && player !is GbaDsPlayer) return
+    val detail = try {
+        if (read(previous)) return
+        if (player is Swap2NativePlayer) app.foldcade.language.HokkaidoCopy.unavailable
+        else "Open ${previous.game.label} in ${previous.player.displayName} and close it from Foldcade to finish its save."
+    } catch (blocked: HokkaidoNotPlaced) {
+        // Swap2 shares a live account with Hokkaido. Never bypass an open game there.
+        if (player is Swap2NativePlayer && blocked !is BridgeUnavailable &&
+            blocked.detail != app.foldcade.language.HokkaidoCopy.unavailable) throw blocked
+        blocked.detail
+    }
+    throw UnresolvedSaveNotPlaced(detail = detail, incompatible = true)
 }
 
 /** Wait for the read-backs themselves, including time queued behind the save lock. */
@@ -7365,6 +7348,9 @@ internal suspend fun reconcilePendingSaveReturn(
         if (done) store.clearPendingSaveReturn(pending.storeKey) { storedSessionStart(it) == returned.sessionStartedAtMillis }
     }
 } catch (blocked: HokkaidoNotPlaced) {
+    unreachable(SpotFact.Unresolved(SpotIssue.Unreadable, blocked.detail))
+    false
+} catch (blocked: UnresolvedSaveNotPlaced) {
     unreachable(SpotFact.Unresolved(SpotIssue.Unreadable, blocked.detail))
     false
 } catch (_: ReturnSpotUnavailable) {
@@ -7527,6 +7513,7 @@ internal fun LibraryReturn.encode(): String = JSONObject().apply {
                     put("folder", spot.folderUri)
                     put("file", spot.fileName)
                     spot.m64Package?.let { put("m64Package", it) }
+                    if (spot.emptyAtLaunch) put("emptyAtLaunch", true)
                     if (spot.requiresFilter || spot.filter != null) put("requiresFilter", true)
                     if (spot.folders.isNotEmpty()) {
                         put("parts", JSONArray(spot.folders.map { part ->
@@ -7592,7 +7579,8 @@ private fun decodeLibraryReturn(json: JSONObject, player: Player): LibraryReturn
                 else -> false
             }
             SaveSpot(spot.getString("slot"), spot.getString("folder"), spot.getString("file"), folders, search,
-                requiresFilter = requiresFilter, m64Package = spot.optString("m64Package").takeIf { it.isNotEmpty() })
+                requiresFilter = requiresFilter, m64Package = spot.optString("m64Package").takeIf { it.isNotEmpty() },
+                emptyAtLaunch = spot.optBoolean("emptyAtLaunch"))
         },
         targetUri = json.optString("target", "").takeIf { it.isNotEmpty() },
         baseline = json.optJSONObject("baseline")?.let { runCatching { snapshotFromJson(it) }.getOrNull() },

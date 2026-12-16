@@ -97,15 +97,31 @@ internal fun gbaDsImports(rom: File, save: File): Set<File> {
     return setOf(save.resolveSibling(alternate), rom.resolveSibling(save.name), rom.resolveSibling(alternate)) - save
 }
 
-// A rescan or a fresh download after removal can leave a battery file in an old file-id folder.
-// A renamed game or a different version cannot safely adopt it based on its name alone.
-internal fun earlierGbaDsSave(rom: File): Boolean {
+// A rescan can change the ROM's stem or file-id directory. Only the launch may
+// adopt a unique orphan. A status check must never move a player's progress.
+internal fun recoverGbaDsBattery(rom: File, save: File, move: Boolean) {
     val parent = rom.parentFile ?: unavailable()
     val root = if (parent.parentFile?.name == "roms") parent else parent.parentFile ?: unavailable()
     if (root.parentFile?.name != "roms" || root.name.toLongOrNull() == null) unavailable()
-    return Files.walk(root.toPath(), 2).use { paths ->
-        paths.anyMatch { file -> file.toFile().extension.lowercase() in setOf("sav", "srm") }
+    val imports = gbaDsImports(rom, save)
+    val old = Files.walk(root.toPath(), 2).use { paths ->
+        paths.iterator().asSequence().map { it.toFile() }
+            .filter { it != save && it !in imports && it.extension.lowercase() in setOf("sav", "srm") }
+            .take(2).toList()
     }
+    val source = old.firstOrNull() ?: return
+    fun blocked(): Nothing = unavailable(
+        "Foldcade found ${source.name} from an earlier download of this game. It can’t safely move that save. Choose Play anyway to play without syncing.")
+    if (!move || old.size != 1 || !Files.isRegularFile(source.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) ||
+        source.length() == 0L || !Files.notExists(save.toPath()) || imports.any { !Files.notExists(it.toPath()) }) blocked()
+    // A second ROM in this game's folder can still use its own battery.
+    if (source.parentFile?.listFiles()?.any {
+            it != rom && it.nameWithoutExtension.equals(source.nameWithoutExtension, true) &&
+                it.extension.lowercase() in setOf("gba", "gb", "gbc", "zip", "7z")
+        } != false) blocked()
+    try {
+        Files.move(source.toPath(), save.toPath()) // no REPLACE_EXISTING
+    } catch (_: java.io.IOException) { blocked() }
 }
 
 internal fun gbaDsSeparateSaveNotice(slots: Collection<String?>): Boolean =
@@ -129,6 +145,7 @@ internal fun FoldcadeApp.checkGbaDsIdle() {
 internal sealed interface GbaDsCheck {
     data object Launch : GbaDsCheck
     data object Inspect : GbaDsCheck
+    data object Diagnose : GbaDsCheck
     data class Return(val original: SaveSpot) : GbaDsCheck
 }
 
@@ -136,11 +153,12 @@ internal sealed interface GbaDsCheck {
 // new folder has not been created yet. Only a freshly resolved spot can earn a receipt.
 internal fun PlayerSaves.gbaDsSessionSave(original: SaveSpot, folderId: String, name: String): SaveSpot? {
     if (name == original.fileName && folderId == folderDocumentId(original.folderUri)) return null
+    fun missing(): Nothing = throw HokkaidoNotPlaced(
+        "Foldcade can’t find ${original.fileName} in ${folderPathLabel(original.folderUri)}. Check Settings › System › Folders in GBA DS, close GBA DS, then try again.")
     val held = try { readSpot(original, strict = true) }
         catch (busy: HokkaidoNotPlaced) { throw busy }
-        catch (_: SaveNotPlaced) { null }
-    if (held == null) throw HokkaidoNotPlaced(
-        "Foldcade can’t find ${original.fileName} in ${folderPathLabel(original.folderUri)}. Check Settings › System › Folders in GBA DS, close GBA DS, then try again.")
+        catch (_: SaveNotPlaced) { missing() }
+    if (held == null && !original.emptyAtLaunch) missing()
     return original
 }
 
@@ -159,7 +177,7 @@ internal fun FoldcadeApp.gbaDsSpot(player: GbaDsPlayer, uri: String, check: GbaD
         val rom = File(sharedPaths.pathFor(uri) ?: unavailable())
         if (record == null && !home.exists()) unavailable(FIRST_RUN)
         if (!home.isDirectory || !home.canWrite() || !rom.isFile) unavailable()
-        val save = gbaDsSaveFile(rom, home, check == GbaDsCheck.Launch) { file ->
+        val save = gbaDsSaveFile(rom, home, check == GbaDsCheck.Launch || check == GbaDsCheck.Diagnose) { file ->
             if (!file.isAbsolute || !file.path.startsWith("/storage/") || file.canonicalFile != file) unavailable()
             when {
                 Files.notExists(file.toPath()) -> null
@@ -180,13 +198,13 @@ internal fun FoldcadeApp.gbaDsSpot(player: GbaDsPlayer, uri: String, check: GbaD
         val finder = AndroidSaveFolderFinder(this)
         val grants = finder.grants(emptyList()).filter { it.allFiles || java.net.URI(it.uri).authority == SharedPaths.EXTERNAL_STORAGE_AUTHORITY }
         val folder = finder.finder(player, grants).reachable(id) ?: unavailable()
+        if (check !is GbaDsCheck.Return && java.net.URI(uri).authority == rommFolderAuthority)
+            recoverGbaDsBattery(rom, save, move = check == GbaDsCheck.Launch)
         val children = docs.children(folder, "") ?: unavailable()
         if (children.any { it.name.equals(save.name, true) && (it.name != save.name || it.isFolder) }) unavailable()
         if (save.exists() != children.any { it.name == save.name }) unavailable()
         if (check !is GbaDsCheck.Return && !save.exists() && gbaDsImports(rom, save).any { !Files.notExists(it.toPath()) })
             unavailable("GBA DS needs to import this game’s existing save first. Choose Play anyway, then press Select + Start and choose Close GBA DS. Foldcade checks it against RomM next time.")
-        if (check !is GbaDsCheck.Return && !save.exists() && java.net.URI(uri).authority == rommFolderAuthority && earlierGbaDsSave(rom))
-            unavailable("Foldcade found a save from an earlier download of this game. GBA DS won’t load it from here, so Foldcade won’t sync this copy until it has its own save. Choose Play anyway to play without syncing.")
         return SaveSpot(GbaDsPlayer.SLOT, folder, save.name)
     } catch (failure: CancellationException) { throw failure }
       catch (failure: SaveNotPlaced) { throw failure }

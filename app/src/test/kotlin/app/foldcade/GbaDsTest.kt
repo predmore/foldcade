@@ -89,14 +89,49 @@ class GbaDsTest {
             val folder = root.resolve("roms/11")
             val old = folder.resolve("f1").apply { mkdirs() }
             val next = folder.resolve("f2").apply { mkdirs() }.resolve("New.gba")
-            assertFalse(earlierGbaDsSave(next))
+            val target = next.resolveSibling("New.sav")
+            recoverGbaDsBattery(next, target, move = true)
+            assertFalse(target.exists())
             old.resolve("Game.SAV").writeText("offline")
             folder.resolve("Game.srm").writeText("save")
             old.resolve("Game.gba.verified").writeText("marker")
-            assertTrue(earlierGbaDsSave(next))
+            val conflict = assertThrows(UnresolvedSaveNotPlaced::class.java) { recoverGbaDsBattery(next, target, move = true) }
+            assertTrue("Game." in conflict.detail.orEmpty())
+            assertFalse(target.exists())
             assertFalse(hasDownloadFiles(folder.toPath()))
             next.writeText("game")
             assertTrue(hasDownloadFiles(folder.toPath()))
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun onlyLaunchCanMoveASingleOrphanAndNeverOverwritesAWorkingSave() {
+        val root = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            val folder = root.resolve("roms/11")
+            val old = folder.resolve("f1").apply { mkdirs() }
+            val next = folder.resolve("f2").apply { mkdirs() }.resolve("New.gba").apply { writeText("rom") }
+            val target = next.resolveSibling("New.sav")
+            val other = root.resolve("roms/12").apply { mkdirs() }.resolve("Game.sav").apply { writeText("other") }
+            for (ext in listOf("sav", "srm")) {
+                val source = old.resolve("Game.$ext").apply { writeText("progress") }
+                assertThrows(UnresolvedSaveNotPlaced::class.java) { recoverGbaDsBattery(next, target, move = false) }
+                assertFalse(target.exists())
+                target.writeText("current")
+                val conflict = assertThrows(UnresolvedSaveNotPlaced::class.java) { recoverGbaDsBattery(next, target, move = true) }
+                assertTrue(source.name in conflict.detail.orEmpty())
+                assertEquals("progress", source.readText())
+                assertEquals("current", target.readText())
+                target.delete()
+                val active = old.resolve("Game.gba").apply { writeText("other rom") }
+                assertThrows(UnresolvedSaveNotPlaced::class.java) { recoverGbaDsBattery(next, target, move = true) }
+                active.delete()
+                recoverGbaDsBattery(next, target, move = true)
+                assertFalse(source.exists())
+                assertEquals("progress", target.readText())
+                recoverGbaDsBattery(next, target, move = true)
+                target.delete()
+            }
+            assertEquals("other", other.readText())
         } finally { root.deleteRecursively() }
     }
 

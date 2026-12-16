@@ -41,6 +41,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
 import org.json.JSONObject
 import org.junit.Test
 
@@ -60,11 +63,14 @@ class LibraryReturnTest {
             assertTrue(players.any { !it.supportsSaveSync(owner) })
             for (next in players) {
                 val syncCapable = next.supportsSaveSync(owner)
-                assertTrue(next.independentGameBoyReturn(owner, syncing = false))
-                assertEquals(!syncCapable, next.independentGameBoyReturn(owner, syncing = true))
+                assertTrue(next.independentReturn(owner, syncing = false))
+                assertEquals(!syncCapable, next.independentReturn(owner, syncing = true))
                 if (syncCapable) {
                     val blocked = runCatching { finishPendingSwitchSave(next, original) { false } }.exceptionOrNull()
-                    assertTrue(blocked is SwitchReturnPending)
+                    assertTrue(blocked is UnresolvedSaveNotPlaced && blocked.incompatible && "GBA DS" in blocked.detail.orEmpty())
+                    val reason = "GBA DS is still open."
+                    val busy = runCatching { finishPendingSwitchSave(next, original) { throw HokkaidoNotPlaced(reason) } }.exceptionOrNull()
+                    assertEquals(reason, (busy as UnresolvedSaveNotPlaced).detail)
                 }
                 val link = FirstLinkSession("stop", "https://example.org")
                 val bypass = LibraryReturn("romm", owner, next, unprotectedSession = syncCapable,
@@ -77,6 +83,8 @@ class LibraryReturnTest {
                 assertEquals(bypass.storeKey, recovered.copy(sessionStartedAtMillis = 3L).storeKey)
                 assertEquals(bypass.firstLink, recovered.firstLink)
                 assertEquals(bypass.preserveAsBackup, recovered.preserveAsBackup)
+                val unread = runCatching { finishPendingSwitchSave(next, recovered) { false } }.exceptionOrNull()
+                assertTrue(unread is UnresolvedSaveNotPlaced && unread.incompatible && next.displayName in unread.detail.orEmpty())
                 assertFalse(reconcilePendingSaveReturn(restarted, recovered, {}) { false })
                 assertEquals(original.encode(), restarted.pendingSaveReturn(original.storeKey))
                 assertTrue(reconcilePendingSaveReturn(restarted, recovered, {}) { true })
@@ -117,10 +125,10 @@ class LibraryReturnTest {
         lateinit var saves: PlayerSaves
         saves = PlayerSaves(docs, Marks(), Files.createTempDirectory("return-backups"),
             Files.createTempDirectory("return-handover"), gbaDsIdle = {}, gbaDsSpot = { _, uri, check ->
-                assertEquals(GbaDsCheck.Return(stored), check)
+                val original = (check as GbaDsCheck.Return).original
                 assertEquals(pending.targetUri, uri)
                 val fresh = live ?: throw SaveNotPlaced()
-                saves.gbaDsSessionSave(stored, folderDocumentId(fresh.folderUri), fresh.fileName) ?: fresh
+                saves.gbaDsSessionSave(original, folderDocumentId(fresh.folderUri), fresh.fileName) ?: fresh
             })
         assertEquals(listOf(stored), returnSpots(saves, pending))
         for (changed in listOf(stored.copy(folderUri = treeUri("test", "primary:New")), stored.copy(fileName = "Test.srm"))) {
@@ -130,9 +138,37 @@ class LibraryReturnTest {
             exists = false
             val error = assertThrows(HokkaidoNotPlaced::class.java) { returnSpots(saves, pending) }
             assertTrue("Games" in error.detail && "Test.sav" in error.detail)
+            val empty = stored.copy(emptyAtLaunch = true)
+            val restarted = checkNotNull(decodeLibraryReturn(pending.copy(spots = listOf(empty)).encode()) { gba })
+            assertEquals(listOf(empty), returnSpots(saves, restarted))
+            assertNull(saves.readSpot(empty, strict = true))
+            exists = true
+            assertNotNull(saves.readSpot(returnSpots(saves, restarted).single(), strict = true))
         }
         live = null
         assertThrows(SaveNotPlaced::class.java) { returnSpots(saves, pending) }
+    }
+
+    @Test fun emptyAtLaunchDoesNotExcuseAnUnreadableOriginalFolder() {
+        val spot = SaveSpot("gbads", treeUri("test", "primary:Games"), "Test.sav", emptyAtLaunch = true)
+        val docs = object : SaveDocuments by shelf().docs {
+            override fun children(folderUri: String, path: String): List<SaveChild>? = null
+        }
+        val saves = PlayerSaves(docs, Marks(), Files.createTempDirectory("old-backups"),
+            Files.createTempDirectory("old-handover"), gbaDsIdle = {})
+        assertThrows(HokkaidoNotPlaced::class.java) { saves.gbaDsSessionSave(spot, "primary:New", "Test.sav") }
+    }
+
+    @Test fun unreadableReturnRetainsItsReasonForTheNextPlayer() = runBlocking {
+        val pending = LibraryReturn("romm", game, player)
+        val store = SessionStore(MemoryPrefs())
+        var detail: String? = null
+        val done = reconcilePendingSaveReturn(store, pending, { detail = it.detail }) {
+            throw UnresolvedSaveNotPlaced(detail = "Unavailable folder")
+        }
+        assertFalse(done)
+        assertEquals("Unavailable folder", detail)
+        assertNotNull(store.pendingSaveReturn(pending.storeKey))
     }
 
     @Test fun switchingPlayersWaitsForTheOriginalSaveEvenIfItsFolderIsOffline() = runBlocking {
@@ -143,8 +179,16 @@ class LibraryReturnTest {
         for ((from, to) in listOf<Pair<Player, Player>>(peanuts to eden, eden to peanuts)) {
             val previous = LibraryReturn("romm", owner, from)
             val error = runCatching { finishPendingSwitchSave(to, previous) { false } }.exceptionOrNull()
-            assertTrue(error is SwitchReturnPending)
-            assertTrue("folder" in serverSaveFailure(error!!))
+            assertTrue(error is UnresolvedSaveNotPlaced && error.incompatible)
+            assertTrue(from.displayName in serverSaveFailure(error!!))
+            assertTrue(to.independentReturn(owner, syncing = false))
+            val store = SessionStore(MemoryPrefs())
+            store.setPendingSaveReturn(previous.storeKey, previous.encode())
+            val bypass = LibraryReturn("romm", owner, to, unprotectedSession = true, preserveAsBackup = true)
+            store.setPendingSaveReturn(bypass.storeKey, bypass.encode())
+            assertEquals(2, store.pendingSaveReturns().size)
+            assertTrue(reconcilePendingSaveReturn(store, bypass, {}) { true })
+            assertEquals(listOf(previous.encode()), store.pendingSaveReturns())
             var read = false
             finishPendingSwitchSave(to, previous) { read = it == previous; true }
             assertTrue(read)
@@ -158,7 +202,13 @@ class LibraryReturnTest {
         val owner = Game("romm", "66", "switch-2", Availability.Cached, "Fire Emblem")
         for ((from, to) in listOf<Pair<Player, Player>>(hokkaido to swap2, swap2 to hokkaido)) {
             val previous = LibraryReturn("romm", owner, from)
-            assertTrue(runCatching { finishPendingSwitchSave(to, previous) { false } }.exceptionOrNull() is SwitchReturnPending)
+            val failure = runCatching { finishPendingSwitchSave(to, previous) { false } }.exceptionOrNull()
+            assertTrue(failure is UnresolvedSaveNotPlaced && failure.incompatible)
+            if (to == swap2) {
+                assertEquals(app.foldcade.language.HokkaidoCopy.unavailable, serverSaveFailure(failure!!))
+                val busy = HokkaidoNotPlaced("Close the game before syncing saves.")
+                assertSame(busy, runCatching { finishPendingSwitchSave(to, previous) { throw busy } }.exceptionOrNull())
+            }
             var read = false
             finishPendingSwitchSave(to, previous) { read = it == previous; true }
             assertTrue(read)

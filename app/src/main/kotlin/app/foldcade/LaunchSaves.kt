@@ -238,7 +238,10 @@ internal class LaunchSaves(
             if (!placed) throw SaveNotPlaced()
             if (placement.savesToPlace.isNotEmpty() && placement.savesToPlace.all { save -> spots.any { it.slot == save.slot } })
                 onHeadPlaced(owner, player)
-            return PreparedLaunch(placement.target, spots, owner, baseline(player, owner, local, spots), edenSession = edenSession)
+            val sessionSpots = if (player is GbaDsPlayer && placement.savesToPlace.isEmpty())
+                spots.map { it.copy(emptyAtLaunch = saves.readSpot(it, strict = true) == null) }
+            else spots
+            return PreparedLaunch(placement.target, sessionSpots, owner, baseline(player, owner, local, spots), edenSession = edenSession)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
