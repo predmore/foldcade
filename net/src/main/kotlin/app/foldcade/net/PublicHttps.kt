@@ -70,6 +70,29 @@ class PublicHttps(
         }
     }
 
+    /**
+     * One form POST, `application/x-www-form-urlencoded`, read as [get] reads. The fields go in the
+     * body only, never the URL, so a password stays out of logs and history.
+     */
+    suspend fun postForm(
+        url: String,
+        fields: Map<String, String>,
+        headers: Map<String, String> = emptyMap(),
+        maxBytes: Int = MAX_BODY_BYTES,
+    ): PublicResponse = withContext(Dispatchers.IO) {
+        val form = okhttp3.FormBody.Builder().apply { fields.forEach { (name, value) -> add(name, value) } }.build()
+        call(url, "POST", headers, form) { open ->
+            val body = open.body ?: return@call PublicResponse(open.code, ByteArray(0), open.headers::get)
+            if (body.contentLength() > maxBytes) throw PublicHttpsException("Body is over $maxBytes bytes")
+            val bytes = body.byteStream().use { stream ->
+                val read = stream.readNBytes(maxBytes + 1)
+                if (read.size > maxBytes) throw PublicHttpsException("Body is over $maxBytes bytes")
+                read
+            }
+            PublicResponse(open.code, bytes, open.headers::get)
+        }
+    }
+
     /** One HEAD request's status, so a caller can check an image exists without its bytes. */
     suspend fun status(url: String, headers: Map<String, String> = emptyMap()): Int = withContext(Dispatchers.IO) {
         call(url, "HEAD", headers) { it.code }
@@ -89,9 +112,15 @@ class PublicHttps(
         }
     }
 
-    private suspend fun <T> call(url: String, method: String, headers: Map<String, String>, read: (Response) -> T): T {
+    private suspend fun <T> call(
+        url: String,
+        method: String,
+        headers: Map<String, String>,
+        body: okhttp3.RequestBody? = null,
+        read: (Response) -> T,
+    ): T {
         if (!allows(url)) throw PublicHttpsException("Refused $url")
-        val request = Request.Builder().url(url).method(method, null).apply {
+        val request = Request.Builder().url(url).method(method, body).apply {
             headers.forEach { (name, value) -> header(name, value) }
         }.build()
         return try {

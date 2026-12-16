@@ -20,7 +20,7 @@ If you need to sign in by hand, create a client token in RomM with these permiss
 - Thor registration: `devices.read`, `devices.write`
 - Firmware: `firmware.read`
 
-Add `me.read` if you want Foldcade to look up the RetroAchievements account linked to your RomM profile. Paste the token in **Token (optional)**, then choose **Connect**. [RomM’s token guide](https://docs.romm.app/latest/developers/client-api-tokens/)
+Add `me.read` if you want Foldcade to look up the RetroAchievements account linked to your RomM profile. On a rooted Thor, that username also fills in [RetroAchievements sign-in](../thor.md#retroachievements). Signing out of RetroAchievements in Foldcade leaves your emulators signed in. Paste the token in **Token (optional)**, then choose **Connect**. [RomM’s token guide](https://docs.romm.app/latest/developers/client-api-tokens/)
 
 Foldcade keeps one RomM server. To change or remove it, open its tile in **Settings › Library**, then choose **Edit connection** or **Sign out**. Changing to a different address while signed in requires a token for that server.
 

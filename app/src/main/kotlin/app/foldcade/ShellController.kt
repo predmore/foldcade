@@ -3373,7 +3373,7 @@ class ShellController(
         }
         model = model.copy(
             connectOrigin = origin,
-            connectWarning = cleartextCredentialWarning(origin),
+            connectWarning = if (model.connectKind == ConnectKind.Cheevos) null else cleartextCredentialWarning(origin),
             connectIndex = if (model.connectFoundOrigin != null) (model.connectIndex - 1).coerceAtLeast(0) else model.connectIndex,
             connectFoundOrigin = null,
             connectSearching = false,
@@ -3465,6 +3465,45 @@ class ShellController(
             connectKind = ConnectKind.ArtKey,
             connectReturnPanel = null,
         )
+    }
+
+    /** The connect form, asking for a RetroAchievements sign-in. [user] fills the username when known. */
+    fun openCheevos(user: String?) {
+        invalidateSetupValidation()
+        connectVisit += 1
+        val screen = model.connectScreen ?: model.layout.pageScreen
+        connectToken = ""
+        model = model.copy(
+            connectOpen = true,
+            connectScreen = screen,
+            panel = null,
+            connectOrigin = user.orEmpty(),
+            connectFoundOrigin = null,
+            connectSearching = false,
+            connectIndex = 0,
+            connectWarning = null,
+            connectHint = null,
+            connectCode = null,
+            connectRetry = false,
+            connectKind = ConnectKind.Cheevos,
+            connectReturnPanel = null,
+        )
+    }
+
+    /** RomM's linked username, once it answers, only while the form is open and the field still empty. */
+    fun prefillCheevosUser(visit: Int, user: String) {
+        if (connectVisit != visit || !model.connectOpen || model.connectKind != ConnectKind.Cheevos || model.connectOrigin.isNotBlank()) return
+        model = model.copy(connectOrigin = user)
+    }
+
+    fun setCheevosUser(user: String?) {
+        if (model.cheevosUser != user) publish(model.copy(cheevosUser = user))
+    }
+
+    /** [status] null forgets what was read, as when the plugin can't answer. */
+    fun setCheevosStatus(pkg: String, status: app.foldcade.language.CheevosStatus?) {
+        val next = if (status == null) model.cheevosStatuses - pkg else model.cheevosStatuses + (pkg to status)
+        if (next != model.cheevosStatuses) publish(model.copy(cheevosStatuses = next))
     }
 
     /** A line under the key field, such as a refused key. */

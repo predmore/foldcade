@@ -49,7 +49,7 @@ class DevicePluginsTest {
     }
 
     @Test fun theStateBundleParsesIntoTheModel() {
-        assertEquals(DeviceState(thor, DEVICE_THOR, DeviceRoot.Granted, DeviceCapability.entries.toSet() - DeviceCapability.Saves - DeviceCapability.Apps - DeviceCapability.Settings - DeviceCapability.Install - DeviceCapability.GameNative - DeviceCapability.HokkaidoFirmware, FanTier.Balanced, FanTier.Balanced, null,
+        assertEquals(DeviceState(thor, DEVICE_THOR, DeviceRoot.Granted, DeviceCapability.entries.toSet() - DeviceCapability.Saves - DeviceCapability.Apps - DeviceCapability.Settings - DeviceCapability.Install - DeviceCapability.GameNative - DeviceCapability.HokkaidoFirmware - DeviceCapability.Cheevos, FanTier.Balanced, FanTier.Balanced, null,
             StickLights.Breathe, 0.5f, 0.25f, DeviceScreens.Dual), full)
         // A game's override names the tier in force and the one game.end returns to.
         val game = parseDeviceState(thor, reply + mapOf("fan" to "performance", "fanGame" to "performance", "fanBaseline" to "default"))!!

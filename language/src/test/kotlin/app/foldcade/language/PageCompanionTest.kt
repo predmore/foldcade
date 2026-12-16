@@ -23,7 +23,11 @@ class PageCompanionTest {
     @Test fun formsGiveTheOtherScreenACompanionInEveryLayout() {
         for (layout in ScreenLayout.entries) for (kind in ConnectKind.entries) {
             val form = home.copy(layout = layout, connectOpen = true, connectKind = kind, connectScreen = HostScreen.Top)
-            assertEquals(if (kind == ConnectKind.ArtKey) CompanionPage.ArtKey else CompanionPage.Romm, form.companionPageOn(HostScreen.Bottom))
+            assertEquals(when (kind) {
+                ConnectKind.ArtKey -> CompanionPage.ArtKey
+                ConnectKind.Cheevos -> CompanionPage.Cheevos
+                ConnectKind.Romm -> CompanionPage.Romm
+            }, form.companionPageOn(HostScreen.Bottom))
             assertNull(form.companionPageOn(HostScreen.Top))
             // A game holding the top moves the form and its companion together.
             val moved = form.onShownScreens { it == HostScreen.Bottom }

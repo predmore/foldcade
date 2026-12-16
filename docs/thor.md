@@ -14,6 +14,7 @@ Turn on one switch and Foldcade handles these for you:
 - **Installs and updates need no confirmation.** Verified emulators install and update without Android's prompt. [Install and update emulators](integrations/emulators.md#install-and-update-emulators)
 - **No permission pages.** Foldcade gives itself and your emulators the access they need, such as usage access, brightness and All files access.
 - **Close and Restart give saves time to finish.** Save in the game first. **Y › Close** and **Restart** can take a few seconds while the emulator finishes writing. See [Flycast](integrations/emulators.md#flycast-dreamcast) for Dreamcast. Quit RetroArch, and N64 games on external storage, from the emulator’s own menu.
+- **One RetroAchievements sign-in.** From 0.16.0, sign in once in Foldcade and RetroArch, PPSSPP, Dolphin, Flycast and ARMSX2 are signed in too. [RetroAchievements](#retroachievements)
 - **GameNative games appear on Home.** Return to the **GameNative** folder after installing a Steam, GOG or Epic game. [Add games from GameNative](integrations/gamenative.md)
 - **Fan, lights and screens.** See [Use the controls](#use-the-controls).
 
@@ -33,5 +34,19 @@ Foldcade shows controls as the plugin makes them available. If one is missing, c
 - **Stick lights.** Choose a mode under **Settings › Thor › Stick lights**. **Charging** and **Breathe** need a stick color set in **AYN › RGB lighting**.
 - **Brightness.** Open **R1**. When the plugin offers linked brightness, use **D-pad Left** or **D-pad Right** to change both screens. Press **A** on **Brightness** to **Split** the sliders. Press **A** on **Top** or **Bottom** to **Link** at that slider’s level.
 - **Screens.** Choose **Settings › System › Layout**. With screen power controls available, **Top only** can turn off the bottom panel, and **Bottom only** can turn off the top panel.
+
+## RetroAchievements
+
+1. Open **Settings › Library › RetroAchievements**.
+2. Type your username and password on the Thor. If RomM knows your RetroAchievements username, it's already filled in. There's no phone page: your password goes only to RetroAchievements, over HTTPS.
+3. Foldcade signs in each closed emulator now, and the rest before you next play them.
+
+Each emulator's page under **Settings › Emulators** shows its sign-in. Foldcade never replaces another account: an emulator signed in as someone else shows **Signed in as …, not …** and stays that way. If you sign in again inside an emulator, even with the same username, that sign-in is yours, and Foldcade leaves it alone. Foldcade keeps a sign-in token from RetroAchievements, never your password. PPSSPP and ARMSX2 (when its data folder is in shared storage) keep their token in shared storage, as they do when you sign in there yourself.
+
+Hardcore mode, on by default in RetroArch, PPSSPP and Dolphin, turns off save states. Foldcade leaves it as each emulator has it, so it's off in Flycast and ARMSX2 unless you turn it on.
+
+To sign out, press **A** on **RetroAchievements** again, then choose **Sign out**. Foldcade forgets your sign-in, but your emulators stay signed in. Each emulator's page still shows **Signed in as …**. To sign one out too, sign out inside that emulator.
+
+DuckStation encrypts its sign-in, so sign in there yourself.
 
 [All Foldcade guides](README.md)

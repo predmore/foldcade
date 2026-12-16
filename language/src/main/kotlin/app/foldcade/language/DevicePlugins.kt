@@ -83,6 +83,9 @@ enum class DeviceCapability(val id: String) {
     Install("install"),
     GameNative("library.gamenative"),
     HokkaidoFirmware("firmware.hokkaido"),
+
+    /** RetroAchievements sign-in for [DeviceState.cheevosPackages] (Foldcade Thor 0.16.0). */
+    Cheevos("cheevos"),
     ;
 
     companion object {
@@ -120,6 +123,7 @@ data class DeviceState(
     val saveRoots: Set<String> = emptySet(),
     val savePackages: Set<String> = emptySet(),
     val settingFixes: Set<String> = emptySet(),
+    val cheevosPackages: Set<String> = emptySet(),
 ) {
     fun has(capability: DeviceCapability): Boolean = capability in capabilities
 }
@@ -156,6 +160,9 @@ fun parseDeviceState(packageName: String, values: Map<String, Any?>): DeviceStat
         ?.takeIf { DeviceCapability.Saves in listed }.orEmpty()
     val fixes = (values["settingFixes"] as? Array<*>)?.filterIsInstance<String>()?.toSet()
         ?.takeIf { DeviceCapability.Settings in listed }.orEmpty()
+    // Only emulators Foldcade knows how to name, so a row never shows for one it can't explain.
+    val cheevos = (values["cheevosPackages"] as? Array<*>)?.filterIsInstance<String>()?.filter { it in CHEEVOS_EMULATORS }
+        ?.toSet()?.takeIf { DeviceCapability.Cheevos in listed }.orEmpty()
     val capabilities = listed.filterTo(mutableSetOf()) {
         when (it) {
             DeviceCapability.Fan -> fan != null
@@ -167,6 +174,7 @@ fun parseDeviceState(packageName: String, values: Map<String, Any?>): DeviceStat
             DeviceCapability.Saves -> roots.isNotEmpty()
             DeviceCapability.Apps, DeviceCapability.Install, DeviceCapability.GameNative, DeviceCapability.HokkaidoFirmware -> true
             DeviceCapability.Settings -> fixes.isNotEmpty()
+            DeviceCapability.Cheevos -> cheevos.isNotEmpty()
         }
     }
     return DeviceState(
@@ -178,6 +186,7 @@ fun parseDeviceState(packageName: String, values: Map<String, Any?>): DeviceStat
         savePackages = (values["savePackages"] as? Array<*>)?.filterIsInstance<String>()?.toSet()
             ?.takeIf { DeviceCapability.Saves in capabilities }.orEmpty(),
         settingFixes = fixes,
+        cheevosPackages = cheevos.takeIf { DeviceCapability.Cheevos in capabilities }.orEmpty(),
         fan = fan,
         fanBaseline = fan?.let { FanTier.fromId(values["fanBaseline"] as? String) ?: it },
         fanGame = fan?.let { FanTier.fromId(values["fanGame"] as? String)?.takeIf { tier -> tier != FanTier.Stock } },
