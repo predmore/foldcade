@@ -465,6 +465,37 @@ internal const val RETURN_SETTLE_POLL_MS = 500L
 /** A player that keeps writing longer than this is read anyway. A later return or launch hands over the rest. */
 internal const val RETURN_SETTLE_CAP_MS = 8_000L
 
+/** How long a return waits for a player that has just closed to exit before reading its save anyway. */
+internal const val RETURN_EXIT_CAP_MS = 5_000L
+
+/**
+ * Waits while [running] says the returning player is still up. GBA DS's Close finishes its activity
+ * and Home resumes about half a second before its process exits; a read in between finds it open and
+ * would report a save that isn't syncing. Only an explicit true waits: false, or an unknown answer, is
+ * left to the read to judge. Returns false when the player was still running at [RETURN_EXIT_CAP_MS].
+ */
+internal suspend fun awaitReturnPlayerExit(
+    running: suspend () -> Boolean?,
+    pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+    elapsed: () -> Long = android.os.SystemClock::elapsedRealtime,
+): Boolean {
+    val started = elapsed()
+    while (running() == true) {
+        if (elapsed() - started >= RETURN_EXIT_CAP_MS) return false
+        pause(RETURN_EXIT_POLL_MS)
+    }
+    return true
+}
+
+private const val RETURN_EXIT_POLL_MS = 250L
+
+/**
+ * Only the read right after a GBA DS or RetroDS session ends waits for it to exit. Every other read holds
+ * the save flow: a player left open would hold up each retry and other games' launches, so they check once.
+ */
+internal fun waitsForPlayerExit(player: app.foldcade.api.plugin.Player, freshReturn: Boolean): Boolean =
+    freshReturn && player is app.foldcade.plugins.gbads.DualScreenPlayer
+
 /**
  * Waits until a returning player's saves have stopped changing. Some players (EX Plus emulators
  * such as GBC.emu) flush their battery save from onStop, after Home is already back, so a read

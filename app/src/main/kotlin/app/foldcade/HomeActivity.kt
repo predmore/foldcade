@@ -7024,7 +7024,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 // Home may have restarted while the emulator still owns the battery.
                 if (recovered != null && pending.stillPlaying(::returnPlayerRunning)) return@withLock
                 val settleSince = if (recovered == null) returned.sessionEndedAtMillis else pending.sessionEndedAtMillis ?: 0L
-                reconcileLocked(returned, settleSince = settleSince)
+                // Only a return just now waits for the player to exit. A retry or another game's launch reads at once.
+                reconcileLocked(returned, settleSince = settleSince, freshReturn = recovered == null)
                 LaunchTrace.mark("return read-back releases save flow ${pending.game.remoteKey}")
             }
         }
@@ -7038,6 +7039,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      */
     private suspend fun reconcileLocked(
         pending: LibraryReturn, settleSince: Long? = null, quietMillis: Long = RETURN_SETTLE_POLL_MS,
+        freshReturn: Boolean = false,
     ): ReadBack {
         var settlement = ReturnSettlement.BestEffort
         var quarantined = false
@@ -7060,6 +7062,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 foldcade.refreshSaveProtection(pending.player, flowHeld = true)
                 foldcade.refreshSaveReceiptSoon(pending.game, pending.player, emptyList())
                 return@reconcilePendingSaveReturn true
+            }
+            // Home is back before a closed GBA DS or RetroDS process has exited. Reading it then finds the
+            // app open and marks a fine save as not syncing until a later read, so a fresh return lets it exit first.
+            if (waitsForPlayerExit(pending.player, freshReturn)) withContext(Dispatchers.IO) {
+                val app = (pending.player as DualScreenPlayer).app
+                if (!awaitReturnPlayerExit({ foldcade.dsRunning(app) })) Log.i("Foldcade", "return read-back ${pending.game.remoteKey}: ${app.title} still running")
             }
             val legacyBackup = foldcade.saveIncidentCopies.preserveUnsupportedRetroArchReturn(pending)
             // Read the card again, and do not set one up: the player has just been holding it.
