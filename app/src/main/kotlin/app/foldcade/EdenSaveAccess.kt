@@ -18,6 +18,8 @@ internal data class EdenSaveDirectory(val identity: String, val uri: String, val
 
 internal sealed interface EdenSaveAccess {
     data object Unknown : EdenSaveAccess
+    /** A readable data root with neither a config nor a default profile. Never a placement target. */
+    data object Uninitialized : EdenSaveAccess
     data class NeedsGrant(val documentId: String) : EdenSaveAccess
     data class Ready(
         val dataUri: String,
@@ -94,7 +96,15 @@ internal fun resolveEdenSaveAccess(
     val documentId = folderDocumentId(dataUri)
     val pkg = packages.firstOrNull { edenDataRoot(it, authority, documentId) } ?: return EdenSaveAccess.Unknown
     val dataId = "primary:Android/data/$pkg/files"
-    val config = readEdenStorageConfig(access(dataUri)) ?: return EdenSaveAccess.Unknown
+    val data = access(dataUri)
+    val config = readEdenStorageConfig(data)
+    if (config == null) {
+        // The strict listing throws on inaccessible ancestors. An existing but unreadable config
+        // or a profile left behind after a settings reset must still stop a cross-player launch.
+        if (data.list("config")?.any { it.name == "config.ini" } == true ||
+            readEdenProfile(data, "nand", 0) != EdenProfile.Missing) return EdenSaveAccess.Unknown
+        return EdenSaveAccess.Uninitialized
+    }
     val nandId = config.nandDirectory?.let { edenStorageDocumentId(it) ?: return EdenSaveAccess.Unknown } ?: "$dataId/nand"
     val saveId = config.saveDirectory?.let { edenStorageDocumentId(it) ?: return EdenSaveAccess.Unknown } ?: nandId
 

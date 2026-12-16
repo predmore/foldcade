@@ -5325,7 +5325,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             foldcade.saveProtection.put(incident.copy(repair = app.foldcade.language.RepairState.NotStarted))
                             true
                         }
-                        EdenSaveAccess.Unknown -> false
+                        EdenSaveAccess.Unknown, EdenSaveAccess.Uninitialized -> false
                     }
                 }
             }
@@ -6425,9 +6425,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         val pkg = installedEdenPackage(other, ::packageInstalled) ?: return null
         val folder = other.saveDeclarations(owner).singleOrNull()?.locationUri ?: return null
         // saveFlow is already held. Closing another game here would need the same lock for its return.
-        if (foldcade.runningGames.forPackage(pkg) != null) throw EdenStillRunning(other)
-        if (edenNeedsRestart(pkg)) throw UnresolvedSaveNotPlaced(
-            detail = "${other.displayName} needs a restart before Foldcade can check its copy of this save. Start any game in ${other.displayName} once, then come back and try again.", incompatible = true)
+        withContext(Dispatchers.Main.immediate) {
+            checkOtherEdenIdle(other, pkg, edenNeedsRestart(pkg), foldcade.runningGames.forPackage(pkg) != null,
+                foldcade.externalPlay.packageName, ::returnPlayerRunning)
+        }
         if (!isDataBridge(folder)) foldcade.prepareLaunchSetting(pkg)
         foldcade.routeSaveFolder(other)
         if (!other.hasSaveFolder()) throw otherEdenUnavailable(other, EdenSaveAccess.Unknown)

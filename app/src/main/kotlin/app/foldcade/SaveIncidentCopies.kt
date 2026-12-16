@@ -39,6 +39,14 @@ internal class EdenStillRunning(other: EdenPlayer) : SaveNotPlaced() {
     val detail = "${other.displayName} is still open. Close ${other.displayName}, then try again."
 }
 
+/** Check before starting a documents provider or preparing the other package's settings. */
+internal suspend fun checkOtherEdenIdle(other: EdenPlayer, pkg: String, restartPending: Boolean,
+    tracked: Boolean, externalPackage: String?, running: suspend (String) -> Boolean) {
+    if (restartPending) throw UnresolvedSaveNotPlaced(
+        detail = "${other.displayName} needs a restart before Foldcade can check its copy of this save. Start any game in ${other.displayName} once, then come back and try again.", incompatible = true)
+    if (tracked || externalPackage == pkg || running(pkg)) throw EdenStillRunning(other)
+}
+
 /** Suspect bytes never enter the library's held slot. Caller holds saveFlow. */
 internal class SaveIncidentCopies(
     private val saves: PlayerSaves,
@@ -60,6 +68,7 @@ internal class SaveIncidentCopies(
         title: SaveSpot, pkg: String, installed: Long?): FirstLinkResult.Stop? {
         if (!other.hasSaveFolder()) return null
         val access = saves.edenSaveAccess(other, owner)
+        if (access == EdenSaveAccess.Uninitialized) return null
         if (access !is EdenSaveAccess.Ready) throw otherEdenUnavailable(other, access)
         val spot = saves.otherEdenSpot(other, access, title) ?: return null
         val spots = listOf(spot)

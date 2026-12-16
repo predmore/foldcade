@@ -799,7 +799,7 @@ internal class SaveProbes(
 }
 
 internal fun edenRootVerdict(bound: FolderRef, access: EdenSaveAccess, packageName: String, at: Long): RootVerdict = when (access) {
-    EdenSaveAccess.Unknown -> RootVerdict.NoNews
+    EdenSaveAccess.Unknown, EdenSaveAccess.Uninitialized -> RootVerdict.NoNews
     is EdenSaveAccess.NeedsGrant -> {
         val id = access.documentId
         RootVerdict.UsesOther(FolderRef(id, id.substringAfter(':').substringAfterLast('/').ifEmpty { "Storage" }),

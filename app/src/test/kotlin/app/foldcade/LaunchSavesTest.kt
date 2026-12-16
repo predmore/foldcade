@@ -3191,6 +3191,47 @@ class LaunchSavesTest {
         }
     }
 
+    @Test fun aFreshDuoDoesNotBlockTheStockEdenSave() = runBlocking {
+        with(SwitchGame()) {
+            val duo = EdenPlayer(duo = true)
+            val root = treeUri(RELEASE_SAVES, "primary:Android/data/${duo.packageNames.first()}/files")
+            duo.bindSaveFolder(root)
+            val copies = copies()
+            val launch = LaunchSaves(saves, plugins, firstLink = { route, owner, _, target, spots, _, _ ->
+                copies.checkOtherEden(route, owner, duo, requireNotNull(target), spots.single(), duo.packageNames.first(), 1L)
+            }) { awaiting += it }
+            assertEquals(EdenSaveAccess.Uninitialized, saves.edenSaveAccess(duo, game))
+            launch.prepare(route, eden, local)
+            assertEquals("current", docs.files.getValue(edenFile).decodeToString())
+            assertFalse(docs.files.keys.any { it.startsWith(root) })
+        }
+    }
+
+    @Test fun otherEdenRestartOffersPlayAnywayBeforeAccessingTheProvider() = runBlocking {
+        val duo = EdenPlayer(duo = true)
+        val pkg = duo.packageNames.first()
+        val stop = runCatching {
+            checkOtherEdenIdle(duo, pkg, restartPending = true, tracked = false, externalPackage = null) {
+                error("A restart is already pending")
+            }
+        }.exceptionOrNull() as UnresolvedSaveNotPlaced
+        val dialog = saveNotPlacedDialog("Game", HostScreen.Top, playAnyway = true, incompatible = stop.incompatible, detail = stop.detail)
+        assertEquals("Eden Duo needs a restart before Foldcade can check its copy of this save. Start any game in Eden Duo once, then come back and try again.", dialog.body)
+        assertEquals(listOf(DialogButton.PlayWithoutSyncing, DialogButton.NotNow), dialog.buttons)
+        assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
+    }
+
+    @Test fun otherEdenMustBeIdleEvenWhenLaunchedOutsideFoldcade() = runBlocking {
+        val duo = EdenPlayer(duo = true)
+        val pkg = duo.packageNames.first()
+        suspend fun check(tracked: Boolean, external: String?, running: Boolean) =
+            checkOtherEdenIdle(duo, pkg, false, tracked, external) { it == pkg && running }
+        assertTrue(runCatching { check(true, null, false) }.exceptionOrNull() is EdenStillRunning)
+        assertTrue(runCatching { check(false, pkg, false) }.exceptionOrNull() is EdenStillRunning)
+        assertTrue(runCatching { check(false, null, true) }.exceptionOrNull() is EdenStillRunning)
+        check(false, "other.app", false)
+    }
+
     @Test fun anotherEdenThatIsBusyOrUnreadableStopsNegotiationWithItsOwnName() = runBlocking {
         with(SwitchGame()) {
             val duo = EdenPlayer(duo = true)
@@ -3201,14 +3242,26 @@ class LaunchSavesTest {
                 copies.checkOtherEden(route, owner, duo, requireNotNull(target), spots.single(), duo.packageNames.first(), 1L)
             }) { awaiting += it }
             suspend fun blocked() = runCatching { launch.prepare(route, eden, local) }.exceptionOrNull()
-            val missing = blocked() as UnresolvedSaveNotPlaced
-            assertTrue(missing.incompatible)
-            assertEquals("Foldcade couldn’t check where Eden Duo keeps this save.", missing.detail)
+            docs.denied += root
+            val denied = blocked() as UnresolvedSaveNotPlaced
+            docs.denied -= root
+            assertTrue(denied.incompatible)
+            assertEquals("Foldcade couldn’t check where Eden Duo keeps this save.", denied.detail)
             val config = "$root/config/config.ini"
             val user = profile.replace(edenRoot, root)
+            docs.files[user] = ByteArray(0x650).apply { this[0x10] = 1 }
+            docs.parents(user, root)
+            // A reset config with an existing user is not a fresh install.
+            assertTrue(blocked() is UnresolvedSaveNotPlaced)
             docs.files[config] = "[System]".toByteArray()
+            docs.parents(config, root)
+            val progress = edenFile.replace(edenRoot, root)
+            docs.parents(progress, root)
+            docs.files[progress] = "outside".toByteArray()
+            docs.denied += progress
+            assertTrue(blocked() is SaveNotPlaced)
+            docs.denied -= progress
             docs.files[user] = byteArrayOf(1)
-            for (path in listOf(config, user)) docs.parents(path, root)
             val unreadable = blocked() as UnresolvedSaveNotPlaced
             assertTrue(unreadable.incompatible)
             assertEquals("Foldcade couldn’t read Eden Duo’s selected user. Check Eden Duo’s Profile Manager.", serverSaveFailure(unreadable))
