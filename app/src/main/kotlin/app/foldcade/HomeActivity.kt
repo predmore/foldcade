@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.gbads.DsApp
 import app.foldcade.plugins.emulators.M64PlusPlayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.edit
@@ -66,7 +67,7 @@ import app.foldcade.api.plugin.SaveSyncState
 import app.foldcade.api.plugin.StartDisplay
 import app.foldcade.language.hokkaidoSetupMessage
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
-import app.foldcade.plugins.gbads.GbaDsPlayer
+import app.foldcade.plugins.gbads.DualScreenPlayer
 import app.foldcade.plugins.swap2native.Swap2NativePlayer
 import app.foldcade.plugins.recomp.PeanutsRecompPlayer
 import app.foldcade.plugins.recomp.PeanutsTitle
@@ -2714,6 +2715,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         } else {
             local
         }
+        if (plan is GameLaunch.Installed && plan.player is DualScreenPlayer && target is LaunchTarget.SharedFile) {
+            try { plan.player.validatePath(target.path) } catch (error: PluginException) {
+                withContext(Dispatchers.Main.immediate) {
+                    if (launchCurrent(generation)) foldcade.shell.present(playerNotice(plan.player.displayName, error.message ?: Copy.missingPlayerBody, hostScreen()))
+                }
+                return
+            }
+        }
         // Saves go into the player's folder before it starts, and come back when it returns.
         var owner = route.saves
         var saveBaseline: app.foldcade.language.ProbeSnapshot? = null
@@ -2739,7 +2748,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         } catch (failure: SaveNotPlaced) {
                             throw failure
                         } catch (failure: Exception) {
-                            if (plan.player is GbaDsPlayer || plan.player is HokkaidoPlayer || plan.player is Swap2NativePlayer || plan.player is PeanutsRecompPlayer || (plan.player is UnleashedRecompPlayer && plan.player.hasSaveFolder())) {
+                            if (plan.player is DualScreenPlayer || plan.player is HokkaidoPlayer || plan.player is Swap2NativePlayer || plan.player is PeanutsRecompPlayer || (plan.player is UnleashedRecompPlayer && plan.player.hasSaveFolder())) {
                                 throw SaveNotPlaced().apply { initCause(failure) }
                             }
                             // The player keeps its own save. Firmware still runs before play.
@@ -2769,7 +2778,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         } else {
             emptyList()
         }
-        if (plan is GameLaunch.Installed && plan.player is GbaDsPlayer && !confirmGbaDsSave(owner, generation)) return
+        if (plan is GameLaunch.Installed && plan.player is DualScreenPlayer && !confirmDsSave(plan.player.app, owner, generation)) return
         // A player that still needs its own setup, such as firmware, does not start.
         suspend fun libraryReturn(player: Player, startedAt: Long): LibraryReturn? {
             if (skipSaveReturn || unleashedSaveSetup != null) return null
@@ -3143,26 +3152,27 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         return pending.await()
     }
 
-    private suspend fun confirmGbaDsSave(game: Game, generation: Int): Boolean {
+    private suspend fun confirmDsSave(ds: DsApp, game: Game, generation: Int): Boolean {
         if (game.backendId != RommCredentials.PLUGIN_ID) return true
         val origin = foldcade.store.rommOrigin() ?: return true
-        val key = "gba-ds.save:$origin:${game.remoteKey}"
+        val key = "${ds.id}.save:$origin:${game.remoteKey}"
         if (foldcade.store.firstPlayNoteSeen(key)) return true
         // The held set can omit other emulators' slots. Check the server before starting an empty cartridge.
         val slots = try {
             val held = foldcade.plugins.saves(game.backendId, game).slots.map { it.slot }
-            if (GbaDsPlayer.SLOT in held) return true
+            if (ds.slot in held) return true
             val listed = kotlinx.coroutines.withTimeoutOrNull(5000L) {
                 app.foldcade.plugins.romm.rommRepairSaves(foldcade.plugins.library(game.backendId), game, origin).map { it.slot }
             }
-            listed ?: held.takeIf(::gbaDsSeparateSaveNotice)
+            listed ?: held.takeIf(ds::needsSeparateSaveNotice)
         } catch (cancelled: CancellationException) { throw cancelled }
           catch (_: Exception) { null }
-        if (slots != null && !gbaDsSeparateSaveNotice(slots)) return true
-        val body = if (slots == null) "Foldcade couldn’t check RomM. If another emulator has a save for this game, GBA DS starts its own instead."
-            else "Your RomM save stays with the other emulator. GBA DS starts a separate save for this game. To keep playing that save, choose Not now and pick the other emulator under Y › Open with."
+        if (slots != null && !ds.needsSeparateSaveNotice(slots)) return true
+        val body = if (slots == null) "Foldcade couldn’t check RomM. If another emulator has a save for this game, ${ds.title} starts its own instead."
+            else if (ds == DsApp.Retro) "Your other saves stay in RomM. RetroDS starts a separate save for this game. To keep playing one of them, choose Not now and pick it under Y › Saves."
+            else "Your RomM save stays with the other emulator. ${ds.title} starts a separate save for this game. To keep playing that save, choose Not now and pick the other emulator under Y › Open with."
         return withContext(Dispatchers.Main.immediate) {
-            val play = launchCurrent(generation) && launchPrompt("GBA DS uses its own save", body, listOf(DialogButton.Play)) == DialogButton.Play
+            val play = launchCurrent(generation) && launchPrompt("${ds.title} uses its own save", body, listOf(DialogButton.Play)) == DialogButton.Play
             if (play && slots != null) foldcade.store.setFirstPlayNoteSeen(key)
             play
         }
@@ -3941,18 +3951,18 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             try { linkHokkaido() } catch (refused: HokkaidoNotPlaced) { if (player.hasSaveFolder()) throw refused }
         }
         if (saveSyncForLaunch(player, declinedFor) && (player is Swap2NativePlayer && foldcade.hasLinkedDataTree() ||
-                player is GbaDsPlayer && foldcade.authorizedSavePlugin() != null)) awaitSaveBridge()
+                player is DualScreenPlayer && foldcade.authorizedSavePlugin() != null)) awaitSaveBridge()
         // The last game's read-back holds the save flow; this launch's saves wait for it.
         if (foldcade.saveFlow.isLocked) foldcade.launchProgress.step(LaunchStep.FinishingLastSave)
         return foldcade.saveFlow.withLock {
             LaunchTrace.mark("save flow lock held")
             // A previously linked bridge needs an explicit opt-out even if it lost root or its settings rule.
-            if (player is GbaDsPlayer && saveSyncForLaunch(player, declinedFor) &&
+            if (player is DualScreenPlayer && saveSyncForLaunch(player, declinedFor) &&
                 foldcade.authorizedSavePlugin() != null && foldcade.hasLinkedAppDataTree()) {
-                foldcade.gbaDsBridgeSetup()?.let { throw UnresolvedSaveNotPlaced(detail = it, incompatible = true) }
+                foldcade.dsBridgeSetup(player.app)?.let { throw UnresolvedSaveNotPlaced(detail = it, incompatible = true) }
             }
             // Freeze local-only play before deciding whether an older return must finish.
-            val syncing = saveSyncForLaunch(player, declinedFor) && (player !is GbaDsPlayer || player.supportsSaveSync(route.saves))
+            val syncing = saveSyncForLaunch(player, declinedFor) && (player !is DualScreenPlayer || player.supportsSaveSync(route.saves))
             finishSwitchReturn(route, player, syncing)
             foldcade.routeSaveFolder(player)
             foldcade.launchProgress.step(LaunchStep.CheckingSaves)
@@ -6495,7 +6505,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         var checkedBridge = false
         recoverLostReturns(foldcade.store, foldcade.plugins::player) { lost, stored ->
             if (onlyPlayerId != null && lost.player.id != onlyPlayerId) return@recoverLostReturns null
-            if (!checkedBridge && (lost.player is HokkaidoPlayer || lost.player is Swap2NativePlayer || lost.player is GbaDsPlayer)) {
+            if (!checkedBridge && (lost.player is HokkaidoPlayer || lost.player is Swap2NativePlayer || lost.player is DualScreenPlayer)) {
                 checkedBridge = true
                 awaitSaveBridge()
             }
@@ -7170,7 +7180,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { Unit }
             foldcade.refreshSaveProtection(pending.player, flowHeld = true)
             // A session can finish in the old folder. Only the current location can earn a receipt.
-            val current = if (pending.player is GbaDsPlayer && pending.targetUri != null)
+            val current = if (pending.player is DualScreenPlayer && pending.targetUri != null)
                 saves.spots(pending.player, pending.game, LaunchTarget.ContentUri(pending.targetUri)) else spots
             foldcade.refreshSaveReceiptSoon(pending.game, pending.player, current)
             true
@@ -7298,13 +7308,13 @@ private fun SaveConflictAction.toChoice(): SaveConflictChoice = when (this) {
     SaveConflictAction.DecideLater -> SaveConflictChoice.DecideLater
 }
 
-private val Player.isGameBoyPlayer: Boolean
-    get() = platformId in setOf("game-boy", "game-boy-color", "game-boy-advance", "gb", "gbc", "gba")
+private val Player.hasDualScreenAlternative: Boolean
+    get() = platformId in setOf("game-boy", "game-boy-color", "game-boy-advance", "gb", "gbc", "gba", "snes", "playstation")
 
 // A launch-only emulator has no sync offer to decline. Both it and an explicit Play anyway
 // can start while the previous player is unavailable, without taking over its pending return.
 internal fun Player.independentReturn(game: Game, syncing: Boolean): Boolean =
-    !syncing || isGameBoyPlayer && !supportsSaveSync(game)
+    !syncing || hasDualScreenAlternative && !supportsSaveSync(game)
 
 internal data class LibraryReturn(
     val libraryId: String,
@@ -7324,7 +7334,7 @@ internal data class LibraryReturn(
     /** The first-link stop this session played past, on the server it was raised for. Only it is followed on return. */
     val firstLink: FirstLinkSession? = null,
     // Keep the same identity on resume, close and process recovery, even if the start time changes.
-    val bypassId: String? = if (player !is GbaDsPlayer && player.independentReturn(game, !unprotectedSession))
+    val bypassId: String? = if (player !is DualScreenPlayer && player.independentReturn(game, !unprotectedSession))
         java.util.UUID.randomUUID().toString() else null,
 )
 
@@ -7374,7 +7384,7 @@ private suspend fun LibraryReturn.stillPlaying(running: suspend (String) -> Bool
     sessionEndedAtMillis == null && player.packageNames.any { running(it) }
 
 private fun Player.needsOwnReturn() = this is PeanutsRecompPlayer || this is HokkaidoPlayer ||
-    this is Swap2NativePlayer || this is GbaDsPlayer
+    this is Swap2NativePlayer || this is DualScreenPlayer
 
 /** Ordinary players can still hand over their working save when a stored player is gone. */
 internal fun decodeReturnForLaunch(record: String, player: Player, lookup: (String) -> Player?): LibraryReturn? {
@@ -7389,7 +7399,7 @@ internal suspend fun finishPendingSwitchSave(
     if (previous.bypassId == null && previous.player.id == player.id &&
         !previous.player.needsOwnReturn() && !player.needsOwnReturn()) return
     if (previous.stillPlaying(running)) {
-        val detail = if (previous.player is GbaDsPlayer) GBA_DS_STILL_OPEN
+        val detail = if (previous.player is DualScreenPlayer) previous.player.app.stillOpen
             else "${previous.player.displayName} is still open. Close ${previous.player.displayName}, then try again."
         // A second start in the same emulator can just resume the existing game. Swap2 shares a live
         // account with Hokkaido, so an open Hokkaido is never bypassed from Swap2 either.
@@ -7403,7 +7413,7 @@ internal suspend fun finishPendingSwitchSave(
             player is Swap2NativePlayer -> HokkaidoCopy.unavailable
             previous.player is PeanutsRecompPlayer -> PEANUTS_SAVE_RECOVERY
             previous.player.id == player.id -> "Foldcade hasn’t finished syncing your last ${player.displayName} save. Choose Play anyway to play without syncing this time. Foldcade tries again next time you start the game."
-            previous.player is GbaDsPlayer -> "Open ${previous.game.label} in GBA DS, press Select + Start and choose Close GBA DS so Foldcade can finish its save."
+            previous.player is DualScreenPlayer -> "Open ${previous.game.label} in ${previous.player.displayName}, press ${previous.player.app.menu} and choose Close ${previous.player.displayName} so Foldcade can finish its save."
             else -> "Open ${previous.game.label} in ${previous.player.displayName} and close it so Foldcade can finish its save."
         }
     } catch (blocked: HokkaidoNotPlaced) {
@@ -7478,11 +7488,11 @@ internal fun returnSpots(saves: PlayerSaves, pending: LibraryReturn): List<SaveS
             saveLocation(pending.player, current) == saveLocation(pending.player, spot.folderUri)) spot.copy(folderUri = current)
         else spot
     }
-    if (pending.player is GbaDsPlayer) {
+    if (pending.player is DualScreenPlayer) {
         val original = stored.singleOrNull() ?: throw ReturnSpotUnavailable()
         val uri = pending.targetUri ?: throw ReturnSpotUnavailable()
         return try {
-            listOf(saves.gbaDsSpot(pending.player, uri, GbaDsCheck.Return(original)))
+            listOf(saves.dsSpot(pending.player, uri, DsCheck.Return(original)))
         } catch (blocked: UnresolvedSaveNotPlaced) {
             throw HokkaidoNotPlaced(blocked.detail ?: throw ReturnSpotUnavailable())
         }

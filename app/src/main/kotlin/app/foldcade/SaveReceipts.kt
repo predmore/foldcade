@@ -1,6 +1,6 @@
 package app.foldcade
 
-import app.foldcade.plugins.gbads.GbaDsPlayer
+import app.foldcade.plugins.gbads.DualScreenPlayer
 import app.foldcade.plugins.emulators.M64PlusPlayer
 import app.foldcade.plugins.emulators.FlycastPlayer
 import app.foldcade.api.plugin.Game
@@ -14,7 +14,7 @@ internal suspend fun resolveReceiptSpots(saves: PlayerSaves, backend: LibraryBac
     cached: List<SaveSpot>? = null,
     local: suspend () -> LaunchTarget?): List<SaveSpot>? {
     // Flycast can override VMU settings per product. Check local games even before their first save.
-    if ((player is FlycastPlayer || player is M64PlusPlayer || player is GbaDsPlayer) && player.supportsSaveSync(game)) return local()?.let { saves.spots(player, game, it) }
+    if ((player is FlycastPlayer || player is M64PlusPlayer || player is DualScreenPlayer) && player.supportsSaveSync(game)) return local()?.let { saves.spots(player, game, it) }
     if (backend.saves(game).slots.isEmpty()) {
         val known = cached ?: return null
         // A profile, card, content folder or VFS mapping can change while the grant stays the same.

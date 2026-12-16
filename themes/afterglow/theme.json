@@ -514,6 +514,11 @@
       "tint": false,
       "accent": "#2FD3C4"
     },
+    "app.io.github.iosue_iulianus.retrods": {
+      "file": "icons/app_retrods.xml",
+      "tint": false,
+      "accent": "#EA455B"
+    },
     "app.io.github.kyannon.gbads": {
       "file": "icons/app_gba_ds.xml",
       "tint": false,

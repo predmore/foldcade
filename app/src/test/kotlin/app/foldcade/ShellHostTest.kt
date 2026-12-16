@@ -233,6 +233,7 @@ class ShellHostTest {
                 "app.foldcade.plugins.fractal.FractalEntry",
                 "app.foldcade.plugins.gamenative.GameNativeEntry",
                 "app.foldcade.plugins.gbads.GbaDsEntry",
+                "app.foldcade.plugins.gbads.RetroDsEntry",
                 "app.foldcade.plugins.hokkaido.HokkaidoEntry",
                 "app.foldcade.plugins.melonds.MelonDsEntry",
                 "app.foldcade.plugins.moonlight.MoonlightEntry",
@@ -297,6 +298,7 @@ class ShellHostTest {
                 "app.foldcade.plugins.explus.ExPlusEntry",
                 "app.foldcade.plugins.gamenative.GameNativeEntry",
                 "app.foldcade.plugins.gbads.GbaDsEntry",
+                "app.foldcade.plugins.gbads.RetroDsEntry",
                 "app.foldcade.plugins.hokkaido.HokkaidoEntry",
                 "app.foldcade.plugins.melonds.MelonDsEntry",
                 "app.foldcade.plugins.moonlight.MoonlightEntry",
@@ -326,6 +328,11 @@ class ShellHostTest {
             host.playersFor("gba").sortedBy(::playerRank).map { it.id }.filterNot { it.startsWith("retroarch.") },
         )
         assertTrue("retroarch.game-boy-advance" in host.playersFor("gba").map { it.id })
+        for (system in listOf("snes", "playstation")) {
+            val players = host.playersFor(system).sortedBy(::playerRank)
+            assertEquals("retrods.$system", players.last().id)
+            assertEquals(players.first(), preferredPlayer(players, { true }, ::playerRank, { true }))
+        }
         // RetroArch brings the systems no standalone emulator here runs.
         assertEquals(setOf("retroarch.sega-cd", "md-emu.sega-cd"), host.playersFor("segacd").map { it.id }.toSet())
         assertEquals(listOf("retroarch.pc-engine"), host.playersFor("tg16").map { it.id })

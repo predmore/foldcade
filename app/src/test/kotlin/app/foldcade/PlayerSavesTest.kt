@@ -173,6 +173,34 @@ class PlayerSavesTest {
         assertTrue(saveLaunchOffer(player, true) is SaveLaunchOffer.Setup)
     }
 
+    @Test fun retroDsRestoresAndReadsOnlyItsOwnFileWhileClosed() {
+        val documents = object : SaveDocuments by docs {
+            override fun children(folderUri: String, path: String) = docs.folders[folderUri].orEmpty().map { (name, bytes) ->
+                SaveChild(name, "$folderUri/$name", false, bytes.size.toLong())
+            }
+        }
+        var running = false
+        val sync = PlayerSaves(documents, marks, backups, backups.resolve("handover"), dsIdle = {
+            assertEquals(app.foldcade.plugins.gbads.DsApp.Retro, it)
+            if (running) throw HokkaidoNotPlaced(it.stillOpen)
+        })
+        for (player in app.foldcade.plugins.gbads.RetroDsEntry().players) {
+            player.bindBridge(null)
+            val game = GAME.copy(platformId = player.platformId)
+            val spot = SaveSpot("retrods", treeUri("test", "primary:${player.platformId}"), "Game.srm")
+            val image = ByteArray(if (player.platformId == "snes") 8192 else 131072) { it.toByte() }
+            docs.library["lib://retrods"] = image
+            val placed = PlacedSave("retrods", "lib://retrods", md5Hex(image))
+            assertTrue(sync.place("romm", game, player, listOf(spot), listOf(placed)))
+            assertArrayEquals(image, sync.readSpot(spot, strict = true)!!.first)
+            running = true
+            org.junit.Assert.assertThrows(HokkaidoNotPlaced::class.java) { sync.readSpot(spot, strict = true) }
+            running = false
+            docs.putBytes(spot.folderUri, spot.fileName, image.reversedArray())
+            assertArrayEquals(image.reversedArray(), sync.readSpot(spot, strict = true)!!.first)
+        }
+    }
+
     @Test fun firstRestoreCreatesTheCardAndReadsBackThroughTheSameUnit() {
         val player = DuckStationPlayer()
         val grant = SaveFolderGrant(folderGrantUri(duckRoot), true, true, bridgePackages = player.packageNames.toSet())

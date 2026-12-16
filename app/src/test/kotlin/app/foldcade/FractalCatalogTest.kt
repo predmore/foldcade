@@ -133,7 +133,11 @@ class FractalCatalogTest {
             val verified = VerifiedApp(other.updateSource(), emulator = other)
             assertFalse(other.id, verified.allowPrereleases)
             // A tag of the shape the entry takes, as Hokkaido's android-<version>.
-            val tag = if (other.id == "hokkaido") "android-9.9" else "v9.9"
+            val tag = when (other.id) {
+                "hokkaido" -> "android-9.9"
+                "retrods" -> "v9.9.0"
+                else -> "v9.9"
+            }
             assertFalse(other.id, verified.acceptsRelease(tag, prerelease = true))
             assertTrue(other.id, verified.acceptsRelease(tag, prerelease = false))
         }

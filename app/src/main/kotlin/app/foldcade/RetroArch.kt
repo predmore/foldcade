@@ -1,6 +1,6 @@
 package app.foldcade
 
-import app.foldcade.plugins.gbads.GbaDsPlayer
+import app.foldcade.plugins.gbads.DualScreenPlayer
 import android.content.ContentResolver
 import android.content.Context
 import android.content.pm.PackageInfo
@@ -185,7 +185,7 @@ internal fun playerRank(player: Player): Int = when {
     player is app.foldcade.plugins.recomp.RecompPlayer -> 10 + player.entry.rank +
         if (player.entry.experimental) 1000 else 0
     player is RetroArchPlayer && player.system.aheadOfStandalone -> 0
-    player is GbaDsPlayer -> 5
+    player is DualScreenPlayer -> 5
     player is ArmsX2Player -> 1
     // Preserve the old table order after the save-capable apps moved to plugins.
     player.id.startsWith("md-emu.") -> 1

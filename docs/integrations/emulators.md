@@ -30,7 +30,7 @@ A file ending helps Foldcade identify the game. Some endings, like `.iso`, need 
 | Game Boy Color | `gbc` | `.gbc` | My OldBoy!, Pizza Boy GBC, GBC.emu, GBA DS |
 | Game Boy Advance | `gba` | `.gba` | [GBA DS](https://github.com/kyannon/gba-ds/releases/latest), My Boy!, Pizza Boy GBA, GBA.emu |
 | NES / Famicom | `nes` | `.nes`, `.fds` | NES.emu |
-| Super Nintendo | `snes` | `.sfc`, `.smc` | Snes9x EX+ |
+| Super Nintendo | `snes` | `.sfc`, `.smc` | Snes9x EX+, [RetroDS](https://github.com/iosue-iulianus/retro-ds/releases/latest) |
 | Nintendo 64 | `n64` | `.n64`, `.z64`, `.v64` | [M64Plus FZ, Mupen64Plus AE](#nintendo-64) |
 | GameCube | `gamecube` | `.gcm`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/) |
 | Wii | `wii` | `.wbfs`, `.iso`, `.rvz` | [Dolphin](https://dolphin-emu.org/download/) |
@@ -39,7 +39,7 @@ A file ending helps Foldcade identify the game. Some endings, like `.iso`, need 
 | Nintendo Switch 2 | `switch2` | `.nsp`, `.xci`, `.nsz`, `.xcz`, `.nup`, a game folder with `base/exefs` and `base/romfs`, only in a Switch 2 folder | [Hokkaido](https://github.com/pavelgajdo/Hokkaido/releases/latest) (experimental), [Swap2-Native](https://github.com/mamcjr/Swap2-Native/releases) (experimental, beta, `.nup` and game folders only) |
 | Nintendo DS / DSi | `ds` | `.nds`, `.dsi` | [melonDS](https://github.com/rafaelvcaetano/melonDS-android/releases/latest) |
 | Nintendo 3DS | `3ds` | `.cci`, `.zcci`, `.3ds` | [Azahar](https://github.com/azahar-emu/azahar/releases/latest) |
-| PlayStation | `ps1` | `.cue`, `.chd`, `.pbp`, `.img`, `.iso`, `.m3u` | [DuckStation](https://downloads.duckstation.org/android-testing/) |
+| PlayStation | `ps1` | `.cue`, `.chd`, `.pbp`, `.img`, `.iso`, `.m3u` | [DuckStation](https://downloads.duckstation.org/android-testing/), [RetroDS](https://github.com/iosue-iulianus/retro-ds/releases/latest) (`.cue` only) |
 | PlayStation 2 | `ps2` | `.iso`, `.chd`, `.m3u` | [ARMSX2](https://github.com/ARMSX2/ARMSX2/releases/latest), EmuCoreX |
 | PlayStation 3 | `ps3` | `.iso` (decrypted) | [aPS3e](https://github.com/aenu1/aps3e/releases/latest) |
 | Xbox 360 | `xbox360` | `.iso`, `.zar`, an extracted game folder with `default.xex`, Games on Demand and arcade packages | [Xendroid+](https://github.com/phforner0/Xendroid-Plus/releases/latest) (experimental) |
@@ -77,7 +77,7 @@ On a rooted AYN Thor, give [Foldcade Thor](../thor.md) **0.8.0** or later root a
 
 If you need to choose a folder manually, some emulators have their own entry in the picker. Android 17 blocks ordinary picks under `Android/data`. If the picker blocks your folder, move it to shared storage in the emulator first, then choose the same folder in Foldcade.
 
-[GBA DS](#gba-ds-game-boy-advance) · [Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Fractal](#fractal-wii-u) · [Eden](#eden-nintendo-switch) · [Eden Duo](#eden-duo-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [Swap2-Native](#swap2-native-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube) · [M64Plus](#nintendo-64)
+[GBA DS](#gba-ds-game-boy-advance) · [RetroDS](#retrods-super-nintendo-and-playstation) · [Azahar](#azahar-nintendo-3ds) · [melonDS](#melonds-nintendo-ds-and-dsi) · [DuckStation](#duckstation-playstation) · [ARMSX2](#armsx2-playstation-2) · [aPS3e](#aps3e-playstation-3) · [Xendroid+](#xendroid-xbox-360) · [Fractal](#fractal-wii-u) · [Eden](#eden-nintendo-switch) · [Eden Duo](#eden-duo-nintendo-switch) · [Hokkaido](#hokkaido-nintendo-switch-2) · [Swap2-Native](#swap2-native-nintendo-switch-2) · [PPSSPP](#ppsspp-psp) · [Dolphin](#dolphin-gamecube) · [M64Plus](#nintendo-64)
 
 When a change could hide local progress, Foldcade asks first. **Not now** keeps your setting. To change it later, open **Settings › Emulators**, choose the emulator, then **RomM saves setup**. Your existing saves stay where they are.
 
@@ -92,6 +92,18 @@ On a rooted Thor with [Foldcade Thor](../thor.md) **0.18.0** or later, give the 
 If Foldcade can’t find the save or verify its folder, it says why. Choose **Play anyway** to play without syncing or **Not now** to cancel.
 
 Foldcade reads the save folder and file type set in GBA DS each time. By default the save file sits beside the game file, including games downloaded from RomM. GBA DS keeps its own save in RomM, separate from other emulators. If another emulator already has a save, Foldcade tells you before you start a separate one. Save states stay on the device.
+
+### RetroDS: Super Nintendo and PlayStation
+
+RetroDS shows a map or game details on the bottom screen in supported games, including *A Link to the Past*, *Super Metroid* and *Symphony of the Night* (USA). Installing it keeps your usual emulator first. Choose RetroDS under **Y › Open with** or **Settings › Emulators › Systems**.
+
+For PlayStation, keep the `.cue` file and its `.bin` tracks together. Foldcade checks your BIOS folder and RomM’s PlayStation firmware for a US BIOS. It prefers SCPH-5501 and also recognizes SCPH-1001, SCPH-7001 and SCPH-101. It copies the BIOS to `RetroDS/bios/scph5501.bin`, the name RetroDS expects, and tells you which model it copied. Without Foldcade Thor, Foldcade uses the default RetroDS folder. If you moved it, put your BIOS in the new folder under `bios/scph5501.bin`.
+
+Open RetroDS once and give it and Foldcade **All files access**. Turn off **Settings › In-Game › Auto-load** so a resume point can’t replace a newer save. To get updates through Foldcade, turn off **Automatic checks** under **Settings › System › Updates** in RetroDS.
+
+To sync with RomM on a rooted Thor, give [Foldcade Thor](../thor.md) **0.20.0** or later root access and turn on **Control this device**. Save in the game, press **L3** and choose **Close RetroDS**. Foldcade waits for RetroDS to close before syncing. Without the plugin, saves stay on this device. If Foldcade can’t verify the save, choose **Play anyway** to skip sync this time or **Not now** to cancel.
+
+RetroDS keeps its own save in RomM. By default, the `.srm` file sits beside the game. If another emulator already saves to that file, choose a different save folder in RetroDS before playing. Each PlayStation `.cue` has its own memory card, so saves don’t carry over between discs. Foldcade checks the folder and file type each time. Save states stay on the device.
 
 ### Azahar: Nintendo 3DS
 

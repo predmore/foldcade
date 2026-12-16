@@ -1,6 +1,6 @@
 package app.foldcade
 
-import app.foldcade.plugins.gbads.GbaDsPlayer
+import app.foldcade.plugins.gbads.DualScreenPlayer
 import app.foldcade.language.settingGuidance
 import app.foldcade.language.settingFix
 import app.foldcade.language.setupPackage
@@ -47,6 +47,7 @@ import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.PluginException
 import app.foldcade.plugins.romm.rommGameFiles
+import app.foldcade.plugins.romm.rommUsesPlaylist
 import kotlinx.coroutines.sync.withLock
 import app.foldcade.api.plugin.canonicalPlatformId
 import app.foldcade.language.PlayerChoiceRow
@@ -884,6 +885,22 @@ class ShellController(
     private fun gameFanSetting(gameId: String, device: app.foldcade.language.DeviceState?): app.foldcade.language.GameFanSetting? =
         if (device?.has(app.foldcade.language.DeviceCapability.GameFan) == true) app.foldcade.language.GameFanSetting(gameFan(gameId)) else null
 
+    // RomM can name a disc folder instead of its boot file. Filter known incompatible
+    // images here and check the actual shared path again before touching any saves.
+    private fun playersForFile(platformId: String, gameId: String?, game: Game?): List<Player> {
+        val players = plugins.playersFor(platformId)
+        if (platformId != "playstation" && platformId != "snes") return players
+        val id = game?.let { homeGameId(it.backendId, it.remoteKey) } ?: gameId ?: return players
+        val ext = catalogFileNames[id]?.substringAfterLast('.', "")?.lowercase()
+        val record = game ?: libraryGames[id]
+        val unsupported = when (platformId) {
+            "snes" -> ext != "zip" && (ext == "cue" || ext in unsupportedRetroDsDiscs)
+            else -> ext in unsupportedRetroDsDiscs ||
+                record != null && plugins.library(record.backendId)?.rommUsesPlaylist(record) == true
+        }
+        return if (unsupported) players.filterNot { it is app.foldcade.plugins.gbads.RetroDsPlayer } else players
+    }
+
     internal fun playerResolution(
         gameId: String?, platformId: String,
         installed: (String) -> Boolean = installedPlayers::contains,
@@ -896,7 +913,7 @@ class ShellController(
         // A Frontend entry is a shortcut into Peanuts. Never send it to Eden or a title-specific port.
         val switchGame = if (platformId.isSwitch()) game ?: gameId?.let { launchRoute(tileOf(it))?.play } else null
         val native = switchGame?.let(plugins::peanutsGame)?.nativeFile == true
-        val platformPlayers = if (native) emptyList() else plugins.playersFor(platformId)
+        val platformPlayers = if (native) emptyList() else playersForFile(platformId, gameId, game)
         val usable = platformPlayers.filter { it.packageNames.any(installed) }
         // An experimental emulator doesn't displace a port the player installed for this game.
         val portsFirst = apk == null && usable.isNotEmpty() && usable.all(::experimentalEmulator)
@@ -988,7 +1005,7 @@ class ShellController(
         val apk = if (platformId == "moonlight") apkMoonlightPlayer(gameId) else null
         val record = game ?: launchRoute(tileOf(gameId))?.play
         val native = record?.let(plugins::peanutsGame)?.nativeFile == true
-        val platformPlayers = if (native) emptyList() else plugins.playersFor(platformId)
+        val platformPlayers = if (native) emptyList() else playersForFile(platformId, gameId, record)
         val claimants = record?.let {
             plugins.playersClaiming(it) { player ->
                 (!native || player.id == PEANUTS_PLAYER) && player !in platformPlayers && player.packageNames.any(installedPlayers::contains)
@@ -1175,7 +1192,7 @@ class ShellController(
 
     private fun saveDestination(game: Game, player: Player?): OffDeviceFact? {
         val id = homeGameId(game.backendId, game.remoteKey)
-        val receipt = saveDestinations[id]?.takeIf { (player is GbaDsPlayer) == (id in gameSaveLocations) || it !is OffDeviceFact.OnRomm }
+        val receipt = saveDestinations[id]?.takeIf { (player is DualScreenPlayer) == (id in gameSaveLocations) || it !is OffDeviceFact.OnRomm }
         return when (saveServices[game.backendId]) {
             app.foldcade.api.plugin.SaveServiceState.SignedOut -> OffDeviceFact.NoDestination(NoDestinationWhy.SignedOut)
             is app.foldcade.api.plugin.SaveServiceState.ServerTooOld -> OffDeviceFact.NoDestination(NoDestinationWhy.ServerTooOld)
@@ -1188,7 +1205,7 @@ class ShellController(
         val id = homeGameId(game.backendId, game.remoteKey)
         saveDestinations[id] = destination
         gameSaveLocations.remove(id)
-        if (player is GbaDsPlayer && spot != null && destination is OffDeviceFact.OnRomm) {
+        if (player is DualScreenPlayer && spot != null && destination is OffDeviceFact.OnRomm) {
             gameSaveLocations[id] = LocationFact.Verified(
                 app.foldcade.language.FolderRef(storageIdentity(spot.folderUri), folderPathLabel(spot.folderUri)),
                 app.foldcade.language.Evidence(app.foldcade.language.EvidenceKind.Config, spot.fileName),
@@ -1306,7 +1323,7 @@ class ShellController(
             saves = saves,
             spotIssue = reachability?.spot?.reason, spotDetail = reachability?.spot?.detail,
             fileName = catalogFileNames[homeGameId(route.play.backendId, route.play.remoteKey)],
-            location = if (player is GbaDsPlayer)
+            location = if (player is DualScreenPlayer)
                 gameSaveLocations[homeGameId(route.saves.backendId, route.saves.remoteKey)] else saveLocations[player.saveFolderId()],
             offDevice = saveDestination(route.saves, player),
             incidents = saveIncidents.filter { it.affectsSaveUse(player, route.saves) && it.repair != app.foldcade.language.RepairState.Done },
@@ -4330,7 +4347,7 @@ class ShellController(
             reachable = checkedSaveReachability(owner, player, reachability?.takeIf { it.locations == saves.declarations }?.reachable), saves = saves,
             spotIssue = reachability?.spot?.reason, spotDetail = reachability?.spot?.detail,
             fileName = catalogFileNames[homeGameId(route.play.backendId, route.play.remoteKey)],
-            location = if (player is GbaDsPlayer)
+            location = if (player is DualScreenPlayer)
                 gameSaveLocations[homeGameId(owner.backendId, owner.remoteKey)] else saveLocations[player.saveFolderId()],
             offDevice = saveDestination(owner, player),
             incidents = saveIncidents.filter { it.affectsSaveUse(player, owner) && it.repair != app.foldcade.language.RepairState.Done }, playedHere = lastPlayedMillis(tileOf(target.gameId)) != null) // The target names the tile; playId would qualify it again.
@@ -4410,7 +4427,7 @@ class ShellController(
         val fileName = route.play.takeIf { it.backendId == LocalFolderBackend.ID }?.let { catalogFileNames[homeGameId(it.backendId, it.remoteKey)] }
         val guidance = saveRoute(app.foldcade.language.SaveRouteFacts(health, route.servers.isNotEmpty(), store.rommOrigin() != null,
             emulator?.displayName, playerSyncs, supported, installable, fileName, system, emulator?.id, switchPending)) ?: return null
-        val setup = (player as? GbaDsPlayer)?.bridgeSetup ?: return guidance
+        val setup = (player as? DualScreenPlayer)?.bridgeSetup ?: return guidance
         return guidance.copy(summary = setup, banner = setup)
     }
 
