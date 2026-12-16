@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SaveProtectionTest {
+    @Test fun duoOffersPrivateStorageOnlyWithTheBridge() {
+        val manual = requireNotNull(SaveProtectionCopy.locationSteps("ppsspp-duo.psp"))
+        assertTrue("Duo/PSP" in manual && "Skip for now" !in manual)
+        val automatic = requireNotNull(SaveProtectionCopy.locationSteps("ppsspp-duo.psp", privateStick = true))
+        assertTrue("Skip for now" in automatic && "Use App Private Data" in automatic)
+        assertEquals(SaveProtectionCopy.locationSteps("ppsspp.psp"), SaveProtectionCopy.locationSteps("ppsspp.psp", privateStick = true))
+        assertEquals("PPSSPP already uses this folder. In PPSSPP Duo, choose a different Memory Stick folder, then choose that folder here.",
+            SaveProtectionCopy.otherMemoryStick("PPSSPP", "PPSSPP Duo"))
+    }
+
     @Test fun contentSaveChecksAndTheGuidedFixDescribeOnlyTheObservedWrite() {
         for ((key, player, menu) in listOf(Triple("melonds", "melonDS", "Save next to ROM file: Off"),
             Triple("gbc-emu", "GBC.emu", "Options › File Paths › Saves › Select Folder"))) {

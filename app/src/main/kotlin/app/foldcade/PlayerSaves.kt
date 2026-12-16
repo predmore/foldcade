@@ -113,7 +113,8 @@ internal fun PlayerSaves.playerForPlacement(player: Player, spots: List<SaveSpot
     }
 }
 
-internal data class StagedSaveCopy(val game: Game, val playerKey: String, val playerId: String, val slot: ObservedSlot, val origin: String?)
+internal data class StagedSaveCopy(val game: Game, val playerKey: String, val playerId: String, val slot: ObservedSlot, val origin: String?,
+    val notifyOutsideBackup: Boolean = false)
 
 /**
  * Held while the shell checks a save file and writes it, and while a player
@@ -514,9 +515,10 @@ internal class PlayerSaves(
         return stageCopy(game, player, spot, bytes)
     }
 
-    fun stageCopies(game: Game, player: Player, spots: List<SaveSpot>, origin: String? = null): ObservedSaves = ObservedSaves(spots.mapNotNull { spot ->
+    fun stageCopies(game: Game, player: Player, spots: List<SaveSpot>, origin: String? = null,
+        notifyOutsideBackup: Boolean = false): ObservedSaves = ObservedSaves(spots.mapNotNull { spot ->
         val bytes = readSpot(spot, strict = true, limit = SAVE_ZIP_LIMIT)?.first ?: return@mapNotNull null
-        ObservedSlot(spot.slot, md5Hex(bytes), player.id, stageCopy(game, player, spot, bytes, origin))
+        ObservedSlot(spot.slot, md5Hex(bytes), player.id, stageCopy(game, player, spot, bytes, origin, notifyOutsideBackup = notifyOutsideBackup))
     })
 
     /** Sidecars are the queue; incidents are only presentation and may close at any time. */
@@ -534,7 +536,7 @@ internal class PlayerSaves(
                     val hash = json.optString("hash").takeIf { it.isNotBlank() } ?: md5Hex(Files.readAllBytes(file))
                     StagedSaveCopy(game, json.getString("playerKey"), json.getString("player"),
                         ObservedSlot(json.getString("slot"), hash, json.getString("player"), uri),
-                        json.optString("origin").takeIf { it.isNotBlank() })
+                        json.optString("origin").takeIf { it.isNotBlank() }, json.optBoolean("notifyOutsideBackup"))
                 } catch (cancelled: CancellationException) { throw cancelled
                 } catch (_: Exception) { null } // An unreadable row cannot hide the rest of the queue.
             }.toList()
@@ -549,7 +551,8 @@ internal class PlayerSaves(
         Files.deleteIfExists(file.resolveSibling("${file.fileName}.json"))
     }
 
-    internal fun stageCopy(game: Game, player: Player, spot: SaveSpot, bytes: ByteArray, origin: String? = null, hash: String = md5Hex(bytes)): String {
+    internal fun stageCopy(game: Game, player: Player, spot: SaveSpot, bytes: ByteArray, origin: String? = null, hash: String = md5Hex(bytes),
+        notifyOutsideBackup: Boolean = false): String {
         val identity = listOfNotNull(game.backendId, game.remoteKey, player.saveFolderId(), spot.slot, storageIdentity(spot.folderUri), origin)
         val name = "live-${md5Hex(identity.joinToString(":").toByteArray())}-$hash.save"
         val file = handover.resolve(name)
@@ -560,6 +563,7 @@ internal class PlayerSaves(
             .put("playerKey", player.saveFolderId()).put("slot", spot.slot).put("fileName", spot.fileName)
             .put("folderLabel", runCatching { folderPathLabel(spot.folderUri) }.getOrNull() ?: org.json.JSONObject.NULL)
             .put("folder", spot.folderUri).put("identity", storageIdentity(spot.folderUri)).put("hash", hash).put("origin", origin)
+        if (notifyOutsideBackup) metadata.put("notifyOutsideBackup", true)
         app.foldcade.romm.writeDurably(file.resolveSibling("$name.json"), metadata.toString().toByteArray())
         return file.toUri().toString()
     }

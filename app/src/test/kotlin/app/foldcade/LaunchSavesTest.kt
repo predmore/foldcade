@@ -2469,7 +2469,13 @@ class LaunchSavesTest {
             romm.writer = peanuts.id
             assertFalse(copies.preserveBeforeLaunch(game, peanuts, spots, outside))
             romm.writer = eden.id
+            romm.backupsFail = true
             assertTrue(copies.preserveBeforeLaunch(game, peanuts, spots, outside))
+            assertTrue(notices.isEmpty())
+            romm.backupsFail = false
+            val restarted = SaveIncidentCopies(saves, plugins, store, outsideBackup = { _, player -> notices += player.id })
+            restarted.keep(game, peanuts)
+            restarted.keep(game, peanuts)
             assertEquals(listOf(outside.slots.single().contentHash), romm.backups)
             assertEquals(listOf(peanuts.id), notices)
             assertTrue(romm.observed.isEmpty())

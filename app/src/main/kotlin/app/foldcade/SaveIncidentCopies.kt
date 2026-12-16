@@ -406,8 +406,7 @@ internal class SaveIncidentCopies(
             val held = plugins.saves(game.backendId, game).slots.singleOrNull { it.slot == spot.slot } ?: return false
             if (!app.foldcade.plugins.romm.sharesRommSlot(player.id, held.lastPlayerId, spot.slot) ||
                 held.contentHash == changed.contentHash || held.contentHash == saves.handledHash(game, player, spot)) return false
-            preserveChanged(game, player, spots, outside, null, completeHandover = blocked == null, origin = rommOrigin())
-            outsideBackup(game, player)
+            preserveChanged(game, player, spots, outside, null, completeHandover = blocked == null, notifyOutsideBackup = true)
             return true
         }
         if (spots.isEmpty()) return false // No bytes can be reconciled or overwritten; retain the latch.
@@ -417,8 +416,9 @@ internal class SaveIncidentCopies(
     }
 
     private suspend fun preserveChanged(game: Game, player: Player, spots: List<SaveSpot>, outside: ObservedSaves,
-        incident: SaveIncident?, completeHandover: Boolean = true, origin: String? = null) {
-        val observed = stage(game, player, spots, incident, mark = false, origin = origin)
+        incident: SaveIncident?, completeHandover: Boolean = true, notifyOutsideBackup: Boolean = false) {
+        val observed = if (notifyOutsideBackup) saves.stageCopies(game, player, spots, rommOrigin(), notifyOutsideBackup = true)
+            else stage(game, player, spots, incident, mark = false)
         if (outside.slots.any { slot -> observed.slots.none { it.slot == slot.slot } }) throw SaveNotPlaced()
         saves.noteHandedOver(game.backendId, game, player, spots, observed)
         if (completeHandover) store.handled(player.saveFolderId(), game)
@@ -477,7 +477,7 @@ internal class SaveIncidentCopies(
         try {
             if (!background.locked { copy in saves.queuedCopies() }) return false
             val kept = upload(copy, player) ?: return false
-            return background.locked { (copy in saves.queuedCopies()).also { if (it) record(copy, kept) } }
+            return background.locked { (copy in saves.queuedCopies()).also { if (it) record(copy, kept, player) } }
         } finally {
             uploading.remove(copy)
         }
@@ -503,7 +503,7 @@ internal class SaveIncidentCopies(
         // A background upload of this copy records it when it verifies; a second one would add a duplicate.
         if (copy in uploading) return
         val kept = upload(copy, player) ?: return
-        record(copy, kept)
+        record(copy, kept, player)
     }
 
     /** The verified Backup ids for [copy], or null: offline, unsupported backends and uncertain uploads leave it queued. */
@@ -518,7 +518,7 @@ internal class SaveIncidentCopies(
     } catch (_: Exception) { null }
 
     /** Notes a verified Backup on the incidents that staged it, then drops it from the queue. Caller holds saveFlow. */
-    private fun record(copy: StagedSaveCopy, kept: List<String>) {
+    private fun record(copy: StagedSaveCopy, kept: List<String>, player: Player) {
         try {
             // A first-link stop takes only copies kept on its own server as its candidate.
             store.incidents().filter { it.playerKey == copy.playerKey && copy.slot.contentUri in it.staged &&
@@ -528,6 +528,7 @@ internal class SaveIncidentCopies(
                     staged = current.staged.filterNot { it == copy.slot.contentUri }, quarantineBackupId = candidate))
             }
             saves.removeQueuedCopy(copy)
+            if (copy.notifyOutsideBackup) outsideBackup(copy.game, player)
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (_: Exception) {
             // The copy stays queued; the next keep finds it verified on RomM by its hash and records it then.

@@ -2426,7 +2426,7 @@ class FoldcadeApp : Application() {
         ), outsideBackup = { game, player ->
             scope.launch(Dispatchers.Main.immediate) {
                 postNotice(FoldNotice("outside-save:${game.remoteKey}:${player.id}", game.label,
-                    "Foldcade kept your progress from ${player.displayName} as a backup.", postedMillis = System.currentTimeMillis()))
+                    app.foldcade.language.SaveProtectionCopy.outsideBackup(player.displayName), postedMillis = System.currentTimeMillis()))
             }
         })
     }
