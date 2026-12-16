@@ -55,7 +55,7 @@ internal fun bridgeStatus(reply: Map<String, Any?>?, title: Boolean = false): Br
 
 internal class BridgeUnavailable(detail: String = HokkaidoCopy.unavailable) : HokkaidoNotPlaced(detail)
 
-internal const val SWAP2_UNKNOWN_TITLE = "Foldcade can’t tell which game this is, so it can’t sync its save. Play anyway to save only on this device."
+internal const val SWAP2_UNKNOWN_TITLE = "Foldcade can’t find this game’s title ID, so it can’t sync its save. To sync, add the ID in brackets to the file name. Play anyway to save only on this device."
 private const val SWAP2_UNSUPPORTED = "Foldcade syncs only Swap2-Native’s default save folder, and not games with a separate device save. Play anyway to save only on this device."
 internal const val SWAP2_HOME = "$DATA_ID/${Swap2NativePlayer.PACKAGE}/files"
 

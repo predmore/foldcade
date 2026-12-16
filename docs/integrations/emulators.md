@@ -283,7 +283,7 @@ Foldcade opens a game in Swap2-Native by its path: the `.nup` file, or the game 
 
 On a rooted AYN Thor with [Foldcade Thor](../thor.md) **0.17.0** or later, give the plugin root access and turn on **Control this device**. Keep Swap2-Native’s default save folder. Foldcade syncs the game’s save with RomM in the same slot as Hokkaido. Close the game in Swap2-Native before syncing. With an older Foldcade Thor or without it, saves stay on this device.
 
-If you picked a different save folder or the game has a separate device save, Foldcade explains why it can’t sync. Choose **Play anyway** to play without syncing or **Not now** to cancel. You also get that choice if you linked the save folder and Foldcade Thor can’t reach it.
+If you picked a different save folder, the game has a separate device save, or Foldcade can’t find the game’s title ID, Foldcade explains why it can’t sync. For a missing title ID, add it in brackets to the file name, such as `Game [04007EF01F8AE000].nup`. Choose **Play anyway** to play without syncing or **Not now** to cancel. You also get that choice if you linked the save folder and Foldcade Thor can’t reach it.
 
 ### PPSSPP: PSP
 
