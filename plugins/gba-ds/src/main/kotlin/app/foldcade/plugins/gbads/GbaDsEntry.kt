@@ -22,7 +22,7 @@ class GbaDsPlayer(override val platformId: String) : Player {
     override val firstPlayNote = "GBA DS shows a map or game details on the bottom screen in supported games.\n" +
         "1. Open GBA DS and allow All files access.\n" +
         "2. In GBA DS, turn off Settings › Games › Auto-load, so it doesn’t skip your synced save.\n" +
-        "3. When you’re done, save in the game, press Select + Start and choose Close GBA DS. Foldcade syncs the save then."
+        "3. When you’re done, save in the game, press Select + Start and choose Close GBA DS. Foldcade then syncs the save."
 
     // The host resolves the folder from the actual launch path and GBA DS settings for each game.
     override fun saveDeclarations(game: Game) = listOf(SaveDeclaration(SLOT, null))

@@ -6,7 +6,7 @@ import java.nio.file.Files
 import kotlin.coroutines.cancellation.CancellationException
 
 private const val DEFAULT_HOME = "/storage/emulated/0/GBA DS"
-private const val UNKNOWN = "Foldcade can’t tell where GBA DS keeps this game’s save. Check Settings › System › Folders in GBA DS."
+private const val UNKNOWN = "Foldcade can’t tell where GBA DS keeps this game’s save. Check Settings › System › Folders in GBA DS, then try again."
 private const val LINK = "On a rooted Thor, open GBA DS once, then allow Foldcade Thor to control this device to sync GBA DS saves. Otherwise, saves stay on this device."
 
 private fun unavailable(detail: String = UNKNOWN): Nothing =
@@ -59,12 +59,12 @@ internal fun gbaDsSaveFile(rom: File, home: File, launching: Boolean, read: (Fil
         val lines = bytes.decodeToString(throwOnInvalidSequence = true).split('\n').map { it.removeSuffix("\r") }
         if (lines.any { it.toByteArray().size >= 510 || '\u0000' in it }) unavailable()
         if (lines.any { it.startsWith("on ") } && lines.lastOrNull { it.startsWith("separate_save ") } != "separate_save 0")
-            unavailable("This game’s patch keeps its own save. In GBA DS, open Patches and turn off Separate battery save, then choose Close GBA DS.")
+            unavailable("This game’s patch keeps its own save. Choose Play anyway, press Select + Start, open Patches and turn off Separate battery save, then choose Close GBA DS.")
     }
     if (launching) {
         val auto = config(states.resolve("$base.cfg"))["auto_load"] ?: prefs["auto_load"]
         if (auto == null || auto.lowercase() in setOf("1", "true", "yes", "on")) {
-            unavailable("In GBA DS, turn off Settings › Games › Auto-load, then close GBA DS. If this game still starts where you left off, open the fast-forward tab in the pause menu and turn off Auto-load under This game.")
+            unavailable("In GBA DS, turn off Settings › Games › Auto-load, then close GBA DS. If this game still starts where you left off, choose Play anyway, press Select + Start, open the fast-forward tab and turn off Auto-load under This game, then choose Close GBA DS.")
         }
     }
     return dir.resolve("$base.$ext").also { if (it.path.toByteArray().size >= 1024) unavailable() }

@@ -83,7 +83,7 @@ When a change could hide local progress, Foldcade asks first. **Not now** keeps 
 
 ### GBA DS: Game Boy Advance
 
-GBA DS shows a map or game details on the lower screen in supported Game Boy Advance games. Installing it doesn’t change which emulator plays your Game Boy games. Choose GBA DS under **Y › Open with** or **Settings › Emulators › Systems**.
+GBA DS shows a map or game details on the bottom screen in supported Game Boy Advance games. Installing it doesn’t change which emulator plays your Game Boy games. Choose GBA DS under **Y › Open with** or **Settings › Emulators › Systems**.
 
 Open GBA DS once. Give it and Foldcade **All files access**. In GBA DS, turn off **Settings › Games › Auto-load** so a resume point won’t hide a newer save. GBA DS also has its own updater. Turn off **Automatic checks** under **Settings › System › Updates** so updates come through Foldcade, which checks each one.
 
