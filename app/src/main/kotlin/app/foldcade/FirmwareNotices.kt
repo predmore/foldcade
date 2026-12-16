@@ -11,7 +11,12 @@ internal fun firmwareWrittenNotice(result: FirmwareResult, player: Player, platf
         id = "firmware:${player.id}",
         title = if (result.requiresImport) FirmwareCopy.importPs2Title else FirmwareCopy.ready(platform),
         body = when {
-            result.retroDsBios != null -> "Foldcade copied your ${result.retroDsBios} BIOS to ${result.place}/scph5501.bin, the name RetroDS looks for."
+            result.retroDsBios != null -> {
+                val destination = if (result.defaultRetroDsFolder) "the default folder (${result.place})" else result.place
+                val copied = "Foldcade copied your ${result.retroDsBios} BIOS to $destination"
+                if (result.retroDsBios == "SCPH-5501") "$copied. Time to play."
+                else "$copied and named it scph5501.bin so RetroDS can find it."
+            }
             result.requiresImport -> FirmwareCopy.importPs2(result.place)
             else -> FirmwareCopy.readyBody
         },

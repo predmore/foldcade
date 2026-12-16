@@ -85,6 +85,10 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
+/** A playlist is a boot target, never a single-file identity for merging library copies. */
+fun LibraryBackend.rommUsesPlaylist(game: Game): Boolean =
+    this is RommLibrary && game.platformId in PLAYLIST_PLATFORMS && usesPlaylist(game)
+
 /** A cached offline listing may fill Home, but cannot release newly restored places. */
 fun rommCatalogLive(library: LibraryBackend?): Boolean = (library as? RommLibrary)?.liveCatalog == true
 
@@ -232,6 +236,12 @@ internal class RommLibrary internal constructor(
         // Until the player chooses, keep all candidate identities. An empty list lets
         // players like Peanuts guess from the game label despite conflicting title IDs.
         return rom.files.filter { it.isTopLevel == true && (selected == null || it.id == selected) }
+    }
+
+    fun usesPlaylist(game: Game): Boolean {
+        val wiring = gate.peek() ?: return false
+        val rom = gate.catalog(wiring).rom(game.remoteKey) ?: return false
+        return rom.bytes().usesPlaylist()
     }
 
     override fun romFileHashes(game: Game): List<RomFileHashes> {
@@ -1997,6 +2007,8 @@ private fun RomSummary.discSheet(): RomFileSummary? {
     return images.minWithOrNull(compareBy<RomFileSummary> { discNumber(it.fileName) }.thenBy { it.fileName.lowercase() })
 }
 
+internal fun RomBytes.usesPlaylist() = fileName.endsWith(".m3u", ignoreCase = true) || discPlaylist(this) != null
+
 /** The number in a disc name's `(Disc 2)`, or past every disc for a name with none. */
 private fun discNumber(name: String): Int = DISC_TAG.find(name)?.groupValues?.get(1)?.toIntOrNull() ?: Int.MAX_VALUE
 
@@ -2065,7 +2077,7 @@ internal fun discPlaylist(spec: RomBytes): Pair<String, List<String>>? {
  * The file a player is handed for [spec], downloaded as [rom] for a game of
  * [platformId]: the game file, or the playlist of its discs, written beside them
  * and marked checked like a download when [discPlaylist] names one, so the folder
- * serves it. Only on [PLAYLIST_PLATFORMS], whose players all open a playlist.
+ * serves it. Only on [PLAYLIST_PLATFORMS], which use playlists for multi-disc games.
  */
 internal fun bootFile(rom: Path, spec: RomBytes, platformId: String): Path {
     if (platformId !in PLAYLIST_PLATFORMS) return rom
@@ -2554,7 +2566,7 @@ private val DISC_SHEET_EXTENSIONS = setOf("cue", "gdi", "ccd")
 private val DISC_IMAGE_EXTENSIONS = setOf("chd", "iso")
 
 /**
- * Platforms whose players all open an `.m3u`: DuckStation, and RetroArch's
+ * Platforms that use an `.m3u` with DuckStation and RetroArch's
  * PlayStation cores. A game of several discs there is handed a playlist of them.
  */
 internal val PLAYLIST_PLATFORMS = setOf("playstation")

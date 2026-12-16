@@ -47,6 +47,7 @@ import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.PluginException
 import app.foldcade.plugins.romm.rommGameFiles
+import app.foldcade.plugins.romm.rommUsesPlaylist
 import kotlinx.coroutines.sync.withLock
 import app.foldcade.api.plugin.canonicalPlatformId
 import app.foldcade.language.PlayerChoiceRow
@@ -888,8 +889,12 @@ class ShellController(
     // images here and check the actual shared path again before touching any saves.
     private fun playersForFile(platformId: String, gameId: String?, game: Game?): List<Player> {
         val players = plugins.playersFor(platformId)
-        val name = catalogFileNames[game?.let { homeGameId(it.backendId, it.remoteKey) } ?: gameId ?: return players] ?: return players
-        return if (name.substringAfterLast('.', "").lowercase() in unsupportedRetroDsDiscs)
+        if (platformId != "playstation") return players
+        val id = game?.let { homeGameId(it.backendId, it.remoteKey) } ?: gameId ?: return players
+        val name = catalogFileNames[id]
+        val record = game ?: libraryGames[id]
+        return if (name?.substringAfterLast('.', "")?.lowercase() in unsupportedRetroDsDiscs ||
+            record != null && plugins.library(record.backendId)?.rommUsesPlaylist(record) == true)
             players.filterNot { it is app.foldcade.plugins.gbads.RetroDsPlayer && it.platformId == "playstation" }
         else players
     }

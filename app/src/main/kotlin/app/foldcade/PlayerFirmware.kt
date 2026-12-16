@@ -21,6 +21,7 @@ internal data class FirmwareResult(
     /** This folder stages firmware; the emulator loads its own copy elsewhere. */
     val requiresImport: Boolean = false,
     val retroDsBios: String? = null,
+    val defaultRetroDsFolder: Boolean = false,
 ) {
     // A missing grant or an inaccessible private copy cannot prove the emulator lacks its BIOS.
     val blocksLaunch: Boolean get() = !needsFolder && !requiresImport && missing.isNotEmpty()
@@ -56,7 +57,6 @@ internal class PlayerFirmware(private val context: Context, private val saves: P
     private fun retroDsFolder(player: RetroDsPlayer, grants: List<SaveFolderGrant>): String? {
         val app = context.applicationContext as FoldcadeApp
         val home = if (player.bridgeSetup == null) try {
-            app.checkDsIdle(player.app)
             app.dsDataFolder(player.app)
         } catch (cancelled: CancellationException) { throw cancelled }
           catch (_: Exception) { return null }

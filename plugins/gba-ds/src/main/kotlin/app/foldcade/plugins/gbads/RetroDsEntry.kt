@@ -11,17 +11,17 @@ class RetroDsEntry : PluginEntry {
 
 class RetroDsPlayer(platformId: String) : DualScreenPlayer(platformId, DsApp.Retro) {
     private val disc = platformId == "playstation"
-    override val firstPlayNote = (if (disc) "RetroDS needs a .cue file, its tracks and a US PlayStation BIOS. Foldcade checks RomM and your BIOS folder."
+    override val firstPlayNote = (if (disc) "RetroDS shows a map or game details on the bottom screen in supported games. It needs .cue games and a US PlayStation BIOS, which Foldcade copies from RomM or your BIOS folder."
         else "RetroDS shows a map or game details on the bottom screen in supported games.") +
         "\n1. Open RetroDS and allow All files access." +
         "\n2. In RetroDS, turn off Settings › In-Game › Auto-load so you start from your synced save." +
-        "\n3. When you’re done, save in the game, press L3 and choose Close RetroDS."
+        "\n3. When you’re done, save in the game, press L3 (push in the left stick) and choose Close RetroDS. If sync is set up, Foldcade then syncs the save."
 
     override fun validatePath(path: String) {
         val ext = path.substringAfterLast('.', "").lowercase()
         if (disc && ext != "cue") throw PluginException.NotFound("RetroDS needs a .cue file and its tracks. Choose another emulator under Y › Open with.")
         if (!disc && ext !in setOf("sfc", "smc", "swc", "fig", "zip"))
-            throw PluginException.NotFound("RetroDS opens .sfc, .smc, .swc, .fig and .zip games.")
+            throw PluginException.NotFound("RetroDS opens .sfc, .smc, .swc, .fig and .zip games. Choose another emulator under Y › Open with.")
     }
 
     override fun firmwareFileName(name: String): String? =
@@ -39,9 +39,12 @@ class RetroDsPlayer(platformId: String) : DualScreenPlayer(platformId, DsApp.Ret
             .minByOrNull { (name, _) -> if (name == "SCPH-5501") 0 else 1 }?.second?.let(::listOf).orEmpty()
     }
 
-    override fun needsFirmware(folder: SaveFolderAccess) = disc && installedBios(folder) == null
+    // Match emu_bios_present for an existing BIOS. Only an incoming copy needs a known hash.
+    override fun needsFirmware(folder: SaveFolderAccess) = disc && folder.list("bios").orEmpty().none {
+        !it.isFolder && it.size > 0 && it.name.equals(BIOS, ignoreCase = true)
+    }
     override fun missingFirmware(game: Game, folder: SaveFolderAccess) =
-        if (needsFirmware(folder)) listOf("US BIOS named $BIOS") else emptyList()
+        if (needsFirmware(folder)) listOf("US version, $BIOS") else emptyList()
 
     private fun model(bytes: ByteArray): String? {
         if (bytes.size != 524288) return null

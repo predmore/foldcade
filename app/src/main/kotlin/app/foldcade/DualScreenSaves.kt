@@ -38,12 +38,12 @@ private fun DsApp.unavailable(detail: String = UNKNOWN): Nothing =
     throw UnresolvedSaveNotPlaced(detail = detail, incompatible = true)
 
 // GBA DS 1.9.2 and RetroDS 1.2.0 src/config.c load_file and src/paths.c kv_get. Reject truncated paths and ambiguous input.
-private fun DsApp.settings(bytes: ByteArray): Map<String, String> = buildMap {
+private fun DsApp.settings(bytes: ByteArray, perGame: Boolean = false): Map<String, String> = buildMap {
     bytes.decodeToString(throwOnInvalidSequence = true).split('\n').forEach { line ->
         if ('\u0000' in line || line.toByteArray().size >= 1023) unavailable()
         if ('=' in line) {
             val key = line.substringBefore('=').trim()
-            put(if (key == "auto_resume") "auto_load" else key, line.substringAfter('=').trim())
+            put(if (key == "auto_resume" && !(perGame && this@settings == DsApp.Retro)) "auto_load" else key, line.substringAfter('=').trim())
         }
     }
 }
@@ -85,10 +85,12 @@ internal fun DsApp.batteryFile(rom: File, home: File, launching: Boolean, read: 
         val lines = bytes.decodeToString(throwOnInvalidSequence = true).split('\n').map { it.removeSuffix("\r") }
         if (lines.any { it.toByteArray().size >= 510 || '\u0000' in it }) unavailable()
         if (lines.any { it.startsWith("on ") } && lines.lastOrNull { it.startsWith("separate_save ") } != "separate_save 0")
-            unavailable("This game’s patch keeps its own save. Choose Play anyway, press $menu, open Patches and turn off Separate battery save, then choose Close $title.")
+            unavailable(if (this == DsApp.Retro) "This game has a patch turned on in RetroDS, and the patch keeps its own save. Choose Play anyway to play without syncing."
+                else "This game’s patch keeps its own save. Choose Play anyway, press $menu, open Patches and turn off Separate battery save, then choose Close $title.")
     }
     if (launching) {
-        val override = config(states.resolve("$base.cfg"))["auto_load"]
+        // RetroDS filters per-game keys before interpreting the legacy auto_resume alias.
+        val override = read(states.resolve("$base.cfg"))?.let { settings(it, perGame = true)["auto_load"] }
         val auto = override ?: prefs["auto_load"]
         if (auto == null || auto.lowercase() in setOf("1", "true", "yes", "on")) {
             val scope = if (override != null) "This game" else "All games"

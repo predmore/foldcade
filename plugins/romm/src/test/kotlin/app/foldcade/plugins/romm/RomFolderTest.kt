@@ -193,6 +193,9 @@ class RomFolderTest {
             RomFileSummary(44, "Game (Disc 1).bin", 9, isTopLevel = true),
         )
         val playlist = folder(*discs, RomFileSummary(40, "Game.m3u", 1, isTopLevel = true)).bytes()
+        assertTrue(playlist.usesPlaylist())
+        assertTrue(folder(*discs).bytes().usesPlaylist())
+        assertFalse(folder(discs[0], discs[1]).bytes().usesPlaylist())
         assertEquals("Game.m3u", playlist.fileName)
         assertEquals(listOf(41L, 42L, 43L, 44L), playlist.addOns.map { it.id })
 

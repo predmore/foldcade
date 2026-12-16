@@ -3169,7 +3169,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
           catch (_: Exception) { null }
         if (slots != null && !ds.needsSeparateSaveNotice(slots)) return true
         val body = if (slots == null) "Foldcade couldn’t check RomM. If another emulator has a save for this game, ${ds.title} starts its own instead."
-            else if (ds == DsApp.Retro) "RetroDS starts a separate save for this game. Your existing saves stay in RomM. Choose Not now to check them under Y › Saves."
+            else if (ds == DsApp.Retro) "Your other saves stay in RomM. RetroDS starts a separate save for this game. To keep playing one of them, choose Not now and pick it under Y › Saves."
             else "Your RomM save stays with the other emulator. ${ds.title} starts a separate save for this game. To keep playing that save, choose Not now and pick the other emulator under Y › Open with."
         return withContext(Dispatchers.Main.immediate) {
             val play = launchCurrent(generation) && launchPrompt("${ds.title} uses its own save", body, listOf(DialogButton.Play)) == DialogButton.Play

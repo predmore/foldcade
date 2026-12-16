@@ -95,15 +95,15 @@ Foldcade reads the save folder and file type set in GBA DS each time. By default
 
 ### RetroDS: Super Nintendo and PlayStation
 
-RetroDS shows a map or items on the bottom screen in supported games, including *A Link to the Past*, *Super Metroid* and *Symphony of the Night* (USA). Installing it keeps your usual emulator first. Choose RetroDS under **Y › Open with** or **Settings › Emulators › Systems**.
+RetroDS shows a map or game details on the bottom screen in supported games, including *A Link to the Past*, *Super Metroid* and *Symphony of the Night* (USA). Installing it keeps your usual emulator first. Choose RetroDS under **Y › Open with** or **Settings › Emulators › Systems**.
 
-For PlayStation, keep the `.cue` file and its `.bin` tracks together. Foldcade checks your BIOS folder and RomM’s PlayStation firmware for a US BIOS. It prefers SCPH-5501 and also recognizes SCPH-1001, SCPH-7001 and SCPH-101. It copies the BIOS to `RetroDS/bios/scph5501.bin`, the name RetroDS expects, and tells you which model it copied. You can also put your US BIOS there yourself.
+For PlayStation, keep the `.cue` file and its `.bin` tracks together. Foldcade checks your BIOS folder and RomM’s PlayStation firmware for a US BIOS. It prefers SCPH-5501 and also recognizes SCPH-1001, SCPH-7001 and SCPH-101. It copies the BIOS to `RetroDS/bios/scph5501.bin`, the name RetroDS expects, and tells you which model it copied. Without Foldcade Thor, Foldcade uses the default RetroDS folder. If you moved it, put your BIOS in the new folder under `bios/scph5501.bin`.
 
 Open RetroDS once and give it and Foldcade **All files access**. Turn off **Settings › In-Game › Auto-load** so a resume point can’t replace a newer save. To get updates through Foldcade, turn off **Automatic checks** under **Settings › System › Updates** in RetroDS.
 
 To sync with RomM on a rooted Thor, give [Foldcade Thor](../thor.md) **0.20.0** or later root access and turn on **Control this device**. Save in the game, press **L3** and choose **Close RetroDS**. Foldcade waits for RetroDS to close before syncing. Without the plugin, saves stay on this device. If Foldcade can’t verify the save, choose **Play anyway** to skip sync this time or **Not now** to cancel.
 
-RetroDS keeps its own save in RomM. By default, the `.srm` file sits beside the game. Each PlayStation `.cue` has its own memory card. Foldcade checks the folder and file type each time. Save states stay on the device.
+RetroDS keeps its own save in RomM. By default, the `.srm` file sits beside the game. Each PlayStation `.cue` has its own memory card, so saves don’t carry over between discs. Foldcade checks the folder and file type each time. Save states stay on the device.
 
 ### Azahar: Nintendo 3DS
 

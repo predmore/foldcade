@@ -57,12 +57,35 @@ class RetroDsTest {
         assertFalse(ds.needsSeparateSaveNotice(listOf("retrods", "card1")))
     }
 
+    @Test fun existingBiosMatchesRetroDsWithoutRequiringAKnownHash() {
+        val player = RetroDsEntry().players.single { it.platformId == "playstation" }
+        var entry = SaveFolderEntry("SCPH5501.BIN", false, 1)
+        val folder = object : SaveFolderAccess {
+            override fun list(path: String) = if (path == "bios") listOf(entry) else null
+            override fun read(path: String, limit: Int): ByteArray? = error("no hash required")
+            override fun read(path: String, offset: Long, length: Int): ByteArray? = error("no hash required")
+            override fun write(path: String, bytes: ByteArray) = false
+            override fun createFolder(path: String) = false
+            override fun moveToBackup(path: String) = false
+        }
+        assertFalse(player.needsFirmware(folder))
+        entry = entry.copy(size = 0)
+        assertTrue(player.needsFirmware(folder))
+        entry = entry.copy(isFolder = true, size = 1)
+        assertTrue(player.needsFirmware(folder))
+        entry = entry.copy(isFolder = false, name = "scph1001.bin")
+        assertTrue(player.needsFirmware(folder))
+    }
+
     @Test fun biosNoticeIdentifiesTheActualImageAndItsRequiredFilename() {
         val player = RetroDsEntry().players.single { it.platformId == "playstation" }
         assertEquals("bios/scph5501.bin", player.firmwareFileName("SCPH1001.BIN"))
         val written = FirmwareResult(listOf("bios/scph5501.bin"), emptyList(), false, "RetroDS/bios", retroDsBios = "SCPH-1001")
         val notice = firmwareWrittenNotice(written, player, "PlayStation")!!
-        assertEquals("Foldcade copied your SCPH-1001 BIOS to RetroDS/bios/scph5501.bin, the name RetroDS looks for.", notice.body)
+        assertEquals("Foldcade copied your SCPH-1001 BIOS to RetroDS/bios and named it scph5501.bin so RetroDS can find it.", notice.body)
+        val standard = written.copy(retroDsBios = "SCPH-5501", defaultRetroDsFolder = true)
+        assertEquals("Foldcade copied your SCPH-5501 BIOS to the default folder (RetroDS/bios). Time to play.",
+            firmwareWrittenNotice(standard, player, "PlayStation")!!.body)
         assertNull(firmwareWrittenNotice(written.copy(written = emptyList()), player, "PlayStation"))
         assertNull(firmwareWrittenNotice(written.copy(missing = listOf("US BIOS")), player, "PlayStation"))
     }
@@ -111,10 +134,17 @@ class RetroDsTest {
         settings["retrods.cfg"] = "auto_load = 0"
         settings["states/library.cfg"] = "save_dir = /storage/ABCD-1234/Cards\nsave_ext = sav"
         assertEquals(File("/storage/ABCD-1234/Cards/Castle.sav"), save(true))
+        settings["states/Castle.cfg"] = "auto_resume = 1"
+        assertEquals(File("/storage/ABCD-1234/Cards/Castle.sav"), save(true))
+        settings["retrods.cfg"] = "auto_resume = 1"
+        settings["states/Castle.cfg"] = "auto_resume = 0"
+        val global = assertThrows(UnresolvedSaveNotPlaced::class.java) { save(true) }
+        assertTrue("All games" in global.detail.orEmpty())
         settings["states/Castle.cfg"] = "auto_load = 1"
         val failure = assertThrows(UnresolvedSaveNotPlaced::class.java) { save(true) }
         assertTrue("This game" in failure.detail.orEmpty() && "RetroDS" in failure.detail.orEmpty())
         settings["states/Castle.patches"] = "on hack.ips"
-        assertThrows(UnresolvedSaveNotPlaced::class.java) { save(false) }
+        val patch = assertThrows(UnresolvedSaveNotPlaced::class.java) { save(false) }
+        assertEquals("This game has a patch turned on in RetroDS, and the patch keeps its own save. Choose Play anyway to play without syncing.", patch.detail)
     }
 }

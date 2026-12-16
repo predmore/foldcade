@@ -46,7 +46,8 @@ internal fun prepareFirmware(
     val written = saves.placeFirmware(player, launchGame, LaunchTarget.ContentUri(uri, sources + localSources), into, onWrite = onCopy)
     val prepared = result(written, saves.missingFirmware(player, launchGame, into), requiresImport = requiresImport)
     return if (player is app.foldcade.plugins.gbads.RetroDsPlayer && written.isNotEmpty())
-        prepared.copy(retroDsBios = player.installedBios(saves.firmwareFolder(player, into)))
+        prepared.copy(retroDsBios = player.installedBios(saves.firmwareFolder(player, into)),
+            defaultRetroDsFolder = player.bridgeSetup != null)
     else prepared
 }
 
