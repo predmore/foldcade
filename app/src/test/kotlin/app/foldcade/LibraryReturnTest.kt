@@ -45,6 +45,63 @@ import org.json.JSONObject
 import org.junit.Test
 
 class LibraryReturnTest {
+    @Test fun gameBoyBypassesSurviveRestartWithoutClearingTheUnreadBattery() = runBlocking {
+        val choices = app.foldcade.plugins.emulators.EmulatorsEntry().players +
+            app.foldcade.plugins.retroarch.RetroArchEntry().players + app.foldcade.plugins.explus.ExPlusEntry().players
+        for (gbaDs in app.foldcade.plugins.gbads.GbaDsEntry().players) {
+            val owner = Game("romm", "11", gbaDs.platformId, Availability.Cached, "Game")
+            val prefs = MemoryPrefs()
+            val store = SessionStore(prefs)
+            val original = LibraryReturn("romm", owner, gbaDs, sessionStartedAtMillis = 1L)
+            assertEquals("romm\u000011", original.storeKey)
+            store.setPendingSaveReturn(original.storeKey, original.encode())
+            val players = choices.filter { it.platformId == owner.platformId }
+            assertTrue(players.any { it.supportsSaveSync(owner) })
+            assertTrue(players.any { !it.supportsSaveSync(owner) })
+            for (next in players) {
+                val syncCapable = next.supportsSaveSync(owner)
+                assertTrue(next.independentGameBoyReturn(owner, syncing = false))
+                assertEquals(!syncCapable, next.independentGameBoyReturn(owner, syncing = true))
+                if (syncCapable) {
+                    val blocked = runCatching { finishPendingSwitchSave(next, original) { false } }.exceptionOrNull()
+                    assertTrue(blocked is SwitchReturnPending)
+                }
+                val link = FirstLinkSession("stop", "https://example.org")
+                val bypass = LibraryReturn("romm", owner, next, unprotectedSession = syncCapable,
+                    preserveAsBackup = syncCapable, firstLink = link.takeIf { syncCapable }, sessionStartedAtMillis = 2L)
+                store.setPendingSaveReturn(bypass.storeKey, bypass.encode())
+                assertEquals(2, store.pendingSaveReturns().size)
+                val restarted = SessionStore(prefs)
+                assertTrue(restarted.pendingBypassReturns("romm\u00001").isEmpty())
+                val recovered = checkNotNull(decodeLibraryReturn(restarted.pendingBypassReturns(original.storeKey).single()) { next })
+                assertEquals(bypass.storeKey, recovered.copy(sessionStartedAtMillis = 3L).storeKey)
+                assertEquals(bypass.firstLink, recovered.firstLink)
+                assertEquals(bypass.preserveAsBackup, recovered.preserveAsBackup)
+                assertFalse(reconcilePendingSaveReturn(restarted, recovered, {}) { false })
+                assertEquals(original.encode(), restarted.pendingSaveReturn(original.storeKey))
+                assertTrue(reconcilePendingSaveReturn(restarted, recovered, {}) { true })
+                assertEquals(listOf(original.encode()), restarted.pendingSaveReturns())
+            }
+            assertTrue(reconcilePendingSaveReturn(store, original, {}) { true })
+            assertTrue(store.pendingSaveReturns().isEmpty())
+        }
+    }
+
+    @Test fun legacyAndMissingBypassPlayersOnlyClearTheirOwnRecords() = runBlocking {
+        val gbaDs = app.foldcade.plugins.gbads.GbaDsEntry().players.first()
+        val owner = Game("romm", "11", gbaDs.platformId, Availability.Cached, "Game")
+        val store = SessionStore(MemoryPrefs())
+        val other = app.foldcade.plugins.explus.ExPlusEntry().players.first { it.platformId == owner.platformId }
+        val bypass = LibraryReturn("romm", owner, other, unprotectedSession = true)
+        val legacy = JSONObject(bypass.encode()).apply { remove("bypassId") }.toString()
+        val primary = LibraryReturn("romm", owner, gbaDs)
+        assertEquals(primary.storeKey, decodeLibraryReturn(legacy) { other }!!.storeKey)
+        store.setPendingSaveReturn(primary.storeKey, primary.encode())
+        store.setPendingSaveReturn(bypass.storeKey, bypass.encode())
+        recoverLostReturns(store, { id -> gbaDs.takeIf { id == it.id } }) { _, _ -> null }
+        assertEquals(listOf(primary.encode()), store.pendingSaveReturns())
+    }
+
     @Test fun gbaDsRequiresTheSameLiveFileOnReturn() {
         val gba = app.foldcade.plugins.gbads.GbaDsEntry().players.first()
         val owner = Game("romm", "11", gba.platformId, Availability.Cached, "Test")

@@ -64,6 +64,16 @@ import org.junit.Test
 
 /** A folder copy that plays keeps its saves on the server copy of the same file. */
 class LaunchSavesTest {
+    @Test fun gbaDsPlayAnywayDoesNotRegisterAReturnOverAnUnfinishedRead() = runTest {
+        val launch = LaunchSaves(saves, plugins, awaitLoad = {})
+        for (player in app.foldcade.plugins.gbads.GbaDsEntry().players) {
+            val game = owner.copy(platformId = player.platformId)
+            val prepared = launch.prepare(GameRoute("gba", game, game), player, local, syncing = false)
+            assertTrue(prepared.skipSaveReturn)
+            assertTrue(prepared.spots.isEmpty())
+        }
+    }
+
     @Test fun swap2RequiresAnExplicitBypassWhenTheLinkedBridgeIsUnavailable() = runTest {
         val player = app.foldcade.plugins.swap2native.Swap2NativePlayer()
         val game = owner.copy(platformId = "nintendo-switch-2")

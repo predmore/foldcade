@@ -6393,17 +6393,24 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
-    /** One return record per game. Finish the previous account before another player can replace it. */
+    /** Finish the previous account before another synced player can replace its return. */
     private suspend fun finishSwitchReturn(route: GameRoute, player: Player, syncing: Boolean = true) {
         // Swap2-Native shares Hokkaido's slot, so a pending return from either is finished first.
-        val gameBoy = route.play.platformId in setOf("game-boy", "game-boy-color", "game-boy-advance", "gb", "gbc", "gba")
-        if (!gameBoy && player !is PeanutsRecompPlayer && player !is Swap2NativePlayer && !player.usesSwitchAccounts) return
-        if (player is GbaDsPlayer && !syncing) return
+        if (!player.isGameBoyPlayer && player !is PeanutsRecompPlayer && player !is Swap2NativePlayer && !player.usesSwitchAccounts) return
+        if (player.independentGameBoyReturn(route.saves, syncing)) return
         // A Swap2 launch that plays only on this device (Play anyway, or no bridge to expect) can't read the
         // return either. It keeps the record for a later read instead of blocking the game for good.
         if (player is Swap2NativePlayer && (!syncing || !foldcade.swap2BridgeExpected())) return
         for (owner in (listOf(route.saves) + route.servers).distinct()) {
-            val record = foldcade.store.pendingSaveReturn("${owner.backendId}\u0000${owner.remoteKey}") ?: continue
+            val key = "${owner.backendId}\u0000${owner.remoteKey}"
+            // Before placing a new head, finish this player's own outstanding Backup or first-link
+            // read. A different player's independent session is recovered on its own return.
+            if (player.isGameBoyPlayer) for (stored in foldcade.store.pendingBypassReturns(key)) {
+                val bypass = decodeLibraryReturn(stored, foldcade.plugins::player) ?: continue
+                if (bypass.player.id == player.id && !reconcileLocked(bypass, settleSince = bypass.sessionEndedAtMillis ?: 0L).done)
+                    throw SwitchReturnPending(bypass.player)
+            }
+            val record = foldcade.store.pendingSaveReturn(key) ?: continue
             val pending = decodeLibraryReturn(record, foldcade.plugins::player) ?: throw SaveNotPlaced()
             try {
                 finishPendingSwitchSave(player, pending) {
@@ -7246,6 +7253,14 @@ private fun SaveConflictAction.toChoice(): SaveConflictChoice = when (this) {
     SaveConflictAction.DecideLater -> SaveConflictChoice.DecideLater
 }
 
+private val Player.isGameBoyPlayer: Boolean
+    get() = platformId in setOf("game-boy", "game-boy-color", "game-boy-advance", "gb", "gbc", "gba")
+
+// A launch-only emulator has no sync offer to decline. Both it and an explicit Play anyway
+// can start while the previous player is unavailable, without taking over its pending return.
+internal fun Player.independentGameBoyReturn(game: Game, syncing: Boolean): Boolean =
+    isGameBoyPlayer && (!syncing || !supportsSaveSync(game))
+
 internal data class LibraryReturn(
     val libraryId: String,
     val game: Game,
@@ -7263,6 +7278,9 @@ internal data class LibraryReturn(
     val edenSession: EdenSaveSession? = null,
     /** The first-link stop this session played past, on the server it was raised for. Only it is followed on return. */
     val firstLink: FirstLinkSession? = null,
+    // Keep the same identity on resume, close and process recovery, even if the start time changes.
+    val bypassId: String? = if (player.independentGameBoyReturn(game, !unprotectedSession))
+        java.util.UUID.randomUUID().toString() else null,
 )
 
 private fun SessionStore.hasFlycastReturn(openOnly: Boolean): Boolean = pendingSaveReturns().any { stored ->
@@ -7450,12 +7468,19 @@ internal fun unsupportedRetroArchReturn(saves: PlayerSaves, pending: LibraryRetu
     return player.unsupportedSaveFormat(pending.targetUri?.let(saves::romDisplayName).orEmpty()) != null
 }
 
-/** One stored read-back per game. */
-private val LibraryReturn.storeKey: String get() = "$libraryId\u0000${game.remoteKey}"
+/** Synced sessions keep the original per-game key. A bypass may still need its own Backup or first-link read. */
+internal val LibraryReturn.storeKey: String get() = returnKey(libraryId, game.remoteKey, bypassId)
+
+internal fun bypassReturnPrefix(gameKey: String) = "$gameKey\u0000bypass:"
+
+private fun returnKey(library: String, game: String, bypassId: String?): String {
+    val key = "$library\u0000$game"
+    return if (bypassId == null) key else bypassReturnPrefix(key) + bypassId
+}
 
 private fun storedReturnKey(text: String): String? = try {
     val json = JSONObject(text)
-    "${json.getString("library")}\u0000${json.getString("key")}"
+    returnKey(json.getString("library"), json.getString("key"), json.optString("bypassId").ifEmpty { null })
 } catch (_: Exception) {
     null
 }
@@ -7479,6 +7504,7 @@ internal fun LibraryReturn.encode(): String = JSONObject().apply {
     targetUri?.let { put("target", it) }
     baseline?.let { put("baseline", it.toJson()) }
     put("unprotectedSession", unprotectedSession)
+    bypassId?.let { put("bypassId", it) }
     put("preserveAsBackup", preserveAsBackup)
     put("startedByFoldcade", startedByFoldcade)
     put("sessionStartedAtMillis", sessionStartedAtMillis ?: JSONObject.NULL)
@@ -7564,6 +7590,8 @@ private fun decodeLibraryReturn(json: JSONObject, player: Player): LibraryReturn
         targetUri = json.optString("target", "").takeIf { it.isNotEmpty() },
         baseline = json.optJSONObject("baseline")?.let { runCatching { snapshotFromJson(it) }.getOrNull() },
         unprotectedSession = json.optBoolean("unprotectedSession"),
+        // Older bypasses were written under the ordinary per-game key.
+        bypassId = json.optString("bypassId").ifEmpty { null },
         // Old opt-outs conservatively preserve, since they did not persist the launch's incident decision.
         preserveAsBackup = json.optBoolean("preserveAsBackup", json.optBoolean("unprotectedSession")),
         startedByFoldcade = json.optBoolean("startedByFoldcade", false),
