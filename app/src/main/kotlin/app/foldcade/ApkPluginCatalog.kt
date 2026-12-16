@@ -408,7 +408,7 @@ internal fun VerifiedApp.keepSavedRefusal(reason: VerifiedAppRefusal): Boolean =
 /**
  * Whether a downloaded APK whose SHA-256 is [actual] is the one its release names: it equals every checksum the
  * release publishes ([expected]: GitHub's asset digest and any checksum file). [required] refuses a download with
- * none, as for a GitHub emulator. Its signer has no say here: a key anyone can use, such as a public debug key,
+ * none, as for every catalog emulator but the three publisher-site ones. Its signer has no say here: a key anyone can use, such as a public debug key,
  * can sign any APK, so a matching signer never stands in for the checksum.
  */
 internal fun apkMatchesReleaseDigests(expected: List<String>, actual: String, required: Boolean): Boolean =
