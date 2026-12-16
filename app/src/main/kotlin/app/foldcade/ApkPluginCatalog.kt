@@ -386,9 +386,29 @@ internal fun apkSha256(input: java.io.InputStream): String {
 }
 
 /**
+ * Only these three publisher sites omit APK checksums. Their canonical HTTPS downloads forbid
+ * redirects and still require the two-day hold, size cap, package and private signing-key pin.
+ * A public key (Hokkaido) can never substitute for a release checksum.
+ */
+private val VerifiedApp.publisherOmitsChecksum: Boolean
+    get() = emulator != null && !emulator.publicSigner && when (releaseSource) {
+        VerifiedReleaseSource.Dolphin -> id == "dolphin"
+        VerifiedReleaseSource.Ppsspp -> id == "ppsspp"
+        VerifiedReleaseSource.Libretro -> id == "retroarch"
+        else -> false
+    }
+
+internal val VerifiedApp.requiresReleaseChecksum get() = emulator != null && !publisherOmitsChecksum
+
+// Older builds persisted a checksum refusal even when the site published no checksum.
+// Discard only that refusal so the same release can be downloaded and checked again.
+internal fun VerifiedApp.keepSavedRefusal(reason: VerifiedAppRefusal): Boolean =
+    reason != VerifiedAppRefusal.Checksum || !publisherOmitsChecksum
+
+/**
  * Whether a downloaded APK whose SHA-256 is [actual] is the one its release names: it equals every checksum the
  * release publishes ([expected]: GitHub's asset digest and any checksum file). [required] refuses a download with
- * none, as for a catalog emulator. Its signer has no say here: a key anyone can use, such as a public debug key,
+ * none, as for every catalog emulator but the three publisher-site ones. Its signer has no say here: a key anyone can use, such as a public debug key,
  * can sign any APK, so a matching signer never stands in for the checksum.
  */
 internal fun apkMatchesReleaseDigests(expected: List<String>, actual: String, required: Boolean): Boolean =
@@ -522,12 +542,15 @@ internal class ApkPluginCatalog(
                 saved.optJSONArray("refusedPrereleases")?.objects()?.mapNotNullTo(refusedReleases) { refused ->
                     val reason = runCatching { VerifiedAppRefusal.valueOf(refused.getString("refusal")) }
                         .getOrDefault(VerifiedAppRefusal.Signer)
+                    if (!verifiedApp.keepSavedRefusal(reason)) return@mapNotNullTo null
                     runCatching { parseSavedRelease(refused, ReleaseChannel.Stable) }.getOrNull()?.let { it to reason }
                 }
                 val prior = parseSavedRelease(JSONObject(saved.getString("release")), ReleaseChannel.Stable)
                 if (prior != null) {
-                    if (saved.has("refusal")) refusedRelease = prior to VerifiedAppRefusal.valueOf(saved.getString("refusal"))
-                    else verifiedRelease = prior.copy(versionCode = saved.getLong("code"), versionName = saved.getString("name"),
+                    if (saved.has("refusal")) {
+                        val reason = VerifiedAppRefusal.valueOf(saved.getString("refusal"))
+                        if (verifiedApp.keepSavedRefusal(reason)) refusedRelease = prior to reason
+                    } else verifiedRelease = prior.copy(versionCode = saved.getLong("code"), versionName = saved.getString("name"),
                         computedSha256 = saved.optString("computedSha256").takeIf(String::isNotEmpty))
                 }
             } catch (_: Exception) { }
@@ -1448,7 +1471,7 @@ internal class ApkPluginCatalog(
         }
         if (expected.isEmpty() && verifiedApp?.emulator == null) return null
         val actual = file.inputStream().use(::apkSha256)
-        if (!apkMatchesReleaseDigests(expected, actual, required = verifiedApp?.emulator != null)) throw ReleaseChecksumMismatch()
+        if (!apkMatchesReleaseDigests(expected, actual, required = verifiedApp?.requiresReleaseChecksum == true)) throw ReleaseChecksumMismatch()
         return actual
     }
 

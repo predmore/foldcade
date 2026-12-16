@@ -192,6 +192,14 @@ class VerifiedAppCatalogTest {
             releaseStatus(parseVerifiedAppReleases(page.toString(), app, sdk = 33), null))
     }
 
+    @Test fun allOtherEmulatorsRequireChecksumsAndKeepChecksumRefusals() {
+        for (app in VerifiedAppCatalog.installable.filter { it.emulator != null }) {
+            if (app.id in setOf("dolphin", "ppsspp", "retroarch")) continue
+            assertTrue(app.id, app.requiresReleaseChecksum)
+            assertTrue(app.id, app.keepSavedRefusal(VerifiedAppRefusal.Checksum))
+        }
+    }
+
     @Test fun publisherSourcesGenerateCanonicalUrlsWithoutClaimingAChecksum() {
         val expected = mapOf(
             "dolphin" to "https://dl.dolphin-emu.org/releases/2609b/dolphin-2609b.apk",
@@ -199,7 +207,16 @@ class VerifiedAppCatalogTest {
             "retroarch" to "https://buildbot.libretro.com/stable/1.22.2/android/RetroArch_aarch64.apk",
         )
         expected.forEach { (id, url) ->
-            val release = checkNotNull(parseSiteRelease(fixture(id), entries.getValue(id).releaseSource))
+            val entry = entries.getValue(id)
+            val release = checkNotNull(parseSiteRelease(fixture(id), entry.releaseSource))
+            val app = VerifiedApp(entry.updateSource(), emulator = entry)
+            assertTrue(id, apkMatchesReleaseDigests(listOfNotNull(release.digest), "a".repeat(64), app.requiresReleaseChecksum))
+            assertFalse(apkMatchesReleaseDigests(listOf("b".repeat(64)), "a".repeat(64), app.requiresReleaseChecksum))
+            assertFalse(app.keepSavedRefusal(VerifiedAppRefusal.Checksum))
+            assertTrue(app.keepSavedRefusal(VerifiedAppRefusal.Signer))
+            assertTrue(VerifiedApp(app.source, emulator = entry.copy(publicSigner = true)).requiresReleaseChecksum)
+            assertTrue(VerifiedApp(app.source, emulator = entry.copy(id = "another")).requiresReleaseChecksum)
+            assertTrue(VerifiedApp(app.source, emulator = entry.copy(source = "github-release")).requiresReleaseChecksum)
             assertEquals(url, release.url)
             assertNull(release.digest)
             assertNull(release.checksumUrl)
