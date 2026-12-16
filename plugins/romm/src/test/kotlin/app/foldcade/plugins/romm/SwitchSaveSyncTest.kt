@@ -76,7 +76,8 @@ class SwitchSaveSyncTest {
     }
 
     @Test fun sharedWritersMatchOnlyOnTheirSharedSlot() {
-        for ((a, b) in listOf("ppsspp.psp" to "ppsspp-duo.psp", "eden" to "recomp.peanuts-native", "hokkaido" to "swap2-native")) {
+        for ((a, b) in listOf("ppsspp.psp" to "ppsspp-duo.psp", "eden" to "eden-duo",
+            "eden" to "recomp.peanuts-native", "eden-duo" to "recomp.peanuts-native", "hokkaido" to "swap2-native")) {
             assertTrue(sharesRommSlot(a, b, "savedata"))
             assertTrue(sharesRommSlot(b, a, "savedata"))
             assertFalse(sharesRommSlot(a, b, "state"))

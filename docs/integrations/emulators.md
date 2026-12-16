@@ -323,7 +323,7 @@ If you picked a different save folder, the game has a separate device save, or F
 
 ### PPSSPP: PSP
 
-PPSSPP chooses its own save folder, and Foldcade can’t change it. Set up the **Memory Stick Folder** in PPSSPP first. Without automatic linking, open **Settings › Emulators › PPSSPP** in Foldcade and choose the same PSP folder. It contains `SAVEDATA` and `SYSTEM`. ISO, CSO v1, and PBP games can sync supported in-game saves. Use **Fix it** if Foldcade finds the save in a different readable folder.
+PPSSPP chooses its own save folder, and Foldcade can’t change it. Set up the **Memory Stick folder** in PPSSPP first. Without automatic linking, open **Settings › Emulators › PPSSPP** in Foldcade and choose the same PSP folder. It contains `SAVEDATA` and `SYSTEM`. ISO, CSO v1, and PBP games can sync supported in-game saves. Use **Fix it** if Foldcade finds the save in a different readable folder.
 
 ### PPSSPP Duo: PSP
 
@@ -333,7 +333,7 @@ Foldcade doesn’t install PPSSPP Duo for you. Its releases are signed with a pu
 
 PPSSPP stays the default for PSP. To play one game in PPSSPP Duo, choose it under **Y › Open with**. To use it for every PSP game, choose it in **Settings › Emulators › Systems**.
 
-Give PPSSPP Duo its own **Memory Stick Folder**. Both apps keep their settings in that folder, so sharing one lets each overwrite the other’s, and Foldcade won’t link the same folder to both. With Foldcade Thor 0.20.0 or later, choose **Skip for now** on PPSSPP Duo’s Welcome screen and Foldcade links it for you. Otherwise choose **Create or Choose a PSP folder**, make a new folder such as `Duo/PSP`, then pick that same **PSP** folder in **Settings › Emulators › PPSSPP Duo**.
+Give PPSSPP Duo its own **Memory Stick folder**. Both apps keep their settings in that folder, so sharing one lets each overwrite the other’s, and Foldcade won’t link the same folder to both. With Foldcade Thor 0.21.0 or later, choose **Skip for now** on PPSSPP Duo’s Welcome screen and Foldcade links it for you. Otherwise choose **Create or Choose a PSP folder**, make a new folder such as `Duo/PSP`, then pick that same **PSP** folder in **Settings › Emulators › PPSSPP Duo**.
 
 PPSSPP and PPSSPP Duo share in-game saves through RomM. Close the game in one before playing it in the other. Save states stay on the device.
 

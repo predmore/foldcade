@@ -267,8 +267,41 @@ class LibraryReturnTest {
         }
     }
 
+    @Test fun switchingPspPlayersReadsTheOriginalReturnBeforeReusingTheSharedSlot() = runBlocking {
+        val players = PpssppEntry().players.associateBy { it.id }
+        val stock = players.getValue(PpssppPlayer.STOCK_ID)
+        val duo = players.getValue(PpssppPlayer.DUO_ID)
+        val game = Game("romm", "49", "psp", Availability.Cached, "PSP game")
+        for ((from, to) in listOf(stock to duo, duo to stock)) {
+            val store = SessionStore(MemoryPrefs())
+            val original = LibraryReturn("romm", game, from)
+            store.setPendingSaveReturn(original.storeKey, original.encode())
+            val pending = requireNotNull(decodeReturnForLaunch(original.encode(), to, players::get))
+            assertEquals(from.id, pending.player.id)
+            val open = runCatching {
+                finishPendingSwitchSave(to, pending, running = { it in from.packageNames }) { error("Read a live save") }
+            }.exceptionOrNull() as PendingSaveRead
+            assertEquals("${from.displayName} is still open. Close ${from.displayName}, then try again.", open.detail)
+            val offline = runCatching {
+                finishPendingSwitchSave(to, pending, running = { false }) { false }
+            }.exceptionOrNull() as PendingSaveRead
+            val dialog = offline.dialog(HostScreen.Bottom)
+            assertEquals(listOf(DialogButton.PlayWithoutSyncing, DialogButton.NotNow), dialog.buttons)
+            assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
+            assertTrue(to.independentReturn(game, syncing = false))
+            val bypass = LibraryReturn("romm", game, to, unprotectedSession = true, preserveAsBackup = true)
+            store.setPendingSaveReturn(bypass.storeKey, bypass.encode())
+            assertTrue(reconcilePendingSaveReturn(store, bypass, {}) { true })
+            assertEquals(listOf(original.encode()), store.pendingSaveReturns())
+            finishPendingSwitchSave(to, pending, running = { false }) { previous ->
+                reconcilePendingSaveReturn(store, previous, {}) { it.player.id == from.id }
+            }
+            assertTrue(store.pendingSaveReturns().isEmpty())
+        }
+    }
+
     @Test fun unreadableReturnsOnlyBlockPlayersThatRequireThePreviousSave() {
-        val psp = PpssppEntry().players.single()
+        val psp = PpssppEntry().players.single { it.id == PpssppPlayer.STOCK_ID }
         val game = Game("romm", "49", psp.platformId, Availability.Cached, "PSP game")
         val stored = LibraryReturn("romm", game, psp).encode()
         assertEquals(psp.id, decodeReturnForLaunch(stored, psp) { psp }?.player?.id)
