@@ -265,6 +265,26 @@ class LibraryReturnTest {
         }
     }
 
+    @Test fun unreadableReturnsOnlyBlockPlayersThatRequireThePreviousSave() {
+        val psp = PpssppEntry().players.single()
+        val game = Game("romm", "49", psp.platformId, Availability.Cached, "PSP game")
+        val stored = LibraryReturn("romm", game, psp).encode()
+        assertEquals(psp.id, decodeReturnForLaunch(stored, psp) { psp }?.player?.id)
+        assertNull(decodeReturnForLaunch(stored, psp) { null })
+        assertNull(decodeReturnForLaunch("broken", psp) { psp })
+
+        val guarded = listOf(
+            app.foldcade.plugins.eden.EdenPlayer(), app.foldcade.plugins.eden.EdenPlayer(duo = true),
+            app.foldcade.plugins.hokkaido.HokkaidoPlayer(), app.foldcade.plugins.swap2native.Swap2NativePlayer(),
+            app.foldcade.plugins.gbads.GbaDsEntry().players.first(),
+            app.foldcade.plugins.recomp.RecompEntry().players.filterIsInstance<app.foldcade.plugins.recomp.PeanutsRecompPlayer>().single(),
+        )
+        for (player in guarded) {
+            assertTrue(player.id, runCatching { decodeReturnForLaunch(stored, player) { null } }.exceptionOrNull() is SaveNotPlaced)
+            assertTrue(player.id, runCatching { decodeReturnForLaunch("broken", player) { player } }.exceptionOrNull() is SaveNotPlaced)
+        }
+    }
+
     @Test fun differentPlayersSharingAPs2CardMustFinishTheStoredReturnBeforeSwitching() = runBlocking {
         fun emulator(name: String) = object : Player by player {
             override val id = name

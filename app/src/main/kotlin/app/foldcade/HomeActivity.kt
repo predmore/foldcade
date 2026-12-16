@@ -6457,7 +6457,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 if (bypass.player.id == player.id) finish(bypass)
             }
             val record = foldcade.store.pendingSaveReturn(key) ?: continue
-            finish(decodeLibraryReturn(record, foldcade.plugins::player) ?: throw SaveNotPlaced())
+            val pending = decodeReturnForLaunch(record, player, foldcade.plugins::player) ?: continue
+            finish(pending)
         }
     }
 
@@ -7362,11 +7363,19 @@ internal class PendingSaveRead(detail: String, private val peanuts: Boolean, pri
 private suspend fun LibraryReturn.stillPlaying(running: suspend (String) -> Boolean): Boolean =
     sessionEndedAtMillis == null && player.packageNames.any { running(it) }
 
+private fun Player.needsOwnReturn() = this is PeanutsRecompPlayer || this is HokkaidoPlayer ||
+    this is Swap2NativePlayer || this is GbaDsPlayer
+
+/** Ordinary players can still hand over their working save when a stored player is gone. */
+internal fun decodeReturnForLaunch(record: String, player: Player, lookup: (String) -> Player?): LibraryReturn? {
+    val pending = decodeLibraryReturn(record, lookup)
+    if (pending == null && (player.needsOwnReturn() || player.usesSwitchAccounts)) throw SaveNotPlaced()
+    return pending
+}
+
 internal suspend fun finishPendingSwitchSave(
     player: Player, previous: LibraryReturn, running: suspend (String) -> Boolean, read: suspend (LibraryReturn) -> Boolean,
 ) {
-    fun Player.needsOwnReturn() = this is PeanutsRecompPlayer || this is HokkaidoPlayer ||
-        this is Swap2NativePlayer || this is GbaDsPlayer
     if (previous.bypassId == null && previous.player.id == player.id &&
         !previous.player.needsOwnReturn() && !player.needsOwnReturn()) return
     if (previous.stillPlaying(running)) {
