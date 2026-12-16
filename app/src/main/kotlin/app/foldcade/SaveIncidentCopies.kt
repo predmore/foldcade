@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.gbads.GbaDsPlayer
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import app.foldcade.plugins.swap2native.Swap2NativePlayer
 import app.foldcade.api.plugin.Game
@@ -59,7 +60,8 @@ internal class SaveIncidentCopies(
     suspend fun holdFirstLink(route: GameRoute, owner: Game, player: Player, local: LaunchTarget?, spots: List<SaveSpot>,
         outside: ObservedSaves, edenSession: EdenSaveSession? = null, packageName: String? = null,
         installFirstMillis: Long? = null): FirstLinkResult? {
-        val shared = player.sharesSwitchSave(owner, spots)
+        val shared = player.sharesSwitchSave(owner, spots) ||
+            player is GbaDsPlayer && owner.backendId == ROMM_LIBRARY_ID
         val origin = rommOrigin() ?: if (shared && outside.slots.isNotEmpty()) throw SaveNotPlaced() else return null
         // An existing stop gates every copy and player on this server until a choice succeeds.
         openFirstLinkFor(route, origin)?.let { return FirstLinkResult.Stop(it) }
@@ -96,7 +98,7 @@ internal class SaveIncidentCopies(
             ?.takeIf { md5Hex(it) == held?.contentHash } else null
         // Other clients can package the same files differently. Compare with the ZIP Foldcade
         // would have recorded on placement, but only from a verified, unchanged cache.
-        val ownBaseline = mark != null && (mark == held?.contentHash || synced != null &&
+        val ownBaseline = mark != null && (mark == held?.contentHash || player !is GbaDsPlayer && synced != null &&
             saves.incomingFolderEntries(spot, synced)?.let { md5Hex(saveZip(it)) } == mark)
         val listed = try { (versions ?: ::rommVersions)(owner, origin) }
             catch (cancelled: CancellationException) { throw cancelled }
@@ -516,7 +518,8 @@ private fun Player.firstLinkFolderIdentity(uri: String) =
 /** A bypassed session can belong to the other player or to a different account or save root. */
 internal fun SaveIncident.matchesFirstLinkDestination(player: Player, spots: List<SaveSpot>, session: EdenSaveSession? = null): Boolean {
     if (subject?.playerId != player.id || playerKey != player.saveFolderId()) return false
-    if (!player.usesSwitchAccounts && player !is PeanutsRecompPlayer && player !is Swap2NativePlayer) return true
+    if (!player.usesSwitchAccounts && player !is PeanutsRecompPlayer && player !is Swap2NativePlayer &&
+        player !is GbaDsPlayer) return true
     val spot = spots.singleOrNull() ?: return false
     if (bound?.identity != player.firstLinkFolderIdentity(spot.folderUri)) return false
     return !player.usesSwitchAccounts || session?.repairKey()?.let { it == subject?.edenContext } == true

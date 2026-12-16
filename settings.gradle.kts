@@ -27,6 +27,7 @@ include(
     ":plugins:hokkaido",
     ":plugins:fractal",
     ":plugins:swap2-native",
+    ":plugins:gba-ds",
     ":plugins:armsx2",
     ":plugins:azahar",
     ":plugins:droiddeck",

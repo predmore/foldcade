@@ -45,6 +45,24 @@ import org.json.JSONObject
 import org.junit.Test
 
 class LibraryReturnTest {
+    @Test fun gbaDsRequiresTheSameLiveFileOnReturn() {
+        val gba = app.foldcade.plugins.gbads.GbaDsEntry().players.first()
+        val owner = Game("romm", "11", gba.platformId, Availability.Cached, "Test")
+        val stored = SaveSpot("gbads", treeUri("test", "primary:Games"), "Test.sav")
+        val pending = LibraryReturn("romm", owner, gba, listOf(stored), "content://roms/Test.gba")
+        var live: SaveSpot? = stored
+        val saves = PlayerSaves(shelf().docs, Marks(), Files.createTempDirectory("return-backups"),
+            Files.createTempDirectory("return-handover"), gbaDsSpot = { _, uri, _ ->
+                assertEquals(pending.targetUri, uri)
+                live ?: throw SaveNotPlaced()
+            })
+        assertEquals(listOf(stored), returnSpots(saves, pending))
+        for (changed in listOf(stored.copy(folderUri = treeUri("test", "primary:New")), stored.copy(fileName = "Test.srm"), null)) {
+            live = changed
+            assertThrows(SaveNotPlaced::class.java) { returnSpots(saves, pending) }
+        }
+    }
+
     @Test fun switchingPlayersWaitsForTheOriginalSaveEvenIfItsFolderIsOffline() = runBlocking {
         val peanuts = app.foldcade.plugins.recomp.RecompEntry().players
             .filterIsInstance<app.foldcade.plugins.recomp.PeanutsRecompPlayer>().single()

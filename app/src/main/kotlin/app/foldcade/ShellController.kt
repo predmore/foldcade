@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.gbads.GbaDsPlayer
 import app.foldcade.language.settingGuidance
 import app.foldcade.language.settingFix
 import app.foldcade.language.setupPackage
@@ -1117,6 +1118,8 @@ class ShellController(
     internal var hostedCardChecked: (Player, Game) -> Boolean = { _, _ -> false }
     private var saveIncidents: List<SaveIncident> = emptyList()
     private val saveServices = mutableMapOf<String, app.foldcade.api.plugin.SaveServiceState>()
+    // A beside-ROM folder belongs to a particular game. Only a receipt from that player can verify it.
+    private val gameSaveLocations = mutableMapOf<String, LocationFact.Verified>()
     private val saveDestinations = mutableMapOf<String, OffDeviceFact>()
 
     internal fun setSaveProtection(readings: Map<String, LocationFact>, incidents: List<SaveIncident>, replace: Boolean = true, duckStationConfigReadable: Boolean = false) {
@@ -1171,15 +1174,28 @@ class ShellController(
         refreshSavePickerHealth()
     }
 
-    private fun saveDestination(game: Game): OffDeviceFact? = when (saveServices[game.backendId]) {
-        app.foldcade.api.plugin.SaveServiceState.SignedOut -> OffDeviceFact.NoDestination(NoDestinationWhy.SignedOut)
-        is app.foldcade.api.plugin.SaveServiceState.ServerTooOld -> OffDeviceFact.NoDestination(NoDestinationWhy.ServerTooOld)
-        is app.foldcade.api.plugin.SaveServiceState.Unreachable -> OffDeviceFact.Unreachable((saveDestinations[homeGameId(game.backendId, game.remoteKey)] as? OffDeviceFact.OnRomm)?.atMillis)
-        else -> saveDestinations[homeGameId(game.backendId, game.remoteKey)]
+    private fun saveDestination(game: Game, player: Player?): OffDeviceFact? {
+        val id = homeGameId(game.backendId, game.remoteKey)
+        val receipt = saveDestinations[id]?.takeIf { (player is GbaDsPlayer) == (id in gameSaveLocations) || it !is OffDeviceFact.OnRomm }
+        return when (saveServices[game.backendId]) {
+            app.foldcade.api.plugin.SaveServiceState.SignedOut -> OffDeviceFact.NoDestination(NoDestinationWhy.SignedOut)
+            is app.foldcade.api.plugin.SaveServiceState.ServerTooOld -> OffDeviceFact.NoDestination(NoDestinationWhy.ServerTooOld)
+            is app.foldcade.api.plugin.SaveServiceState.Unreachable -> OffDeviceFact.Unreachable((receipt as? OffDeviceFact.OnRomm)?.atMillis)
+            else -> receipt
+        }
     }
 
-    internal fun setSaveDestination(game: Game, destination: OffDeviceFact) {
-        saveDestinations[homeGameId(game.backendId, game.remoteKey)] = destination
+    internal fun setSaveDestination(game: Game, destination: OffDeviceFact, player: Player? = null, spot: SaveSpot? = null) {
+        val id = homeGameId(game.backendId, game.remoteKey)
+        saveDestinations[id] = destination
+        gameSaveLocations.remove(id)
+        if (player is GbaDsPlayer && spot != null && destination is OffDeviceFact.OnRomm) {
+            gameSaveLocations[id] = LocationFact.Verified(
+                app.foldcade.language.FolderRef(storageIdentity(spot.folderUri), folderPathLabel(spot.folderUri)),
+                app.foldcade.language.Evidence(app.foldcade.language.EvidenceKind.Config, spot.fileName),
+                System.currentTimeMillis(),
+            )
+        }
         saveHealthEpoch += 1
         refreshSavePickerHealth()
     }
@@ -1291,8 +1307,9 @@ class ShellController(
             saves = saves,
             spotIssue = reachability?.spot?.reason, spotDetail = reachability?.spot?.detail,
             fileName = catalogFileNames[homeGameId(route.play.backendId, route.play.remoteKey)],
-            location = saveLocations[player.saveFolderId()],
-            offDevice = saveDestination(route.saves),
+            location = if (player is GbaDsPlayer)
+                gameSaveLocations[homeGameId(route.saves.backendId, route.saves.remoteKey)] else saveLocations[player.saveFolderId()],
+            offDevice = saveDestination(route.saves, player),
             incidents = saveIncidents.filter { it.affectsSaveUse(player, route.saves) && it.repair != app.foldcade.language.RepairState.Done },
             playedHere = lastPlayedMillis(route.tileId) != null,
         )
@@ -4314,7 +4331,9 @@ class ShellController(
             reachable = checkedSaveReachability(owner, player, reachability?.takeIf { it.locations == saves.declarations }?.reachable), saves = saves,
             spotIssue = reachability?.spot?.reason, spotDetail = reachability?.spot?.detail,
             fileName = catalogFileNames[homeGameId(route.play.backendId, route.play.remoteKey)],
-            location = saveLocations[player.saveFolderId()], offDevice = saveDestination(owner),
+            location = if (player is GbaDsPlayer)
+                gameSaveLocations[homeGameId(owner.backendId, owner.remoteKey)] else saveLocations[player.saveFolderId()],
+            offDevice = saveDestination(owner, player),
             incidents = saveIncidents.filter { it.affectsSaveUse(player, owner) && it.repair != app.foldcade.language.RepairState.Done }, playedHere = lastPlayedMillis(tileOf(target.gameId)) != null) // The target names the tile; playId would qualify it again.
         val pkg = settingPackage(player.id)
         return model.settingGuidance(storageSyncHealth(route, health), pkg, (saveSync[player.id] as? SaveSyncState.NeedsSetup)?.steps)

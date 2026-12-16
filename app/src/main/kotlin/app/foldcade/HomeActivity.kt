@@ -66,6 +66,7 @@ import app.foldcade.api.plugin.SaveSyncState
 import app.foldcade.api.plugin.StartDisplay
 import app.foldcade.language.hokkaidoSetupMessage
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
+import app.foldcade.plugins.gbads.GbaDsPlayer
 import app.foldcade.plugins.swap2native.Swap2NativePlayer
 import app.foldcade.plugins.recomp.PeanutsRecompPlayer
 import app.foldcade.plugins.recomp.PeanutsTitle
@@ -6369,7 +6370,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     /** One return record per game. Finish the previous account before another player can replace it. */
     private suspend fun finishSwitchReturn(route: GameRoute, player: Player, syncing: Boolean = true) {
         // Swap2-Native shares Hokkaido's slot, so a pending return from either is finished first.
-        if (player !is PeanutsRecompPlayer && player !is Swap2NativePlayer && !player.usesSwitchAccounts) return
+        val gameBoy = route.play.platformId in setOf("game-boy", "game-boy-color", "game-boy-advance", "gb", "gbc", "gba")
+        if (!gameBoy && player !is PeanutsRecompPlayer && player !is Swap2NativePlayer && !player.usesSwitchAccounts) return
+        if (player is GbaDsPlayer && !syncing) return
         // A Swap2 launch that plays only on this device (Play anyway, or no bridge to expect) can't read the
         // return either. It keeps the record for a later read instead of blocking the game for good.
         if (player is Swap2NativePlayer && (!syncing || !foldcade.swap2BridgeExpected())) return
@@ -7271,7 +7274,7 @@ internal class SwitchReturnPending(private val previous: Player) : SaveNotPlaced
 
 internal suspend fun finishPendingSwitchSave(player: Player, previous: LibraryReturn, read: suspend (LibraryReturn) -> Boolean) {
     if (player !is PeanutsRecompPlayer && previous.player !is PeanutsRecompPlayer && previous.player !is HokkaidoPlayer &&
-        previous.player !is Swap2NativePlayer) return
+        previous.player !is Swap2NativePlayer && previous.player !is GbaDsPlayer && player !is GbaDsPlayer) return
     if (read(previous)) return
     throw SwitchReturnPending(previous.player)
 }
@@ -7335,6 +7338,15 @@ internal fun returnSpots(saves: PlayerSaves, pending: LibraryReturn): List<SaveS
         if (current != null && current != spot.folderUri &&
             saveLocation(pending.player, current) == saveLocation(pending.player, spot.folderUri)) spot.copy(folderUri = current)
         else spot
+    }
+    if (pending.player is GbaDsPlayer) {
+        val target = LaunchTarget.ContentUri(pending.targetUri ?: throw ReturnSpotUnavailable())
+        val fresh = saves.spots(pending.player, pending.game, target).singleOrNull()
+        val original = stored.singleOrNull()
+        if (fresh == null || original == null || fresh.fileName != original.fileName ||
+            folderDocumentId(fresh.folderUri) != folderDocumentId(original.folderUri))
+            throw HokkaidoNotPlaced("Quit GBA DS and check its save folder to finish syncing.")
+        return listOf(fresh)
     }
     if (pending.player is M64PlusPlayer) {
         if (stored.isEmpty()) return emptyList()

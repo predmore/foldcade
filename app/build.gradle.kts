@@ -185,6 +185,7 @@ dependencies {
     implementation(project(":plugins:hokkaido"))
     implementation(project(":plugins:fractal"))
     implementation(project(":plugins:swap2-native"))
+    implementation(project(":plugins:gba-ds"))
     // :plugins:fractal compiles against zstd-jni's jar; the app ships its AAR, with the native library for each ABI.
     implementation(variantOf(libs.zstd.jni) { artifactType("aar") })
     implementation(project(":plugins:armsx2"))

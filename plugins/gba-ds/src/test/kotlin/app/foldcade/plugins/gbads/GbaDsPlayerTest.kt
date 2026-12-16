@@ -1,0 +1,30 @@
+package app.foldcade.plugins.gbads
+
+import app.foldcade.api.plugin.*
+import java.util.ServiceLoader
+import org.junit.Assert.*
+import org.junit.Test
+
+class GbaDsPlayerTest {
+    @Test fun onePathOnlyPlayerPerSystem() {
+        val players = ServiceLoader.load(PluginEntry::class.java).filterIsInstance<GbaDsEntry>().single().players
+        assertEquals(listOf("game-boy-advance", "game-boy", "game-boy-color"), players.map { it.platformId })
+        for (player in players) {
+            val game = Game("romm", "11", player.platformId, Availability.Cached, "Test")
+            val path = "/storage/emulated/0/Games/A Game.gba"
+            val pkg = "io.github.kyannon.gbads"
+            val request = LaunchRequest(game, LaunchTarget.SharedFile(path, "content://test/game"), pkg)
+            assertEquals("gba-ds.${player.platformId}", player.id)
+            assertTrue(player.opensByPath && player.needsLocalFile && player.occupiesBothDisplays)
+            assertEquals(StartDisplay.Primary, player.startDisplay)
+            assertEquals(listOf(SaveDeclaration("gbads", null)), player.saveDeclarations(game))
+            assertEquals(PlayerIntent(packageName = pkg, componentClass = "$pkg.LauncherActivity",
+                action = "android.intent.action.MAIN", extras = listOf(PlayerExtra.Text("rom", path)),
+                flags = setOf(LaunchFlag.NewTask, LaunchFlag.SameStartResumes)), player.launchIntent(request))
+            assertThrows(PluginException.NotFound::class.java) {
+                player.launchIntent(request.copy(target = LaunchTarget.ContentUri("content://test/game")))
+            }
+            assertThrows(PluginException.NotFound::class.java) { player.launchIntent(request.copy(resolvedPackage = "other")) }
+        }
+    }
+}

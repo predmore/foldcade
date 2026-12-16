@@ -3,6 +3,7 @@ package app.foldcade
 import app.foldcade.language.HokkaidoCopy
 import app.foldcade.plugins.emulators.M64PlusPlayer
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
+import app.foldcade.plugins.gbads.GbaDsPlayer
 import app.foldcade.plugins.swap2native.Swap2NativePlayer
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.LaunchTarget
@@ -80,6 +81,8 @@ internal class LaunchSaves(
             }
         }
         val storageRestoreSkipped = due?.withoutSync == true
+        if (player is GbaDsPlayer && (!syncing || storageRestoreSkipped))
+            return PreparedLaunch(local, emptyList(), route.saves, unprotectedSession = true, skipSaveReturn = true)
         if (player is Swap2NativePlayer && (!syncing || storageRestoreSkipped || !player.supportsSaveSync(route.saves))) {
             if (syncing && !storageRestoreSkipped && dataTreeLinked())
                 throw UnresolvedSaveNotPlaced(detail = HokkaidoCopy.unavailable, incompatible = true)
@@ -137,7 +140,13 @@ internal class LaunchSaves(
         val candidates = candidates(route)
         val setup = mutableListOf<String>()
         val edenSession = (eden as? EdenSaveAccess.Ready)?.session()
-        val resolvedSpots = saves.spots(player, route.saves, local, forLaunch = true, changed = setup, eden = eden)
+        val resolvedSpots = try {
+            saves.spots(player, route.saves, local, forLaunch = true, changed = setup, eden = eden)
+        } catch (failure: SaveNotPlaced) {
+            if (player is GbaDsPlayer) onSpots(route.saves, player, emptyList())
+            throw failure
+        }
+        if (player is GbaDsPlayer && resolvedSpots.isEmpty()) throw UnresolvedSaveNotPlaced()
         // The plugin can disappear while the protection gate is reading the game.
         if (player is Swap2NativePlayer && !player.supportsSaveSync(route.saves))
             throw UnresolvedSaveNotPlaced(detail = HokkaidoCopy.unavailable, incompatible = true)
@@ -334,7 +343,7 @@ internal class LaunchSaves(
             if (player is PeanutsRecompPlayer || player.usesSwitchAccounts) {
                 saves.seedSwitchLayout(plugins.library(libraryId), owner, player, spots)
             }
-            val outside = saves.changedSince(libraryId, owner, player, spots, strict = player is PeanutsRecompPlayer || player.sharesSwitchSave(owner, spots))
+            val outside = saves.changedSince(libraryId, owner, player, spots, strict = player is GbaDsPlayer || player is PeanutsRecompPlayer || player.sharesSwitchSave(owner, spots))
             // Before anything is preserved, handed over or negotiated: both copies must still be as they were.
             when (val link = firstLink(route, owner, player, local, spots, outside, edenSession)) {
                 is FirstLinkResult.Stop -> throw SaveProtectionStop(link.incident)
@@ -435,7 +444,8 @@ internal fun playerForSaveSpots(player: Player, game: Game, spots: List<SaveSpot
     val supportsSync = player.supportsSaveSync(game)
     val reachable = spots.map { it.slot }.toSet()
     val declarations = player.saveDeclarations(game).map { slot ->
-        if (slot.slot in reachable) slot else slot.copy(locationUri = null)
+        if (player is GbaDsPlayer) slot.copy(locationUri = spots.singleOrNull { it.slot == slot.slot }?.folderUri)
+        else if (slot.slot in reachable) slot else slot.copy(locationUri = null)
     }
     return object : Player by player {
         override fun supportsSaveSync(game: Game) = supportsSync

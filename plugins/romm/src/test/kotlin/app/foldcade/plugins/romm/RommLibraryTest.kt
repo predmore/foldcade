@@ -973,6 +973,18 @@ class RommLibraryTest {
         assertFalse(Files.exists(file))
     }
 
+    @Test fun removingADownloadKeepsBesideGameBatterySaves() {
+        val root = Files.createTempDirectory("remove-rom")
+        val dir = Files.createDirectories(root.resolve("roms/11"))
+        val rom = Files.writeString(dir.resolve("Game.gba"), "rom")
+        val sav = Files.writeString(dir.resolve("Game.sav"), "progress")
+        val srm = Files.writeString(dir.resolve("Game.srm"), "earlier")
+        dropRom(root, 11)
+        assertFalse(Files.exists(rom))
+        assertEquals("progress", Files.readString(sav))
+        assertEquals("earlier", Files.readString(srm))
+    }
+
     @Test fun dropRomRefusesALinkedGameDirectoryOrParent() {
         val root = Files.createTempDirectory("storage-rom-links")
         val actual = Files.createDirectories(root.resolve("actual/1234"))

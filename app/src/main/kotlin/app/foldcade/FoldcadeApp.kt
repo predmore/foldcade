@@ -251,6 +251,8 @@ class FoldcadeApp : Application() {
             filesDir.toPath().resolve("save-backups"),
             filesDir.toPath().resolve("save-handover"),
             bridge = SaveBridge(ProviderTransport(this), ::holdsSaveBridge),
+            gbaDsSpot = ::gbaDsSpot,
+            gbaDsIdle = ::checkGbaDsIdle,
             m64Name = ::m64Name,
             m64Route = { pkg ->
                 m64Player(pkg)?.let { m64Location(it, pkg) }?.let { location -> authorizedSavePlugin()?.let { location to it } }
@@ -2335,7 +2337,7 @@ class FoldcadeApp : Application() {
             withContext(Dispatchers.IO) { readSaveReceipt(playerSaves, backend, game, spots) }
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (_: Exception) { app.foldcade.language.OffDeviceFact.Unknown }
-        withContext(Dispatchers.Main.immediate) { shell.setSaveDestination(game, destination) }
+        withContext(Dispatchers.Main.immediate) { shell.setSaveDestination(game, destination, player, spots.singleOrNull()) }
     }
 
     /** Resolve only Home games with held saves, using current bindings and local ROMs. Let a launch through between games. */
@@ -2363,8 +2365,10 @@ class FoldcadeApp : Application() {
         val backend = plugins.library(game.backendId) ?: return
         val previous = receiptSpots[prior]
         var target: LaunchTarget? = null
-        suspend fun local(): LaunchTarget? = target ?: (app.foldcade.plugins.romm.cachedRommSaveTarget(backend, game)
-            ?: if (route.play.backendId == LocalFolderBackend.ID) plugins.ensureLocal(route.play.backendId, route.play) else null)
+        suspend fun local(): LaunchTarget? = target ?: (if (player is app.foldcade.plugins.gbads.GbaDsPlayer &&
+            route.play.backendId == LocalFolderBackend.ID) plugins.ensureLocal(route.play.backendId, route.play)
+            else app.foldcade.plugins.romm.cachedRommSaveTarget(backend, game)
+                ?: if (route.play.backendId == LocalFolderBackend.ID) plugins.ensureLocal(route.play.backendId, route.play) else null)
             .also { target = it }
         val spots = try {
             resolveReceiptSpots(playerSaves, backend, game, player, cached = previous?.takeIf { it.first.id == player.id }?.second) { local() }
@@ -3277,7 +3281,7 @@ class FoldcadeApp : Application() {
         dataGrant()?.let { it.uri == folderGrantUri(uri) && it.serves(folderDocumentId(uri)) } == true
     } else isHokkaidoTree(uri) && uri == linkedHokkaidoTree()
 
-    private fun authorizedSavePlugin(): String? {
+    internal fun authorizedSavePlugin(): String? {
         val control = deviceControl
         val pkg = control.pluginPackage ?: return null
         val plugin = installedApkPlugins.firstOrNull { it.packageName == pkg && it.device != null } ?: return null

@@ -38,6 +38,7 @@ tasks.register("testDebugUnitTest") {
         ":plugins:hokkaido:test",
         ":plugins:fractal:test",
         ":plugins:swap2-native:test",
+        ":plugins:gba-ds:test",
         ":plugins:armsx2:test",
         ":plugins:azahar:test",
         ":plugins:droiddeck:test",

@@ -9,6 +9,7 @@ object PlayerPages {
     private val pages = mapOf(
         // https://github.com/azahar-emu/azahar
         "Azahar" to "https://github.com/azahar-emu/azahar/releases/latest",
+        "GBA DS" to "https://github.com/kyannon/gba-ds/releases/latest",
         // https://github.com/rafaelvcaetano/melonDS-android
         "melonDS" to "https://github.com/rafaelvcaetano/melonDS-android/releases/latest",
         // DuckStation's Android build is on its beta page only, and may not be mirrored.

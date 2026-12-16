@@ -2226,7 +2226,17 @@ internal fun dropRom(cacheRoot: Path, romId: Long) {
     val expectedParent = cacheRoot.toRealPath().resolve(cacheRoot.relativize(dir.parent))
     if (Files.isSymbolicLink(cacheRoot) || dir.parent.toRealPath() != expectedParent || Files.isSymbolicLink(dir)) throw IOException("ROM folder moved")
     Files.walk(dir).use { paths ->
-        paths.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) }
+        // The emulator can keep a battery save beside the download, including offline progress.
+        // Leave its file and parent in place even if the ROM is removed before the first sync.
+        paths.sorted(Comparator.reverseOrder()).forEach { path ->
+            val name = path.fileName.toString()
+            when {
+                Files.isDirectory(path, java.nio.file.LinkOption.NOFOLLOW_LINKS) ->
+                    Files.newDirectoryStream(path).use { if (!it.iterator().hasNext()) Files.delete(path) }
+                name.endsWith(".sav", true) || name.endsWith(".srm", true) -> Unit
+                else -> Files.delete(path)
+            }
+        }
     }
 }
 
