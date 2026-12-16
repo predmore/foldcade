@@ -44,7 +44,10 @@ internal fun prepareFirmware(
     val localSources = if (missing.isNotEmpty() || player is app.foldcade.plugins.aps3e.Aps3ePlayer) local() else emptyList()
     val uri = (target as? LaunchTarget.ContentUri)?.uri ?: "content://firmware/launch"
     val written = saves.placeFirmware(player, launchGame, LaunchTarget.ContentUri(uri, sources + localSources), into, onWrite = onCopy)
-    return result(written, saves.missingFirmware(player, launchGame, into), requiresImport = requiresImport)
+    val prepared = result(written, saves.missingFirmware(player, launchGame, into), requiresImport = requiresImport)
+    return if (player is app.foldcade.plugins.gbads.RetroDsPlayer && written.isNotEmpty())
+        prepared.copy(retroDsBios = player.installedBios(saves.firmwareFolder(player, into)))
+    else prepared
 }
 
 /** A confirmed custom system folder stays chosen. Only an explicit RetroArch root is narrowed. */

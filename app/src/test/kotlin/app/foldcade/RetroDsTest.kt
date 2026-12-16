@@ -57,6 +57,16 @@ class RetroDsTest {
         assertFalse(ds.needsSeparateSaveNotice(listOf("retrods", "card1")))
     }
 
+    @Test fun biosNoticeIdentifiesTheActualImageAndItsRequiredFilename() {
+        val player = RetroDsEntry().players.single { it.platformId == "playstation" }
+        assertEquals("bios/scph5501.bin", player.firmwareFileName("SCPH1001.BIN"))
+        val written = FirmwareResult(listOf("bios/scph5501.bin"), emptyList(), false, "RetroDS/bios", retroDsBios = "SCPH-1001")
+        val notice = firmwareWrittenNotice(written, player, "PlayStation")!!
+        assertEquals("Foldcade copied your SCPH-1001 BIOS to RetroDS/bios/scph5501.bin, the name RetroDS looks for.", notice.body)
+        assertNull(firmwareWrittenNotice(written.copy(written = emptyList()), player, "PlayStation"))
+        assertNull(firmwareWrittenNotice(written.copy(missing = listOf("US BIOS")), player, "PlayStation"))
+    }
+
     @Test fun neverAdoptAnOrphanedPatchSaveAsTheRetailCard() {
         val root = kotlin.io.path.createTempDirectory().toFile()
         try {

@@ -11,7 +11,7 @@ class RetroDsEntry : PluginEntry {
 
 class RetroDsPlayer(platformId: String) : DualScreenPlayer(platformId, DsApp.Retro) {
     private val disc = platformId == "playstation"
-    override val firstPlayNote = (if (disc) "RetroDS needs a .cue file, its tracks and scph5501.bin in RetroDS/bios."
+    override val firstPlayNote = (if (disc) "RetroDS needs a .cue file, its tracks and a US PlayStation BIOS. Foldcade checks RomM and your BIOS folder."
         else "RetroDS shows a map or game details on the bottom screen in supported games.") +
         "\n1. Open RetroDS and allow All files access." +
         "\n2. In RetroDS, turn off Settings › In-Game › Auto-load so you start from your synced save." +
@@ -28,12 +28,40 @@ class RetroDsPlayer(platformId: String) : DualScreenPlayer(platformId, DsApp.Ret
         if (disc && name.substringAfterLast('.').lowercase() in setOf("bin", "rom", "zip")) "bios/$BIOS" else null
 
     override val firmwareHeaderSize = 524289
-    private fun matches(bytes: ByteArray?) = bytes?.size == 524288 &&
-        MessageDigest.getInstance("MD5").digest(bytes).joinToString("") { "%02x".format(it) } == "490f666e1afb15b7362b406ed1cea246"
 
-    override fun chooseFirmware(offered: List<FirmwareOffer>) = offered.filter { disc && matches(it.header) }.take(1)
-    override fun needsFirmware(folder: SaveFolderAccess) = disc && !matches(folder.read("bios/$BIOS", firmwareHeaderSize))
-    override fun missingFirmware(game: Game, folder: SaveFolderAccess) = if (needsFirmware(folder)) listOf(BIOS) else emptyList()
+    fun installedBios(folder: SaveFolderAccess): String? =
+        folder.read("bios/$BIOS", firmwareHeaderSize)?.let(::model)
 
-    companion object { const val BIOS = "scph5501.bin" }
+    override fun chooseFirmware(offered: List<FirmwareOffer>): List<FirmwareOffer> {
+        if (!disc) return emptyList()
+        // Prefer the image RetroDS documents, then the other recognized US revisions.
+        return offered.mapNotNull { offer -> model(offer.header)?.let { it to offer } }
+            .minByOrNull { (name, _) -> if (name == "SCPH-5501") 0 else 1 }?.second?.let(::listOf).orEmpty()
+    }
+
+    override fun needsFirmware(folder: SaveFolderAccess) = disc && installedBios(folder) == null
+    override fun missingFirmware(game: Game, folder: SaveFolderAccess) =
+        if (needsFirmware(folder)) listOf("US BIOS named $BIOS") else emptyList()
+
+    private fun model(bytes: ByteArray): String? {
+        if (bytes.size != 524288) return null
+        val hash = MessageDigest.getInstance("MD5").digest(bytes).joinToString("") { "%02x".format(it) }
+        return usImages[hash]
+    }
+
+    companion object {
+        const val BIOS = "scph5501.bin"
+
+        // RetroDS 1.2.0 src/emu.c checks the filename. Its SwanStation core identifies
+        // the image by bytes (libretro/swanstation 631f0fb, src/core/bios.cpp, NTSC_U).
+        internal val usImages = mapOf(
+            "490f666e1afb15b7362b406ed1cea246" to "SCPH-5501",
+            "924e392ed05558ffdb115408c263dccf" to "SCPH-1001",
+            "dc2b9bf8da62ec93e868cfd29f0d067d" to "SCPH-1001",
+            "da27e8b6dab242d8f91a9b25d80c63b8" to "SCPH-1001",
+            "1e68c231d0896b7eadcad1d7d8e76129" to "SCPH-7001",
+            "9a09ab7e49b422c007e6d54d7c49b965" to "SCPH-101",
+            "6e3735ff4c7dc899ee98981385f6f3d0" to "SCPH-101",
+        )
+    }
 }

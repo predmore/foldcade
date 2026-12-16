@@ -97,7 +97,7 @@ Foldcade reads the save folder and file type set in GBA DS each time. By default
 
 RetroDS shows a map or items on the bottom screen in supported games, including *A Link to the Past*, *Super Metroid* and *Symphony of the Night* (USA). Installing it keeps your usual emulator first. Choose RetroDS under **Y › Open with** or **Settings › Emulators › Systems**.
 
-For PlayStation, keep the `.cue` file and its `.bin` tracks together. Foldcade looks for your `scph5501.bin` in your BIOS folder and RomM’s PlayStation firmware. It checks the file before copying it to `RetroDS/bios`. You can also put it there yourself.
+For PlayStation, keep the `.cue` file and its `.bin` tracks together. Foldcade checks your BIOS folder and RomM’s PlayStation firmware for a US BIOS. It prefers SCPH-5501 and also recognizes SCPH-1001, SCPH-7001 and SCPH-101. It copies the BIOS to `RetroDS/bios/scph5501.bin`, the name RetroDS expects, and tells you which model it copied. You can also put your US BIOS there yourself.
 
 Open RetroDS once and give it and Foldcade **All files access**. Turn off **Settings › In-Game › Auto-load** so a resume point can’t replace a newer save. To get updates through Foldcade, turn off **Automatic checks** under **Settings › System › Updates** in RetroDS.
 

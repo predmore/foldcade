@@ -10,7 +10,11 @@ internal fun firmwareWrittenNotice(result: FirmwareResult, player: Player, platf
     return FoldNotice(
         id = "firmware:${player.id}",
         title = if (result.requiresImport) FirmwareCopy.importPs2Title else FirmwareCopy.ready(platform),
-        body = if (result.requiresImport) FirmwareCopy.importPs2(result.place) else FirmwareCopy.readyBody,
+        body = when {
+            result.retroDsBios != null -> "Foldcade copied your ${result.retroDsBios} BIOS to ${result.place}/scph5501.bin, the name RetroDS looks for."
+            result.requiresImport -> FirmwareCopy.importPs2(result.place)
+            else -> FirmwareCopy.readyBody
+        },
         postedMillis = System.currentTimeMillis(), packageName = player.packageNames.firstOrNull(),
     )
 }

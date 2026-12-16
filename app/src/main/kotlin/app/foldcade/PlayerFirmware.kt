@@ -20,6 +20,7 @@ internal data class FirmwareResult(
     val written: List<String>, val missing: List<String>, val needsFolder: Boolean, val place: String,
     /** This folder stages firmware; the emulator loads its own copy elsewhere. */
     val requiresImport: Boolean = false,
+    val retroDsBios: String? = null,
 ) {
     // A missing grant or an inaccessible private copy cannot prove the emulator lacks its BIOS.
     val blocksLaunch: Boolean get() = !needsFolder && !requiresImport && missing.isNotEmpty()
