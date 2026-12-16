@@ -9,13 +9,13 @@ Evidence comes from the user's Thor (LineageOS 24, read-only root inspection of 
 | Rank | Area | What the player gets | Risk | Status of evidence |
 | --- | --- | --- | --- | --- |
 | 1 | [Safe Close](#1-safe-close) | **Y › Close** never loses a save the game already made | Fixes a save-loss risk | Implemented. Thor checks below. No confirmed save-loss repro. |
-| 2 | [No first-run dialogs](#2-no-first-run-dialogs) | First game in a fresh emulator starts without wizards or prompts | Low with one-time journaled edits | Keys confirmed in source and on device |
-| 3 | [Emulator self-updaters off](#3-emulator-self-updaters-off) | No update prompts at launch; updates stay verified and held | Low | Keys confirmed on device for Eden, Hokkaido, PPSSPP |
+| 2 | [No first-run dialogs](#2-no-first-run-dialogs) | First game in a fresh emulator starts without wizards or prompts | Low with one-time journaled edits | Dolphin usage-statistics answer done (Foldcade Thor 0.12.0); other wizards dropped or not needed |
+| 3 | [Emulator self-updaters off](#3-emulator-self-updaters-off) | No update prompts at launch; updates stay verified and held | Low | Done for Hokkaido and PPSSPP (Foldcade Thor 0.12.0); Eden is link-out, others have no switch |
 | 4 | [Firmware, keys and BIOS for the rest](#4-firmware-keys-and-bios-for-the-rest) | Switch 2, Wii U disc and Saturn games start without manual file placement | Medium (create-once writes) | Hokkaido done in Thor 0.15.0, melonDS dropped |
 | 5 | [GPU drivers](#5-gpu-drivers) | Switch 2 and other heavy games run on a driver that works on the Thor | Medium (supply chain) | Hokkaido done (Foldcade Thor 0.13.0); others paths verified |
 | 6 | [Full GameNative library](#6-full-gamenative-and-droiddeck-libraries) | Installed Steam, GOG and Epic games appear without exports | Low (read-only) | Implemented for GameNative |
 | 7 | [RetroAchievements sign-in once](#7-retroachievements-sign-in-once) | One sign-in covers RetroArch, PPSSPP, Dolphin, Flycast and ARMSX2 | Medium (credential handling) | Implemented (Foldcade Thor 0.16.0). Stores verified on device |
-| 8 | [Saves root can now reach](#8-saves-root-can-now-reach) | Sync for Swap2-Native, Pizza Boy, My Boy!, Redream, Yaba Sanshiro and private-storage recomps | Medium per emulator | Swap2-Native verified on Thor |
+| 8 | [Saves root can now reach](#8-saves-root-can-now-reach) | Sync for Swap2-Native, Pizza Boy, My Boy!, Redream, Yaba Sanshiro and private-storage recomps | Medium per emulator | Swap2-Native done (Foldcade Thor 0.17.0); the others aren't installed on the Thor to probe |
 | 9 | [Dual-screen layouts](#9-dual-screen-layouts) | melonDS puts the touch screen on the bottom panel automatically | — | Dropped: melonDS already maps both Thor screens |
 
 [Not recommended](#not-recommended) lists ideas that were checked and rejected.
