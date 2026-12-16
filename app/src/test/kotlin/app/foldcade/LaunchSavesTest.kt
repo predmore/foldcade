@@ -2459,6 +2459,24 @@ class LaunchSavesTest {
         }
     }
 
+    @Test fun outsideProgressFromAnotherSharedWriterBecomesABackup() = runBlocking {
+        with(SwitchGame()) {
+            docs.files[peanutFile] = "outside".toByteArray()
+            val spots = saves.spots(peanuts, game, local)
+            val outside = saves.changedSince(game.backendId, game, peanuts, spots)
+            val notices = mutableListOf<String>()
+            val copies = SaveIncidentCopies(saves, plugins, store, outsideBackup = { _, player -> notices += player.id })
+            romm.writer = peanuts.id
+            assertFalse(copies.preserveBeforeLaunch(game, peanuts, spots, outside))
+            romm.writer = eden.id
+            assertTrue(copies.preserveBeforeLaunch(game, peanuts, spots, outside))
+            assertEquals(listOf(outside.slots.single().contentHash), romm.backups)
+            assertEquals(listOf(peanuts.id), notices)
+            assertTrue(romm.observed.isEmpty())
+            assertTrue(saves.changedSince(game.backendId, game, peanuts, spots).slots.isEmpty())
+        }
+    }
+
     @Test fun sonicNewFileUsesItsProgramEvenBeforeEdenRuns() {
         with(SwitchGame("01005EA01C0FC000")) {
             docs.files["$root/$titleId/gene_NX"] = byteArrayOf(1)
@@ -3708,6 +3726,7 @@ class LaunchSavesTest {
         var placementSlot = "sav"
         var held: List<String> = emptyList()
         var heldHash = "0".repeat(32)
+        var writer: String? = null
         var declarationsSeen: List<SaveDeclaration> = emptyList()
         var listingFails = false
         var listings = 0
@@ -3720,7 +3739,7 @@ class LaunchSavesTest {
         override suspend fun listGames(platformId: String, query: GameQuery) = GamePage(emptyList(), null)
         override suspend fun ensureLocal(game: Game): LaunchTarget = if (instanceId == ROMM_LIBRARY_ID) local else error("no download")
         override suspend fun fileName(game: Game): String? = if (instanceId == ROMM_LIBRARY_ID) docs.names[local.uri] else null
-        override suspend fun saves(game: Game) = SaveSet(id, held.map { SaveSlot(it, heldHash, null) })
+        override suspend fun saves(game: Game) = SaveSet(id, held.map { SaveSlot(it, heldHash, writer) })
 
         override suspend fun serverSaves(game: Game, player: Player?): List<app.foldcade.api.plugin.ServerSave> {
             listings++

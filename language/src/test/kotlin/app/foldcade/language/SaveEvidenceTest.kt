@@ -14,6 +14,8 @@ class SaveEvidenceTest {
     @Test fun memoryStickSelectionOutweighsAStaleGrantButNeedsReadableMarkers() {
         val now = snap(root().copy(emulatorHolds = true)).copy(memoryStick = MemoryStick(bound))
         assertTrue(judgeRoots(now, last) is RootVerdict.Uses)
+        val alias = bound.copy(identity = bound.identity.lowercase())
+        assertTrue(judgeRoots(now.copy(memoryStick = MemoryStick(alias)), last) is RootVerdict.Uses)
         assertEquals(live, (judgeRoots(now.copy(memoryStick = MemoryStick(live)), last) as RootVerdict.UsesOther).live)
         assertTrue(judgeRoots(now.copy(memoryStick = MemoryStick(null)), last) is RootVerdict.UsesOther)
         assertEquals(RootVerdict.NoNews, judgeRoots(now.copy(roots = listOf(root().copy(markersPresent = null))), last))

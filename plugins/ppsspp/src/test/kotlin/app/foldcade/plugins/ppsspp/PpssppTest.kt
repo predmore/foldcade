@@ -8,6 +8,16 @@ import java.util.zip.Deflater
 import java.util.ServiceLoader
 
 class PpssppTest {
+    @Test fun onlyOfferPrivateStorageWhenTheBridgeCanLinkIt() {
+        assertNull(PpssppPlayer().firstPlayNote)
+        val duo = PpssppPlayer(duo = true)
+        val manual = requireNotNull(duo.firstPlayNote)
+        assertFalse(manual.contains("Skip for now"))
+        assertTrue(manual.contains("On its Welcome screen, create a new folder such as Duo/PSP."))
+        assertTrue(duo.duoSetup(true).contains("choose Skip for now, or create a new folder"))
+        assertTrue(manual.contains("Don’t choose the PSP folder PPSSPP already uses."))
+    }
+
     @Test fun duoHasItsOwnStickAndOwnsBothDisplays() {
         val players = PpssppEntry().players.filterIsInstance<PpssppPlayer>()
         assertEquals(listOf("ppsspp.psp", "ppsspp-duo.psp"), players.map { it.id })

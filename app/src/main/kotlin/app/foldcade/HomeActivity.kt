@@ -5571,7 +5571,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * the start goes ahead, and the note waits for the next one.
      */
     private fun firstPlayHeld(player: Player, generation: Int, returnTo: String, retry: () -> Unit): Boolean {
-        val note = player.firstPlayNote(foldcade.shell.model) ?: return false
+        val note = if (player is PpssppPlayer && player.duo) {
+            player.duoSetup(privateStick = PpssppPlayer.DUO_PACKAGE in foldcade.dataGrant()?.bridgePackages.orEmpty() &&
+                foldcade.linkedAppData() != null)
+        } else player.firstPlayNote(foldcade.shell.model) ?: return false
         if (!launchCurrent(generation) || foldcade.store.firstPlayNoteSeen(player.id)) return false
         val shown = foldcade.shell.present(firstPlayDialog(player.displayName, setupCopy(player, note), hostScreen(), inGame = player.firstPlayNoteInGame))
         if (shown) firstPlayHold = FirstPlayHold(player.id, generation, returnTo, retry)

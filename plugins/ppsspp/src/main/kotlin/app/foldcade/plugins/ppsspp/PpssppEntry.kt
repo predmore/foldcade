@@ -19,6 +19,15 @@ class PpssppPlayer(val duo: Boolean = false) : Player, SaveFolderHolder, SaveLoc
     override val startDisplay = if (duo) StartDisplay.Primary else StartDisplay.PickerChoice
     override val occupiesBothDisplays = duo
     override val requiresImportedGame = false
+    override val firstPlayNote = if (duo) duoSetup(privateStick = false) else null
+
+    fun duoSetup(privateStick: Boolean): String {
+        val choice = if (privateStick) "choose Skip for now, or create" else "create"
+        return "PPSSPP Duo shows a dashboard, a touch gamepad or a game companion on the bottom screen.\n" +
+            "1. On its Welcome screen, $choice a new folder such as Duo/PSP.\n" +
+            "2. Don’t choose the PSP folder PPSSPP already uses. Your saves still reach PPSSPP through RomM."
+    }
+
     @Volatile private var folder: String? = null
     override fun bindSaveFolder(contentUri: String) { folder = contentUri.takeIf { it.startsWith("content:") } }
     override fun hasSaveFolder() = folder != null
@@ -58,7 +67,7 @@ class PpssppPlayer(val duo: Boolean = false) : Player, SaveFolderHolder, SaveLoc
     override fun launchIntent(request: LaunchRequest): PlayerIntent {
         if (request.resolvedPackage !in packageNames) throw PluginException.NotFound("$displayName is not installed.")
         val uri = (request.target as? LaunchTarget.ContentUri)?.uri?.takeIf { it.startsWith("content:") }
-            ?: throw PluginException.NotFound(if (duo) "PPSSPP Duo can’t open this game file." else "PPSSPP needs a content URI.")
+            ?: throw PluginException.NotFound("$displayName can’t open this game file.")
         return PlayerIntent(request.resolvedPackage, "org.ppsspp.ppsspp.PpssppActivity", "android.intent.action.VIEW",
             dataUri = uri, grantReadUri = true,
             flags = setOf(LaunchFlag.NewTask, LaunchFlag.ClearTop, LaunchFlag.ClearTask))

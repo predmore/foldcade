@@ -455,12 +455,12 @@ object SaveProtectionCopy {
     }
     private fun exLaunchStep(automatic: Boolean) = if (automatic) SettingFixCopy.automatic
         else "Options › System › Launch Mode › Main Slot (No State)."
-    fun otherMemoryStick(name: String) = "$name already uses this folder. Choose a separate PSP folder in each app."
+    fun otherMemoryStick(name: String) = "$name already uses this folder. Give each app its own Memory Stick Folder, then choose this app’s folder here."
     fun locationSteps(key: String, automaticLaunchMode: Boolean = false): String? = when (key.substringBefore('.')) {
         "azahar" -> "1. In Azahar, choose Select User Folder.\n2. Choose the folder that should keep your saves, then Use this folder › Allow."
         "melonds" -> "1. Settings › Save Files › Save next to ROM file: Off.\n2. Save file directory › choose your saves folder."
         "armsx2" -> "1. ☰ › Setup / Change Folders › App Data Folder.\n2. Choose the folder that holds bios and memcards."
-        "ppsspp-duo" -> "1. Settings › System › Memory Stick Folder.\n2. Choose a separate PSP folder for PPSSPP Duo."
+        "ppsspp-duo" -> "1. Settings › System › Memory Stick Folder.\n2. Create or Choose a PSP folder › make a new folder, such as Duo/PSP. Don’t pick the one PPSSPP uses."
         "ppsspp" -> "1. Settings › System › Memory Stick Folder.\n2. Create or Choose a PSP folder › choose your PSP folder."
         "retroarch" -> "1. In Settings › Directory › Save Files, choose the folder Foldcade watches.\n2. In Settings › Saving, turn on sorting by core. Turn off sorting by content directory and writing saves to content directory.\n3. Check Quick Menu › Overrides for the game, its content directory and its core. Save your configuration."
         "gba-emu", "gbc-emu", "nes-emu", "snes9x-ex", "md-emu" -> "1. Options › File Paths › Saves › Select Folder.\n2. ${exLaunchStep(automaticLaunchMode)}"

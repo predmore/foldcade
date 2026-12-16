@@ -2357,6 +2357,10 @@ private fun rommEmulator(playerId: String?, slot: String? = null): String? =
         else -> playerId
     }
 
+/** Different local writers whose in-game saves use the same RomM emulator tag. */
+fun sharesRommSlot(player: String, previous: String?, slot: String): Boolean =
+    previous != null && previous != player && rommEmulator(player, slot) == rommEmulator(previous, slot)
+
 /**
  * The saves held for [romId], one per slot. A slot's player is the one that
  * last wrote it, else [emulator].

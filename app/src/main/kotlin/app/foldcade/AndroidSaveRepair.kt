@@ -76,7 +76,7 @@ internal fun FoldcadeApp.repairWork(incident: SaveIncident): SaveRepairWork? {
     }
     val boundUri = reachable(bound) ?: return null
     val liveUri = reachable(live) ?: return null
-    if (memoryStickOwner(player, liveUri, packageName, store::playerSaveFolder) != null) throw RepairFoldersUnavailable()
+    if (memoryStickOwner(player, liveUri, packageName, store::playerSaveFolder) != null) return null
 
     return object : SaveRepairWork {
         override val slot = slot

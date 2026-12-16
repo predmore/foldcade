@@ -75,6 +75,17 @@ class SwitchSaveSyncTest {
         checkWireTags()
     }
 
+    @Test fun sharedWritersMatchOnlyOnTheirSharedSlot() {
+        for ((a, b) in listOf("ppsspp.psp" to "ppsspp-duo.psp", "eden" to "recomp.peanuts-native", "hokkaido" to "swap2-native")) {
+            assertTrue(sharesRommSlot(a, b, "savedata"))
+            assertTrue(sharesRommSlot(b, a, "savedata"))
+            assertFalse(sharesRommSlot(a, b, "state"))
+            assertFalse(sharesRommSlot(a, a, "savedata"))
+            assertFalse(sharesRommSlot(b, null, "savedata"))
+        }
+        assertFalse(sharesRommSlot("eden", "ppsspp-duo.psp", "savedata"))
+    }
+
     @Test fun duoDownloadsStockProgressAndStockSeesDuosNextSave() = runBlocking {
         game = Game("romm", "1234", "psp", Availability.Cached, "PSP fixture")
         emulator = "ppsspp.psp"

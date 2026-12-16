@@ -2423,7 +2423,12 @@ class FoldcadeApp : Application() {
             launch = { work -> scope.launch { work() } },
             withSaveFlow = { work -> saveFlow.withLock { work() } },
             recorded = ::resumeSaveRepairs,
-        ))
+        ), outsideBackup = { game, player ->
+            scope.launch(Dispatchers.Main.immediate) {
+                postNotice(FoldNotice("outside-save:${game.remoteKey}:${player.id}", game.label,
+                    "Foldcade kept your progress from ${player.displayName} as a backup.", postedMillis = System.currentTimeMillis()))
+            }
+        })
     }
     internal val saveProbes by lazy { SaveProbes(this, playerSaves, saveProtection, ::playerSaveFolder, saveIncidentCopies,
         sharedTarget = sharedPaths::target, rommMedia = ::rommSharedRoot,
@@ -2764,7 +2769,8 @@ class FoldcadeApp : Application() {
                     if (active != null && (appData != linkedAppData() || packages != deviceControl.state?.savePackages)) return@withContext
                     if ((player is DuckStationPlayer || decision.active?.let(::isDataBridge) == true) && bridge != knownDataGrant) return@withContext
                     if (player is DuckStationPlayer) player.updateCardRoot(cardBridge != null, cardConfig)
-                    val conflict = decision.saved?.let { memoryStickOwner(player, it.uri, packageName, store::playerSaveFolder) } != null
+                    fun ownedByOther(uri: String?) = uri != null && memoryStickOwner(player, uri, packageName, store::playerSaveFolder) != null
+                    val conflict = ownedByOther(decision.saved?.uri) || ownedByOther(decision.active)
                     val next = decision.saved.takeUnless { conflict }
                     val bound = decision.active != null && !conflict
                     if (next != saved) {

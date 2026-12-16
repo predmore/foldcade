@@ -52,7 +52,7 @@ fun judgeRoots(now: ProbeSnapshot, last: LocationFact, negativeEvidence: Boolean
     if (!bound.reachable) return RootVerdict.Lost(IncidentKind.LostAccess, Evidence(EvidenceKind.Config, "Folder access is gone"))
     now.memoryStick?.let { stick ->
         val evidence = Evidence(EvidenceKind.Config, "Memory Stick Folder")
-        if (stick.folder?.identity != bound.root.identity)
+        if (!stick.folder?.identity.equals(bound.root.identity, ignoreCase = true))
             return RootVerdict.UsesOther(stick.folder, evidence, now.atMillis)
         if (bound.markersPresent == true) return RootVerdict.Uses(bound.root, evidence, now.atMillis)
     }

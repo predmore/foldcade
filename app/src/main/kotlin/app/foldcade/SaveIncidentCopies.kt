@@ -68,6 +68,7 @@ internal class SaveIncidentCopies(
      * A launch or a return must never wait on the network for a copy that is already staged on disk.
      */
     private val background: BackgroundUploads? = null,
+    private val outsideBackup: (Game, Player) -> Unit = { _, _ -> },
 ) {
     /** One background upload per game and emulator at a time; a later one uploads whatever is still queued. */
     private val uploads = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
@@ -396,7 +397,19 @@ internal class SaveIncidentCopies(
         // Another game's melonDS beside incident can gate this launch; copies are recorded on this game's own incident.
         val incident = store.incidents().firstOrNull { it.gatesLaunch(player, game) && it.appliesTo(game) }
             ?: if (player is DuckStationPlayer) backupIncident(game, player) else null
-        if (!store.needsBackup(key, game) && quarantine == null && incident == null) return false
+        if (!store.needsBackup(key, game) && quarantine == null && incident == null) {
+            // A different emulator may have advanced this shared slot since this folder was last used.
+            // Never upload an outside edit over that progress. An edit based on the held save is safe.
+            if (game.backendId != ROMM_LIBRARY_ID) return false
+            val spot = spots.singleOrNull()?.takeIf { it.slot == "savedata" } ?: return false
+            val changed = outside.slots.singleOrNull { it.slot == spot.slot } ?: return false
+            val held = plugins.saves(game.backendId, game).slots.singleOrNull { it.slot == spot.slot } ?: return false
+            if (!app.foldcade.plugins.romm.sharesRommSlot(player.id, held.lastPlayerId, spot.slot) ||
+                held.contentHash == changed.contentHash || held.contentHash == saves.handledHash(game, player, spot)) return false
+            preserveChanged(game, player, spots, outside, null, completeHandover = blocked == null, origin = rommOrigin())
+            outsideBackup(game, player)
+            return true
+        }
         if (spots.isEmpty()) return false // No bytes can be reconciled or overwritten; retain the latch.
         if (outside.slots.isEmpty() && !store.pendingBackup(key, game)) return false
         preserveChanged(game, player, spots, outside, incident, completeHandover = blocked == null)
@@ -404,8 +417,8 @@ internal class SaveIncidentCopies(
     }
 
     private suspend fun preserveChanged(game: Game, player: Player, spots: List<SaveSpot>, outside: ObservedSaves,
-        incident: SaveIncident?, completeHandover: Boolean = true) {
-        val observed = stage(game, player, spots, incident, mark = false)
+        incident: SaveIncident?, completeHandover: Boolean = true, origin: String? = null) {
+        val observed = stage(game, player, spots, incident, mark = false, origin = origin)
         if (outside.slots.any { slot -> observed.slots.none { it.slot == slot.slot } }) throw SaveNotPlaced()
         saves.noteHandedOver(game.backendId, game, player, spots, observed)
         if (completeHandover) store.handled(player.saveFolderId(), game)
