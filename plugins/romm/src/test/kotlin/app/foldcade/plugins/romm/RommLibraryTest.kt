@@ -109,6 +109,34 @@ class RommLibraryTest {
         } finally { root.toFile().deleteRecursively() }
     }
 
+    @Test fun failedSecondBatteryRenameReturnsTheFirstToItsOriginalFolder() {
+        val root = Files.createTempDirectory("battery-rollback")
+        try {
+            val dir = Files.createDirectories(root.resolve("roms/11"))
+            val boot = Files.writeString(dir.resolve("Game.gba"), "game")
+            val next = Files.createDirectories(dir.resolve("f2")).resolve(boot.fileName)
+            assertTrue(RommClient.adoptLocalRom(boot, 4, null))
+            val saves = listOf("Game.sav", "Game.srm")
+            for (name in saves) Files.writeString(dir.resolve(name), name)
+            val failure = java.io.IOException("second rename failed")
+            val thrown = org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+                RomLayouts(root, 11, null).restore(next, RomBytes("Game.gba", listOf(2), 4), moveBattery = { from, to ->
+                    if (from.fileName.toString() == "Game.srm") {
+                        assertEquals("Game.sav", Files.readString(next.resolveSibling("Game.sav")))
+                        throw failure
+                    }
+                    Files.move(from, to)
+                })
+            }
+            assertEquals(failure, thrown)
+            assertEquals("game", Files.readString(next))
+            for (name in saves) {
+                assertEquals(name, Files.readString(dir.resolve(name)))
+                assertFalse(Files.exists(next.resolveSibling(name)))
+            }
+        } finally { root.toFile().deleteRecursively() }
+    }
+
     @Test fun verifiedBootMovesItsBatteryWithoutReplacingExistingSaves() {
         for (ext in listOf("sav", "srm")) for (occupied in listOf(false, true)) {
             val root = Files.createTempDirectory("battery-layout")

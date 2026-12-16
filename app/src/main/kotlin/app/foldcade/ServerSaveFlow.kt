@@ -197,7 +197,11 @@ internal class ServerSaveFlow(
             if (!player.supportsSaveSync(owner)) return Resolved()
             val local = plugins.ensureLocal(play.backendId, play)
             protectionGate(player, owner, local)
-            Resolved(saves.spots(player, owner, local, forLaunch = player is GbaDsPlayer, eden = eden), local)
+            // Inspect without starting a game, and keep the reason if the battery is unavailable.
+            val spots = if (player is GbaDsPlayer) {
+                listOf(saves.gbaDsSpot(player, local.saveReadUri() ?: throw SaveNotPlaced(), GbaDsCheck.Inspect))
+            } else saves.spots(player, owner, local, eden = eden)
+            Resolved(spots, local)
         }
     }
 }

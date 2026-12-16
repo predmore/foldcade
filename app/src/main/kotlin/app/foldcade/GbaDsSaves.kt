@@ -117,7 +117,7 @@ internal fun recoverGbaDsBattery(rom: File, save: File, move: Boolean, sameVolum
     val folder = storageIdentity(save.parentFile?.path ?: unavailable()).removePrefix("primary:").ifEmpty { "/" }
     fun blocked(): Nothing = unavailable(
         "Foldcade found ${source.name} from an earlier download of this game and can’t safely move it. Put the save you want in $folder as ${save.name}, or choose Play anyway to play without syncing.")
-    if (!move || old.size != 1 || !Files.isRegularFile(source.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) ||
+    if (old.size != 1 || !Files.isRegularFile(source.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) ||
         source.length() == 0L || !Files.notExists(save.toPath()) || imports.any { !Files.notExists(it.toPath()) }) blocked()
     // A second ROM in this game's folder can still use its own battery.
     if (source.parentFile?.listFiles()?.any {
@@ -127,6 +127,7 @@ internal fun recoverGbaDsBattery(rom: File, save: File, move: Boolean, sameVolum
     try {
         // A move across volumes can fall back to copy-and-delete.
         if (!sameVolume(source, save.parentFile ?: blocked())) blocked()
+        if (!move) unavailable("Foldcade found ${source.name} from an earlier download of this game. The next time you start the game with sync on, Foldcade will move the save into place.")
         Files.move(source.toPath(), save.toPath()) // no REPLACE_EXISTING
     } catch (_: java.io.IOException) { blocked() }
 }

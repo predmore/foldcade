@@ -114,7 +114,15 @@ class GbaDsTest {
             val other = root.resolve("roms/12").apply { mkdirs() }.resolve("Game.sav").apply { writeText("other") }
             for (ext in listOf("sav", "srm")) {
                 val source = old.resolve("Game.$ext").apply { writeText("progress") }
-                assertThrows(UnresolvedSaveNotPlaced::class.java) { recoverGbaDsBattery(next, target, move = false) { _, _ -> true } }
+                val pending = assertThrows(UnresolvedSaveNotPlaced::class.java) {
+                    recoverGbaDsBattery(next, target, move = false) { _, _ -> true }
+                }
+                assertEquals("Foldcade found ${source.name} from an earlier download of this game. The next time you start the game with sync on, Foldcade will move the save into place.", pending.detail)
+                assertEquals("progress", source.readText())
+                val unsafe = assertThrows(UnresolvedSaveNotPlaced::class.java) {
+                    recoverGbaDsBattery(next, target, move = false) { _, _ -> false }
+                }
+                assertTrue("can’t safely move" in unsafe.detail.orEmpty())
                 assertFalse(target.exists())
                 target.writeText("current")
                 for (move in listOf(true, false)) recoverGbaDsBattery(next, target, move) { _, _ -> error("live save") }
@@ -185,6 +193,7 @@ class GbaDsTest {
     @Test fun autoLoadNamesOnlyTheSettingThatControlsThisGame() {
         val global = "states/prefs.cfg" to "auto_load = 1"
         val game = "states/Game.cfg" to "auto_load = 1"
+        assertEquals(File("/games/Game.sav"), save("/games/Game.gb", global, launching = false))
         val all = assertThrows(UnresolvedSaveNotPlaced::class.java) { save("/games/Game.gb", global, launching = true) }
         assertEquals("Choose Play anyway, press Select + Start, open the fast-forward tab and turn off Auto-load under All games, then choose Close GBA DS.", all.detail)
         for (value in 0..1) {

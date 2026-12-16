@@ -66,7 +66,11 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
      * Called under the game's file lock, so no download is writing a partial at the target. Stage the marker
      * first, so an interrupted rename leaves the complete file marked on whichever side it reached.
      */
-    fun restore(boot: Path, spec: RomBytes, moveRom: (Path, Path) -> Unit = { from, to -> Files.move(from, to, ATOMIC_MOVE) }) {
+    fun restore(
+        boot: Path, spec: RomBytes,
+        moveBattery: (Path, Path) -> Unit = { from, to -> Files.move(from, to) },
+        moveRom: (Path, Path) -> Unit = { from, to -> Files.move(from, to, ATOMIC_MOVE) },
+    ) {
         var bootFolder: Path? = null
         fun move(target: Path, size: Long?, md5: String?): Path? {
             // An add-on with no hash comes first from the folder the game file came from; elsewhere only when
@@ -85,9 +89,21 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
                 val stem = source.fileName.toString().substringBeforeLast('.')
                 val names = listOf("$stem.sav", "$stem.srm")
                 if (names.all { Files.notExists(target.resolveSibling(it), NOFOLLOW_LINKS) }) {
-                    for (name in names) {
-                        val battery = source.resolveSibling(name)
-                        if (Files.isRegularFile(battery, NOFOLLOW_LINKS)) Files.move(battery, target.resolveSibling(name))
+                    var moved: Path? = null
+                    try {
+                        for (name in names) {
+                            val battery = source.resolveSibling(name)
+                            if (!Files.isRegularFile(battery, NOFOLLOW_LINKS)) continue
+                            moveBattery(battery, target.resolveSibling(name))
+                            moved = battery
+                        }
+                    } catch (failure: Exception) {
+                        // Keep the pair together if the second rename fails. Never overwrite a new save.
+                        moved?.let { original ->
+                            try { Files.move(target.resolveSibling(original.fileName), original) }
+                            catch (rollback: Exception) { failure.addSuppressed(rollback) }
+                        }
+                        throw failure
                     }
                 }
             }
