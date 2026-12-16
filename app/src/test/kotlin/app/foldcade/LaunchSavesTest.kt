@@ -95,6 +95,22 @@ class LaunchSavesTest {
         assertTrue(runCatching { launch.prepare(route, player, local) }.exceptionOrNull() is HokkaidoNotPlaced)
     }
 
+    @Test fun swap2WithAnUnknownTitleOffersOnlyTheDeviceOnlyBypass() = runTest {
+        val player = app.foldcade.plugins.swap2native.Swap2NativePlayer()
+        player.bindBridge(folderDocumentUri(treeUri(DEBUG_SAVES, DATA_ID), SWAP2_HOME))
+        val game = owner.copy(platformId = "nintendo-switch-2")
+        val route = GameRoute("swap", game, game)
+        // No bracketed title id, and not a readable game file either.
+        docs.names[local.uri] = "Game.nup"
+        val bridge = SaveBridge(DeviceTransport { _, _, _, _ -> mapOf("ok" to true, "root" to "granted", "installed" to true,
+            "game" to false, "open" to false, "journal" to false, "titleBusy" to false) }) { true }
+        val launch = LaunchSaves(PlayerSaves(docs, Marks(marks), backups, handover, bridge = bridge), plugins, awaitLoad = {})
+        val failure = runCatching { launch.prepare(route, player, local) }.exceptionOrNull()
+        assertEquals(SWAP2_UNKNOWN_TITLE, (failure as UnresolvedSaveNotPlaced).detail)
+        assertTrue(failure.incompatible)
+        assertTrue(launch.prepare(route, player, local, syncing = false).skipSaveReturn)
+    }
+
     @Test fun swap2KeepsTheLostReturnUntilItsBridgeIsBack() = runTest {
         val player = app.foldcade.plugins.swap2native.Swap2NativePlayer()
         val game = owner.copy(platformId = "nintendo-switch-2")

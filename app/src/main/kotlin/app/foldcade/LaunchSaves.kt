@@ -141,6 +141,9 @@ internal class LaunchSaves(
         // The plugin can disappear while the protection gate is reading the game.
         if (player is Swap2NativePlayer && !player.supportsSaveSync(route.saves))
             throw UnresolvedSaveNotPlaced(detail = HokkaidoCopy.unavailable, incompatible = true)
+        // No title id from the file name or the game itself: its save can't be found, so never play "synced" without one.
+        if (player is Swap2NativePlayer && resolvedSpots.isEmpty())
+            throw UnresolvedSaveNotPlaced(detail = SWAP2_UNKNOWN_TITLE, incompatible = true)
         try {
             resolvedSpots.forEach { saves.checkBridge(it, writing = true) }
         } catch (blocked: BridgeUnavailable) {
