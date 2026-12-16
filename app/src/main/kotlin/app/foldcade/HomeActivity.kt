@@ -287,7 +287,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             try { contentResolver.takePersistableUriPermission(Uri.parse(tree), LINK_ACCESS) }
             catch (_: SecurityException) { persisted = false }
         }
-        foldcade.refreshHokkaidoBinding()
+        foldcade.refreshSwitchBindings()
         foldcade.refreshSaveBridge()
         return persisted
     }
@@ -299,7 +299,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             control.check()
             kotlinx.coroutines.withTimeoutOrNull(5_000) { control.awaitIdle() }
         }
-        foldcade.refreshHokkaidoBinding()
+        foldcade.refreshSwitchBindings()
         val expected = foldcade.offeredHokkaidoTree() ?: return@withContext
         if (foldcade.linkedHokkaidoTree() != null || isFinishing || isDestroyed) return@withContext
         val pkg = control.pluginPackage ?: return@withContext
@@ -320,7 +320,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         try {
             contentResolver.takePersistableUriPermission(Uri.parse(expected), LINK_ACCESS)
         } catch (_: SecurityException) { throw HokkaidoNotPlaced(app.foldcade.language.HokkaidoCopy.unavailable) }
-        foldcade.refreshHokkaidoBinding()
+        foldcade.refreshSwitchBindings()
         if (foldcade.linkedHokkaidoTree() != expected) throw HokkaidoNotPlaced(app.foldcade.language.HokkaidoCopy.unavailable)
     }
 
@@ -6397,7 +6397,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 withContext(Dispatchers.Main.immediate) {
                     val control = foldcade.deviceControl
                     if (control.state == null) kotlinx.coroutines.withTimeoutOrNull(5_000) { control.awaitFirstState() }
-                    foldcade.refreshHokkaidoBinding()
+                    foldcade.refreshSwitchBindings()
                 }
             }
             withContext(Dispatchers.Main.immediate) {

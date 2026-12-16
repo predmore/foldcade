@@ -263,7 +263,7 @@ Close the game in Hokkaido before restoring a save. Foldcade checks for progress
 
 ### Swap2-Native: Nintendo Switch 2
 
-Swap2-Native is experimental, and every release so far is a beta. It runs only some Switch 2 games, and says so when it can’t run one. It hasn’t been tested on the AYN Thor. It needs Android 13 or newer.
+Swap2-Native is experimental, and every release so far is a beta. It runs only some Switch 2 games, and says so when it can’t run one. It needs Android 13 or newer.
 
 Hokkaido stays the player for Switch 2 games. Foldcade offers Swap2-Native under **Y › Open with** only for these games in your Switch 2 folder, and opens a game in it only when you choose it there:
 
@@ -272,7 +272,7 @@ Hokkaido stays the player for Switch 2 games. Foldcade offers Swap2-Native under
 
 It can’t play `.nsp`, `.xci`, `.nsz` or `.xcz` files. If Hokkaido isn’t installed, pressing A on one of these games says so, and that Swap2-Native can be chosen under **Y › Open with**.
 
-Foldcade installs Swap2-Native’s beta APK from GitHub, checks its signing key and the checksum GitHub publishes, and holds each new release for two days. Swap2-Native also has its own updater. Updates taken there skip Foldcade’s checks and its hold. Swap2-Native is MIT. Foldcade only installs it and opens games in it.
+Foldcade installs Swap2-Native’s beta APK from GitHub, checks its signing key and the checksum GitHub publishes, and holds each new release for two days. Swap2-Native also has its own updater. Updates taken there skip Foldcade’s checks and its hold. Swap2-Native is MIT.
 
 Before your first game in Swap2-Native, Foldcade reminds you once:
 
@@ -281,7 +281,7 @@ Before your first game in Swap2-Native, Foldcade reminds you once:
 
 Foldcade opens a game in Swap2-Native by its path: the `.nup` file, or the game folder itself. So a game opens only from your device’s own storage or SD card. To play another game, quit the running one in Swap2-Native first.
 
-Foldcade doesn’t sync Swap2-Native saves. They stay in Swap2-Native on this device, and the game’s **Saves** page says so. Swap2-Native keeps them in its own private folder, which no other app can reach.
+On a rooted AYN Thor with [Foldcade Thor](../thor.md) **0.17.0** or later, give the plugin root access and turn on **Control this device**. Keep Swap2-Native’s default save folder. Foldcade syncs the game’s save with RomM in the same slot as Hokkaido. Close the game in Swap2-Native before syncing. If the game also has a separate device save or you picked a different save folder, Foldcade skips sync. Without the plugin, saves stay on this device.
 
 ### PPSSPP: PSP
 

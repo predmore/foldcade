@@ -2,6 +2,7 @@ package app.foldcade
 
 import app.foldcade.plugins.emulators.M64PlusPlayer
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
+import app.foldcade.plugins.swap2native.Swap2NativePlayer
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.LaunchTarget
 import app.foldcade.api.plugin.ObservedSaves
@@ -77,7 +78,8 @@ internal class LaunchSaves(
             }
         }
         val storageRestoreSkipped = due?.withoutSync == true
-        if (player is HokkaidoPlayer && !player.hasSaveFolder()) return PreparedLaunch(local, emptyList(), route.saves)
+        if ((player is HokkaidoPlayer || player is Swap2NativePlayer) && !player.supportsSaveSync(route.saves))
+            return PreparedLaunch(local, emptyList(), route.saves)
         if (!syncing || storageRestoreSkipped) {
             if (player is PeanutsRecompPlayer) {
                 val title = player.resolveGame(route.play)?.title?.titleId
@@ -146,7 +148,7 @@ internal class LaunchSaves(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
-                            if (player.usesSwitchAccounts) throw failure
+                            if (player.usesSwitchAccounts || player is Swap2NativePlayer) throw failure
                             // Unsupported PSP/GC images still play offline. No destination means
                             // no negotiation, writes or acknowledgement; the unsynced signal stays.
                             false
@@ -169,7 +171,7 @@ internal class LaunchSaves(
             }
             // No known incoming save: allow first-run setup or unsupported-image offline play.
             // Return discovery can hand over a resolved save without a baseline from this launch.
-            if (resolvedSpots.isEmpty() && (player.usesSwitchAccounts || player is PpssppPlayer || player is DolphinPlayer ||
+            if (resolvedSpots.isEmpty() && (player.usesSwitchAccounts || player is Swap2NativePlayer || player is PpssppPlayer || player is DolphinPlayer ||
                     player is ExPlusPlayer || player is FlycastPlayer || player is M64PlusPlayer))
                 return PreparedLaunch(local, emptyList(), route.saves, edenSession = edenSession)
         }

@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.swap2native.Swap2NativePlayer
 import app.foldcade.plugins.emulators.FlycastPlayer
 import app.foldcade.api.plugin.Player
 import app.foldcade.language.DEVICE_THOR
@@ -52,6 +53,12 @@ internal fun bridgeStatus(reply: Map<String, Any?>?, title: Boolean = false): Br
     else -> BridgeStatus.Ready
 }
 
+internal const val SWAP2_HOME = "$DATA_ID/${Swap2NativePlayer.PACKAGE}/files"
+
+internal fun swap2Folder(grant: SaveFolderGrant?): String? =
+    grant?.takeIf { it.read && it.write && isDataBridge(it.uri) && it.serves(SWAP2_HOME) }
+        ?.let { folderDocumentUri(it.uri, SWAP2_HOME) }
+
 internal const val FLYCAST_HOME = "$DATA_ID/${FlycastPlayer.PACKAGE}/files"
 
 internal fun flycastFolder(grant: SaveFolderGrant?): String? =
@@ -61,6 +68,7 @@ internal fun flycastFolder(grant: SaveFolderGrant?): String? =
 internal fun bridgeLabel(pkg: String?): String? = when (pkg) {
     in Aps3ePlayer.PACKAGES -> "aPS3e"
     XendroidPlayer.PACKAGE -> "Xendroid+"
+    Swap2NativePlayer.PACKAGE -> "Swap2-Native"
     FlycastPlayer.PACKAGE -> "Flycast"
     FractalPlayer.PACKAGE -> "Fractal"
     "org.dolphinemu.dolphinemu" -> "Dolphin"
@@ -134,10 +142,10 @@ internal class SaveBridge(private val transport: DeviceTransport, private val li
                 transport.call(URI(spot.folderUri).authority, "saves.status", pkg, extras)
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
               catch (_: Exception) { null }
-            when (bridgeStatus(reply, "title" in extras)) {
+            when (bridgeStatus(reply, "title" in extras || pkg == Swap2NativePlayer.PACKAGE)) {
                 BridgeStatus.Ready -> Unit
                 BridgeStatus.Busy -> {
-                    if (isAppDataBridge(spot.folderUri)) throw HokkaidoNotPlaced("Close the game before syncing saves.")
+                    if (pkg == Swap2NativePlayer.PACKAGE || isAppDataBridge(spot.folderUri)) throw HokkaidoNotPlaced("Close the game before syncing saves.")
                     if (pkg == FlycastPlayer.PACKAGE && reply?.get("open") == true)
                         throw FlycastCardOpen()
                     if (writing) throw HokkaidoNotPlaced("Close the game in the emulator before restoring this save.")

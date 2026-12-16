@@ -13,6 +13,7 @@ dependencies {
     testImplementation(project(":api"))
     testImplementation(project(":host"))
     testImplementation(project(":plugins:eden"))
+    testImplementation(project(":plugins:swap2-native"))
     testImplementation(project(":plugins:recomp"))
     testImplementation(project(":romm"))
     testImplementation(project(":net"))

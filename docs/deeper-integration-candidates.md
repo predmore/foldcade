@@ -15,7 +15,7 @@ Evidence comes from the user's Thor (LineageOS 24, read-only root inspection of 
 | 5 | [GPU drivers](#5-gpu-drivers) | Switch 2 and other heavy games run on a driver that works on the Thor | Medium (supply chain) | Hokkaido done (Foldcade Thor 0.13.0); others paths verified |
 | 6 | [Full GameNative library](#6-full-gamenative-and-droiddeck-libraries) | Installed Steam, GOG and Epic games appear without exports | Low (read-only) | Implemented for GameNative |
 | 7 | [RetroAchievements sign-in once](#7-retroachievements-sign-in-once) | One sign-in covers RetroArch, PPSSPP, Dolphin, Flycast and ARMSX2 | Medium (credential handling) | Implemented (Foldcade Thor 0.16.0). Stores verified on device |
-| 8 | [Saves root can now reach](#8-saves-root-can-now-reach) | Sync for Swap2-Native, Pizza Boy, My Boy!, Redream, Yaba Sanshiro and private-storage recomps | Medium per emulator | Needs on-device probes |
+| 8 | [Saves root can now reach](#8-saves-root-can-now-reach) | Sync for Swap2-Native, Pizza Boy, My Boy!, Redream, Yaba Sanshiro and private-storage recomps | Medium per emulator | Swap2-Native verified on Thor |
 | 9 | [Dual-screen layouts](#9-dual-screen-layouts) | melonDS puts the touch screen on the bottom panel automatically | — | Dropped: melonDS already maps both Thor screens |
 
 [Not recommended](#not-recommended) lists ideas that were checked and rejected.
@@ -140,7 +140,7 @@ Device QA on 15 December wrote a fake account to all five, after a refused write
 
 The [save-sync audit](save-sync-candidates.md) parked several emulators because their saves couldn't be reached or their format couldn't be verified. Root changes the first part and makes the second checkable on device:
 
-- **Swap2-Native:** saves are in private storage that "no other app can reach". The bridge can expose them like Hokkaido's.
+- **Swap2-Native:** Foldcade Thor 0.17.0 exposes the committed `files/saves/<title ID>` folder. Fire Emblem Fortune’s Weave wrote `000/Auto` and `000/Global` on the Thor and read a Hokkaido save in the same format. Both players share Hokkaido’s RomM slot. Custom folders and separate device saves stay out of sync.
 - **Pizza Boy GBA/GBC/SC, My Boy!, My OldBoy!, Redream, Yaba Sanshiro 2:** no public source. A read-only root probe after a known in-game save can establish the active folder, file names and RTC companions. That is the evidence the audit required before declaring a format.
 - **Recomps with private saves** (Phantom Hourglass, Spirit Tracks): same approach, one port at a time.
 - Non-root gaps still open: Dolphin Wii NAND and RVZ, Flycast CHD/CDI/CUE, DuckStation serial-named cards.

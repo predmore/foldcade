@@ -1,6 +1,7 @@
 package app.foldcade
 
 import app.foldcade.plugins.hokkaido.HokkaidoPlayer
+import app.foldcade.plugins.swap2native.Swap2NativePlayer
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.PluginException
@@ -51,8 +52,8 @@ internal class SaveIncidentCopies(
     /** One background upload per game and emulator at a time; a later one uploads whatever is still queued. */
     private val uploads = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
     /**
-     * A first link stops before reconcile can replace either copy (§7.1). Eden and Peanuts share
-     * RomM's slot but have independent working folders. A cache hit, even on a direct RomM launch,
+     * A first link stops before reconcile can replace either copy (§7.1). Players can share
+     * a RomM slot while keeping independent working folders. A cache hit, even on a direct RomM launch,
      * says nothing about whether the newly selected player's progress has been kept.
      */
     suspend fun holdFirstLink(route: GameRoute, owner: Game, player: Player, local: LaunchTarget?, spots: List<SaveSpot>,
@@ -157,7 +158,7 @@ internal class SaveIncidentCopies(
     fun firstLinkSession(game: Game, player: Player): FirstLinkSession? {
         val origin = rommOrigin() ?: return null
         val incident = openFirstLink(game, player, origin) ?: if (game.backendId == ROMM_LIBRARY_ID &&
-            (player is PeanutsRecompPlayer || player.usesSwitchAccounts)) {
+            (player is PeanutsRecompPlayer || player is Swap2NativePlayer || player.usesSwitchAccounts)) {
             // Another player can bypass this game's stop too. Its return is a Backup on the same
             // server, but only the original player and account may update the pending choice.
             store.incidents().firstOrNull { it.isOpenFirstLink(origin) && it.appliesTo(game) }
@@ -506,7 +507,7 @@ internal fun firstLinkDiffers(hash: String, slot: String, versions: List<app.fol
 }
 
 internal fun Player.sharesSwitchSave(game: Game, spots: List<SaveSpot>) =
-    game.backendId == ROMM_LIBRARY_ID && (this is PeanutsRecompPlayer || this is HokkaidoPlayer || this is EdenPlayer &&
+    game.backendId == ROMM_LIBRARY_ID && (this is PeanutsRecompPlayer || this is HokkaidoPlayer || this is Swap2NativePlayer || this is EdenPlayer &&
         spots.singleOrNull()?.folders?.firstOrNull()?.name?.let(PeanutsCatalog::hasTitleId) == true)
 
 private fun Player.firstLinkFolderIdentity(uri: String) =
@@ -515,7 +516,7 @@ private fun Player.firstLinkFolderIdentity(uri: String) =
 /** A bypassed session can belong to the other player or to a different account or save root. */
 internal fun SaveIncident.matchesFirstLinkDestination(player: Player, spots: List<SaveSpot>, session: EdenSaveSession? = null): Boolean {
     if (subject?.playerId != player.id || playerKey != player.saveFolderId()) return false
-    if (!player.usesSwitchAccounts && player !is PeanutsRecompPlayer) return true
+    if (!player.usesSwitchAccounts && player !is PeanutsRecompPlayer && player !is Swap2NativePlayer) return true
     val spot = spots.singleOrNull() ?: return false
     if (bound?.identity != player.firstLinkFolderIdentity(spot.folderUri)) return false
     return !player.usesSwitchAccounts || session?.repairKey()?.let { it == subject?.edenContext } == true

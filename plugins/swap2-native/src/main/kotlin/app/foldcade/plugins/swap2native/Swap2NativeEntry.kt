@@ -67,9 +67,7 @@ class Swap2NativeEntry : PluginEntry {
  * clear-task of its own. The shell still adds one when the player may hold a game, but that reaches only
  * the trampoline's own empty task (`taskAffinity=""`), never the running game's.
  *
- * Saves aren't synced. Swap2-Native keeps them in its private `Android/data/com.swap2native/files/saves/<title id>`
- * (AppStorage.java:8-29) and has no documents provider to reach them, so this player declares none
- * and the shell shows the game as played on this device only.
+ * Only a linked Foldcade Thor bridge can bind the default save directory.
  */
 class Swap2NativePlayer : GameIdentityPlayer {
     override val id: String = ID
@@ -94,9 +92,18 @@ class Swap2NativePlayer : GameIdentityPlayer {
     override fun playsGame(game: Game, fileHashes: List<RomFileHashes>, fileIdentities: List<RomFileIdentity>): Boolean =
         game.platformId == SWITCH_2_PLATFORM_ID && fileIdentities.singleOrNull()?.let { opensFile(it.fileName.substringAfterLast('/')) } == true
 
-    override fun saveDeclarations(game: Game): List<SaveDeclaration> = emptyList()
+    @Volatile private var bridge: String? = null
 
-    override fun supportsSaveSync(game: Game): Boolean = false
+    fun bindBridge(uri: String?): Boolean {
+        if (bridge == uri) return false
+        bridge = uri
+        return true
+    }
+
+    override fun saveDeclarations(game: Game): List<SaveDeclaration> =
+        listOfNotNull(bridge?.let { SaveDeclaration("savedata", it) })
+
+    override fun supportsSaveSync(game: Game): Boolean = bridge != null
 
     override val firstPlayNote: String = FIRST_PLAY_NOTE
 
@@ -131,7 +138,7 @@ class Swap2NativePlayer : GameIdentityPlayer {
         const val WRONG_FILE: String = "$DISPLAY_NAME opens only .nup files and Switch 2 game folders."
 
         const val FIRST_PLAY_NOTE: String =
-            "Swap2-Native is experimental and untested on the AYN Thor. It runs only some Switch 2 games, and says so when it can’t run one.\n" +
+            "Swap2-Native is experimental. It runs only some Switch 2 games, and says so when it can’t run one.\n" +
                 "1. Open Swap2-Native and tap Allow to give it All files access. Without it, no game starts.\n" +
                 "2. The first time you play a game, Swap2-Native opens with the game added. Tap Play there once to prepare it. " +
                 "After that, the game starts straight from Foldcade."

@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.swap2native.Swap2NativePlayer
 import app.foldcade.plugins.emulators.M64PlusPlayer
 import app.foldcade.plugins.emulators.M64Location
 import app.foldcade.plugins.emulators.M64Rom
@@ -598,6 +599,12 @@ internal class PlayerSaves(
         }
         return player.saveDeclarations(game).mapNotNull { declaration ->
             val folder = declaration.locationUri ?: return@mapNotNull null
+            if (original is Swap2NativePlayer) {
+                if (!isDataBridge(folder) || folderDocumentId(folder) != SWAP2_HOME) return@mapNotNull null
+                val title = switch2TitleId(namedReader, folderAccess(player, folder, allowWrite = false)) ?: return@mapNotNull null
+                val zip = romName.substringBeforeLast('.').ifEmpty { romName } + ".zip"
+                return@mapNotNull SaveSpot(declaration.slot, folder, zip, listOf(SaveFolderPart(title, "saves/$title")))
+            }
             if (original is FlycastPlayer) {
                 val card = flycastCard(namedReader) ?: return@mapNotNull null
                 if (flycastIssue(folder, card.product) != null) return@mapNotNull null
@@ -1688,6 +1695,7 @@ internal class PlayerSaves(
         // A search with no match yet, or a container spanning multiple units (GCI,
         // Xbox content, Wii U users), needs the provider's whole-package check.
         val unit = when {
+            folderDocumentId(spot.folderUri) == SWAP2_HOME -> spot.folders.single().path
             spot.isEdenSave -> spot.folders.first().path
             spot.search != null -> folderParts(spot, strict = true)?.singleOrNull()?.path
             spot.folders.isEmpty() -> spot.fileName
