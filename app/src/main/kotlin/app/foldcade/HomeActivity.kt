@@ -3923,7 +3923,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             LaunchSaves(
                 foldcade.playerSaves,
                 foldcade.plugins,
-                dataTreeLinked = foldcade::hasLinkedDataTree,
+                dataTreeLinked = foldcade::swap2BridgeExpected,
                 protectionGate = { route, player, eden ->
                     val known = try { foldcade.plugins.saves(route.saves.backendId, route.saves).slots.isNotEmpty() }
                         catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { false }
@@ -6368,7 +6368,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
 
     /** One return record per game. Finish the previous account before another player can replace it. */
     private suspend fun finishSwitchReturn(route: GameRoute, player: Player) {
-        if (player !is PeanutsRecompPlayer && !player.usesSwitchAccounts) return
+        // Swap2-Native shares Hokkaido's slot, so a pending return from either is finished first.
+        if (player !is PeanutsRecompPlayer && player !is Swap2NativePlayer && !player.usesSwitchAccounts) return
         for (owner in (listOf(route.saves) + route.servers).distinct()) {
             val record = foldcade.store.pendingSaveReturn("${owner.backendId}\u0000${owner.remoteKey}") ?: continue
             val pending = decodeLibraryReturn(record, foldcade.plugins::player) ?: throw SaveNotPlaced()
@@ -7253,7 +7254,8 @@ internal class SwitchReturnPending(private val previous: Player) : SaveNotPlaced
 }
 
 internal suspend fun finishPendingSwitchSave(player: Player, previous: LibraryReturn, read: suspend (LibraryReturn) -> Boolean) {
-    if (player !is PeanutsRecompPlayer && previous.player !is PeanutsRecompPlayer && previous.player !is HokkaidoPlayer) return
+    if (player !is PeanutsRecompPlayer && previous.player !is PeanutsRecompPlayer && previous.player !is HokkaidoPlayer &&
+        previous.player !is Swap2NativePlayer) return
     if (read(previous)) return
     throw SwitchReturnPending(previous.player)
 }

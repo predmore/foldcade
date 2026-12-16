@@ -3303,6 +3303,12 @@ class FoldcadeApp : Application() {
         it.isReadPermission && it.isWritePermission && isDataBridge(it.uri.toString())
     }
 
+    /**
+     * A Swap2-Native launch can expect a bridge: the data tree is linked, and the plugin either hasn't answered yet
+     * or offers Swap2-Native. An older plugin that doesn't offer it plays without sync, as with no link at all.
+     */
+    internal fun swap2BridgeExpected(): Boolean = swap2BridgeExpected(hasLinkedDataTree(), deviceControl.state)
+
     private fun bindSwap2(player: Swap2NativePlayer) {
         val folder = swap2Folder(dataGrant())
         if (!player.bindBridge(folder)) return
@@ -4686,3 +4692,7 @@ internal fun receiptReachability(reachable: Boolean, found: RefreshSpot): Receip
 }
 
 internal data class ReceiptNote(val spot: app.foldcade.language.SpotFact.Unresolved?)
+
+/** See [FoldcadeApp.swap2BridgeExpected]. A null [state] is a plugin that hasn't answered yet. */
+internal fun swap2BridgeExpected(linked: Boolean, state: app.foldcade.language.DeviceState?): Boolean =
+    linked && (state == null || app.foldcade.plugins.swap2native.Swap2NativePlayer.PACKAGE in state.savePackages)
