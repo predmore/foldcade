@@ -81,6 +81,34 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RommLibraryTest {
+    @Test fun failedVerifiedBootRenameLeavesBothBatteriesWithTheOldRom() {
+        val root = Files.createTempDirectory("battery-rename")
+        try {
+            val dir = Files.createDirectories(root.resolve("roms/11"))
+            val boot = Files.writeString(dir.resolve("Game.gba"), "game")
+            val next = Files.createDirectories(dir.resolve("f2")).resolve(boot.fileName)
+            val spec = RomBytes("Game.gba", listOf(2), 4)
+            val layouts = RomLayouts(root, 11, null)
+            assertTrue(RommClient.adoptLocalRom(boot, 4, null))
+            val saves = listOf("Game.sav", "Game.srm")
+            for (name in saves) Files.writeString(dir.resolve(name), name)
+            org.junit.Assert.assertThrows(java.nio.file.AtomicMoveNotSupportedException::class.java) {
+                layouts.restore(next, spec) { from, to ->
+                    throw java.nio.file.AtomicMoveNotSupportedException(from.toString(), to.toString(), "unsupported")
+                }
+            }
+            assertEquals("game", Files.readString(boot))
+            assertFalse(Files.exists(next))
+            for (name in saves) {
+                assertEquals(name, Files.readString(dir.resolve(name)))
+                assertFalse(Files.exists(next.resolveSibling(name)))
+            }
+            layouts.restore(next, spec)
+            assertEquals("game", Files.readString(next))
+            for (name in saves) assertEquals(name, Files.readString(next.resolveSibling(name)))
+        } finally { root.toFile().deleteRecursively() }
+    }
+
     @Test fun verifiedBootMovesItsBatteryWithoutReplacingExistingSaves() {
         for (ext in listOf("sav", "srm")) for (occupied in listOf(false, true)) {
             val root = Files.createTempDirectory("battery-layout")

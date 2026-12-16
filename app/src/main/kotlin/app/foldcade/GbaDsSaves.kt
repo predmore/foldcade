@@ -85,8 +85,8 @@ internal fun gbaDsSaveFile(rom: File, home: File, launching: Boolean, read: (Fil
         val override = config(states.resolve("$base.cfg"))["auto_load"]
         val auto = override ?: prefs["auto_load"]
         if (auto == null || auto.lowercase() in setOf("1", "true", "yes", "on")) {
-            if (override != null) unavailable("Choose Play anyway, press Select + Start, open the fast-forward tab and turn off Auto-load under This game, then choose Close GBA DS.")
-            unavailable("In GBA DS, turn off Settings › Games › Auto-load, then close GBA DS.")
+            val scope = if (override != null) "This game" else "All games"
+            unavailable("Choose Play anyway, press Select + Start, open the fast-forward tab and turn off Auto-load under $scope, then choose Close GBA DS.")
         }
     }
     return dir.resolve("$base.$ext").also { if (it.path.toByteArray().size >= 1024) unavailable() }
@@ -114,8 +114,9 @@ internal fun recoverGbaDsBattery(rom: File, save: File, move: Boolean, sameVolum
             .take(2).toList()
     }
     val source = old.firstOrNull() ?: return
+    val folder = storageIdentity(save.parentFile?.path ?: unavailable()).removePrefix("primary:").ifEmpty { "/" }
     fun blocked(): Nothing = unavailable(
-        "Foldcade found ${source.name} from an earlier download of this game and can’t safely move it. Put the save you want in GBA DS’s save folder as ${save.name}, or choose Play anyway to play without syncing.")
+        "Foldcade found ${source.name} from an earlier download of this game and can’t safely move it. Put the save you want in $folder as ${save.name}, or choose Play anyway to play without syncing.")
     if (!move || old.size != 1 || !Files.isRegularFile(source.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS) ||
         source.length() == 0L || !Files.notExists(save.toPath()) || imports.any { !Files.notExists(it.toPath()) }) blocked()
     // A second ROM in this game's folder can still use its own battery.
@@ -134,6 +135,8 @@ internal fun gbaDsSeparateSaveNotice(slots: Collection<String?>): Boolean =
     GbaDsPlayer.SLOT !in slots && slots.any { it == "battery" || it == "srm" }
 
 /** A live game keeps the old image mapped, even if the file underneath it is replaced. */
+internal const val GBA_DS_STILL_OPEN = "GBA DS is still open. Go back to it, press Select + Start and choose Close GBA DS, then try again."
+
 internal fun FoldcadeApp.checkGbaDsIdle() {
     val pkg = GbaDsPlayer.PACKAGE
     gbaDsBridgeSetup()?.let { unavailable(it) }
@@ -145,7 +148,7 @@ internal fun FoldcadeApp.checkGbaDsIdle() {
     if (status["files"] !is Boolean) unavailable(UPDATE)
     if (status["files"] != true || !AllFilesAccess(this).granted())
         unavailable("Give Foldcade and GBA DS All files access to sync saves.")
-    if (status["running"] != false) throw HokkaidoNotPlaced("GBA DS is still open. Go back to it, press Select + Start and choose Close GBA DS, then try again.")
+    if (status["running"] != false) throw HokkaidoNotPlaced(GBA_DS_STILL_OPEN)
 }
 
 internal sealed interface GbaDsCheck {

@@ -128,6 +128,7 @@ class GbaDsTest {
                         false
                     }
                 }
+                assertTrue("in ${target.parent} as ${target.name}" in crossVolume.detail.orEmpty())
                 assertTrue(source.name in crossVolume.detail.orEmpty() && target.name in crossVolume.detail.orEmpty())
                 assertEquals("progress", source.readText())
                 assertFalse(target.exists())
@@ -185,7 +186,7 @@ class GbaDsTest {
         val global = "states/prefs.cfg" to "auto_load = 1"
         val game = "states/Game.cfg" to "auto_load = 1"
         val all = assertThrows(UnresolvedSaveNotPlaced::class.java) { save("/games/Game.gb", global, launching = true) }
-        assertEquals("In GBA DS, turn off Settings › Games › Auto-load, then close GBA DS.", all.detail)
+        assertEquals("Choose Play anyway, press Select + Start, open the fast-forward tab and turn off Auto-load under All games, then choose Close GBA DS.", all.detail)
         for (value in 0..1) {
             val perGame = assertThrows(UnresolvedSaveNotPlaced::class.java) {
                 save("/games/Game.gb", global.first to "auto_load = $value", game, launching = true)

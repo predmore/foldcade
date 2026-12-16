@@ -6398,12 +6398,17 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
     }
 
+    private suspend fun returnPlayerRunning(name: String): Boolean = withContext(Dispatchers.Main.immediate) {
+        val running = foldcade.deviceControl.running(name)
+        name in foldcade.closingPlayers || (running ?: foldcade.repairHasRunningTask(name))
+    }
+
     /** Finish the previous account before another synced player can replace its return. */
     private suspend fun finishSwitchReturn(route: GameRoute, player: Player, syncing: Boolean = true) {
         if (player.independentReturn(route.saves, syncing)) return
         if (player is Swap2NativePlayer && !foldcade.swap2BridgeExpected()) return
         suspend fun finish(pending: LibraryReturn) {
-            finishPendingSwitchSave(player, pending) {
+            finishPendingSwitchSave(player, pending, ::returnPlayerRunning) {
                 val read = reconcileLocked(it, settleSince = it.sessionEndedAtMillis ?: 0L)
                 if (!read.done && read.detail != null) throw HokkaidoNotPlaced(read.detail)
                 read.done
@@ -6953,7 +6958,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     /** [recovered] is the stored record a lost return was read from. It is read back only if the record is still on disk. */
     private fun reconcile(pending: LibraryReturn, recovered: String? = null): Job {
         val returned = pending.copy(sessionEndedAtMillis = pending.sessionEndedAtMillis ?: System.currentTimeMillis())
-        pending.player.packageNames.firstNotNullOfOrNull { name -> foldcade.runningGames.forPackage(name)?.takeIf { it.saves == pending } }?.let {
+        if (recovered == null) pending.player.packageNames.firstNotNullOfOrNull { name -> foldcade.runningGames.forPackage(name)?.takeIf { it.saves == pending } }?.let {
             foldcade.runningGames.note(it.copy(saves = returned))
         }
         return foldcade.scope.launch {
@@ -6961,7 +6966,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 LaunchTrace.mark("return read-back holds save flow ${pending.game.remoteKey}")
                 // A return read, or a new launch's record, can have replaced it while this waited for the lock.
                 if (recovered != null && recovered !in foldcade.store.pendingSaveReturns()) return@withLock
-                // A recovered return with no end time ended long ago: one check is enough.
+                // Home may have restarted while the emulator still owns the battery.
+                if (recovered != null && pending.stillPlaying(::returnPlayerRunning)) return@withLock
                 val settleSince = if (recovered == null) returned.sessionEndedAtMillis else pending.sessionEndedAtMillis ?: 0L
                 reconcileLocked(returned, settleSince = settleSince)
                 LaunchTrace.mark("return read-back releases save flow ${pending.game.remoteKey}")
@@ -7305,12 +7311,12 @@ internal suspend fun reconcileClosedPlayerReturns(
     }
 }
 
-internal class PendingSaveRead(detail: String, private val peanuts: Boolean) :
+internal class PendingSaveRead(detail: String, private val peanuts: Boolean, private val allowBypass: Boolean = true) :
     UnresolvedSaveNotPlaced(detail = detail, incompatible = true) {
     fun dialog(screen: HostScreen): DialogState {
         val buttons = buildList {
             if (peanuts) add(DialogButton.OpenPeanuts)
-            add(DialogButton.PlayWithoutSyncing)
+            if (allowBypass) add(DialogButton.PlayWithoutSyncing)
             add(DialogButton.NotNow)
         }
         return DialogState(kind = DialogKind.EdenSaveHold, title = "Finish syncing your save",
@@ -7319,10 +7325,22 @@ internal class PendingSaveRead(detail: String, private val peanuts: Boolean) :
     }
 }
 
-internal suspend fun finishPendingSwitchSave(player: Player, previous: LibraryReturn, read: suspend (LibraryReturn) -> Boolean) {
+private suspend fun LibraryReturn.stillPlaying(running: suspend (String) -> Boolean): Boolean =
+    sessionEndedAtMillis == null && player.packageNames.any { running(it) }
+
+internal suspend fun finishPendingSwitchSave(
+    player: Player, previous: LibraryReturn, running: suspend (String) -> Boolean, read: suspend (LibraryReturn) -> Boolean,
+) {
     if (previous.bypassId == null && player !is PeanutsRecompPlayer && previous.player !is PeanutsRecompPlayer &&
         previous.player !is HokkaidoPlayer && previous.player !is Swap2NativePlayer &&
         previous.player !is GbaDsPlayer && player !is GbaDsPlayer) return
+    if (previous.stillPlaying(running)) {
+        val detail = if (previous.player is GbaDsPlayer) GBA_DS_STILL_OPEN
+            else "${previous.game.label} is still open in ${previous.player.displayName}. Close it there, then try again."
+        // A second start in the same emulator can just resume the existing game.
+        throw PendingSaveRead(detail, peanuts = false, allowBypass = previous.player.id != player.id &&
+            previous.player.packageNames.none { it in player.packageNames })
+    }
     val detail = try {
         if (read(previous)) return
         when {

@@ -66,7 +66,7 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
      * Called under the game's file lock, so no download is writing a partial at the target. Stage the marker
      * first, so an interrupted rename leaves the complete file marked on whichever side it reached.
      */
-    fun restore(boot: Path, spec: RomBytes) {
+    fun restore(boot: Path, spec: RomBytes, moveRom: (Path, Path) -> Unit = { from, to -> Files.move(from, to, ATOMIC_MOVE) }) {
         var bootFolder: Path? = null
         fun move(target: Path, size: Long?, md5: String?): Path? {
             // An add-on with no hash comes first from the folder the game file came from; elsewhere only when
@@ -78,8 +78,9 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
             Files.deleteIfExists(target.side(".partial"))
             Files.deleteIfExists(target.side(".partial.validator"))
             writeDurably(target.side(".verified"), Files.readAllBytes(source.side(".verified")))
-            // Move a beside-ROM battery file only with its verified boot file. Never replace
-            // either format at the destination. A failed move leaves the ROM in its old layout.
+            // Keep both batteries beside the old boot file if the atomic rename fails.
+            moveRom(source, target)
+            // Never replace either save format at the destination.
             if (target == boot) {
                 val stem = source.fileName.toString().substringBeforeLast('.')
                 val names = listOf("$stem.sav", "$stem.srm")
@@ -90,7 +91,6 @@ internal class RomLayouts(root: Path, id: Long, private val rom: RomSummary?) {
                     }
                 }
             }
-            Files.move(source, target, ATOMIC_MOVE)
             forceDirectory(target.parent)
             forceDirectory(source.parent)
             Files.deleteIfExists(source.side(".verified"))

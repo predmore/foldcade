@@ -51,6 +51,35 @@ import org.json.JSONObject
 import org.junit.Test
 
 class LibraryReturnTest {
+    @Test fun unfinishedReturnWaitsForItsPlayerToExitBeforeReading() = runBlocking {
+        val gba = app.foldcade.plugins.gbads.GbaDsEntry().players.first { it.platformId == "game-boy-advance" }
+        val other = app.foldcade.plugins.explus.ExPlusEntry().players.first { it.platformId == gba.platformId }
+        val game = Game("romm", "11", gba.platformId, Availability.Cached, "Game")
+        for ((from, to) in listOf(other to gba, gba to other, gba to gba, other to other)) {
+            val pending = LibraryReturn("romm", game, from, unprotectedSession = from == to)
+            val store = SessionStore(MemoryPrefs())
+            store.setPendingSaveReturn(pending.storeKey, pending.encode())
+            val blocked = runCatching {
+                finishPendingSwitchSave(to, pending, running = { it == from.packageNames.last() }) {
+                    error("Read a live save")
+                }
+            }.exceptionOrNull() as PendingSaveRead
+            val dialog = blocked.dialog(HostScreen.Bottom)
+            assertEquals(if (from == gba) GBA_DS_STILL_OPEN else "Game is still open in ${from.displayName}. Close it there, then try again.", dialog.body)
+            assertEquals(from != to, DialogButton.PlayWithoutSyncing in dialog.buttons)
+            assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
+            assertEquals(pending.encode(), store.pendingSaveReturn(pending.storeKey))
+            var reads = 0
+            finishPendingSwitchSave(to, pending, running = { false }) { reads++; true }
+            finishPendingSwitchSave(to, pending.copy(sessionEndedAtMillis = 123L), running = { error("Already ended") }) {
+                assertEquals(123L, it.sessionEndedAtMillis)
+                reads++
+                true
+            }
+            assertEquals(2, reads)
+        }
+    }
+
     @Test fun gameBoyBypassesSurviveRestartWithoutClearingTheUnreadBattery() = runBlocking {
         val choices = app.foldcade.plugins.emulators.EmulatorsEntry().players +
             app.foldcade.plugins.retroarch.RetroArchEntry().players + app.foldcade.plugins.explus.ExPlusEntry().players
@@ -69,14 +98,14 @@ class LibraryReturnTest {
                 assertTrue(next.independentReturn(owner, syncing = false))
                 assertEquals(!syncCapable, next.independentReturn(owner, syncing = true))
                 if (syncCapable) {
-                    val blocked = runCatching { finishPendingSwitchSave(next, original) { false } }.exceptionOrNull()
+                    val blocked = runCatching { finishPendingSwitchSave(next, original, running = { false }) { false } }.exceptionOrNull()
                     assertTrue(blocked is PendingSaveRead && blocked.incompatible && "Select + Start" in blocked.detail.orEmpty())
                     val dialog = (blocked as PendingSaveRead).dialog(HostScreen.Bottom)
                     assertEquals("Finish syncing your save", dialog.title)
                     assertEquals(listOf(DialogButton.PlayWithoutSyncing, DialogButton.NotNow), dialog.buttons)
                     assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
                     val reason = "GBA DS is still open."
-                    val busy = runCatching { finishPendingSwitchSave(next, original) { throw HokkaidoNotPlaced(reason) } }.exceptionOrNull()
+                    val busy = runCatching { finishPendingSwitchSave(next, original, running = { false }) { throw HokkaidoNotPlaced(reason) } }.exceptionOrNull()
                     assertEquals(reason, (busy as UnresolvedSaveNotPlaced).detail)
                 }
                 val link = FirstLinkSession("stop", "https://example.org")
@@ -90,7 +119,7 @@ class LibraryReturnTest {
                 assertEquals(bypass.storeKey, recovered.copy(sessionStartedAtMillis = 3L).storeKey)
                 assertEquals(bypass.firstLink, recovered.firstLink)
                 assertEquals(bypass.preserveAsBackup, recovered.preserveAsBackup)
-                val unread = runCatching { finishPendingSwitchSave(next, recovered) { false } }.exceptionOrNull()
+                val unread = runCatching { finishPendingSwitchSave(next, recovered, running = { false }) { false } }.exceptionOrNull()
                 assertTrue(unread is PendingSaveRead && unread.incompatible && "last ${next.displayName} save" in unread.detail.orEmpty())
                 assertFalse(reconcilePendingSaveReturn(restarted, recovered, {}) { false })
                 assertEquals(original.encode(), restarted.pendingSaveReturn(original.storeKey))
@@ -185,7 +214,7 @@ class LibraryReturnTest {
         val owner = Game("romm", "35", "switch", Availability.Cached, "Fantasy Life i")
         for ((from, to) in listOf<Pair<Player, Player>>(peanuts to eden, eden to peanuts)) {
             val previous = LibraryReturn("romm", owner, from)
-            val error = runCatching { finishPendingSwitchSave(to, previous) { false } }.exceptionOrNull()
+            val error = runCatching { finishPendingSwitchSave(to, previous, running = { false }) { false } }.exceptionOrNull()
             assertTrue(error is UnresolvedSaveNotPlaced && error.incompatible)
             val dialog = (error as PendingSaveRead).dialog(HostScreen.Bottom)
             assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
@@ -202,7 +231,7 @@ class LibraryReturnTest {
             assertTrue(reconcilePendingSaveReturn(store, bypass, {}) { true })
             assertEquals(listOf(previous.encode()), store.pendingSaveReturns())
             var read = false
-            finishPendingSwitchSave(to, previous) { read = it == previous; true }
+            finishPendingSwitchSave(to, previous, running = { false }) { read = it == previous; true }
             assertTrue(read)
         }
     }
@@ -214,15 +243,15 @@ class LibraryReturnTest {
         val owner = Game("romm", "66", "switch-2", Availability.Cached, "Fire Emblem")
         for ((from, to) in listOf<Pair<Player, Player>>(hokkaido to swap2, swap2 to hokkaido)) {
             val previous = LibraryReturn("romm", owner, from)
-            val failure = runCatching { finishPendingSwitchSave(to, previous) { false } }.exceptionOrNull()
+            val failure = runCatching { finishPendingSwitchSave(to, previous, running = { false }) { false } }.exceptionOrNull()
             assertTrue(failure is UnresolvedSaveNotPlaced && failure.incompatible)
             if (to == swap2) {
                 assertEquals(app.foldcade.language.HokkaidoCopy.unavailable, serverSaveFailure(failure!!))
                 val busy = HokkaidoNotPlaced("Close the game before syncing saves.")
-                assertSame(busy, runCatching { finishPendingSwitchSave(to, previous) { throw busy } }.exceptionOrNull())
+                assertSame(busy, runCatching { finishPendingSwitchSave(to, previous, running = { false }) { throw busy } }.exceptionOrNull())
             }
             var read = false
-            finishPendingSwitchSave(to, previous) { read = it == previous; true }
+            finishPendingSwitchSave(to, previous, running = { false }) { read = it == previous; true }
             assertTrue(read)
         }
     }
