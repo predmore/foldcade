@@ -12,19 +12,21 @@ object RommAccount {
      */
     suspend fun retroAchievementsUser(wiring: RommWiring? = RommPlugins.wiring): String? {
         val current = wiring?.takeIf { it.origin.isNotBlank() } ?: return null
-        val token = runInterruptible(Dispatchers.IO) {
-            current.tokenSource.accessToken()?.trim()?.removePrefix("Bearer ")?.trim()?.ifEmpty { null }
-        } ?: return null
-        val ops = current.open(current.origin) { token }
+        // A keystore, connection or server failure anywhere here only means no hint this time.
         return try {
-            ops.me().raUsername?.trim()?.takeIf { it.isNotEmpty() }
+            val token = runInterruptible(Dispatchers.IO) {
+                current.tokenSource.accessToken()?.trim()?.removePrefix("Bearer ")?.trim()?.ifEmpty { null }
+            } ?: return null
+            val ops = current.open(current.origin) { token }
+            try {
+                ops.me().raUsername?.trim()?.takeIf { it.isNotEmpty() }
+            } finally {
+                ops.close()
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // Unreachable, refused or malformed: no hint this time.
             null
-        } finally {
-            ops.close()
         }
     }
 }
