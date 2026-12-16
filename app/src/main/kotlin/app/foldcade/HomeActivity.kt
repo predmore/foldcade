@@ -6444,7 +6444,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 val bypass = decodeLibraryReturn(stored, foldcade.plugins::player) ?: continue
                 if (bypass.player.id == player.id) finish(bypass)
             }
-            if (!player.isGameBoyPlayer && player !is PeanutsRecompPlayer && player !is Swap2NativePlayer && !player.usesSwitchAccounts) continue
             val record = foldcade.store.pendingSaveReturn(key) ?: continue
             finish(decodeLibraryReturn(record, foldcade.plugins::player) ?: throw SaveNotPlaced())
         }
@@ -7354,9 +7353,10 @@ private suspend fun LibraryReturn.stillPlaying(running: suspend (String) -> Bool
 internal suspend fun finishPendingSwitchSave(
     player: Player, previous: LibraryReturn, running: suspend (String) -> Boolean, read: suspend (LibraryReturn) -> Boolean,
 ) {
-    if (previous.bypassId == null && player !is PeanutsRecompPlayer && previous.player !is PeanutsRecompPlayer &&
-        previous.player !is HokkaidoPlayer && previous.player !is Swap2NativePlayer &&
-        previous.player !is GbaDsPlayer && player !is GbaDsPlayer) return
+    fun Player.needsOwnReturn() = this is PeanutsRecompPlayer || this is HokkaidoPlayer ||
+        this is Swap2NativePlayer || this is GbaDsPlayer
+    if (previous.bypassId == null && previous.player.id == player.id &&
+        !previous.player.needsOwnReturn() && !player.needsOwnReturn()) return
     if (previous.stillPlaying(running)) {
         val detail = if (previous.player is GbaDsPlayer) GBA_DS_STILL_OPEN
             else "${previous.player.displayName} is still open. Close ${previous.player.displayName}, then try again."

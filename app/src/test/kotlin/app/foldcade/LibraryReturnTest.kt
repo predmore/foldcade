@@ -248,6 +248,30 @@ class LibraryReturnTest {
         }
     }
 
+    @Test fun differentPlayersSharingAPs2CardMustFinishTheStoredReturnBeforeSwitching() = runBlocking {
+        fun emulator(name: String) = object : Player by player {
+            override val id = name
+            override fun saveDeclarations(game: Game) = listOf(SaveDeclaration("card1", "content://$name"))
+        }
+        val first = emulator("first")
+        val second = emulator("second")
+        val store = SessionStore(MemoryPrefs())
+        val key = "${game.backendId}\u0000${game.remoteKey}"
+        for ((from, to) in listOf(first to second, second to first)) {
+            val pending = LibraryReturn(game.backendId, game, from)
+            store.setPendingSaveReturn(key, pending.encode())
+            val record = requireNotNull(store.pendingSaveReturn(key))
+            val previous = requireNotNull(decodeLibraryReturn(record) { id -> from.takeIf { it.id == id } })
+            finishPendingSwitchSave(emulator(from.id), previous) { error("An ordinary same-player launch can continue") }
+            val failure = runCatching { finishPendingSwitchSave(to, previous) { false } }.exceptionOrNull()
+            assertTrue(failure is SwitchReturnPending)
+            assertEquals(record, store.pendingSaveReturn(key))
+            var read = false
+            finishPendingSwitchSave(to, previous) { read = it.player === from; true }
+            assertTrue(read)
+        }
+    }
+
     @Test fun hokkaidoAndSwap2FinishEachOthersPendingReturnFirst() = runBlocking {
         // They share one RomM slot, so a return either left behind must be read before the other plays.
         val hokkaido = app.foldcade.plugins.hokkaido.HokkaidoPlayer()
