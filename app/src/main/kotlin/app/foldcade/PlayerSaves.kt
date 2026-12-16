@@ -1,6 +1,7 @@
 package app.foldcade
 
-import app.foldcade.plugins.gbads.GbaDsPlayer
+import app.foldcade.plugins.gbads.DsApp
+import app.foldcade.plugins.gbads.DualScreenPlayer
 import app.foldcade.plugins.swap2native.Swap2NativePlayer
 import app.foldcade.plugins.emulators.M64PlusPlayer
 import app.foldcade.plugins.emulators.M64Location
@@ -96,7 +97,7 @@ internal data class SaveSpot(
     /** Pending returns can remember that a filter was used, but cannot store the filter itself. */
     val requiresFilter: Boolean = filter != null,
     val m64Package: String? = null,
-    /** GBA DS verified absence after placement. Older records have no such proof. */
+    /** The player verified absence after placement. Older records have no such proof. */
     val emptyAtLaunch: Boolean = false,
 ) {
     val missingFilter: Boolean get() = requiresFilter && filter == null
@@ -308,8 +309,8 @@ internal class PlayerSaves(
     private val edenRoot: () -> String? = { null },
     private val peanutsInstall: () -> Long? = { 0L },
     private val bridge: SaveBridge? = null,
-    val gbaDsSpot: (GbaDsPlayer, String, GbaDsCheck) -> SaveSpot = { _, _, _ -> throw SaveNotPlaced() },
-    private val gbaDsIdle: () -> Unit = { throw SaveNotPlaced() },
+    val dsSpot: (DualScreenPlayer, String, DsCheck) -> SaveSpot = { _, _, _ -> throw SaveNotPlaced() },
+    private val dsIdle: (DsApp) -> Unit = { throw SaveNotPlaced() },
     private val m64Name: (String, M64Rom) -> String? = { _, _ -> null },
     private val m64Route: (String) -> Pair<M64Location, String>? = { null },
     private val gameFile: (String) -> GameFileReader = { _ -> UnreadableGameFile },
@@ -350,8 +351,8 @@ internal class PlayerSaves(
             is LaunchTarget.SharedFile -> target.uri
             else -> return emptyList()
         }
-        if (player is GbaDsPlayer) return try {
-            listOf(gbaDsSpot(player, uri, if (forLaunch) GbaDsCheck.Launch else GbaDsCheck.Inspect))
+        if (player is DualScreenPlayer) return try {
+            listOf(dsSpot(player, uri, if (forLaunch) DsCheck.Launch else DsCheck.Inspect))
         } catch (failure: SaveNotPlaced) {
             if (forLaunch) throw failure
             emptyList()
@@ -395,9 +396,9 @@ internal class PlayerSaves(
     fun unresolvedSpot(player: Player, game: Game, target: LaunchTarget): app.foldcade.language.SpotFact.Unresolved {
         try {
             val uri = when (target) { is LaunchTarget.ContentUri -> target.uri; is LaunchTarget.SharedFile -> target.uri; else -> null }
-            if (player is GbaDsPlayer && uri != null) {
+            if (player is DualScreenPlayer && uri != null) {
                 val detail = try {
-                    gbaDsSpot(player, uri, GbaDsCheck.Diagnose)
+                    dsSpot(player, uri, DsCheck.Diagnose)
                     null
                 } catch (failure: UnresolvedSaveNotPlaced) { failure.detail }
                   catch (failure: HokkaidoNotPlaced) { failure.detail }
@@ -815,6 +816,7 @@ internal class PlayerSaves(
             val bytes = m64?.getValue(spot.slot)
                 ?: docs.read(save.contentUri)?.takeIf { md5Hex(it) == save.contentHash }
                 ?: return false
+            if (player is DualScreenPlayer && (spot.slot != player.app.slot || bytes.isEmpty())) return false
             if (player is FlycastPlayer && !player.canPlaceSave(spot.slot, bytes)) return false
             val eden = spot.peanutsAccountId()?.let { programMatches(spot, it) }.orEmpty()
             if (player is HokkaidoPlayer) {
@@ -1391,7 +1393,7 @@ internal class PlayerSaves(
             if (entries.values.none { it != null }) return null
             return Snapshot(saveZip(entries), null, held.physical)
         }
-        if (isDataBridge(spot.folderUri) || spot.m64Package != null || spot.slot == GbaDsPlayer.SLOT) {
+        if (isDataBridge(spot.folderUri) || spot.m64Package != null || DsApp.entries.any { it.slot == spot.slot }) {
             fun file() = readableChildren(spot.folderUri, spot.fileName.substringBeforeLast('/', ""))
                 ?.singleOrNull { it.name == spot.fileName.substringAfterLast('/') }
             return guardedRead(spot, ::file) {
@@ -1400,7 +1402,7 @@ internal class PlayerSaves(
                 val bytes = readSave(child.uri, limit) ?: throw SaveNotPlaced()
                 if ((child.size >= 0 || isDataBridge(spot.folderUri)) && bytes.size.toLong() != child.size) throw SaveNotPlaced()
                 if (spot.m64Package != null && !M64PlusPlayer.validSize(spot.slot, bytes.size)) throw SaveNotPlaced()
-                if (spot.slot == GbaDsPlayer.SLOT && bytes.isEmpty()) throw SaveNotPlaced()
+                if (DsApp.entries.any { it.slot == spot.slot } && bytes.isEmpty()) throw SaveNotPlaced()
                 if (spot.slot == FlycastPlayer.SLOT && bytes.size != FlycastPlayer.CARD_SIZE) throw SaveNotPlaced()
                 Snapshot(bytes, child.uri)
             }
@@ -1690,7 +1692,7 @@ internal class PlayerSaves(
     }
 
     fun checkBridge(spot: SaveSpot, writing: Boolean): BridgeActivity? {
-        if (spot.slot == GbaDsPlayer.SLOT) gbaDsIdle()
+        DsApp.entries.firstOrNull { it.slot == spot.slot }?.let(dsIdle)
         if (spot.slot.startsWith("m64-") || isAppDataBridge(spot.folderUri)) {
             val pkg = spot.m64Package ?: throw SaveNotPlaced()
             val (location, plugin) = m64Route(pkg) ?: throw HokkaidoNotPlaced(HokkaidoCopy.unavailable)
@@ -1981,7 +1983,7 @@ internal class PlayerSaves(
         private fun markedFileName(playerId: String, spot: SaveSpot) =
             when {
                 playerId == PEANUTS_PLAYER -> "${peanutsFolderKey(spot.folderUri)}\u0000${spot.fileName}"
-                spot.slot == GbaDsPlayer.SLOT -> "${folderDocumentId(spot.folderUri)}\u0000${spot.fileName}"
+                DsApp.entries.any { it.slot == spot.slot } -> "${folderDocumentId(spot.folderUri)}\u0000${spot.fileName}"
                 spot.m64Package != null -> "${spot.m64Package}\u0000${folderDocumentId(spot.folderUri)}\u0000${spot.fileName}"
                 else -> spot.fileName
             }

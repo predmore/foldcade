@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.gbads.DsApp
 import app.foldcade.api.plugin.Availability
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.LaunchRequest
@@ -65,7 +66,7 @@ class LibraryReturnTest {
                 }
             }.exceptionOrNull() as PendingSaveRead
             val dialog = blocked.dialog(HostScreen.Bottom)
-            assertEquals(if (from == gba) GBA_DS_STILL_OPEN else "${from.displayName} is still open. Close ${from.displayName}, then try again.", dialog.body)
+            assertEquals(if (from == gba) DsApp.Gba.stillOpen else "${from.displayName} is still open. Close ${from.displayName}, then try again.", dialog.body)
             assertEquals(from != to, DialogButton.PlayWithoutSyncing in dialog.buttons)
             assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
             assertEquals(pending.encode(), store.pendingSaveReturn(pending.storeKey))
@@ -91,31 +92,32 @@ class LibraryReturnTest {
         assertEquals(false, DialogButton.PlayWithoutSyncing in blocked.dialog(HostScreen.Bottom).buttons)
     }
 
-    @Test fun gameBoyBypassesSurviveRestartWithoutClearingTheUnreadBattery() = runBlocking {
+    @Test fun dualScreenBypassesSurviveRestartWithoutClearingTheUnreadBattery() = runBlocking {
         val choices = app.foldcade.plugins.emulators.EmulatorsEntry().players +
-            app.foldcade.plugins.retroarch.RetroArchEntry().players + app.foldcade.plugins.explus.ExPlusEntry().players
-        for (gbaDs in app.foldcade.plugins.gbads.GbaDsEntry().players) {
-            val owner = Game("romm", "11", gbaDs.platformId, Availability.Cached, "Game")
+            app.foldcade.plugins.retroarch.RetroArchEntry().players + app.foldcade.plugins.explus.ExPlusEntry().players +
+            app.foldcade.plugins.duckstation.DuckStationEntry().players
+        for (ds in app.foldcade.plugins.gbads.GbaDsEntry().players + app.foldcade.plugins.gbads.RetroDsEntry().players) {
+            val owner = Game("romm", "11", ds.platformId, Availability.Cached, "Game")
             val prefs = MemoryPrefs()
             val store = SessionStore(prefs)
-            val original = LibraryReturn("romm", owner, gbaDs, sessionStartedAtMillis = 1L)
+            val original = LibraryReturn("romm", owner, ds, sessionStartedAtMillis = 1L)
             assertEquals("romm\u000011", original.storeKey)
             store.setPendingSaveReturn(original.storeKey, original.encode())
             val players = choices.filter { it.platformId == owner.platformId }
             assertTrue(players.any { it.supportsSaveSync(owner) })
-            assertTrue(players.any { !it.supportsSaveSync(owner) })
+            if (ds.app == DsApp.Gba) assertTrue(players.any { !it.supportsSaveSync(owner) })
             for (next in players) {
                 val syncCapable = next.supportsSaveSync(owner)
                 assertTrue(next.independentReturn(owner, syncing = false))
                 assertEquals(!syncCapable, next.independentReturn(owner, syncing = true))
                 if (syncCapable) {
                     val blocked = runCatching { finishPendingSwitchSave(next, original, running = { false }) { false } }.exceptionOrNull()
-                    assertTrue(blocked is PendingSaveRead && blocked.incompatible && "Select + Start" in blocked.detail.orEmpty())
+                    assertTrue(blocked is PendingSaveRead && blocked.incompatible && ds.app.menu in blocked.detail.orEmpty())
                     val dialog = (blocked as PendingSaveRead).dialog(HostScreen.Bottom)
                     assertEquals("Finish syncing your save", dialog.title)
                     assertEquals(listOf(DialogButton.PlayWithoutSyncing, DialogButton.NotNow), dialog.buttons)
                     assertEquals(DialogButton.NotNow, dialog.buttons[dialog.safeIndex])
-                    val reason = "GBA DS is still open."
+                    val reason = "${ds.displayName} is still open."
                     val busy = runCatching { finishPendingSwitchSave(next, original, running = { false }) { throw HokkaidoNotPlaced(reason) } }.exceptionOrNull()
                     assertEquals(reason, (busy as UnresolvedSaveNotPlaced).detail)
                 }
@@ -171,11 +173,11 @@ class LibraryReturnTest {
         }
         lateinit var saves: PlayerSaves
         saves = PlayerSaves(docs, Marks(), Files.createTempDirectory("return-backups"),
-            Files.createTempDirectory("return-handover"), gbaDsIdle = {}, gbaDsSpot = { _, uri, check ->
-                val original = (check as GbaDsCheck.Return).original
+            Files.createTempDirectory("return-handover"), dsIdle = {}, dsSpot = { _, uri, check ->
+                val original = (check as DsCheck.Return).original
                 assertEquals(pending.targetUri, uri)
                 val fresh = live ?: throw SaveNotPlaced()
-                saves.gbaDsSessionSave(original, folderDocumentId(fresh.folderUri), fresh.fileName) ?: fresh
+                saves.dsSessionSave(original, folderDocumentId(fresh.folderUri), fresh.fileName) ?: fresh
             })
         assertEquals(listOf(stored), returnSpots(saves, pending))
         for (changed in listOf(stored.copy(folderUri = treeUri("test", "primary:New")), stored.copy(fileName = "Test.srm"))) {
@@ -202,8 +204,8 @@ class LibraryReturnTest {
             override fun children(folderUri: String, path: String): List<SaveChild>? = null
         }
         val saves = PlayerSaves(docs, Marks(), Files.createTempDirectory("old-backups"),
-            Files.createTempDirectory("old-handover"), gbaDsIdle = {})
-        assertThrows(HokkaidoNotPlaced::class.java) { saves.gbaDsSessionSave(spot, "primary:New", "Test.sav") }
+            Files.createTempDirectory("old-handover"), dsIdle = {})
+        assertThrows(HokkaidoNotPlaced::class.java) { saves.dsSessionSave(spot, "primary:New", "Test.sav") }
     }
 
     @Test fun unreadableReturnRetainsItsReasonForTheNextPlayer() = runBlocking {

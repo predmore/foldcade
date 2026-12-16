@@ -1,6 +1,6 @@
 package app.foldcade
 
-import app.foldcade.plugins.gbads.GbaDsPlayer
+import app.foldcade.plugins.gbads.DsApp
 import app.foldcade.api.plugin.Availability
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.GameQuery
@@ -149,7 +149,7 @@ internal fun availabilityCopy(availability: Availability): String = when (availa
  * DualSense touchpad and buttons there during a stream, as a Presentation over Foldcade's window.
  * DroidDeck uses both screens too, opened from its own tile as from a game.
  */
-internal val BOTH_SCREEN_APPS: Set<String> = setOf("psplay.grill.com", DroidDeckPlayer.PACKAGE, GbaDsPlayer.PACKAGE)
+internal val BOTH_SCREEN_APPS: Set<String> = setOf("psplay.grill.com", DroidDeckPlayer.PACKAGE, DsApp.Gba.pkg, DsApp.Retro.pkg)
 
 /**
  * Installed apps filed with the emulators though no player launches games in them: streaming

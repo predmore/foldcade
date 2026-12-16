@@ -16,6 +16,7 @@ class ShellDeviceOnlySavesTest {
     private val plugins = PluginHost(Dispatchers.Unconfined, MemoryCredentialStore()).apply {
         register(LocalFolderEntry()); register(ExPlusEntry()); register(EmulatorsEntry())
         register(app.foldcade.plugins.gbads.GbaDsEntry())
+        register(app.foldcade.plugins.gbads.RetroDsEntry())
     }
     private val store = SessionStore(MemoryPrefs())
     private val shell = ShellController(store, plugins, lastPlayedMillis = { if (it in played) 1L else null }, playedTiles = { played.toList() }).apply {
@@ -30,6 +31,15 @@ class ShellDeviceOnlySavesTest {
     private val localId = homeGameId(local.backendId, local.remoteKey)
     private val serverId = homeGameId(server.backendId, server.remoteKey)
     private fun target(id: String, game: Game) = SavePickerTarget(id, game.backendId, game.remoteKey, shell.savePlayer(shell.launchRoute(id)!!)?.id)
+
+    @Test fun retroDsIsOnlyOfferedForSupportedPlayStationDiscs() {
+        val disc = server.copy(platformId = "playstation")
+        for (ext in listOf("cue", "chd", "pbp", "img", "iso", "m3u")) {
+            shell.ingestLibrary("romm", listOf(entry(disc, "Game.$ext")), emptyList())
+            val options = shell.playerOptionsForGame(serverId, disc.platformId, disc)
+            assertEquals(ext, ext == "cue", options.any { it.playerId == "retrods.playstation" })
+        }
+    }
 
     @Test fun gbaDsShowsTheMissingSetupUntilTheBridgeIsReady() {
         shell.ingestLibrary("romm", listOf(entry(server, "Tetris.gba")), emptyList())

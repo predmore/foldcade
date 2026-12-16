@@ -1,6 +1,6 @@
 package app.foldcade
 
-import app.foldcade.plugins.gbads.GbaDsPlayer
+import app.foldcade.plugins.gbads.DualScreenPlayer
 import app.foldcade.api.plugin.Availability
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.LaunchTarget
@@ -70,7 +70,7 @@ internal class ServerSaveFlow(
         val wantsPlacement = saveId != null && ownsDestination
         // Even a remote-only game can have a local Peanuts account. A manual Sync needs
         // the same evidence and first-link check as a pick before it can report success.
-        val needsLocalSync = (player is PeanutsRecompPlayer || player is GbaDsPlayer) && saveId == null
+        val needsLocalSync = (player is PeanutsRecompPlayer || player is DualScreenPlayer) && saveId == null
         val (spots, local) = resolveSpots(request, wantsPlacement || needsLocalSync, eden)
         if (player is app.foldcade.plugins.hokkaido.HokkaidoPlayer && !remote && spots.isEmpty() && due == null) {
             throw UnresolvedSaveNotPlaced(detail = saves.unresolvedEdenSpot(player, owner).detail)
@@ -93,7 +93,7 @@ internal class ServerSaveFlow(
             if (remote && observed.slots.isNotEmpty()) throw SaveNeedsDownload()
             // Sync and Play in Y › Saves can reach reconcile without going through launch preparation.
             val session = (eden as? EdenSaveAccess.Ready)?.session()
-            val link = if (shared || player is GbaDsPlayer) firstLink(request.route, owner, player, local, spots, observed, session) else null
+            val link = if (shared || player is DualScreenPlayer) firstLink(request.route, owner, player, local, spots, observed, session) else null
             if (link is FirstLinkResult.Stop) {
                 if (remote) throw SaveNeedsDownload()
                 val stop = link.incident
@@ -113,7 +113,7 @@ internal class ServerSaveFlow(
                 }
             }
         }
-        val resolved = if (player is GbaDsPlayer) playerForSaveSpots(player, owner, spots) else player
+        val resolved = if (player is DualScreenPlayer) playerForSaveSpots(player, owner, spots) else player
         if (due == null) plugins.syncServerSaves(library, owner, resolved)
         if (saveId == null) return
         val key = player?.saveFolderId()
@@ -198,8 +198,8 @@ internal class ServerSaveFlow(
             val local = plugins.ensureLocal(play.backendId, play)
             protectionGate(player, owner, local)
             // Inspect without starting a game, and keep the reason if the battery is unavailable.
-            val spots = if (player is GbaDsPlayer) {
-                listOf(saves.gbaDsSpot(player, local.saveReadUri() ?: throw SaveNotPlaced(), GbaDsCheck.Inspect))
+            val spots = if (player is DualScreenPlayer) {
+                listOf(saves.dsSpot(player, local.saveReadUri() ?: throw SaveNotPlaced(), DsCheck.Inspect))
             } else saves.spots(player, owner, local, eden = eden)
             Resolved(spots, local)
         }

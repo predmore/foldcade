@@ -125,6 +125,14 @@ def gba_ds(c):
             control(plus(11, 44, 4.5, 3)), control(ci(54.5, 41.5, 2.6), PAPER_WHITE),
             control(ci(49.5, 47, 2.6), PAPER_WHITE)]
 
+def retrods(c):
+    """RetroDS: stacked red displays with a four-button controller."""
+    return [shadow(32, 60, 26, 3), body(rr(5, 5, 54, 28, 6), c),
+            *bezel(10, 9, 44, 20, 3, c, "#FFD670"), hinge(33, 17, 47),
+            body(rr(3, 34, 58, 23, 9), c), *bezel(20, 37, 24, 17, 2, c, "#69DAEA"),
+            control(plus(12, 45, 5, 3)),
+            *[control(ci(x, y, 2), PAPER_WHITE) for x, y in [(52, 41), (48, 45), (56, 45), (52, 49)]]]
+
 def gba_emu(c):
     """GBA.emu: the EX chip, a little landscape handheld in its window."""
     return _chip(c, [body(xf(GBA_SHELL, s=0.46, cx=32, cy=32.5), tone(c, 0.35), gloss=0.2),
@@ -517,6 +525,7 @@ APPS = {
     "pizza_boy_gba": (pizza_boy, "#7C8CFF", "Pizza Boy GBA: a slice of pepperoni pizza", ["it.dbtecno.pizzaboygba", "it.dbtecno.pizzaboygbapro"]),
     "pizza_boy_gbc": (pizza_boy, "#FFB547", "Pizza Boy GBC: a slice of pepperoni pizza", ["it.dbtecno.pizzaboy", "it.dbtecno.pizzaboypro"]),
     "pizza_boy_sc": (pizza_boy, "#FF4D5A", "Pizza Boy SC: a slice of pepperoni pizza", ["it.dbtecno.pizzaboyscbasic", "it.dbtecno.pizzaboyscpro"]),
+    "retrods": (retrods, "#EA455B", "RetroDS: stacked red displays and a four-button controller", ["io.github.iosue_iulianus.retrods"]),
     "gba_ds": (gba_ds, "#8174F7", "GBA DS: an indigo handheld with two screens", ["io.github.kyannon.gbads"]),
     "gba_emu": (gba_emu, "#7C8CFF", "GBA.emu: a chip holding a little landscape handheld", ["com.explusalpha.GbaEmu"]),
     "gbc_emu": (gbc_emu, "#C77DFF", "GBC.emu: a chip holding a little portrait handheld", ["com.explusalpha.GbcEmu"]),

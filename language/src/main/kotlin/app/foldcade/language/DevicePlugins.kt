@@ -388,6 +388,9 @@ fun withFileAccess(playerId: String, note: String): String = when (playerId) {
         .joinToString("\n") { it.replaceFirst("3. If games", "2. If games") }
     "swap2-native" -> note.lines().filterNot { it.startsWith("1. Open Swap2-Native and tap Allow") }
         .joinToString("\n") { it.removePrefix("2. ") }
+    "retrods.snes", "retrods.playstation" ->
+        note.lines().filterNot { it.startsWith("1. Open RetroDS and allow All files access.") }
+            .joinToString("\n") { it.replaceFirst("2. In RetroDS", "1. In RetroDS").replaceFirst("3. When", "2. When") }
     "gba-ds.game-boy-advance", "gba-ds.game-boy", "gba-ds.game-boy-color" ->
         note.lines().filterNot { it.startsWith("1. Open GBA DS and allow All files access.") }
             .joinToString("\n") { it.replaceFirst("2. In GBA DS", "1. In GBA DS").replaceFirst("3. When", "2. When") }

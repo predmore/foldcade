@@ -1,0 +1,92 @@
+package app.foldcade
+
+import app.foldcade.api.plugin.*
+import app.foldcade.language.withFileAccess
+import app.foldcade.plugins.gbads.DsApp
+import app.foldcade.plugins.gbads.RetroDsEntry
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Test
+
+class RetroDsTest {
+    private val ds = DsApp.Retro
+
+    @Test fun onlyStableAndroidReleasesWithTheMeasuredSigner() {
+        val entry = VerifiedAppCatalog.emulators.single { it.id == "retrods" }
+        val release = VerifiedApp(entry.updateSource(), emulator = entry)
+        assertEquals(ds.pkg, entry.packageId)
+        assertEquals("iosue-iulianus/retro-ds", entry.repository)
+        assertEquals("263c322111bd9731f97e7925c0cdb4e9e7c5fd5e5280938d76dafef71a6f055c", entry.signerSha256)
+        assertTrue(release.acceptsRelease("v1.2.0", false))
+        assertFalse(release.acceptsRelease("v1.2.0", true))
+        assertFalse(release.acceptsRelease("v1.2.0-beta", false))
+        assertTrue(entry.matchesAsset("retrods-v1.2.0-android.apk", 37))
+        assertFalse(entry.matchesAsset("retrods-v1.2.0-android-update.apk", 37))
+    }
+
+    @Test fun pathOnlyLaunchUsesBothDisplaysAndOwnSave() {
+        for (player in RetroDsEntry().players) {
+            val disc = player.platformId == "playstation"
+            val game = Game("romm", "36", player.platformId, Availability.Cached, "Test")
+            fun launch(ext: String): PlayerIntent {
+                val target = LaunchTarget.SharedFile("/storage/emulated/0/Roms/A Game.$ext", "content://rom")
+                return player.launchIntent(LaunchRequest(game, target, ds.pkg))
+            }
+            for (ext in if (disc) listOf("cue", "CUE") else listOf("smc", "sfc", "zip", "swc", "fig")) {
+                val intent = launch(ext)
+                assertEquals("${ds.pkg}.LauncherActivity", intent.componentClass)
+                assertEquals(listOf(PlayerExtra.Text("rom", "/storage/emulated/0/Roms/A Game.$ext")), intent.extras)
+            }
+            for (ext in listOf("chd", "bin", "m3u", "iso", "pbp", if (disc) "zip" else "cue"))
+                assertThrows(PluginException.NotFound::class.java) { launch(ext) }
+            assertTrue(player.occupiesBothDisplays && player.opensByPath && ds.pkg in BOTH_SCREEN_APPS)
+            assertEquals(StartDisplay.Primary, player.startDisplay)
+            assertFalse(player.supportsSaveSync(game))
+            player.bindBridge(null)
+            assertEquals(listOf(SaveDeclaration("retrods", null)), player.saveDeclarations(game))
+            assertEquals(disc, firmwareRequired(player, game))
+            assertTrue(player.chooseFirmware(listOf(FirmwareOffer("scph5501.bin", ByteArray(524288)))).isEmpty())
+            val note = withFileAccess(player.id, player.firstPlayNote)
+            assertFalse("All files" in note)
+            assertTrue("1. In RetroDS" in note && "2. When" in note)
+        }
+        assertFalse(ds.needsSeparateSaveNotice(emptyList()))
+        assertTrue(ds.needsSeparateSaveNotice(listOf(null)))
+        assertTrue(ds.needsSeparateSaveNotice(listOf("card1")))
+        assertTrue(ds.needsSeparateSaveNotice(listOf("srm")))
+        assertFalse(ds.needsSeparateSaveNotice(listOf("retrods", "card1")))
+    }
+
+    @Test fun neverAdoptAnOrphanedPatchSaveAsTheRetailCard() {
+        val root = kotlin.io.path.createTempDirectory().toFile()
+        try {
+            val dir = root.resolve("roms/36/f39").apply { mkdirs() }
+            val patched = dir.resolve("Castle + Translation.srm").apply { writeText("patched") }
+            val card = dir.resolve("Castle.srm")
+            assertThrows(UnresolvedSaveNotPlaced::class.java) {
+                ds.recoverBattery(dir.resolve("Castle.cue"), card, move = true) { _, _ -> true }
+            }
+            assertEquals("patched", patched.readText())
+            assertFalse(card.exists())
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun checkTheActualCardBeforeLaunchAndNeverGuessWhenPatched() {
+        val home = File(ds.dataHome(null))
+        assertEquals("/storage/emulated/0/RetroDS", home.path)
+        val settings = mutableMapOf<String, String>()
+        fun save(launch: Boolean) = ds.batteryFile(File("/games/Castle.cue"), home, launch) {
+            settings[it.relativeTo(home).path]?.toByteArray()
+        }
+        assertEquals(File("/games/Castle.srm"), save(false))
+        assertThrows(UnresolvedSaveNotPlaced::class.java) { save(true) }
+        settings["retrods.cfg"] = "auto_load = 0"
+        settings["states/library.cfg"] = "save_dir = /storage/ABCD-1234/Cards\nsave_ext = sav"
+        assertEquals(File("/storage/ABCD-1234/Cards/Castle.sav"), save(true))
+        settings["states/Castle.cfg"] = "auto_load = 1"
+        val failure = assertThrows(UnresolvedSaveNotPlaced::class.java) { save(true) }
+        assertTrue("This game" in failure.detail.orEmpty() && "RetroDS" in failure.detail.orEmpty())
+        settings["states/Castle.patches"] = "on hack.ips"
+        assertThrows(UnresolvedSaveNotPlaced::class.java) { save(false) }
+    }
+}

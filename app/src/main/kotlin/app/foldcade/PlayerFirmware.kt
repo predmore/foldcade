@@ -10,6 +10,7 @@ import app.foldcade.api.plugin.Player
 import app.foldcade.api.plugin.SaveFolderHolder
 import app.foldcade.localfolder.localBiosFolderPaths
 import app.foldcade.plugins.retroarch.RetroArchPlayer
+import app.foldcade.plugins.gbads.RetroDsPlayer
 import app.foldcade.plugins.romm.unpackLocalFirmwareZip
 import java.io.File
 import java.io.FileOutputStream
@@ -40,12 +41,29 @@ internal class PlayerFirmware(private val context: Context, private val saves: P
     fun canPlace(player: Player, game: Game, picked: String?, target: LaunchTarget): Boolean {
         if (!firmwareRequired(player, game)) return false
         val grants = firmwareGrants(player)
-        val folder = if (player is RetroArchPlayer) retroArchFolder(grants) else
-            declaredFolder(player, game, picked)?.takeIf { android.canReach(it, grants) }
-        folder ?: return false
+        val folder = when (player) {
+            is RetroDsPlayer -> retroDsFolder(player, grants)
+            is RetroArchPlayer -> retroArchFolder(grants)
+            else -> declaredFolder(player, game, picked)?.takeIf { android.canReach(it, grants) }
+        } ?: return false
         val access = saves.firmwareFolder(player, folder)
         return if (player is RetroArchPlayer) player.missingFirmware(firmwareGame(game, target, docs), access).isNotEmpty()
             else player.needsFirmware(access)
+    }
+
+    // RetroDS reads bios/ under its data folder, independently of the card location.
+    private fun retroDsFolder(player: RetroDsPlayer, grants: List<SaveFolderGrant>): String? {
+        val app = context.applicationContext as FoldcadeApp
+        val home = if (player.bridgeSetup == null) try {
+            app.checkDsIdle(player.app)
+            app.dsDataFolder(player.app)
+        } catch (cancelled: CancellationException) { throw cancelled }
+          catch (_: Exception) { return null }
+        else File(player.app.dataHome(null))
+        if (!home.isDirectory || home.canonicalFile != home) return null
+        val id = sharedFolderId(home) ?: return null
+        return android.finder(player, grants.filter { it.allFiles || Uri.parse(it.uri).authority == SharedPaths.EXTERNAL_STORAGE_AUTHORITY })
+            .reachable(id)?.takeIf(android::isDirectory)
     }
 
     private fun retroArchFolder(grants: List<SaveFolderGrant>): String? =
@@ -69,14 +87,16 @@ internal class PlayerFirmware(private val context: Context, private val saves: P
 
     fun prepare(player: Player, game: Game, target: LaunchTarget, picked: String?, libraries: List<String>, onCopy: () -> Unit = {}): FirmwareResult {
         val grants by lazy { firmwareGrants(player) }
-        val place = if (player is RetroArchPlayer) systemFolder()?.let(::folderPathLabel) ?: "RetroArch/system" else when (player.id) {
+        val retroDs = if (player is RetroDsPlayer) retroDsFolder(player, grants) else null
+        val place = if (player is RetroDsPlayer) (retroDs?.let(::folderPathLabel) ?: "RetroDS") + "/bios"
+        else if (player is RetroArchPlayer) systemFolder()?.let(::folderPathLabel) ?: "RetroArch/system" else when (player.id) {
             "duckstation" -> (picked?.let(::folderPathLabel) ?: "Android/data/com.github.stenzek.duckstation/files") + "/bios"
             "armsx2" -> (picked?.let(::folderPathLabel) ?: "Android/data/com.armsx2/files") + "/bios"
             "aps3e" -> "aPS3e/firmware"
             else -> player.displayName
         }
         return prepareFirmware(player, game, target, place, docs, saves,
-            folder = { if (player is RetroArchPlayer) retroArchFolder(grants)
+            folder = { if (player is RetroDsPlayer) retroDs else if (player is RetroArchPlayer) retroArchFolder(grants)
                 else declaredFolder(player, game, picked)?.takeIf(android::isDirectory) },
             local = { localFirmware(player, libraries, grants, onCopy) }, onCopy = onCopy)
     }
@@ -176,6 +196,7 @@ internal class PlayerFirmware(private val context: Context, private val saves: P
     }
 
     private fun localCandidate(player: Player, file: SaveChild): Boolean = when (player) {
+        is RetroDsPlayer -> file.size == 524288L
         is RetroArchPlayer -> player.localFirmwareCandidate(file.name, file.size)
         is app.foldcade.plugins.duckstation.DuckStationPlayer -> file.size <= 0 || file.size in setOf(524288L, 4194304L, 0x3E66F0L)
         is app.foldcade.plugins.armsx2.ArmsX2Player -> file.size <= 0 || file.size in setOf(1048576L, 2097152L, 4194304L)

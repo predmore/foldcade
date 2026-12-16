@@ -46,6 +46,20 @@
       "systems": "Game Boy Advance / Game Boy / Game Boy Color"
     },
     {
+      "id": "retrods",
+      "title": "RetroDS",
+      "mode": "install",
+      "packageId": "io.github.iosue_iulianus.retrods",
+      "source": "github-release",
+      "assetGlob": "retrods-v*-android.apk",
+      "releaseTagPattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "signerSha256": "263c322111bd9731f97e7925c0cdb4e9e7c5fd5e5280938d76dafef71a6f055c",
+      "minSdk": 26,
+      "repository": "iosue-iulianus/retro-ds",
+      "abis": ["arm64-v8a"],
+      "systems": "Super Nintendo / PlayStation"
+    },
+    {
       "id": "flycast",
       "title": "Flycast",
       "mode": "install",

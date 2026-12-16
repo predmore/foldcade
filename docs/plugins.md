@@ -152,6 +152,8 @@ An unresolved PSP/GameCube destination is reported as not syncing. A locally hel
 
 An emulator goes in the table when its launch is data only: application ids, activities, an action, a handoff, fixed extras, and flags. An emulator that needs its own code gets its own plugin, the way `:plugins:eden`, `:plugins:aps3e`, `:plugins:xendroid`, `:plugins:fractal`, `:plugins:swap2-native`, `:plugins:gba-ds`, `:plugins:azahar`, `:plugins:armsx2`, `:plugins:duckstation`, `:plugins:ppsspp`, `:plugins:dolphin`, `:plugins:explus`, and `:plugins:melonds` do. Own code means save slots or a save folder, both displays, extension rules, or a launch the table cannot express. An emulator in the table that gains one of these moves out to its own plugin.
 
+GBA DS and RetroDS share `:plugins:gba-ds`. Each registers its own players and RomM slot. Both launch by absolute path and use both displays. The host checks the running process and active data folder through Foldcade Thor before syncing. RetroDS accepts only cue sheets for PlayStation. Its BIOS goes in the data folder, even when the memory card lives beside the disc. See [RetroDS setup](integrations/emulators.md#retrods-super-nintendo-and-playstation).
+
 The host stores an entry whole or not at all. One bad row in the table drops every emulator in it. `EmulatorPlayerTest` checks that ids are unique, and `ShellHostTest` checks that no bundled entry is rejected.
 
 ## RetroArch

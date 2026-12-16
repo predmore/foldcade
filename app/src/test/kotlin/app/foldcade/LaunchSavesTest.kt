@@ -64,9 +64,9 @@ import org.junit.Test
 
 /** A folder copy that plays keeps its saves on the server copy of the same file. */
 class LaunchSavesTest {
-    @Test fun gbaDsPlayAnywayDoesNotRegisterAReturnOverAnUnfinishedRead() = runTest {
+    @Test fun dualScreenPlayAnywayDoesNotRegisterAReturnOverAnUnfinishedRead() = runTest {
         val launch = LaunchSaves(saves, plugins, awaitLoad = {})
-        for (player in app.foldcade.plugins.gbads.GbaDsEntry().players) {
+        for (player in app.foldcade.plugins.gbads.GbaDsEntry().players + app.foldcade.plugins.gbads.RetroDsEntry().players) {
             val game = owner.copy(platformId = player.platformId)
             val unlinked = launch.prepare(GameRoute("gba", game, game), player, local)
             assertTrue(unlinked.skipSaveReturn && unlinked.spots.isEmpty() && unlinked.unprotectedSession)

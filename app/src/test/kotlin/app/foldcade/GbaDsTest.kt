@@ -1,5 +1,6 @@
 package app.foldcade
 
+import app.foldcade.plugins.gbads.DsApp
 import app.foldcade.api.plugin.*
 import app.foldcade.language.DEVICE_THOR
 import app.foldcade.language.DeviceCapability
@@ -18,20 +19,20 @@ class GbaDsTest {
         val pkg = "app.foldcade.thor.debug"
         val ready = DeviceState(pkg, DEVICE_THOR, DeviceRoot.Granted, setOf(DeviceCapability.Saves),
             saveRoots = setOf(APP_DATA_ROOT), savePackages = setOf(GbaDsPlayer.PACKAGE))
-        assertEquals(GbaDsPlayer.LOCAL, gbaDsSetup(null, null, false, false))
-        assertEquals("Turn on Control this device in Foldcade Thor to sync GBA DS saves.", gbaDsSetup(ready, null, true, true))
-        assertEquals(HokkaidoCopy.unavailable, gbaDsSetup(null, pkg, true, true))
-        assertEquals(HokkaidoCopy.unavailable, gbaDsSetup(ready, pkg, true, false))
-        assertEquals(HokkaidoCopy.unavailable, gbaDsSetup(ready, "another", true, true))
+        assertEquals(GbaDsPlayer.LOCAL, DsApp.Gba.bridgeGuidance(null, null, false, false))
+        assertEquals("Turn on Control this device in Foldcade Thor to sync GBA DS saves.", DsApp.Gba.bridgeGuidance(ready, null, true, true))
+        assertEquals(HokkaidoCopy.unavailable, DsApp.Gba.bridgeGuidance(null, pkg, true, true))
+        assertEquals(HokkaidoCopy.unavailable, DsApp.Gba.bridgeGuidance(ready, pkg, true, false))
+        assertEquals(HokkaidoCopy.unavailable, DsApp.Gba.bridgeGuidance(ready, "another", true, true))
         assertEquals("Give Foldcade Thor root access to sync GBA DS saves.",
-            gbaDsSetup(ready.copy(root = DeviceRoot.Denied), pkg, true, false))
+            DsApp.Gba.bridgeGuidance(ready.copy(root = DeviceRoot.Denied), pkg, true, false))
         val update = "Update Foldcade Thor to 0.18.0 or later to sync GBA DS saves."
         for (old in listOf(ready.copy(saveRoots = setOf(DATA_ROOT)), ready.copy(savePackages = emptySet()), ready.copy(capabilities = emptySet())))
-            assertEquals(update, gbaDsSetup(old, pkg, true, true))
+            assertEquals(update, DsApp.Gba.bridgeGuidance(old, pkg, true, true))
         for (player in GbaDsEntry().players) {
             val game = Game("romm", "11", player.platformId, Availability.Cached, "Test")
             assertFalse(player.supportsSaveSync(game))
-            assertTrue(player.bindBridge(gbaDsSetup(ready, pkg, true, true)))
+            assertTrue(player.bindBridge(DsApp.Gba.bridgeGuidance(ready, pkg, true, true)))
             assertTrue(player.supportsSaveSync(game))
             assertTrue(player.bindBridge(update))
             assertFalse(player.bindBridge(update))
@@ -65,11 +66,11 @@ class GbaDsTest {
     }
 
     @Test fun separateSaveNoticeOnlyForAnotherPlayersProgress() {
-        assertTrue(gbaDsSeparateSaveNotice(listOf("srm")))
-        assertTrue(gbaDsSeparateSaveNotice(listOf("battery", null)))
-        assertFalse(gbaDsSeparateSaveNotice(listOf("srm", "gbads")))
-        assertFalse(gbaDsSeparateSaveNotice(listOf(null)))
-        assertFalse(gbaDsSeparateSaveNotice(emptyList()))
+        assertTrue(DsApp.Gba.needsSeparateSaveNotice(listOf("srm")))
+        assertTrue(DsApp.Gba.needsSeparateSaveNotice(listOf("battery", null)))
+        assertFalse(DsApp.Gba.needsSeparateSaveNotice(listOf("srm", "gbads")))
+        assertFalse(DsApp.Gba.needsSeparateSaveNotice(listOf(null)))
+        assertFalse(DsApp.Gba.needsSeparateSaveNotice(emptyList()))
     }
 
     @Test fun grantedAccessSkipsOnlyTheFirstStep() {
@@ -90,12 +91,12 @@ class GbaDsTest {
             val old = folder.resolve("f1").apply { mkdirs() }
             val next = folder.resolve("f2").apply { mkdirs() }.resolve("New.gba")
             val target = next.resolveSibling("New.sav")
-            recoverGbaDsBattery(next, target, move = true) { _, _ -> true }
+            DsApp.Gba.recoverBattery(next, target, move = true) { _, _ -> true }
             assertFalse(target.exists())
             old.resolve("Game.SAV").writeText("offline")
             folder.resolve("Game.srm").writeText("save")
             old.resolve("Game.gba.verified").writeText("marker")
-            val conflict = assertThrows(UnresolvedSaveNotPlaced::class.java) { recoverGbaDsBattery(next, target, move = true) { _, _ -> true } }
+            val conflict = assertThrows(UnresolvedSaveNotPlaced::class.java) { DsApp.Gba.recoverBattery(next, target, move = true) { _, _ -> true } }
             assertTrue("Game." in conflict.detail.orEmpty())
             assertFalse(target.exists())
             assertFalse(hasDownloadFiles(folder.toPath()))
@@ -115,22 +116,22 @@ class GbaDsTest {
             for (ext in listOf("sav", "srm")) {
                 val source = old.resolve("Game.$ext").apply { writeText("progress") }
                 val pending = assertThrows(UnresolvedSaveNotPlaced::class.java) {
-                    recoverGbaDsBattery(next, target, move = false) { _, _ -> true }
+                    DsApp.Gba.recoverBattery(next, target, move = false) { _, _ -> true }
                 }
                 assertEquals("Foldcade found ${source.name} from an earlier download of this game. The next time you start the game with sync on, Foldcade will move the save into place.", pending.detail)
                 assertEquals("progress", source.readText())
                 val unsafe = assertThrows(UnresolvedSaveNotPlaced::class.java) {
-                    recoverGbaDsBattery(next, target, move = false) { _, _ -> false }
+                    DsApp.Gba.recoverBattery(next, target, move = false) { _, _ -> false }
                 }
                 assertTrue("can’t safely move" in unsafe.detail.orEmpty())
                 assertFalse(target.exists())
                 target.writeText("current")
-                for (move in listOf(true, false)) recoverGbaDsBattery(next, target, move) { _, _ -> error("live save") }
+                for (move in listOf(true, false)) DsApp.Gba.recoverBattery(next, target, move) { _, _ -> error("live save") }
                 assertEquals("progress", source.readText())
                 assertEquals("current", target.readText())
                 target.delete()
                 val crossVolume = assertThrows(UnresolvedSaveNotPlaced::class.java) {
-                    recoverGbaDsBattery(next, target, move = true) { from, dir ->
+                    DsApp.Gba.recoverBattery(next, target, move = true) { from, dir ->
                         assertEquals(source, from)
                         assertEquals(target.parentFile, dir)
                         false
@@ -141,12 +142,12 @@ class GbaDsTest {
                 assertEquals("progress", source.readText())
                 assertFalse(target.exists())
                 val active = old.resolve("Game.gba").apply { writeText("other rom") }
-                assertThrows(UnresolvedSaveNotPlaced::class.java) { recoverGbaDsBattery(next, target, move = true) { _, _ -> true } }
+                assertThrows(UnresolvedSaveNotPlaced::class.java) { DsApp.Gba.recoverBattery(next, target, move = true) { _, _ -> true } }
                 active.delete()
-                recoverGbaDsBattery(next, target, move = true) { _, _ -> true }
+                DsApp.Gba.recoverBattery(next, target, move = true) { _, _ -> true }
                 assertFalse(source.exists())
                 assertEquals("progress", target.readText())
-                recoverGbaDsBattery(next, target, move = true) { _, _ -> true }
+                DsApp.Gba.recoverBattery(next, target, move = true) { _, _ -> true }
                 target.delete()
             }
             assertEquals("other", other.readText())
@@ -155,7 +156,7 @@ class GbaDsTest {
 
     private val home = File("/storage/emulated/0/GBA DS")
     private fun save(path: String, vararg configs: Pair<String, String>, launching: Boolean = false) =
-        gbaDsSaveFile(File(path), home, launching) { configs.toMap()[it.relativeTo(home).path]?.toByteArray() }
+        DsApp.Gba.batteryFile(File(path), home, launching) { configs.toMap()[it.relativeTo(home).path]?.toByteArray() }
 
     @Test fun localAndDownloadedSavesUseTheRealRomName() {
         for (root in listOf("/storage/emulated/0/ROMs/gba", "/storage/emulated/0/Android/media/app.foldcade/romm/servers/x/roms/11",
@@ -169,9 +170,9 @@ class GbaDsTest {
             "gba-ds.cfg" to "save_dir = /old", "states/prefs.cfg" to "save_ext = sav",
             "states/library.cfg" to "save_ext = srm\nsave_dir = /storage/emulated/0/saves",
             "states/Game.cfg" to "save_ext = state\nauto_load = 0", launching = true))
-        assertEquals(home.path, gbaDsHome(null))
-        assertEquals("/storage/emulated/0/New", gbaDsHome("data_dir = /storage/emulated/0/New\ndata_dir_now = /storage/emulated/0/New".toByteArray()))
-        val move = assertThrows(UnresolvedSaveNotPlaced::class.java) { gbaDsHome("data_dir = /new".toByteArray()) }
+        assertEquals(home.path, DsApp.Gba.dataHome(null))
+        assertEquals("/storage/emulated/0/New", DsApp.Gba.dataHome("data_dir = /storage/emulated/0/New\ndata_dir_now = /storage/emulated/0/New".toByteArray()))
+        val move = assertThrows(UnresolvedSaveNotPlaced::class.java) { DsApp.Gba.dataHome("data_dir = /new".toByteArray()) }
         assertEquals("Open GBA DS once so it can finish moving its folder, then try again.", move.detail)
     }
 
@@ -224,9 +225,9 @@ class GbaDsTest {
 
     @Test fun alternateBatteryFilesAreImportsOnlyWhenTheTargetIsAbsent() {
         val rom = File("/games/Game.gba")
-        assertEquals(setOf(File("/games/Game.srm")), gbaDsImports(rom, File("/games/Game.sav")))
+        assertEquals(setOf(File("/games/Game.srm")), dsImports(rom, File("/games/Game.sav")))
         assertEquals(setOf(File("/saves/Game.sav"), File("/games/Game.srm"), File("/games/Game.sav")),
-            gbaDsImports(rom, File("/saves/Game.srm")))
+            dsImports(rom, File("/saves/Game.srm")))
         assertEquals(File("/games/Game.srm"), save(rom.path, "gba-ds.cfg" to "state_dir = ",
             "states/prefs.cfg" to "state_dir = $home/other", "other/library.cfg" to "save_ext = srm"))
     }

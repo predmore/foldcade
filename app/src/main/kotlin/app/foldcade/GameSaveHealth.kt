@@ -1,6 +1,6 @@
 package app.foldcade
 
-import app.foldcade.plugins.gbads.GbaDsPlayer
+import app.foldcade.plugins.gbads.DualScreenPlayer
 import app.foldcade.plugins.emulators.FlycastPlayer
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.GameActivity
@@ -105,7 +105,7 @@ internal fun gameSaveHealth(
         else -> SaveKeeper.App
     }
     val issue = playerSaveIssue(player, sync, setup) ?: SaveIssue.NoSlot.takeIf {
-        supportsSync && (declarations.isEmpty() || player !is GbaDsPlayer &&
+        supportsSync && (declarations.isEmpty() || player !is DualScreenPlayer &&
             declarations.any { it.locationUri == null } || reachable == false)
     }
     val bound = declarations.firstOrNull()?.locationUri?.let { FolderRef(storageIdentity(it), runCatching { folderPathLabel(it) }.getOrDefault(it)) }
