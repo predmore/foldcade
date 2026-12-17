@@ -3377,7 +3377,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             val assignment = displays.assignment(session.defaultDisplayIsTop)
                             val displayId = if (shown == Panel.Top) assignment.topDisplayId else assignment.bottomDisplayId
                             if (displayId != null) {
-                                val resumed = rememberResume(current, continuing = true) {
+                                handled = true
+                                val resumed = rememberResume(current, continuing = true, continueSession = continueSession) {
                                     foldcade.shell.noteGameLaunched(tileId)
                                     startOnDisplay(front, displayId, multipleTask = false)
                                     true
@@ -3393,14 +3394,22 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
           } finally {
             // Not brought back (a dialog, another press, a closing player): read the session before Home after all.
-            if (readBack != null && !handled && readBack.withdraw()) running.saves?.let { reconcile(it) }
+            // On Home's thread, as every return read-back starts: it notes the run the press left behind. A newer
+            // press that replaced this one claims the read-back on that thread first, and then it is that press's.
+            if (readBack != null && !handled && readBack.withdraw()) {
+                withContext(NonCancellable + Dispatchers.Main.immediate) {
+                    if (!readBack.wanted) running.saves?.let { reconcile(it) }
+                }
+            }
           }
         }
         return true
     }
 
-    /** Sends [front], which brings back [running], and notes the resumed return. */
-    /** [continueSession]: the return's read-back was called off, so this run continues the session before Home. */
+    /**
+     * Sends [front], which brings back [running], and notes the resumed return. [continueSession]: the return's
+     * read-back was called off, so this run continues the session before Home.
+     */
     private suspend fun sendResume(running: RunningGame, tileId: String, title: String, platformId: String?, front: Intent, panel: Panel = running.panel,
         continueSession: Boolean = false): Boolean {
         foldcade.music.onExternalLaunch()
@@ -3429,7 +3438,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // A same-start intent can boot a closed game, so measure before sending it.
         val startedAt = if (continuing) null else System.currentTimeMillis()
         val resumed = try {
-            foldcade.saveIncidentCopies.resume(running, sessionStartedAtMillis = startedAt, continueSession = continueSession && !continuing, start = start)
+            foldcade.saveIncidentCopies.resume(running, sessionStartedAtMillis = startedAt, continueSession = continueSession, start = start)
         } catch (_: ActivityNotFoundException) {
             foldcade.runningGames.forget(running.packageName)
             null
@@ -7149,17 +7158,18 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 val quiet = if (strict) BACKGROUND_WRITE_MS else quietMillis
                 val settled = awaitReturnSavesSettled(settleSince ?: endedAtMillis,
                     { saves.settleFingerprint(spots, strict) }, quietMillis = quiet,
-                    pause = { readBack?.pause(it) ?: delay(it) }, stopped = { readBack?.wanted == true })
+                    pause = { readBack?.pause(it) ?: delay(it) }, stopped = { readBack?.stopIfWanted() == true })
                 Log.i("Foldcade", "return read-back ${pending.game.remoteKey} settled=$settled after ${System.currentTimeMillis() - endedAtMillis}ms")
                 settlement = returnSettlement(strict, settled)
-                if (settlement == ReturnSettlement.BusyCard) return@reconcilePendingSaveReturn false
             }
             // The last point a Resume can call this off: nothing has been judged, captured or published yet.
-            // The durable record stays, and the resumed run continues this session.
+            // The durable record stays, and the resumed run continues this session. A wait the press ended
+            // stays ended, so a press that then withdraws can't let an unsettled read through.
             if (readBack?.beginReading() == false) {
                 LaunchTrace.mark("return read-back called off by Resume ${pending.game.remoteKey}")
                 return@reconcilePendingSaveReturn false
             }
+            if (settlement == ReturnSettlement.BusyCard) return@reconcilePendingSaveReturn false
             val reachable = spots.isNotEmpty() && pending.player.saveDeclarations(pending.game).all { declaration -> spots.any { it.slot == declaration.slot } }
             val probeTarget = pending.targetUri?.let { LaunchTarget.ContentUri(it) }
             val issue = if (reachable) null else probeTarget?.let { saves.unresolvedSpot(pending.player, pending.game, it) }

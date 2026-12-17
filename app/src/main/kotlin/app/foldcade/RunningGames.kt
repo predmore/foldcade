@@ -542,29 +542,44 @@ internal suspend fun awaitReturnSavesSettled(
  * session, so the next return reads everything both parts wrote. Once [beginReading] has passed it runs to the end.
  */
 internal class ReturnReadBack(val storeKey: String, val sessionStartedAtMillis: Long?) {
-    private var requested = false
+    /** Presses that asked it to stop and haven't finished. A second press replaces the first, so each counts. */
+    private var claims = 0
     private var reading = false
     private var stopped = false
 
-    /** Asks it to stop before reading. False when it has already begun reading or stopped. */
+    /** Asks it to stop before reading, or claims it if it already stopped. False once it has begun reading. */
     fun callOff(): Boolean = synchronized(this) {
-        if (reading || stopped) false else { requested = true; true }
+        if (reading) false else { claims++; true }
     }
 
-    /** The Resume did not go through. True when the read-back had already stopped, so it must run again. */
-    fun withdraw(): Boolean = synchronized(this) { requested = false; stopped }
+    /**
+     * The press that called it off did not bring the game back. True when it was the last such press and the
+     * read-back had already stopped, so it must run again.
+     */
+    fun withdraw(): Boolean = synchronized(this) {
+        if (claims > 0) claims--
+        stopped && claims == 0
+    }
 
     /** Whether it stopped without reading because a Resume called it off. */
     val calledOff: Boolean get() = synchronized(this) { stopped }
 
     /** Whether a call-off is waiting, so a settle wait can end early. */
-    val wanted: Boolean get() = synchronized(this) { requested }
+    val wanted: Boolean get() = synchronized(this) { claims > 0 }
+
+    /** Stops it if a call-off is waiting. Once stopped it stays stopped, even if that press withdraws. */
+    fun stopIfWanted(): Boolean = synchronized(this) {
+        if (claims > 0) stopped = true
+        stopped
+    }
 
     /** The read-back's check before it does anything. False: stop here and keep the durable record. */
-    fun mayStart(): Boolean = synchronized(this) { if (requested) { stopped = true; false } else true }
+    fun mayStart(): Boolean = !stopIfWanted()
 
     /** The read-back's last check before it reads any save. After true, [callOff] has no effect. */
-    fun beginReading(): Boolean = synchronized(this) { if (requested) { stopped = true; false } else { reading = true; true } }
+    fun beginReading(): Boolean = synchronized(this) {
+        if (claims > 0 || stopped) { stopped = true; false } else { reading = true; true }
+    }
 
     /** A settle pause that ends early once a call-off is waiting. */
     suspend fun pause(millis: Long) {

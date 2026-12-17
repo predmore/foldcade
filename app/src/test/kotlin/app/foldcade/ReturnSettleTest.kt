@@ -127,8 +127,10 @@ class ReturnSettleTest {
         assertTrue(waiting.wanted)
         assertFalse(waiting.beginReading())
         assertTrue(waiting.calledOff)
-        // Already stopped: a later press neither calls it off again nor needs a new read when it goes through.
-        assertFalse(waiting.callOff())
+        // Already stopped: a later press claims it, so the first press withdrawing does not start a read under it.
+        assertTrue(waiting.callOff())
+        assertFalse(waiting.withdraw())
+        assertTrue(waiting.withdraw())
 
         val reading = ReturnReadBack("k", 100)
         assertTrue(reading.mayStart())
@@ -152,6 +154,29 @@ class ReturnSettleTest {
         assertTrue(readBack.mayStart())
         assertTrue(readBack.beginReading())
         assertFalse(readBack.calledOff)
+    }
+
+    @Test
+    fun aWaitThePressEndedStaysEndedIfThePressWithdraws() {
+        val readBack = ReturnReadBack("k", 100)
+        assertTrue(readBack.callOff())
+        assertTrue(readBack.stopIfWanted())
+        // The press went another way before the read-back reached its last check: the saves never settled.
+        assertTrue(readBack.withdraw())
+        assertFalse(readBack.beginReading())
+        assertTrue(readBack.calledOff)
+    }
+
+    @Test
+    fun aSecondPressKeepsTheCallOffWhenTheFirstIsReplaced() {
+        val readBack = ReturnReadBack("k", 100)
+        assertTrue(readBack.callOff())
+        assertTrue(readBack.callOff())
+        // The first press is cancelled by the second one and withdraws: the second still holds it off.
+        assertFalse(readBack.withdraw())
+        assertTrue(readBack.wanted)
+        assertFalse(readBack.beginReading())
+        assertTrue(readBack.calledOff)
     }
 
     @Test

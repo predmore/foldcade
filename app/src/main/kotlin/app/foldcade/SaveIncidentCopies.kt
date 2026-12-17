@@ -310,10 +310,10 @@ internal class SaveIncidentCopies(
         true
     }
 
-    /** Bring an existing run forward without save preparation, then latch any open incident. */
     /**
-     * [continueSession]: the return's read-back was called off before it read anything (ReturnReadBack), so the
-     * resumed run is the same session as before Home. It keeps its start and its launch's facts, and has no end yet.
+     * Bring an existing run forward without save preparation, then latch any open incident. [continueSession]: the
+     * return's read-back was called off before it read anything (ReturnReadBack), so the resumed run is the same
+     * session as before Home. It keeps its start and its launch's facts, and has no end yet.
      */
     suspend fun resume(running: RunningGame, sessionStartedAtMillis: Long? = null, continueSession: Boolean = false,
         start: () -> Boolean): RunningGame? {
