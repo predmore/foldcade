@@ -6,7 +6,7 @@ object UpdateCopy {
     const val automatic = "Update automatically"
     const val automaticCaption = "Foldcade and its plugins install updates when you’re not playing."
     const val prereleases = "Include pre-releases"
-    const val prereleasesCaption = "Get Foldcade builds before they’re released."
+    const val prereleasesCaption = "Get each new Foldcade build early, before the next stable release."
     const val loading = "Loading…"
     const val failed = "Couldn’t load the notes. Check your connection and try again."
     const val latestUnavailable = "Couldn’t load the latest notes. Showing saved notes."

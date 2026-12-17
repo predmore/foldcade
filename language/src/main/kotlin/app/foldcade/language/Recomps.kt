@@ -82,7 +82,7 @@ internal fun releaseHoldTime(
     val time = style.time(localEnd)
     val today = now.atZone(zone).toLocalDate()
     return when (localEnd.toLocalDate()) {
-        today -> time
+        today -> "today $time"
         today.plusDays(1) -> "tomorrow $time"
         else -> "${style.monthDay(localEnd)} $time"
     }

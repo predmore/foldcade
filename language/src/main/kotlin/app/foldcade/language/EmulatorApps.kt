@@ -166,8 +166,8 @@ object EmulatorAppCopy {
     /** "3/12 installed", beside the heading, as each recomp system's is. */
     fun installedCount(installed: Int, total: Int) = "$installed/$total installed"
 
-    /** A held release's value: the day Foldcade offers it. */
-    fun heldUntil(day: String) = "Held until $day"
+    /** A held release's value: when Foldcade offers it, so a list row says an update is coming. */
+    fun heldUntil(day: String) = "Update due $day"
 
     fun linkedCaption(playStore: Boolean, installed: Boolean): String = when {
         playStore && installed -> "Opens the store listing for updates."

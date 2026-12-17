@@ -251,8 +251,8 @@ class SaveProtectionTest {
         val cases = listOf(
             known to "Saving in AzaharQA. Fix it before you play.",
             known.copy(live = null) to "Not saving in Azahar. Fix it before you play.",
-            known.copy(kind = IncidentKind.LostAccess, live = null) to "Can’t see Azahar. Fix it before you play.",
-            known.copy(kind = IncidentKind.FolderEmptied, live = null) to "Azahar is empty. Fix it before you play.",
+            known.copy(kind = IncidentKind.LostAccess, live = null) to "Allow its folder again before you play.",
+            known.copy(kind = IncidentKind.FolderEmptied, live = null) to "Its saves are gone. Put them back before you play.",
             known.copy(kind = IncidentKind.MaybeWrongFolder, live = null) to "May be saving elsewhere. Check before you play.",
             known.copy(kind = IncidentKind.MaybeNewSave) to "Two saves. Choose which to play.",
         )

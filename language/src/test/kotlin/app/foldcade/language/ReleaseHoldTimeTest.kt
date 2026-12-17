@@ -14,8 +14,8 @@ class ReleaseHoldTimeTest {
     private fun format(end: String, style: DateStyle = DateStyle()): String? =
         releaseHoldTime(Instant.parse(end).toEpochMilli(), style, now, zone)
 
-    @Test fun sameDayUsesBareLocalTime() {
-        assertEquals("4:30 PM", format("2026-12-04T00:30:00Z"))
+    @Test fun sameDaySaysToday() {
+        assertEquals("today 4:30 PM", format("2026-12-04T00:30:00Z"))
     }
 
     @Test fun holdsWithin48HoursUseTheDeviceTimeStyle() {

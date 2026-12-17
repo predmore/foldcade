@@ -276,8 +276,12 @@ object Copy {
     fun savesNotSyncingTitle(player: String) = "$player saves aren’t syncing"
     const val savesFoundTitle = "Saves found"
 
-    /** Each emulator Foldcade just found a folder for, with where: `Azahar · saves/Azahar`. */
-    fun savesFoundBody(found: List<Pair<String, String>>) = found.joinToString(", ") { (name, path) -> "$name · $path" }
+    /**
+     * Each emulator Foldcade just found a folder for, with where: `Azahar · saves/Azahar`. A folder
+     * that is the emulator's own files reads by the emulator's name alone, never `Dolphin · Dolphin`.
+     */
+    fun savesFoundBody(found: List<Pair<String, String>>) =
+        found.joinToString(", ") { (name, path) -> if (path == name) name else "$name · $path" }
     fun savesNotSyncingEmulatorsBody(count: Int) = "$count apps need setup."
     const val savesNotSyncingBody = "Set up to keep them on RomM."
     fun syncSavesTitle(player: String) = "Sync $player saves?"

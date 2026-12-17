@@ -93,6 +93,12 @@ class NoticesTest {
     }
 
     @Test
+    fun aFoundFolderThatIsTheEmulatorsOwnFilesNamesTheEmulatorOnce() {
+        assertEquals("DuckStation, Dolphin, melonDS · saves/nds",
+            Copy.savesFoundBody(listOf("DuckStation" to "DuckStation", "Dolphin" to "Dolphin", "melonDS" to "saves/nds")))
+    }
+
+    @Test
     fun anEdenFolderFindReadsItsLocationWithoutOfferingAnotherPicker() {
         val notice = FoldNotice("foldcade:saves-found", Copy.savesFoundTitle,
             Copy.savesFoundBody(listOf("Eden" to "Android/data/dev.eden.eden_emulator/files")))

@@ -4856,6 +4856,9 @@ class ShellController(
         ))
     }
 
+    /** A plain Android app, not a game or an emulator: it has no saves to speak of, so its hero says none. */
+    internal fun plainApp(id: String): Boolean = home.item(tileOf(id))?.kind == HomeKind.AndroidApp
+
     private fun nonGameApp(game: ShelfGame): Boolean =
         home.item(game.id)?.kind?.isApp ?: game.androidPackage?.let { name ->
             installed.firstOrNull { it.packageName == name }?.let { appKind(it).isApp }
