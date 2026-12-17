@@ -638,13 +638,13 @@ class ShellController(
         val page = model.storage ?: return
         if (page.focus == id || page.deleting || storageHidden || app.foldcade.language.storageCovered(model) ||
             model.deleteHold != null || page.rows.none { it.id == id }) return
-        updateStorage { it.copy(focus = id, returnTo = null, message = null) }
+        updateStorage { it.copy(focus = id, returnTo = null, message = null, focusMoved = true) }
     }
 
     fun touchStorageItem(id: String, screen: HostScreen): Effect? {
         val page = model.storage ?: return null
         if (page.deleting || storageHidden || app.foldcade.language.storageCovered(model) || model.deleteHold != null || page.rows.none { it.id == id }) return null
-        updateStorage { it.copy(focus = id, message = null, returnTo = null) }
+        updateStorage { it.copy(focus = id, message = null, returnTo = null, focusMoved = true) }
         return touchStorage(Meaning.Activate, screen)
     }
 

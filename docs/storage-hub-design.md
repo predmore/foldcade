@@ -4,7 +4,7 @@ Storage is one page where a player sees what fills their Thor and gives space ba
 
 ## Principles
 
-1. **Largest first.** The question is "what is using my space", so every list is sorted by size, descending, and the answer is the first row. While sizes are still arriving, the focus stays on its item through any re-sort, never on a position.
+1. **Largest first.** The question is "what is using my space", so every list is sorted by size, descending, and the answer is the first row. Until the player moves in a tab, the focus is on its first row, whichever row sizes sort there. Once they have moved or acted, the focus stays on its item through any re-sort, never on a position.
 2. **Say what deleting costs before it happens.** The focused item always carries one plain line saying what happens after it is gone. That line says what a return needs: "RomM keeps it. Downloads again over Wi-Fi." or "No other copy. This removes it for good."
 3. **Saves are never lost.** A save can be removed only when Foldcade has proof that RomM has the same save: the held slot's hash matches the ledger's `syncedHash` and the emulator's working copy matches it (`SaveStatus.Protected`). Anything else shows locked, with the reason and the way to fix it. This page never weakens save protection (see [save protection](save-protection-design.md)).
 4. **One way to delete.** Check rows with **A**, then **hold X**. With nothing checked, holding X removes the focused row. The hold is the confirmation; there is no dialog. File deletion has no undo, so the hold uses the existing 0.8 s `DeleteHold` with its fill and shake. Checks belong to the tab they were made in, so nothing off-screen is ever deleted.
@@ -81,7 +81,7 @@ The normal case, safely on RomM, is quiet.
 - Measured sizes replace them in place. A row whose size is still being measured shows a quiet shimmer on its size.
 - Newly found games without a size estimate wait for a size check before joining the list. Local folder results appear together once their sizes are checked, independently of save preparation. Games whose size can't be read go after the known sizes.
 - The first Saves scan says "Checking which saves are backed up…" until it can show every row together. Later scans keep the previous rows visible as they remeasure.
-- The focus follows its item through any re-sort.
+- The focus stays on the first row until the player moves, then follows its item through any re-sort. Rows arrive in batches, and a later one is often larger than any before it, so a focus held from the first batch would open the list scrolled past the largest games.
 
 **Empty and error states:**
 - An empty tab gets a `CardNote`: "No games on this Thor", "No saves on this Thor", "Nothing to clear".
