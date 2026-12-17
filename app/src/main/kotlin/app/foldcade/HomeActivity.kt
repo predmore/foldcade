@@ -3324,8 +3324,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
           try {
             foldcade.saveFlow.withLock {
                 check?.join()
-                // Whether this press stopped the read-back before it read: the resumed run continues that session.
-                val continueSession = readBack?.calledOff == true
+                // This press's claim stops the read-back before it reads, even if it hasn't reached the lock yet:
+                // the resumed run continues that session either way.
+                val continueSession = readBack?.stopIfWanted() == true
                 // A prior return can open an incident or clear a run while this press waits.
                 val exited = try {
                     playerDiedAfterStart(running.startedAtMillis, foldcade.playerExitTimestamps(running.packageName))
@@ -7104,7 +7105,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     LaunchTrace.mark("return read-back releases save flow ${pending.game.remoteKey}")
                 }
             } finally {
-                readBack?.let { foldcade.returnReadBacks.remove(pending.storeKey, it) }
+                readBack?.let { releaseReturnReadBack(foldcade.returnReadBacks, pending.storeKey, it) }
             }
         }
     }

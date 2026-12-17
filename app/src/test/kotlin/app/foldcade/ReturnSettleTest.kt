@@ -180,6 +180,35 @@ class ReturnSettleTest {
     }
 
     @Test
+    fun aPressThatReachesTheLockFirstStillContinuesTheSession() {
+        val readBack = ReturnReadBack("k", 100)
+        assertTrue(readBack.callOff())
+        // The press holds the save flow before the read-back looked: its claim decides, and the read-back then stops.
+        assertTrue(readBack.stopIfWanted())
+        assertFalse(readBack.mayStart())
+        assertTrue(readBack.calledOff)
+    }
+
+    @Test
+    fun aCalledOffReadBackStaysListedForASecondPress() {
+        val readBacks = java.util.concurrent.ConcurrentHashMap<String, ReturnReadBack>()
+        val calledOff = ReturnReadBack("k", 100).also { readBacks["k"] = it }
+        assertTrue(calledOff.callOff())
+        assertFalse(calledOff.mayStart())
+        releaseReturnReadBack(readBacks, "k", calledOff)
+        // The double tap's second press finds it and claims it; the first press withdrawing then leaves it alone.
+        val second = readBacks["k"]!!
+        assertTrue(second.callOff())
+        assertFalse(calledOff.withdraw())
+        assertTrue(second.stopIfWanted())
+
+        val read = ReturnReadBack("k", 100).also { readBacks["k"] = it }
+        assertTrue(read.beginReading())
+        releaseReturnReadBack(readBacks, "k", read)
+        assertEquals(null, readBacks["k"])
+    }
+
+    @Test
     fun aCalledOffPauseReturnsEarly() = runBlocking {
         val readBack = ReturnReadBack("k", 100)
         readBack.callOff()

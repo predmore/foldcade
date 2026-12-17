@@ -595,3 +595,11 @@ internal class ReturnReadBack(val storeKey: String, val sessionStartedAtMillis: 
         const val CALL_OFF_POLL_MS = 100L
     }
 }
+
+/**
+ * A read-back leaving the save flow. One a Resume called off stays listed until the next return replaces it, so a
+ * second press of the same session (a double tap) still finds it and continues that session rather than starting one.
+ */
+internal fun releaseReturnReadBack(readBacks: MutableMap<String, ReturnReadBack>, key: String, readBack: ReturnReadBack) {
+    if (!readBack.calledOff) readBacks.remove(key, readBack)
+}
