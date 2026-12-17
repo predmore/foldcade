@@ -3311,9 +3311,21 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (resumeFlycast) front.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         cancelLaunches()
         val generation = beginLaunch()
+        // Going Home started a read-back that waits for the saves to settle while it holds the save flow. Coming
+        // straight back calls it off before it reads anything, so this press does not wait for it.
+        val readBack = running.saves?.let { saves ->
+            foldcade.returnReadBacks[saves.storeKey]?.takeIf { it.sessionStartedAtMillis == saves.sessionStartedAtMillis }
+        }?.takeIf { it.callOff() }
+        if (readBack != null) LaunchTrace.mark("resume calls off the return read-back ${running.saves?.game?.remoteKey}")
+        // Set once the game was brought back, or a fresh start took over its records. Otherwise a read-back
+        // this press called off runs again, so the session before Home still reaches the library.
+        var handled = false
         foldcade.launchWork.job = foldcade.scope.launch {
+          try {
             foldcade.saveFlow.withLock {
                 check?.join()
+                // Whether this press stopped the read-back before it read: the resumed run continues that session.
+                val continueSession = readBack?.calledOff == true
                 // A prior return can open an incident or clear a run while this press waits.
                 val exited = try {
                     playerDiedAfterStart(running.startedAtMillis, foldcade.playerExitTimestamps(running.packageName))
@@ -3330,6 +3342,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         val resume = gameActivityResume(exited, grant != null, grant?.heldByPlayer(this@FoldcadeHomeActivity), warned)
                         if (current == null || resume == GameActivityResume.Launch || current.saveFolderKey?.let(foldcade.store::saveAwaitsLoad) == true) {
                             if (current != null && resume == GameActivityResume.Launch) foldcade.runningGames.forget(current.packageName)
+                            // A fresh start reads this game's outstanding records before it places a save.
+                            handled = true
                             startAnew()
                             return@withContext
                         }
@@ -3352,7 +3366,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             return@withContext
                         }
                         if (resume == GameActivityResume.Resume) {
-                            if (!sendResume(current, tileId, title, platformId, front)) startAnew()
+                            handled = true
+                            if (!sendResume(current, tileId, title, platformId, front, continueSession = continueSession)) startAnew()
                             return@withContext
                         }
                         // A press from the other screen brings the same visible game forward.
@@ -3369,23 +3384,32 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                                 }
                                 if (!resumed) startAnew()
                             }
-                        } else if (!sendResume(current, tileId, title, platformId, front)) startAnew()
+                        } else {
+                            handled = true
+                            if (!sendResume(current, tileId, title, platformId, front, continueSession = continueSession)) startAnew()
+                        }
                     }
                 }
             }
+          } finally {
+            // Not brought back (a dialog, another press, a closing player): read the session before Home after all.
+            if (readBack != null && !handled && readBack.withdraw()) running.saves?.let { reconcile(it) }
+          }
         }
         return true
     }
 
     /** Sends [front], which brings back [running], and notes the resumed return. */
-    private suspend fun sendResume(running: RunningGame, tileId: String, title: String, platformId: String?, front: Intent, panel: Panel = running.panel): Boolean {
+    /** [continueSession]: the return's read-back was called off, so this run continues the session before Home. */
+    private suspend fun sendResume(running: RunningGame, tileId: String, title: String, platformId: String?, front: Intent, panel: Panel = running.panel,
+        continueSession: Boolean = false): Boolean {
         foldcade.music.onExternalLaunch()
         launchScreen = panel
         launchSubject = foldcade.shell.focusedRunningApp()
         val recomp = running.player as? RecompPlayer
         if (recomp != null && foldcade.store.session.topApp != null) return false
         val sentAt = System.currentTimeMillis()
-        val started = rememberResume(running, continuing = false) {
+        val started = rememberResume(running, continuing = false, continueSession = continueSession) {
             startExternal(tileId, title, platformId ?: running.platformId, running.occupiesBoth, front, resume = true,
                 primary = recomp != null, keepsBottomLit = recomp != null,
                 bottomScreenHint = running.player?.bottomScreenHint(foldcade.shell.model),
@@ -3400,11 +3424,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     }
 
     /** Caller holds saveFlow, so an older read-back cannot clear the resumed record. */
-    private suspend fun rememberResume(running: RunningGame, continuing: Boolean, start: () -> Boolean): Boolean = withContext(NonCancellable) {
+    private suspend fun rememberResume(running: RunningGame, continuing: Boolean, continueSession: Boolean = false,
+        start: () -> Boolean): Boolean = withContext(NonCancellable) {
         // A same-start intent can boot a closed game, so measure before sending it.
         val startedAt = if (continuing) null else System.currentTimeMillis()
         val resumed = try {
-            foldcade.saveIncidentCopies.resume(running, sessionStartedAtMillis = startedAt, start = start)
+            foldcade.saveIncidentCopies.resume(running, sessionStartedAtMillis = startedAt, continueSession = continueSession && !continuing, start = start)
         } catch (_: ActivityNotFoundException) {
             foldcade.runningGames.forget(running.packageName)
             null
@@ -7046,17 +7071,28 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (recovered == null) pending.player.packageNames.firstNotNullOfOrNull { name -> foldcade.runningGames.forPackage(name)?.takeIf { it.saves == pending } }?.let {
             foldcade.runningGames.note(it.copy(saves = returned))
         }
+        // A Resume of this session while it still waits can call it off (resumeRunning).
+        val readBack = if (recovered == null) ReturnReadBack(pending.storeKey, returned.sessionStartedAtMillis)
+            .also { foldcade.returnReadBacks[pending.storeKey] = it } else null
         return foldcade.scope.launch {
-            foldcade.saveFlow.withLock {
-                LaunchTrace.mark("return read-back holds save flow ${pending.game.remoteKey}")
-                // A return read, or a new launch's record, can have replaced it while this waited for the lock.
-                if (recovered != null && recovered !in foldcade.store.pendingSaveReturns()) return@withLock
-                // Home may have restarted while the emulator still owns the battery.
-                if (recovered != null && pending.stillPlaying(::returnPlayerRunning)) return@withLock
-                val settleSince = if (recovered == null) returned.sessionEndedAtMillis else pending.sessionEndedAtMillis ?: 0L
-                // Only a return just now waits for the player to exit. A retry or another game's launch reads at once.
-                reconcileLocked(returned, settleSince = settleSince, freshReturn = recovered == null)
-                LaunchTrace.mark("return read-back releases save flow ${pending.game.remoteKey}")
+            try {
+                foldcade.saveFlow.withLock {
+                    LaunchTrace.mark("return read-back holds save flow ${pending.game.remoteKey}")
+                    if (readBack?.mayStart() == false) {
+                        LaunchTrace.mark("return read-back called off by Resume ${pending.game.remoteKey}")
+                        return@withLock
+                    }
+                    // A return read, or a new launch's record, can have replaced it while this waited for the lock.
+                    if (recovered != null && recovered !in foldcade.store.pendingSaveReturns()) return@withLock
+                    // Home may have restarted while the emulator still owns the battery.
+                    if (recovered != null && pending.stillPlaying(::returnPlayerRunning)) return@withLock
+                    val settleSince = if (recovered == null) returned.sessionEndedAtMillis else pending.sessionEndedAtMillis ?: 0L
+                    // Only a return just now waits for the player to exit. A retry or another game's launch reads at once.
+                    reconcileLocked(returned, settleSince = settleSince, freshReturn = recovered == null, readBack = readBack)
+                    LaunchTrace.mark("return read-back releases save flow ${pending.game.remoteKey}")
+                }
+            } finally {
+                readBack?.let { foldcade.returnReadBacks.remove(pending.storeKey, it) }
             }
         }
     }
@@ -7069,7 +7105,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      */
     private suspend fun reconcileLocked(
         pending: LibraryReturn, settleSince: Long? = null, quietMillis: Long = RETURN_SETTLE_POLL_MS,
-        freshReturn: Boolean = false,
+        freshReturn: Boolean = false, readBack: ReturnReadBack? = null,
     ): ReadBack {
         var settlement = ReturnSettlement.BestEffort
         var quarantined = false
@@ -7112,10 +7148,17 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             if (strict || (settleSince != null && spots.isNotEmpty())) {
                 val quiet = if (strict) BACKGROUND_WRITE_MS else quietMillis
                 val settled = awaitReturnSavesSettled(settleSince ?: endedAtMillis,
-                    { saves.settleFingerprint(spots, strict) }, quietMillis = quiet)
+                    { saves.settleFingerprint(spots, strict) }, quietMillis = quiet,
+                    pause = { readBack?.pause(it) ?: delay(it) }, stopped = { readBack?.wanted == true })
                 Log.i("Foldcade", "return read-back ${pending.game.remoteKey} settled=$settled after ${System.currentTimeMillis() - endedAtMillis}ms")
                 settlement = returnSettlement(strict, settled)
                 if (settlement == ReturnSettlement.BusyCard) return@reconcilePendingSaveReturn false
+            }
+            // The last point a Resume can call this off: nothing has been judged, captured or published yet.
+            // The durable record stays, and the resumed run continues this session.
+            if (readBack?.beginReading() == false) {
+                LaunchTrace.mark("return read-back called off by Resume ${pending.game.remoteKey}")
+                return@reconcilePendingSaveReturn false
             }
             val reachable = spots.isNotEmpty() && pending.player.saveDeclarations(pending.game).all { declaration -> spots.any { it.slot == declaration.slot } }
             val probeTarget = pending.targetUri?.let { LaunchTarget.ContentUri(it) }

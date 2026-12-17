@@ -311,14 +311,19 @@ internal class SaveIncidentCopies(
     }
 
     /** Bring an existing run forward without save preparation, then latch any open incident. */
-    suspend fun resume(running: RunningGame, sessionStartedAtMillis: Long? = null, start: () -> Boolean): RunningGame? {
+    /**
+     * [continueSession]: the return's read-back was called off before it read anything (ReturnReadBack), so the
+     * resumed run is the same session as before Home. It keeps its start and its launch's facts, and has no end yet.
+     */
+    suspend fun resume(running: RunningGame, sessionStartedAtMillis: Long? = null, continueSession: Boolean = false,
+        start: () -> Boolean): RunningGame? {
         if (!start()) return null
         val saves = running.saves?.let { pending ->
             pending.copy(preserveAsBackup = beginUnprotected(pending.game, pending.player) || pending.preserveAsBackup,
                 firstLink = firstLinkSession(pending.game, pending.player) ?: pending.firstLink,
-                startedByFoldcade = false,
-                sessionStartedAtMillis = sessionStartedAtMillis ?: pending.sessionStartedAtMillis,
-                sessionEndedAtMillis = if (sessionStartedAtMillis == null) pending.sessionEndedAtMillis else null)
+                startedByFoldcade = continueSession && pending.startedByFoldcade,
+                sessionStartedAtMillis = if (continueSession) pending.sessionStartedAtMillis else sessionStartedAtMillis ?: pending.sessionStartedAtMillis,
+                sessionEndedAtMillis = if (continueSession || sessionStartedAtMillis != null) null else pending.sessionEndedAtMillis)
         }
         return running.copy(saves = saves)
     }

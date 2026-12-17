@@ -1336,6 +1336,25 @@ class LaunchSavesTest {
         }
     }
 
+    @Test fun aResumeThatCalledOffTheReadBackContinuesTheSameSession() = runBlocking {
+        with(DuckStationReturnFixture()) {
+            // Home ended the session at 200; its read-back was called off before it read anything.
+            val returned = LibraryReturn(game.backendId, game, duck, spots, baseline = reading.copy(atMillis = 90),
+                sessionStartedAtMillis = 100, sessionEndedAtMillis = 200)
+            val running = RunningGame(homeGameId(game.backendId, game.remoteKey), game.label, game.platformId,
+                duck.packageNames.single(), DuckStationPlayer.EMULATION_ACTIVITY, Panel.Bottom, false, 100, returned)
+            val continued = copies.resume(running, sessionStartedAtMillis = 300, continueSession = true) { true }!!.saves!!
+            assertEquals(100L, continued.sessionStartedAtMillis)
+            assertEquals(null, continued.sessionEndedAtMillis)
+            assertTrue(continued.startedByFoldcade)
+            assertEquals(returned.baseline, continued.baseline)
+            // An ordinary resume still starts a session of its own.
+            val fresh = copies.resume(running, sessionStartedAtMillis = 300) { true }!!.saves!!
+            assertEquals(300L, fresh.sessionStartedAtMillis)
+            assertFalse(fresh.startedByFoldcade)
+        }
+    }
+
     @Test fun duckStationWarmResumeKeepsNewBytesFromThePreviouslyOpenedCardOnce() = runBlocking {
         with(DuckStationReturnFixture()) {
             val serial = "SLUS-00067_1.mcd"

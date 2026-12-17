@@ -109,6 +109,59 @@ class ReturnSettleTest {
         assertFalse(awaitReturnSavesSettled(0, { "${n++}" }, clock::millis, clock::pause, clock::millis))
         assertTrue(clock.millis <= RETURN_SETTLE_CAP_MS + RETURN_SETTLE_POLL_MS)
     }
+
+    @Test
+    fun aCallOffEndsTheSettleWaitAtTheNextPause() = runBlocking {
+        val clock = Clock(0)
+        var calledOff = false
+        val settled = awaitReturnSavesSettled(0, { if (clock.millis >= 2_000) calledOff = true; "${clock.millis}" },
+            clock::millis, clock::pause, clock::millis, stopped = { calledOff })
+        assertFalse(settled)
+        assertTrue(clock.millis < RETURN_SETTLE_CAP_MS)
+    }
+
+    @Test
+    fun aReadBackCanBeCalledOffOnlyBeforeItReads() {
+        val waiting = ReturnReadBack("k", 100)
+        assertTrue(waiting.callOff())
+        assertTrue(waiting.wanted)
+        assertFalse(waiting.beginReading())
+        assertTrue(waiting.calledOff)
+        // Already stopped: a later press neither calls it off again nor needs a new read when it goes through.
+        assertFalse(waiting.callOff())
+
+        val reading = ReturnReadBack("k", 100)
+        assertTrue(reading.mayStart())
+        assertTrue(reading.beginReading())
+        assertFalse(reading.callOff())
+        assertFalse(reading.calledOff)
+
+        val queued = ReturnReadBack("k", 100)
+        assertTrue(queued.callOff())
+        assertFalse(queued.mayStart())
+        assertTrue(queued.calledOff)
+        assertTrue(queued.withdraw())
+    }
+
+    @Test
+    fun aWithdrawnCallOffLetsTheReadBackRead() {
+        val readBack = ReturnReadBack("k", 100)
+        assertTrue(readBack.callOff())
+        // The press did not bring the game back before the read-back looked: nothing stopped, nothing to redo.
+        assertFalse(readBack.withdraw())
+        assertTrue(readBack.mayStart())
+        assertTrue(readBack.beginReading())
+        assertFalse(readBack.calledOff)
+    }
+
+    @Test
+    fun aCalledOffPauseReturnsEarly() = runBlocking {
+        val readBack = ReturnReadBack("k", 100)
+        readBack.callOff()
+        val started = System.nanoTime()
+        readBack.pause(5_000)
+        assertTrue(System.nanoTime() - started < 1_000_000_000L)
+    }
 }
 
 class ReturnSettleUnreadableTest {

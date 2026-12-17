@@ -504,7 +504,7 @@ internal fun waitsForPlayerExit(player: app.foldcade.api.plugin.Player, freshRet
  * after [endedAtMillis], the same allowance Close gives, and then lasts until readings of
  * [fingerprint] taken [RETURN_SETTLE_POLL_MS] apart agree for [quietMillis], or [RETURN_SETTLE_CAP_MS] passes. A null reading
  * (unreadable) never agrees.
- * Returns true when the saves settled, false when the cap was reached.
+ * Returns true when the saves settled, false when the cap was reached or [stopped] said to give up.
  */
 internal suspend fun awaitReturnSavesSettled(
     endedAtMillis: Long,
@@ -513,16 +513,19 @@ internal suspend fun awaitReturnSavesSettled(
     pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
     elapsed: () -> Long = android.os.SystemClock::elapsedRealtime,
     quietMillis: Long = RETURN_SETTLE_POLL_MS,
+    stopped: () -> Boolean = { false },
 ): Boolean {
     // Only the session's end is wall-clock time. The opening delay is clamped to the Close allowance, so a clock
     // change can shorten or skip it but never stretch it, and the cap runs on the monotonic clock.
     val first = (endedAtMillis + CLOSE_SETTLE_MS - now()).coerceIn(0L, CLOSE_SETTLE_MS)
     val started = elapsed()
     if (first > 0) pause(first)
+    if (stopped()) return false
     var last = fingerprint()
     var quietSince = elapsed()
     while (elapsed() - started < RETURN_SETTLE_CAP_MS) {
         pause(RETURN_SETTLE_POLL_MS)
+        if (stopped()) return false
         val next = fingerprint()
         // An unreadable reading (null) never matches, not even another one.
         if (next == null || next != last) quietSince = elapsed()
@@ -530,4 +533,50 @@ internal suspend fun awaitReturnSavesSettled(
         last = next
     }
     return false
+}
+
+/**
+ * The read-back that a return to Home starts, while it can still be called off. It waits for the player's saves to
+ * settle before reading, which can take seconds and holds the save flow. A Resume of the same session during that
+ * wait calls it off: nothing has been read, its durable record stays, and the resumed run continues the same
+ * session, so the next return reads everything both parts wrote. Once [beginReading] has passed it runs to the end.
+ */
+internal class ReturnReadBack(val storeKey: String, val sessionStartedAtMillis: Long?) {
+    private var requested = false
+    private var reading = false
+    private var stopped = false
+
+    /** Asks it to stop before reading. False when it has already begun reading or stopped. */
+    fun callOff(): Boolean = synchronized(this) {
+        if (reading || stopped) false else { requested = true; true }
+    }
+
+    /** The Resume did not go through. True when the read-back had already stopped, so it must run again. */
+    fun withdraw(): Boolean = synchronized(this) { requested = false; stopped }
+
+    /** Whether it stopped without reading because a Resume called it off. */
+    val calledOff: Boolean get() = synchronized(this) { stopped }
+
+    /** Whether a call-off is waiting, so a settle wait can end early. */
+    val wanted: Boolean get() = synchronized(this) { requested }
+
+    /** The read-back's check before it does anything. False: stop here and keep the durable record. */
+    fun mayStart(): Boolean = synchronized(this) { if (requested) { stopped = true; false } else true }
+
+    /** The read-back's last check before it reads any save. After true, [callOff] has no effect. */
+    fun beginReading(): Boolean = synchronized(this) { if (requested) { stopped = true; false } else { reading = true; true } }
+
+    /** A settle pause that ends early once a call-off is waiting. */
+    suspend fun pause(millis: Long) {
+        var left = millis
+        while (left > 0 && !wanted) {
+            val step = minOf(left, CALL_OFF_POLL_MS)
+            kotlinx.coroutines.delay(step)
+            left -= step
+        }
+    }
+
+    private companion object {
+        const val CALL_OFF_POLL_MS = 100L
+    }
 }
