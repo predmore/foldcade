@@ -41,7 +41,9 @@ val StorageItem.exception: StorageStatus? get() = status?.takeUnless { it == Sto
 data class StorageFact(val symbol: String, val text: String)
 
 /**
- * The focused item's facts: what it is, where it is, what it includes, and when it was last played. Where it is
+ * The focused item's facts: what it is, where it is, when it was last played, and what it includes. The card drops
+ * whole facts from the end when it runs short, so when a game was played, what a delete weighs most, outlasts what it
+ * includes. Where it is
  * names the volume only while an SD card is in use ([sdInUse]); with everything internal, "Internal" on every card
  * says nothing, so only a folder of its own shows. An app says nothing of its kind: every row on Apps is one.
  */
@@ -51,8 +53,8 @@ fun storageFacts(item: StorageItem, lastPlayed: String?, sdInUse: Boolean = fals
         ?.let { StorageFact(StorageLookCopy.kindSymbol(item), it) },
     (if (sdInUse || StorageVolume.SdCard in item.bytesByVolume) StorageLookCopy.where(item) else item.folder)
         ?.takeIf { item.art !is StorageArt.App || StorageVolume.SdCard in item.bytesByVolume }?.let { StorageFact("folder", it) },
-    item.includes.takeIf { it.isNotEmpty() }?.let { StorageFact("add-to", StorageLookCopy.includes(it)) },
     lastPlayed?.takeIf { item.kind.tab != StorageTab.Foldcade && item.kind != StorageKind.App }?.let { StorageFact("clock", it) },
+    item.includes.takeIf { it.isNotEmpty() }?.let { StorageFact("add-to", StorageLookCopy.includes(it)) },
 )
 
 /** Whether anything measured lives on the SD card, so where each item is is worth saying. */
@@ -68,14 +70,15 @@ fun storageSegmentTint(kind: StorageSegmentKind): CollectionTint? = when (kind) 
 }
 
 /**
- * The legend, in the bar's order. Finished kinds under [minShare] or with no bytes step out.
- * While measuring, keep the entry so its estimate can settle in place.
+ * The legend, in the bar's order. Finished kinds under [minShare] or with no bytes step out, except saves:
+ * however small, they're what a player looks for. While measuring, keep the entry so its estimate can settle in place.
  */
 fun storageLegend(strip: StorageStrip, unknown: Set<StorageSegmentKind> = emptySet(), minShare: Float = 0f): List<StorageSegment> {
     val used = strip.usedBytes
     return strip.segments.filter { segment ->
         segment.kind != StorageSegmentKind.Free &&
-            (segment.kind in unknown || segment.measuring || segment.bytes > 0 && segment.bytes >= used * minShare)
+            (segment.kind in unknown || segment.measuring ||
+                segment.bytes > 0 && (segment.kind == StorageSegmentKind.Saves || segment.bytes >= used * minShare))
     }
 }
 

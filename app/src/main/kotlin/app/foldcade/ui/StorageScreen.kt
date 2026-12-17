@@ -594,7 +594,7 @@ private fun CapacityStrips(page: StoragePage, live: List<StorageStrip>, holding:
  * Internal storage. Above the bar, what it shows is named where it starts, "90.8 GB used", and the
  * free space of the whole disk sits at the other end, so a full bar never reads as a full disk.
  * Under it, the legend, without kinds that hold nothing. With one screen the head says what is
- * free, "used" leads the legend, and kinds under 1% of the used space step out so it stays one line.
+ * free and "used" leads the legend. Kinds under 1% of the used space step out on both, and a legend still too wide wraps.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -618,7 +618,8 @@ private fun InternalStrip(strip: StorageStrip, drain: Float, compact: Boolean, u
                 BasicText(StorageLookCopy.used(strip), style = storageStyle(theme.onBackground, design.type.hint, theme, bold = true), maxLines = 1, softWrap = false)
                 LowSpace(strip)
             }
-            storageLegend(strip, unknown, minShare = if (compact) LEGEND_MIN_SHARE else 0f).forEach { segment ->
+            // Kinds under 1% of the used space step out, so the legend keeps to one line and the card above keeps its facts.
+            storageLegend(strip, unknown, minShare = LEGEND_MIN_SHARE).forEach { segment ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.size(10.dp).clip(design.shape.control()).background(segmentColor(segment.kind, theme)))
                     BasicText(
