@@ -2898,10 +2898,25 @@ class FoldcadeApp : Application() {
         saveRefreshes.request(discover = true, changed = changed)
 
     private var saveFoldersRestored = false
+    /** A pass of the running refresh skipped the sweep for a later pass to do. Main thread. */
+    private var sweepOwed = false
     private val saveRefreshes = SaveRefreshes(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         checking = { shell.setCheckingSaves(it) },
     ) { discover, followed ->
+        try {
+            readSaveFolders(discover, followed)
+        } catch (failure: Throwable) {
+            // A failed pass ends the refresh, so no later pass sweeps for one that left it the sweep.
+            if (sweepOwed && failure !is CancellationException) {
+                sweepOwed = false
+                refreshSaveProtection()
+            }
+            throw failure
+        }
+    }
+
+    private suspend fun readSaveFolders(discover: Boolean, followed: () -> Boolean) {
         playersLoaded.await()
         val notes = try {
             withContext(Dispatchers.IO) {
@@ -2924,7 +2939,8 @@ class FoldcadeApp : Application() {
         perfMark("save-notes-read")
         // The sweep reads every game's save, which takes seconds. A return asks for these notes and then a
         // discovery pass; only the last pass sweeps, so a return reads each save once instead of twice.
-        if (!followed()) {
+        sweepOwed = followed()
+        if (!sweepOwed) {
             refreshSaveProtection()
             perfMark("save-protection-end")
         }
@@ -3046,8 +3062,12 @@ class FoldcadeApp : Application() {
             val ids = libraryId?.let(::listOf) ?: plugins.libraryIds()
             for (id in ids) {
                 receiptsDue.owe(id, remoteKey.takeIf { libraryId != null })
-                saveHealthReads.remove(id)?.cancel()
+                val replaced = saveHealthReads.remove(id)?.also { it.cancel() }
                 saveHealthReads[id] = launch {
+                    // A replaced read can be inside a provider call that only sees its cancellation when it
+                    // returns, still holding the games it took. Wait for it to hand them back. Even a read
+                    // replaced in turn waits, so the newest read is the one that takes them all.
+                    replaced?.let { withContext(NonCancellable) { it.join() } }
                     val service = try { withContext(Dispatchers.IO) { plugins.library(id)?.saveServiceState() } }
                         catch (cancelled: CancellationException) { throw cancelled }
                         catch (_: Exception) { app.foldcade.api.plugin.SaveServiceState.Unknown }
