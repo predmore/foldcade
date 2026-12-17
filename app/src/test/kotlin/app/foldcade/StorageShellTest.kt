@@ -57,6 +57,20 @@ class StorageShellTest {
         assertEquals(setOf(shell.model.storage!!.focus), shell.model.storage!!.checked)
     }
 
+    @Test fun holdingXOnTheFirstRowKeepsItThroughALargerArrival() {
+        val shell = shell()
+        shell.openStoragePage(StorageTab.Games)
+        shell.updateStorage { it.measure(StorageTab.Games, listOf(game("a"), game("b"))) }
+        assertEquals("a", shell.model.storage!!.focus)
+        shell.onMeaning(Meaning.ActivateBottom, HostScreen.Bottom)
+        assertNotNull(shell.model.deleteHold)
+        // A bigger game sorts in above while X is held: the row the player held stays focused, so the hold goes on.
+        val big = game("z").copy(sizeBytes = 9_000)
+        shell.updateStorage { it.measure(StorageTab.Games, listOf(big, game("a"), game("b"))) }
+        assertEquals("a", shell.model.storage!!.focus)
+        assertNotNull(shell.model.deleteHold)
+    }
+
     @Test fun aHoldStopsWhenItsPageMovesToTheOtherScreen() {
         val store = SessionStore(MemoryPrefs())
         val shell = shell(store = store)

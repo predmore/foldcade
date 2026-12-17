@@ -669,7 +669,8 @@ class ShellController(
         val meaning = Meaning.ActivateBottom
         if (!touch) heldActions.capture(meaning.ordinal)
         val key = actionFaces(model.faceMap).bottomGlyph
-        model = model.copy(deleteHold = DeleteHold(Row.StorageDelete(ids), key, nowMillis(), null,
+        // Holding X chooses the row, as A does: a larger game sorting in above it must not move focus and cancel the hold.
+        model = model.copy(storage = model.storage?.copy(focusMoved = true), deleteHold = DeleteHold(Row.StorageDelete(ids), key, nowMillis(), null,
             meaning, window, inputKeys[window].takeUnless { touch }, touch), deleteProgress = 0f)
     }
 
