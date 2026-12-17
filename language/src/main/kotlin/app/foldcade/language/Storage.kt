@@ -150,6 +150,11 @@ data class StoragePage(
     val returnTo: String? = null,
     /** Counts A on a locked row, so its lock can shake each time even when the reason it says is the same. */
     val lockNudge: Int = 0,
+    /**
+     * The player has moved or acted on this tab. Until then focus stays on the first row, the largest, as later
+     * sizes sort above the rows first found: a list held on one of those would open scrolled past the biggest games.
+     */
+    val focusMoved: Boolean = false,
 ) {
     val rows: List<StorageItem> get() = measured[tab].orEmpty()
     val checked: Set<String> get() = checks[tab].orEmpty()
@@ -196,6 +201,7 @@ data class StoragePage(
 
     /** Where focus goes after [before] was re-measured into this page with [items]. */
     private fun refocus(before: StoragePage, items: List<StorageItem>): StoragePage {
+        if (!focusMoved) return copy(focus = rows.firstOrNull()?.id)
         val remaining = items.mapTo(HashSet()) { it.id }
         // The row focus was taken from has come back: focus returns to it.
         if (returnTo != null && returnTo in remaining) return copy(focus = returnTo, returnTo = null)
@@ -209,7 +215,7 @@ data class StoragePage(
     }
 
     fun selectTab(tab: StorageTab): StoragePage =
-        if (deleting || this.tab == tab) this else copy(tab = tab, focus = null, message = null, returnTo = null).retainFocus(0)
+        if (deleting || this.tab == tab) this else copy(tab = tab, focus = null, message = null, returnTo = null, focusMoved = false).retainFocus(0)
 
     fun retainFocus(index: Int): StoragePage {
         val rows = rows
@@ -471,7 +477,7 @@ fun applyStorage(model: PickerModel, current: StoragePage, meaning: Meaning, rep
     if (current.deleting) return model to null
     if (repeatCount > 0 && meaning !in setOf(Meaning.MoveUp, Meaning.MoveDown)) return model to null
     // Acting on a row gives up a pending return to an earlier focus.
-    val page = if (meaning == Meaning.Activate || meaning == Meaning.Options) current.copy(returnTo = null) else current
+    val page = if (meaning == Meaning.Activate || meaning == Meaning.Options) current.copy(returnTo = null, focusMoved = true) else current
     val focused = page.focused
     return when (meaning) {
         Meaning.Back -> if (page.checked.isNotEmpty()) model.copy(storage = page.check(emptySet())) to null
@@ -480,7 +486,9 @@ fun applyStorage(model: PickerModel, current: StoragePage, meaning: Meaning, rep
             val index = page.rows.indexOfFirst { it.id == page.focus }
             val step = if (meaning == Meaning.MoveUp) -1 else 1
             val row = page.rows.getOrNull((index + step).coerceIn(0, page.rows.lastIndex.coerceAtLeast(0)))
-            model.copy(storage = page.copy(focus = row?.id, message = null, returnTo = null)) to null
+            // A press that can't move, as Up on the top row, chooses nothing: focus still keeps to the largest row.
+            model.copy(storage = page.copy(focus = row?.id, message = null, returnTo = null,
+                focusMoved = page.focusMoved || row?.id != page.focus)) to null
         }
         Meaning.MoveLeft, Meaning.LetterBackward, Meaning.MoveRight, Meaning.LetterForward -> {
             val step = if (meaning == Meaning.MoveLeft || meaning == Meaning.LetterBackward) -1 else 1

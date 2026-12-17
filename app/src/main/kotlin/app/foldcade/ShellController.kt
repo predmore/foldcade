@@ -638,13 +638,13 @@ class ShellController(
         val page = model.storage ?: return
         if (page.focus == id || page.deleting || storageHidden || app.foldcade.language.storageCovered(model) ||
             model.deleteHold != null || page.rows.none { it.id == id }) return
-        updateStorage { it.copy(focus = id, returnTo = null, message = null) }
+        updateStorage { it.copy(focus = id, returnTo = null, message = null, focusMoved = true) }
     }
 
     fun touchStorageItem(id: String, screen: HostScreen): Effect? {
         val page = model.storage ?: return null
         if (page.deleting || storageHidden || app.foldcade.language.storageCovered(model) || model.deleteHold != null || page.rows.none { it.id == id }) return null
-        updateStorage { it.copy(focus = id, message = null, returnTo = null) }
+        updateStorage { it.copy(focus = id, message = null, returnTo = null, focusMoved = true) }
         return touchStorage(Meaning.Activate, screen)
     }
 
@@ -669,7 +669,8 @@ class ShellController(
         val meaning = Meaning.ActivateBottom
         if (!touch) heldActions.capture(meaning.ordinal)
         val key = actionFaces(model.faceMap).bottomGlyph
-        model = model.copy(deleteHold = DeleteHold(Row.StorageDelete(ids), key, nowMillis(), null,
+        // Holding X chooses the row, as A does: a larger game sorting in above it must not move focus and cancel the hold.
+        model = model.copy(storage = model.storage?.copy(focusMoved = true), deleteHold = DeleteHold(Row.StorageDelete(ids), key, nowMillis(), null,
             meaning, window, inputKeys[window].takeUnless { touch }, touch), deleteProgress = 0f)
     }
 

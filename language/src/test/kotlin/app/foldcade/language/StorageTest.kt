@@ -36,13 +36,39 @@ class StorageTest {
             .measure(StorageTab.Saves, listOf(locked, save)).measure(StorageTab.Apps, listOf(app)))
     }
 
-    @Test fun theFocusFollowsAnIdThroughMeasurement() {
-        val page = model.storage!!
+    @Test fun aFocusThePlayerMovedFollowsItsIdThroughMeasurement() {
+        val page = press(press(model, Meaning.MoveDown).first, Meaning.MoveUp).first.storage!!
         assertEquals(listOf(game.id, only.id), page.rows.map { it.id })
         val updated = page.measure(StorageTab.Games, listOf(only, game.copy(sizeBytes = 10)))
         assertEquals("game", updated.focus)
         assertEquals("only", updated.rows.first().id)
         assertEquals("only", updated.measure(StorageTab.Games, listOf(only)).focus)
+    }
+
+    /**
+     * Rows arrive in batches of folders read in name order, so the first batch's largest game took focus and the
+     * list opened scrolled to it, hiding every larger download that sorted in above. A Thor showed 9 of 30 rows.
+     */
+    @Test fun untilThePlayerMovesFocusStaysOnTheLargestRow() {
+        val small = game.copy(id = "29", name = "Fantasy Life", sizeBytes = 1_073_741_884)
+        val large = game.copy(id = "64", name = "Sonic X Shadow Generations", sizeBytes = 15_169_610_688)
+        val first = PickerModel(count = 0, rowsPerPage = 1).openStorage().storage!!.measure(StorageTab.Games, listOf(small), complete = false)
+        assertEquals(small.id, first.focus)
+        val more = first.measure(StorageTab.Games, listOf(small, large), complete = false)
+        assertEquals(listOf(large.id, small.id), more.rows.map { it.id })
+        assertEquals(large.id, more.focus)
+        assertEquals(large.id, more.measure(StorageTab.Games, listOf(small, large)).focus)
+
+        // A tab the player steps to starts on its largest row again.
+        val model = PickerModel(count = 0, rowsPerPage = 1).let { it.copy(storage = more) }
+        // Up on the top row moves nothing, so it chooses nothing: a larger arrival still takes focus.
+        val nudged = press(model.copy(storage = first), Meaning.MoveUp).first.storage!!
+        assertEquals(small.id, nudged.focus)
+        assertEquals(large.id, nudged.measure(StorageTab.Games, listOf(small, large), complete = false).focus)
+        val moved = press(model, Meaning.MoveDown).first.storage!!
+        assertEquals(small.id, moved.measure(StorageTab.Games, listOf(small, large.copy(sizeBytes = 16_000_000_000))).focus)
+        val back = moved.selectTab(StorageTab.Saves).selectTab(StorageTab.Games)
+        assertEquals(small.id, back.measure(StorageTab.Games, listOf(small.copy(sizeBytes = 20_000_000_000), large)).focus)
     }
 
     @Test fun aNewGameWaitingForItsSizeDoesNotTakeAVisibleSlot() {
@@ -52,7 +78,7 @@ class StorageTest {
 
         val first = StoragePage().measure(StorageTab.Games, listOf(fan, game, unreadable), complete = false)
         assertEquals(listOf(game.id, unreadable.id), first.rows.map { it.id })
-        val earlier = first.measure(StorageTab.Games, listOf(tetris, game, unreadable)).copy(focus = tetris.id)
+        val earlier = first.measure(StorageTab.Games, listOf(tetris, game, unreadable)).copy(focus = tetris.id, focusMoved = true)
         val reopened = model.copy(storage = earlier).openStorage(StorageTab.Games).storage!!
         val sizingTetris = tetris.copy(sizeBytes = 0, sizeKnown = false, measuring = true)
         val partial = reopened.measure(StorageTab.Games, listOf(fan, sizingTetris, unreadable), complete = false)
@@ -119,7 +145,7 @@ class StorageTest {
 
     @Test fun deletingTheFocusAndAnEarlierRowMovesToTheNextSurvivor() {
         val items = listOf("A", "B", "C", "D").mapIndexed { index, id -> game.copy(id = id, sizeBytes = 4L - index) }
-        val page = StoragePage().measure(StorageTab.Games, items).copy(focus = "B")
+        val page = StoragePage().measure(StorageTab.Games, items).copy(focus = "B", focusMoved = true)
         assertEquals("C", page.measure(StorageTab.Games, items.drop(2)).focus)
     }
 

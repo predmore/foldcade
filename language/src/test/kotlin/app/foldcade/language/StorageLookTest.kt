@@ -68,20 +68,6 @@ class StorageLookTest {
         assertEquals(listOf("Android", "Never played"), app.subline(today, zone))
     }
 
-    @Test fun theFocusStaysOnTheFirstItemEvenWhenALargerRowArrives() {
-        val small = game.copy(id = "small", sizeBytes = 10)
-        val big = only.copy(sizeBytes = 20)
-        val opened = StoragePage().measure(StorageTab.Games, listOf(small), complete = false)
-        assertEquals("small", opened.focus)
-        val grown = opened.measure(StorageTab.Games, listOf(small, big))
-        assertEquals("only", grown.rows.first().id)
-        assertEquals("small", grown.focus)
-        val model = PickerModel(count = 0, rowsPerPage = 1).openStorage().let { it.copy(storage = it.storage!!.measure(StorageTab.Games, listOf(small, big))) }
-        val moved = reduce(model, Meaning.MoveDown).first.storage!!
-        assertEquals("small", moved.focus)
-        assertEquals("small", moved.measure(StorageTab.Games, listOf(small.copy(sizeBytes = 30), big)).focus)
-    }
-
     @Test fun appsAreClampedLastSoFoldcadesOwnFilesStillPreview() {
         val own = item("partials", StorageKind.Unfinished, null, StorageCost.Retries).copy(sizeBytes = 2_000, bytesByVolume = mapOf(StorageVolume.Internal to 2_000L))
         val apps = item("foldcade", StorageKind.App, null, StorageCost.AppInfo).copy(sizeBytes = 9_000, bytesByVolume = mapOf(StorageVolume.Internal to 9_000L), art = StorageArt.App("app.foldcade"))
@@ -223,7 +209,7 @@ class StorageLookTest {
     @Test fun aRescanThatDropsTheFocusedRowForAMomentGivesFocusBack() {
         val a = item("a", StorageKind.Saves, StorageStatus.InUse, StorageCost.Saves)
         val b = item("b", StorageKind.Saves, StorageStatus.OnRomm, StorageCost.Saves)
-        val page = StoragePage(tab = StorageTab.Saves).measure(StorageTab.Saves, listOf(a, b)).copy(focus = "a")
+        val page = StoragePage(tab = StorageTab.Saves).measure(StorageTab.Saves, listOf(a, b)).copy(focus = "a", focusMoved = true)
         // A rescan that hasn't reached it yet keeps it where it was, focused, and still measuring.
         val partial = page.measure(StorageTab.Saves, listOf(b), complete = false)
         assertEquals("a", partial.focus)
