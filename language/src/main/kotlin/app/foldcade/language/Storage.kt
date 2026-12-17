@@ -89,6 +89,8 @@ data class StorageItem(
     /** Counts an item on both volumes when its parts live in different places. */
     val bytesByVolume: Map<StorageVolume, Long> = mapOf(volume to sizeBytes),
     val lockCopy: StorageLockCopy? = null,
+    /** A RomM download's folder also holds files other apps made, such as a build. Deleting the download leaves them. */
+    val keepsOtherFiles: Boolean = false,
 ) {
     val statusLabel: String? get() = lockCopy?.label ?: status?.takeUnless { it == StorageStatus.OnRomm }?.label
     val lockedReason: String? get() = lockCopy?.reason ?: status?.reason
@@ -103,6 +105,7 @@ data class StorageItem(
     }
     val sizeLabel: String get() = if (sizeKnown) StorageCopy.size(sizeBytes) else StorageCopy.unknownSize
     val costLine: String? get() = lockedReason ?: cost?.line?.takeUnless { measuring && status == null && art !is StorageArt.App }
+        ?.let { if (keepsOtherFiles) "$it ${StorageCopy.otherFilesStay}" else it }
     /** A locked save whose fix is in Saves: A opens Saves for the game. Other locks are fixed elsewhere, so A says why. */
     val opensSaves: Boolean get() = kind == StorageKind.Saves && art is StorageArt.Game && lockedReason != null &&
         (lockCopy?.opensSaves ?: (status == StorageStatus.NotOnRommYet || status == StorageStatus.SaveNeedsAttention))
@@ -259,7 +262,10 @@ data class StorageBasket(val items: List<StorageItem>) {
             StorageCost.Saves -> StorageCopy.basketSaves
             else -> cost.line
         }
-    }
+    } + listOfNotNull(items.takeIf { list -> list.any { it.keepsOtherFiles } }?.let {
+        // Said once, after what the downloads cost: what other apps made in their folders isn't deleted.
+        StorageCost.RommGame to if (it.size > 1) StorageCopy.otherFilesStayAll else StorageCopy.otherFilesStay
+    })
 }
 
 fun storageBasket(page: StoragePage, holding: Boolean = false): StorageBasket =
@@ -358,6 +364,9 @@ object StorageCopy {
     const val fixInSaves = "Fix in Saves"
     const val usage = "See how much space apps use"
     const val rommGame = "RomM keeps it. Downloads again over Wi-Fi."
+    /** What another app made in a download's folder, as a Peanuts build: RomM can't bring it back, so it stays. */
+    const val otherFilesStay = "Files other apps made for it stay."
+    const val otherFilesStayAll = "Files other apps made for these games stay."
     /** Why Y leaves a player's own file out, with its ending kept whole so "too." never wraps alone. */
     const val ownCopy = "Your own file, so Check all skips it. RomM has this\u00A0game\u00A0too."
     /** The row's quiet status in place of when it was played: what sets it apart from a RomM download. */

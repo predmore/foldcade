@@ -51,6 +51,7 @@ import app.foldcade.romm.md5File
 import app.foldcade.romm.writeDurably
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
@@ -2232,24 +2233,74 @@ private fun romSpecFile(cacheRoot: Path, romId: Long): Path =
 private fun romDir(cacheRoot: Path, romId: Long): Path =
     cacheRoot.resolve("roms").resolve(romId.toString())
 
+/**
+ * Deletes what RomM put in [romId]'s folder, see [rommDownloadFiles], and then each of its folders
+ * that is left empty. Everything else stays with the folders that hold it: a battery save the
+ * emulator keeps beside the download, and what other players make there, such as a Peanuts build
+ * or Hokkaido's work folders. RomM can't bring those back.
+ */
 internal fun dropRom(cacheRoot: Path, romId: Long) {
     val dir = romDir(cacheRoot, romId)
-    if (!Files.exists(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return
+    if (!Files.exists(dir, NOFOLLOW_LINKS)) return
     val expectedParent = cacheRoot.toRealPath().resolve(cacheRoot.relativize(dir.parent))
     if (Files.isSymbolicLink(cacheRoot) || dir.parent.toRealPath() != expectedParent || Files.isSymbolicLink(dir)) throw IOException("ROM folder moved")
-    Files.walk(dir).use { paths ->
-        // The emulator can keep a battery save beside the download, including offline progress.
-        // Leave its file and parent in place even if the ROM is removed before the first sync.
-        paths.sorted(Comparator.reverseOrder()).forEach { path ->
-            val name = path.fileName.toString()
-            when {
-                Files.isDirectory(path, java.nio.file.LinkOption.NOFOLLOW_LINKS) ->
-                    Files.newDirectoryStream(path).use { if (!it.iterator().hasNext()) Files.delete(path) }
-                name.endsWith(".sav", true) || name.endsWith(".srm", true) -> Unit
-                else -> Files.delete(path)
-            }
+    // Named before any goes: a file is known as RomM's by the marker beside it or the file list. The data
+    // goes first and that proof last, so a delete that stops partway leaves what's left still known as RomM's.
+    val files = rommDownloadFiles(dir)
+    files.sortedBy { file ->
+        val name = file.fileName.toString()
+        when {
+            name == ROM_SPEC_FILE -> 2
+            name.endsWith(VERIFIED_SUFFIX) || name.endsWith(PARTIAL_SUFFIX) || name.endsWith("$PARTIAL_SUFFIX.validator") -> 1
+            else -> 0
         }
+    }.forEach(Files::deleteIfExists)
+    for (folder in rommFolders(dir).sortedDescending()) {
+        Files.newDirectoryStream(folder).use { if (!it.iterator().hasNext()) Files.delete(folder) }
     }
+}
+
+/**
+ * The files RomM put in [dir], a download's `roms/<romId>` folder: its file list, each file it
+ * downloaded with the marker beside it (or that the file list names, if the marker was never
+ * written), and a transfer still under way. RomM writes only in [dir] itself, a version's `f…`
+ * folder and the folder of DLC turned off, never deeper. Anything else there was made by another
+ * app, and deleting the download leaves it. A battery save is never RomM's, even one it downloaded:
+ * an emulator saving beside the game writes the player's progress into it.
+ */
+fun rommDownloadFiles(dir: Path): Set<Path> {
+    if (!Files.isDirectory(dir, NOFOLLOW_LINKS)) return emptySet()
+    val named = rommSpecFiles(dir)
+    return rommFolders(dir).flatMap { folder ->
+        Files.list(folder).use { entries ->
+            entries.iterator().asSequence().filter { file ->
+                if (!Files.isRegularFile(file, NOFOLLOW_LINKS)) return@filter false
+                val name = file.fileName.toString()
+                if (name.endsWith(".sav", ignoreCase = true) || name.endsWith(".srm", ignoreCase = true)) return@filter false
+                (folder == dir && name == ROM_SPEC_FILE) || file in named ||
+                    name.endsWith(VERIFIED_SUFFIX) || name.endsWith(PARTIAL_SUFFIX) || name.endsWith("$PARTIAL_SUFFIX.validator") ||
+                    listOf(VERIFIED_SUFFIX, PARTIAL_SUFFIX).any { Files.exists(file.resolveSibling(name + it), NOFOLLOW_LINKS) }
+            }.toList()
+        }
+    }.toSet()
+}
+
+/** [dir] and the folders in it RomM writes to, none a link. */
+private fun rommFolders(dir: Path): List<Path> = listOf(dir) + Files.list(dir).use { entries ->
+    entries.iterator().asSequence().filter {
+        ROMM_FOLDER.matches(it.fileName.toString()) && Files.isDirectory(it, NOFOLLOW_LINKS)
+    }.toList()
+}
+
+/** Where the file list says the download's files are, in case one lost its marker to a crash. */
+private fun rommSpecFiles(dir: Path): Set<Path> {
+    val romId = dir.fileName.toString().toLongOrNull() ?: return emptySet()
+    val root = dir.parent?.parent ?: return emptySet()
+    val spec = readRomSpec(root, romId) ?: return emptySet()
+    return runCatching {
+        val boot = RommClient.romCacheFile(root, romId, spec.fileName, spec.fileIds)
+        (listOf(boot) + (spec.addOns.map { it.fileName } + listOfNotNull(discPlaylist(spec)?.first)).map { RommClient.besideRom(boot, it) }).toSet()
+    }.getOrDefault(emptySet())
 }
 
 internal fun alignedPlatformId(definitions: Iterable<Platform>, slug: String): String =
@@ -2553,6 +2604,10 @@ private const val ROM_SPEC_FILE = "rom.json"
 
 /** [RommClient.downloadRom] marks a finished, checked file with this sibling. */
 private const val VERIFIED_SUFFIX = ".verified"
+private const val PARTIAL_SUFFIX = ".partial"
+
+/** A version's `f…` folder, or the one DLC turned off is moved to. */
+private val ROMM_FOLDER = Regex("f[0-9]+(-[0-9]+)*|disabled")
 
 /** RomM's `category` for the file that boots. */
 private const val GAME_CATEGORY = "game"

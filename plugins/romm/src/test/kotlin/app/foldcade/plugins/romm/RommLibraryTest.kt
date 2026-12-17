@@ -779,7 +779,9 @@ class RommLibraryTest {
         val root = h.wiring.romRoot.resolve("roms/${summary.id}")
         Files.createDirectories(root)
         Files.writeString(root.resolve(summary.fsName), "rom")
+        Files.writeString(root.resolve("${summary.fsName}.verified"), "{}")
         Files.writeString(root.resolve("update.bin"), "update")
+        Files.writeString(root.resolve("update.bin.verified"), "{}")
         val held = h.wiring.data.slotFile(summary.id, "title")
         Files.createDirectories(held.parent)
         Files.writeString(held, "working progress")
@@ -1052,12 +1054,84 @@ class RommLibraryTest {
         val root = Files.createTempDirectory("remove-rom")
         val dir = Files.createDirectories(root.resolve("roms/11"))
         val rom = Files.writeString(dir.resolve("Game.gba"), "rom")
+        Files.writeString(dir.resolve("Game.gba.verified"), """{"size":3,"md5":"x"}""")
         val sav = Files.writeString(dir.resolve("Game.sav"), "progress")
         val srm = Files.writeString(dir.resolve("Game.srm"), "earlier")
         dropRom(root, 11)
         assertFalse(Files.exists(rom))
+        assertFalse(Files.exists(dir.resolve("Game.gba.verified")))
         assertEquals("progress", Files.readString(sav))
         assertEquals("earlier", Files.readString(srm))
+    }
+
+    /**
+     * As on the Thor: Peanuts wrote a 6.7 GB build and its work folder inside Fantasy Life's download, and
+     * Hokkaido keeps Banana Native's work folders beside Fire Emblem's `.nup`. RomM can't bring those back.
+     */
+    @Test fun removingADownloadDeletesOnlyWhatRommPutThereAndKeepsPlayerBuilds() {
+        val root = Files.createTempDirectory("remove-rom-builds")
+        val dir = Files.createDirectories(root.resolve("roms/35"))
+        val version = Files.createDirectories(dir.resolve("f35"))
+        fun marked(file: Path) = listOf(Files.writeString(file, "rom"), Files.writeString(file.resolveSibling("${file.fileName}.verified"), "{}"))
+        writeRomSpec(root, 35, RomBytes("Game.nsp", listOf(35), 3, addOns = listOf(AddOn(7, "Update.nsp", 3))))
+        val romm = listOf(dir.resolve("rom.json")) +
+            marked(dir.resolve("Game (old layout).nsp")) + marked(version.resolve("Update.nsp")) +
+            listOf(
+                // A finished file whose marker a crash never wrote: the file list names it.
+                Files.writeString(version.resolve("Game.nsp"), "rom"),
+                // A download under way: the old copy beside its transfer, which RomM resumes.
+                Files.writeString(version.resolve("DLC.nsp"), "old"), Files.writeString(version.resolve("DLC.nsp.partial"), "ne"),
+                Files.writeString(version.resolve("DLC.nsp.partial.validator"), "etag"),
+            ) + marked(Files.createDirectories(dir.resolve("disabled")).resolve("9"))
+        val build = Files.createDirectories(version.resolve("FANTASY LIFE i"))
+        val player = listOf(
+            Files.writeString(build.resolve("FANTASY LIFE i.nup"), "build"),
+            Files.writeString(Files.createDirectories(build.resolve("0100755017EE0000-work/ondevice")).resolve("job.json"), "{}"),
+            Files.writeString(Files.createDirectories(version.resolve("Work/04007EF01F8AE000")).resolve("state"), "prepared"),
+            // Beside RomM's files but unmarked and unnamed by the file list: not RomM's either.
+            Files.writeString(version.resolve("Imported.nup"), "build"),
+            Files.writeString(dir.resolve(".nomedia"), ""),
+        )
+        val empty = Files.createDirectories(build.resolve("0100755017EE0000-work/android-nro"))
+        val linked = Files.createSymbolicLink(dir.resolve("f36"), build)
+
+        assertEquals(romm.toSet(), rommDownloadFiles(dir))
+        dropRom(root, 35)
+
+        romm.forEach { assertFalse("$it", Files.exists(it)) }
+        player.forEach { assertTrue("$it", Files.exists(it)) }
+        assertEquals("build", Files.readString(build.resolve("FANTASY LIFE i.nup")))
+        assertTrue(Files.isDirectory(empty))
+        assertTrue(Files.isSymbolicLink(linked))
+        // Folders RomM made go once nothing is left in them; ones still holding a build stay.
+        assertFalse(Files.exists(dir.resolve("disabled")))
+        assertTrue(Files.isDirectory(version))
+        assertEquals(emptySet<Path>(), rommDownloadFiles(dir))
+    }
+
+    @Test fun aBatterySaveRommDownloadedStaysWithTheDownloadRemoved() {
+        val root = Files.createTempDirectory("remove-rom-save")
+        val dir = Files.createDirectories(root.resolve("roms/40"))
+        writeRomSpec(root, 40, RomBytes("Game.cue", emptyList(), 3, addOns = listOf(AddOn(8, "Game.srm", 3))))
+        for (name in listOf("Game.cue", "Game.srm", "Game.SAV")) {
+            Files.writeString(dir.resolve(name), "data")
+            Files.writeString(dir.resolve("$name.verified"), "{}")
+        }
+        // A core that saves beside the game writes the player's progress into the file RomM put there.
+        assertFalse(rommDownloadFiles(dir).any { it.fileName.toString() in setOf("Game.srm", "Game.SAV") })
+        dropRom(root, 40)
+        assertEquals("data", Files.readString(dir.resolve("Game.srm")))
+        assertEquals("data", Files.readString(dir.resolve("Game.SAV")))
+        assertFalse(Files.exists(dir.resolve("Game.cue")))
+    }
+
+    @Test fun aFolderRommLeftEmptyGoesWithTheDownload() {
+        val root = Files.createTempDirectory("remove-rom-empty")
+        val version = Files.createDirectories(root.resolve("roms/12/f3"))
+        Files.writeString(version.resolve("Game.nsp"), "rom")
+        Files.writeString(version.resolve("Game.nsp.verified"), "{}")
+        dropRom(root, 12)
+        assertFalse(Files.exists(root.resolve("roms/12")))
     }
 
     @Test fun dropRomRefusesALinkedGameDirectoryOrParent() {
