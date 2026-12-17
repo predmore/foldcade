@@ -215,6 +215,9 @@ class ReturnSettleTest {
         val started = System.nanoTime()
         readBack.pause(5_000)
         assertTrue(System.nanoTime() - started < 1_000_000_000L)
+        // The early end latched: a press withdrawing now must start a full read, not let this cut-short wait read.
+        assertTrue(readBack.withdraw())
+        assertFalse(readBack.beginReading())
     }
 }
 

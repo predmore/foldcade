@@ -581,10 +581,13 @@ internal class ReturnReadBack(val storeKey: String, val sessionStartedAtMillis: 
         if (claims > 0 || stopped) { stopped = true; false } else { reading = true; true }
     }
 
-    /** A settle pause that ends early once a call-off is waiting. */
+    /**
+     * A settle pause that ends early once a call-off is waiting. It ends only through the latch, so a press that
+     * withdraws after that finds it stopped and starts a full read again, never a wait with its pause cut short.
+     */
     suspend fun pause(millis: Long) {
         var left = millis
-        while (left > 0 && !wanted) {
+        while (left > 0 && !stopIfWanted()) {
             val step = minOf(left, CALL_OFF_POLL_MS)
             kotlinx.coroutines.delay(step)
             left -= step
