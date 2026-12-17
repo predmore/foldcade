@@ -362,6 +362,9 @@ class StorageLookTest {
         // A small kind the player checked keeps its name: the bar lifts its slice, which must read as something.
         val checkedOther = strip.copy(segments = strip.segments.map { if (it.kind == StorageSegmentKind.Other) it.copy(checkedBytes = 5) else it })
         assertEquals(listOf(StorageSegmentKind.Games, StorageSegmentKind.Other), storageLegend(checkedOther, minShare = 0.2f).map { it.kind })
+        // A legend kept to one line keeps the strict cut: anything more would fall off its end unseen.
+        assertEquals(listOf(StorageSegmentKind.Games), storageLegend(checkedOther, minShare = 0.2f, keepNamed = false).map { it.kind })
+        assertEquals(listOf(StorageSegmentKind.Games), storageLegend(tinySaves, minShare = 0.2f, keepNamed = false).map { it.kind })
         assertFalse(strip.nearlyEmpty)
         assertTrue(strip.copy(capacity = StorageCapacity(1_000_000, 999_900)).nearlyEmpty)
         assertEquals(60L, strip.usedBytes)

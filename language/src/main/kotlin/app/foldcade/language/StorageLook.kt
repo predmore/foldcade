@@ -70,16 +70,17 @@ fun storageSegmentTint(kind: StorageSegmentKind): CollectionTint? = when (kind) 
 }
 
 /**
- * The legend, in the bar's order. Finished kinds under [minShare] or with no bytes step out, except saves, which are
- * what a player looks for however small, and a kind with checked bytes, whose lifted slice on the bar needs its name.
+ * The legend, in the bar's order. Finished kinds under [minShare] or with no bytes step out. A legend that can wrap
+ * ([keepNamed]) keeps saves, what a player looks for however small, and a kind with checked bytes, whose lifted slice
+ * on the bar needs its name. One kept to one line can't, or something else would fall off its end unseen.
  * While measuring, keep the entry so its estimate can settle in place.
  */
-fun storageLegend(strip: StorageStrip, unknown: Set<StorageSegmentKind> = emptySet(), minShare: Float = 0f): List<StorageSegment> {
+fun storageLegend(strip: StorageStrip, unknown: Set<StorageSegmentKind> = emptySet(), minShare: Float = 0f, keepNamed: Boolean = true): List<StorageSegment> {
     val used = strip.usedBytes
     return strip.segments.filter { segment ->
         segment.kind != StorageSegmentKind.Free &&
             (segment.kind in unknown || segment.measuring ||
-                segment.bytes > 0 && (segment.kind == StorageSegmentKind.Saves || segment.checkedBytes > 0 || segment.bytes >= used * minShare))
+                segment.bytes > 0 && (keepNamed && (segment.kind == StorageSegmentKind.Saves || segment.checkedBytes > 0) || segment.bytes >= used * minShare))
     }
 }
 

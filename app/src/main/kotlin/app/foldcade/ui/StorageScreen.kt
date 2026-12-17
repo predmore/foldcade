@@ -621,7 +621,7 @@ private fun InternalStrip(strip: StorageStrip, drain: Float, compact: Boolean, u
                 LowSpace(strip)
             }
             // Kinds under 1% of the used space step out, so the legend keeps to one line and the card above keeps its facts.
-            storageLegend(strip, unknown, minShare = LEGEND_MIN_SHARE).forEach { segment ->
+            storageLegend(strip, unknown, minShare = LEGEND_MIN_SHARE, keepNamed = !compact).forEach { segment ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.size(10.dp).clip(design.shape.control()).background(segmentColor(segment.kind, theme)))
                     BasicText(
