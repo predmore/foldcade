@@ -1348,6 +1348,7 @@ class LaunchSavesTest {
             assertEquals(null, continued.sessionEndedAtMillis)
             assertTrue(continued.startedByFoldcade)
             assertEquals(returned.baseline, continued.baseline)
+            assertEquals(returned.firstLink, continued.firstLink)
             // An ordinary resume still starts a session of its own.
             val fresh = copies.resume(running, sessionStartedAtMillis = 300) { true }!!.saves!!
             assertEquals(300L, fresh.sessionStartedAtMillis)

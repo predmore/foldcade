@@ -3447,9 +3447,12 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (pending != null) {
             if (continuing) {
                 val assignment = displays.assignment(foldcade.store.session.defaultDisplayIsTop)
-                assignment.allIds().mapNotNull(foldcade::homeOnDisplay).forEach { home ->
-                    if (home.libraryReturn == running.saves) home.libraryReturn = pending
-                }
+                val homes = assignment.allIds().mapNotNull(foldcade::homeOnDisplay)
+                val held = homes.filter { it.libraryReturn == running.saves }
+                held.forEach { home -> home.libraryReturn = pending }
+                // A called-off read-back's Home already let its return go. The continued session needs one again,
+                // as an ordinary resume sets it below, or its next return would wait for recovery.
+                if (held.isEmpty() && continueSession) libraryReturn = pending
             } else {
                 libraryReturn = pending
             }

@@ -320,7 +320,8 @@ internal class SaveIncidentCopies(
         if (!start()) return null
         val saves = running.saves?.let { pending ->
             pending.copy(preserveAsBackup = beginUnprotected(pending.game, pending.player) || pending.preserveAsBackup,
-                firstLink = firstLinkSession(pending.game, pending.player) ?: pending.firstLink,
+                // A continued session stays with the server it was playing past when it started.
+                firstLink = if (continueSession) pending.firstLink else firstLinkSession(pending.game, pending.player) ?: pending.firstLink,
                 startedByFoldcade = continueSession && pending.startedByFoldcade,
                 sessionStartedAtMillis = if (continueSession) pending.sessionStartedAtMillis else sessionStartedAtMillis ?: pending.sessionStartedAtMillis,
                 sessionEndedAtMillis = if (continueSession || sessionStartedAtMillis != null) null else pending.sessionEndedAtMillis)
