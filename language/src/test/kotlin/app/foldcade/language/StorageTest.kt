@@ -61,6 +61,10 @@ class StorageTest {
 
         // A tab the player steps to starts on its largest row again.
         val model = PickerModel(count = 0, rowsPerPage = 1).let { it.copy(storage = more) }
+        // Up on the top row moves nothing, so it chooses nothing: a larger arrival still takes focus.
+        val nudged = press(model.copy(storage = first), Meaning.MoveUp).first.storage!!
+        assertEquals(small.id, nudged.focus)
+        assertEquals(large.id, nudged.measure(StorageTab.Games, listOf(small, large), complete = false).focus)
         val moved = press(model, Meaning.MoveDown).first.storage!!
         assertEquals(small.id, moved.measure(StorageTab.Games, listOf(small, large.copy(sizeBytes = 16_000_000_000))).focus)
         val back = moved.selectTab(StorageTab.Saves).selectTab(StorageTab.Games)

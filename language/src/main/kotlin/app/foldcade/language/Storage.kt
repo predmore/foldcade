@@ -486,7 +486,9 @@ fun applyStorage(model: PickerModel, current: StoragePage, meaning: Meaning, rep
             val index = page.rows.indexOfFirst { it.id == page.focus }
             val step = if (meaning == Meaning.MoveUp) -1 else 1
             val row = page.rows.getOrNull((index + step).coerceIn(0, page.rows.lastIndex.coerceAtLeast(0)))
-            model.copy(storage = page.copy(focus = row?.id, message = null, returnTo = null, focusMoved = true)) to null
+            // A press that can't move, as Up on the top row, chooses nothing: focus still keeps to the largest row.
+            model.copy(storage = page.copy(focus = row?.id, message = null, returnTo = null,
+                focusMoved = page.focusMoved || row?.id != page.focus)) to null
         }
         Meaning.MoveLeft, Meaning.LetterBackward, Meaning.MoveRight, Meaning.LetterForward -> {
             val step = if (meaning == Meaning.MoveLeft || meaning == Meaning.LetterBackward) -1 else 1
