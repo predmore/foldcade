@@ -5,6 +5,7 @@ import app.foldcade.plugins.hokkaido.HokkaidoPlayer
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Environment
+import android.util.Log
 import app.foldcade.api.plugin.*
 import app.foldcade.language.*
 import app.foldcade.plugins.aps3e.Aps3ePlayer
@@ -126,7 +127,10 @@ internal class SaveProbes(
                 hashes.takeIf { it.isNotEmpty() }?.sorted()?.joinToString("\n")?.toByteArray()?.let(::md5Hex), readable,
                 // Only the bound folder's markers can raise an alarm, so only it pays for a second read.
                 folderMarkersPresent(holder.saveFolderMarkers, children?.map { it.name }) {
-                    if (isBound) recheckNames(uri, access) else children?.map { it.name }
+                    if (!isBound) children?.map { it.name } else recheckNames(uri, access).also { names ->
+                        if (names != null && names.any { name -> holder.saveFolderMarkers.any { it.equals(name, true) } })
+                            Log.w("Foldcade", "Save folder ${ref.label} listed without its markers; a second read found them")
+                    }
                 },
                 if (holder.saveFolderPickedInPlayer) configured?.identity == ref.identity || android.playerHolds(player, folderDocumentId(uri)) else null,
                 store.hadMarkers(key, ref), hasKnownSave,
