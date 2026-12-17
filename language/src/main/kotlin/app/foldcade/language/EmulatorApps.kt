@@ -167,7 +167,7 @@ object EmulatorAppCopy {
     fun installedCount(installed: Int, total: Int) = "$installed/$total installed"
 
     /** A held release's value: when Foldcade offers it, so a list row says an update is coming. */
-    fun heldUntil(day: String) = "Update due $day"
+    fun heldUntil(day: String) = "Update coming $day"
 
     fun linkedCaption(playStore: Boolean, installed: Boolean): String = when {
         playStore && installed -> "Opens the store listing for updates."

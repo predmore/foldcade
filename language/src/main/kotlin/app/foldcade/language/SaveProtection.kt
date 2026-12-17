@@ -512,8 +512,8 @@ object SaveProtectionCopy {
             else -> "Not saving in ${bound?.label ?: "this folder"}. Fix it before you play."
         }
         // The title already names the emulator and what's wrong; the folder often shares its name.
-        IncidentKind.FolderEmptied -> "Its saves are gone. Put them back before you play."
-        IncidentKind.LostAccess -> "Allow its folder again before you play."
+        IncidentKind.FolderEmptied -> "Its saves went missing. Fix it before you play."
+        IncidentKind.LostAccess -> "Allow access again before you play."
         IncidentKind.MaybeWrongFolder -> "May be saving elsewhere. Check before you play."
         IncidentKind.MaybeNewSave -> when {
             isEdenSessionChange -> "Check $playerName’s user, then choose a save."
