@@ -470,7 +470,7 @@ class EmulatorAppSettingsTest {
         val held = PluginCatalogSetting(PluginCatalogStatus.Ready, latest = "1.22.2", holdUntilMillis = ready,
             onlyNewestRelease = true)
         val m = model(azahar.packageName to held)
-        assertTrue(rowText(release, m).value!!.startsWith("Update coming "))
+        assertTrue(rowText(release, m).value!!.startsWith("Available "))
         assertEquals(Effect.CheckPluginRelease(azahar.packageName), reduce(m.onSetting(release), Meaning.Activate).second)
         assertEquals("Azahar only offers its newest version, and it’s less than 2 days old. " +
             "Foldcade waits 2 days in case a problem turns up.",

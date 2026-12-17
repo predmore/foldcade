@@ -248,7 +248,7 @@ class RecompSettingsTest {
         val held = PluginCatalogSetting(PluginCatalogStatus.Ready, latest = "0.5.6", holdUntilMillis = ready,
             newerVersion = "0.5.7", newerReadyMillis = ready + 60_000)
         val m = model(dark.packageName to held)
-        assertTrue(rowText(release, m).value!!.startsWith("Update coming "))
+        assertTrue(rowText(release, m).value!!.startsWith("Available "))
         assertEquals(Effect.CheckPluginRelease(dark.packageName), reduce(m.onSetting(release), Meaning.Activate).second)
         assertEquals("All its releases so far are less than 2 days old. Foldcade waits 2 days in case a problem turns up. " +
             "Version 0.5.6 is next.", settingsRowCaption(release, m))

@@ -166,8 +166,11 @@ object EmulatorAppCopy {
     /** "3/12 installed", beside the heading, as each recomp system's is. */
     fun installedCount(installed: Int, total: Int) = "$installed/$total installed"
 
-    /** A held release's value: when Foldcade offers it, so a list row says an update is coming. */
-    fun heldUntil(day: String) = "Update coming $day"
+    /**
+     * A held release's value: when Foldcade offers it. An installed copy says an update is coming;
+     * with nothing installed yet, it's the first copy, so it says when that's available.
+     */
+    fun heldUntil(day: String, installed: Boolean = true) = if (installed) "Update coming $day" else "Available $day"
 
     fun linkedCaption(playStore: Boolean, installed: Boolean): String = when {
         playStore && installed -> "Opens the store listing for updates."
@@ -228,7 +231,7 @@ fun emulatorAction(app: EmulatorAppSetting, catalog: PluginCatalogSetting, style
         catalog.differentKey -> PluginAction(EmulatorAppCopy.replace, null, attention = true)
         catalog.held -> {
             val time = releaseHoldTime(catalog.holdUntilMillis!!, style)
-            PluginAction(check, RecompCopy.ready(time))
+            PluginAction(check, RecompCopy.ready(time, catalog.recompInstalled))
         }
         catalog.downloadBlocked && !catalog.busy -> PluginAction(ApkPluginCopy.checkAgain, RecompCopy.downloadBlocked, attention = true)
         // Not yet asked: nothing is offered before its release is read, so A checks first.
