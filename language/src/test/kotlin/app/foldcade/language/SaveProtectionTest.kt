@@ -14,6 +14,20 @@ class SaveProtectionTest {
             SaveProtectionCopy.otherMemoryStick("PPSSPP", "PPSSPP Duo"))
     }
 
+    @Test fun aFolderFoldcadeThorLinksHasNothingToChoose() {
+        val duo = PlayerSaveSetting("ppsspp-duo.psp", "PPSSPP Duo", true, installed = true, thorLinked = true)
+        val notice = requireNotNull(linkedFolderNotice(duo, HostScreen.Top))
+        assertEquals("Save folder", notice.title)
+        assertEquals("Foldcade Thor links PPSSPP Duo’s own save folder, so there’s nothing to choose.", notice.body)
+        assertEquals(listOf(DialogButton.Ok), notice.buttons)
+        // A folder the player chose keeps the picker, and a problem still opens its fix.
+        assertNull(linkedFolderNotice(duo.copy(thorLinked = false), HostScreen.Top))
+        assertNull(linkedFolderNotice(duo.copy(incident = incident), HostScreen.Top))
+        // The row itself still reads as linked.
+        val model = PickerModel(1, 1, playerSaves = listOf(duo))
+        assertEquals("Linked by Foldcade Thor", settingsRowCaption(Row.PlayerSave(duo.playerId), model))
+    }
+
     @Test fun contentSaveChecksAndTheGuidedFixDescribeOnlyTheObservedWrite() {
         for ((key, player, menu) in listOf(Triple("melonds", "melonDS", "Save next to ROM file: Off"),
             Triple("gbc-emu", "GBC.emu", "Options › File Paths › Saves › Select Folder"))) {
@@ -294,8 +308,13 @@ class SaveProtectionTest {
             SaveProtectionCopy.checkDetail(LocationFact.Verified(live, Evidence(EvidenceKind.SessionWrite, "Picross saved there"), checked), "Azahar", now, clock24))
         assertEquals("Eden’s own folder.",
             SaveProtectionCopy.checkDetail(LocationFact.Verified(live, Evidence(EvidenceKind.OwnProvider, ""), checked), "Eden", now, clock24))
-        assertEquals("RetroArch used this folder $whenText.",
+        // A setting that names the folder is no use of it, so the time Foldcade read it isn't shown as one.
+        assertEquals("RetroArch is set to use this folder.",
             SaveProtectionCopy.checkDetail(LocationFact.Verified(live, Evidence(EvidenceKind.Config, "com.retroarch holds saves"), checked), "RetroArch", now, clock24))
+        assertEquals("PPSSPP Duo is set to use this folder.",
+            SaveProtectionCopy.checkDetail(LocationFact.Verified(live, Evidence(EvidenceKind.Config, "Memory Stick folder"), now), "PPSSPP Duo", now, clock24))
+        assertEquals("DuckStation used this folder $whenText.",
+            SaveProtectionCopy.checkDetail(LocationFact.Verified(live, Evidence(EvidenceKind.HostedOpen, "card.mcd"), checked), "DuckStation", now, clock24))
     }
 
     @Test fun settingsRowsDuringAnIncidentAndBeforeACheck() {

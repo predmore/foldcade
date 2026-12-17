@@ -27,6 +27,8 @@ enum class SettingFix(val id: String, val packages: Set<String>, val option: Str
     HokkaidoDriver("hokkaido.gpuDriver", setOf("dev.lichii.android"), "Graphics driver", launch = true);
 
     val container get() = oldSlot != null
+    /** Turns off the emulator's own update checks while Foldcade updates it. */
+    val updates get() = launch && this != Analytics && this != HokkaidoDriver
     fun declinedFor(install: Long, declined: Long) = container && install == declined
     fun warning(name: String) = "Games in $name will stop seeing any progress $oldSlot. It stays there, and Restore original in Settings brings it back. Set up for RomM saves?"
 }
@@ -183,7 +185,6 @@ fun PickerModel.settingGuidance(status: SaveStatus, pkg: String?, steps: String?
 /** Separate from the save setting, even when the emulator has both. */
 object LaunchFixCopy {
     const val prefix = "launch:"
-    private fun SettingFix.updates() = this != SettingFix.Analytics && this != SettingFix.HokkaidoDriver
 
     /** A dialog's subject: which of the emulator's launch settings it is about. */
     fun subject(fix: SettingFix, pkg: String) = "$prefix${fix.id}/$pkg"
@@ -197,16 +198,29 @@ object LaunchFixCopy {
     /** Names the emulator, so it can't be mistaken for Foldcade's own update rows above it. */
     fun title(fix: SettingFix, name: String) = when {
         fix == SettingFix.HokkaidoDriver -> "$name’s graphics driver"
-        fix.updates() -> "$name’s update checks"
+        fix.updates -> "$name’s update checks"
         else -> "$name’s usage statistics"
     }
+
+    /** Foldcade turns the checks off, but the emulator was running, so they are still on. */
+    fun waiting(fix: SettingFix, status: FixStatus?) =
+        fix.updates && status?.busy == true && status.state == FixState.Wrong && status.phase != FixPhase.Restored
+
+    /**
+     * Update checks Foldcade still owes: on, never put back by the player, and either still waiting for the
+     * emulator to close ([stored]) or never set while Foldcade updates it. Anything else is only read.
+     */
+    fun owed(fix: SettingFix, fresh: FixStatus?, stored: FixStatus?, autoUpdate: Boolean) =
+        fix.updates && fresh?.state == FixState.Wrong && fresh.phase != FixPhase.Restored &&
+            (stored?.busy == true || fresh.first && autoUpdate)
 
     /** A state, like every other setup row: what the emulator does now. */
     fun value(fix: SettingFix, status: FixStatus?): String = when {
         status == null -> ""
+        waiting(fix, status) -> Copy.on
         status.restore -> when {
             fix == SettingFix.HokkaidoDriver -> "Turnip"
-            fix.updates() -> "Off"
+            fix.updates -> "Off"
             else -> "Declined"
         }
         status.phase == FixPhase.Restored -> "Restored"
@@ -215,6 +229,7 @@ object LaunchFixCopy {
 
     fun dialog(pkg: String, name: String, fix: SettingFix, status: FixStatus?, screen: HostScreen): DialogState {
         if (status?.restore != true) return playerNotice(title(fix, name), when {
+            waiting(fix, status) -> "$name is still running, so its update checks are still on. Foldcade turns them off the next time it finds $name closed."
             status == null || status.state !in setOf(FixState.Right, FixState.Wrong) -> "Check this in $name."
             status.phase == FixPhase.Restored -> "Foldcade put back $name’s original setting and won’t change it again."
             else -> "You changed this in $name, so Foldcade left it alone."
@@ -222,7 +237,7 @@ object LaunchFixCopy {
         val body = when {
             fix == SettingFix.HokkaidoDriver ->
                 "Foldcade set $name to Turnip, a graphics driver Switch 2 games need on the Thor."
-            fix.updates() -> "$name won’t check for its own updates while Foldcade updates it automatically."
+            fix.updates -> "$name won’t check for its own updates while Foldcade updates it automatically."
             else -> "Foldcade answered $name’s usage statistics question with No."
         }
         return DialogState(DialogKind.SettingFix, title(fix, name), body,
@@ -233,7 +248,7 @@ object LaunchFixCopy {
         DialogKind.SettingFix, ThorSetupCopy.restore, when {
             fix == SettingFix.HokkaidoDriver ->
                 "Put $name back on the Thor’s own driver? Switch 2 games may crash. Foldcade won’t change it again."
-            fix.updates() -> "Turn $name’s update checks back on? Foldcade won’t turn them off again."
+            fix.updates -> "Turn $name’s update checks back on? Foldcade won’t turn them off again."
             else -> "Let $name ask about usage statistics again? Foldcade won’t answer it for you."
         },
         listOf(DialogButton.RestoreFix, DialogButton.NotNow), 1, 1, screen, subject = subject(fix, pkg))

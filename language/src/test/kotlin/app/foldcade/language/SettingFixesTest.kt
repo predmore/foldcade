@@ -267,4 +267,45 @@ class SettingFixesTest {
         assertNull(LaunchFixCopy.parse("launch:melonds.saveNotBesideRom/me.magnum.melonds"))
         assertNull(LaunchFixCopy.parse("launch:hokkaido.gpuDriver"))
     }
+
+    @Test fun updateChecksStillOnBecauseTheEmulatorWasRunningSaySoOnItsPage() {
+        val pkg = "dev.igawa6.edenduo"
+        val fix = SettingFix.EdenDuoUpdates
+        val active = device!!.copy(settingFixes = setOf(fix.id))
+        val waiting = FixStatus(FixState.Wrong, FixPhase.None, false, busy = true)
+        val model = PickerModel(count = 1, rowsPerPage = 4, device = active,
+            fixStatuses = mapOf(fix.id to waiting),
+            emulatorApps = listOf(EmulatorAppSetting(pkg, "Eden Duo")),
+            pluginCatalogs = mapOf(pkg to PluginCatalogSetting(installed = true)))
+        val row = Row.SaveSetting(pkg, fix)
+        // The switch above would otherwise imply the checks are off.
+        assertTrue(row in emulatorAppPageRows(pkg, model))
+        assertEquals(RowText("Eden Duo’s update checks", "On"), rowText(row, model))
+        val notice = LaunchFixCopy.dialog(pkg, "Eden Duo", fix, waiting, HostScreen.Top)
+        assertEquals("Eden Duo is still running, so its update checks are still on. Foldcade turns them off the next time it finds Eden Duo closed.", notice.body)
+        assertEquals(listOf(DialogButton.Ok), notice.buttons)
+        // Not yet tried, or done: no claim either way, and no row until Foldcade changed something.
+        for (status in listOf(waiting.copy(busy = false), FixStatus(FixState.Right, FixPhase.Kept, false, busy = true))) {
+            assertFalse(LaunchFixCopy.waiting(fix, status))
+            assertFalse(row in emulatorAppPageRows(pkg, model.copy(fixStatuses = mapOf(fix.id to status))))
+        }
+        // A setting the player put back, or one already right, is never owed again, even with a stale busy flag.
+        val restored = FixStatus(FixState.Wrong, FixPhase.Restored, false, busy = true)
+        assertFalse(LaunchFixCopy.waiting(fix, restored))
+        assertFalse(LaunchFixCopy.owed(fix, restored, restored, autoUpdate = true))
+        assertFalse(LaunchFixCopy.owed(fix, FixStatus(FixState.Right, FixPhase.Applied, true), waiting, autoUpdate = true))
+        assertFalse(LaunchFixCopy.owed(fix, FixStatus(FixState.Unknown, FixPhase.None, false), waiting, autoUpdate = true))
+        // Still waiting, or never set while Foldcade updates it: owed.
+        val fresh = waiting.copy(busy = false)
+        assertTrue(LaunchFixCopy.owed(fix, fresh, waiting, autoUpdate = false))
+        assertTrue(LaunchFixCopy.owed(fix, fresh, null, autoUpdate = true))
+        assertFalse(LaunchFixCopy.owed(fix, fresh, null, autoUpdate = false))
+        assertFalse(LaunchFixCopy.owed(fix, fresh.copy(phase = FixPhase.Kept), null, autoUpdate = true))
+        assertFalse(LaunchFixCopy.owed(SettingFix.HokkaidoDriver, fresh, waiting, autoUpdate = true))
+        // Only update checks wait like this.
+        assertFalse(LaunchFixCopy.waiting(SettingFix.Analytics, waiting))
+        assertFalse(LaunchFixCopy.waiting(SettingFix.HokkaidoDriver, waiting))
+        assertEquals(listOf(SettingFix.EdenDuoUpdates, SettingFix.EdenUpdates, SettingFix.HokkaidoUpdates, SettingFix.PspUpdates),
+            SettingFix.entries.filter { it.updates })
+    }
 }

@@ -328,7 +328,9 @@ fun emulatorAppPageRows(packageName: String, model: PickerModel): List<Row> {
         if (packageName in model.cheevosPackages()) add(Row.CheevosEmulator(packageName))
         if (catalog.recompInstalled) for (fix in model.device.launchFixes(packageName)) {
             val status = model.fixStatuses[fix.id]
-            if (status?.restore == true || status?.phase == FixPhase.Restored) add(Row.SaveSetting(packageName, fix))
+            // One still waiting for the emulator to close says so, rather than leaving the switch above to imply it.
+            if (status?.restore == true || status?.phase == FixPhase.Restored || LaunchFixCopy.waiting(fix, status))
+                add(Row.SaveSetting(packageName, fix))
         }
     }
 }

@@ -91,6 +91,22 @@ internal class SettingFixClient(
     }
 }
 
+/**
+ * A launch setting still owed, asked again from the emulator's page or its row. Foldcade Thor never writes a
+ * running emulator's settings, and Foldcade never stops one for this: Eden's documents provider keeps it running
+ * after a folder read, and a core or a save flush can outlive its activity. So it is tried only once no process
+ * of the emulator runs. A running one reads as still waiting ([FixStatus.busy]); an unknown answer is a plain read.
+ */
+internal suspend fun retryOwedSetting(
+    running: suspend () -> Boolean?,
+    apply: suspend () -> FixStatus?,
+    read: suspend () -> FixStatus?,
+): FixStatus? {
+    val state = running()
+    if (state == false) apply()?.let { return it }
+    return read()?.let { if (state == true) it.copy(busy = true) else it }
+}
+
 internal fun updaterRequest(installer: String?, host: String, managed: Boolean, restoreOnly: Boolean): FixRequest? = when {
     installer != host || !managed -> FixRequest.Restore
     restoreOnly -> null
