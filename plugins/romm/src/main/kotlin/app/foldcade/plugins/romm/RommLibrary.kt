@@ -2244,9 +2244,17 @@ internal fun dropRom(cacheRoot: Path, romId: Long) {
     if (!Files.exists(dir, NOFOLLOW_LINKS)) return
     val expectedParent = cacheRoot.toRealPath().resolve(cacheRoot.relativize(dir.parent))
     if (Files.isSymbolicLink(cacheRoot) || dir.parent.toRealPath() != expectedParent || Files.isSymbolicLink(dir)) throw IOException("ROM folder moved")
-    // Named before any goes: a file is known as RomM's by the marker beside it.
+    // Named before any goes: a file is known as RomM's by the marker beside it or the file list. The data
+    // goes first and that proof last, so a delete that stops partway leaves what's left still known as RomM's.
     val files = rommDownloadFiles(dir)
-    files.forEach(Files::deleteIfExists)
+    files.sortedBy { file ->
+        val name = file.fileName.toString()
+        when {
+            name == ROM_SPEC_FILE -> 2
+            name.endsWith(VERIFIED_SUFFIX) || name.endsWith(PARTIAL_SUFFIX) || name.endsWith("$PARTIAL_SUFFIX.validator") -> 1
+            else -> 0
+        }
+    }.forEach(Files::deleteIfExists)
     for (folder in rommFolders(dir).sortedDescending()) {
         Files.newDirectoryStream(folder).use { if (!it.iterator().hasNext()) Files.delete(folder) }
     }
@@ -2257,7 +2265,8 @@ internal fun dropRom(cacheRoot: Path, romId: Long) {
  * downloaded with the marker beside it (or that the file list names, if the marker was never
  * written), and a transfer still under way. RomM writes only in [dir] itself, a version's `f…`
  * folder and the folder of DLC turned off, never deeper. Anything else there was made by another
- * app, and deleting the download leaves it.
+ * app, and deleting the download leaves it. A battery save is never RomM's, even one it downloaded:
+ * an emulator saving beside the game writes the player's progress into it.
  */
 fun rommDownloadFiles(dir: Path): Set<Path> {
     if (!Files.isDirectory(dir, NOFOLLOW_LINKS)) return emptySet()
@@ -2267,6 +2276,7 @@ fun rommDownloadFiles(dir: Path): Set<Path> {
             entries.iterator().asSequence().filter { file ->
                 if (!Files.isRegularFile(file, NOFOLLOW_LINKS)) return@filter false
                 val name = file.fileName.toString()
+                if (name.endsWith(".sav", ignoreCase = true) || name.endsWith(".srm", ignoreCase = true)) return@filter false
                 (folder == dir && name == ROM_SPEC_FILE) || file in named ||
                     name.endsWith(VERIFIED_SUFFIX) || name.endsWith(PARTIAL_SUFFIX) || name.endsWith("$PARTIAL_SUFFIX.validator") ||
                     listOf(VERIFIED_SUFFIX, PARTIAL_SUFFIX).any { Files.exists(file.resolveSibling(name + it), NOFOLLOW_LINKS) }

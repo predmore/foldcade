@@ -1109,6 +1109,22 @@ class RommLibraryTest {
         assertEquals(emptySet<Path>(), rommDownloadFiles(dir))
     }
 
+    @Test fun aBatterySaveRommDownloadedStaysWithTheDownloadRemoved() {
+        val root = Files.createTempDirectory("remove-rom-save")
+        val dir = Files.createDirectories(root.resolve("roms/40"))
+        writeRomSpec(root, 40, RomBytes("Game.cue", emptyList(), 3, addOns = listOf(AddOn(8, "Game.srm", 3))))
+        for (name in listOf("Game.cue", "Game.srm", "Game.SAV")) {
+            Files.writeString(dir.resolve(name), "data")
+            Files.writeString(dir.resolve("$name.verified"), "{}")
+        }
+        // A core that saves beside the game writes the player's progress into the file RomM put there.
+        assertFalse(rommDownloadFiles(dir).any { it.fileName.toString() in setOf("Game.srm", "Game.SAV") })
+        dropRom(root, 40)
+        assertEquals("data", Files.readString(dir.resolve("Game.srm")))
+        assertEquals("data", Files.readString(dir.resolve("Game.SAV")))
+        assertFalse(Files.exists(dir.resolve("Game.cue")))
+    }
+
     @Test fun aFolderRommLeftEmptyGoesWithTheDownload() {
         val root = Files.createTempDirectory("remove-rom-empty")
         val version = Files.createDirectories(root.resolve("roms/12/f3"))
