@@ -1832,7 +1832,7 @@ class FoldcadeApp : Application() {
                 val time = if (shown is GameActivity.Downloading) receivedAt else System.currentTimeMillis()
                 val until = shell.noteActivity(libraryId, remoteKey, shown, time)
                 if (reported.refreshesSaveHealth()) {
-                    refreshUnsyncedSaves(libraryId)
+                    refreshUnsyncedSaves(libraryId, remoteKey)
                 }
                 if (until != null) {
                     main.postDelayed(
@@ -2384,14 +2384,21 @@ class FoldcadeApp : Application() {
         withContext(Dispatchers.Main.immediate) { shell.setSaveDestination(game, destination, player, spots.singleOrNull()) }
     }
 
-    /** Resolve only Home games with held saves, using current bindings and local ROMs. Let a launch through between games. */
-    private suspend fun refreshHomeSaveReceipts(libraryId: String? = null) = withContext(Dispatchers.IO) {
+    /**
+     * Resolve only Home games with held saves, using current bindings and local ROMs. Let a launch through between games.
+     * [games] narrows a [libraryId] pass to those games' remote keys.
+     */
+    private suspend fun refreshHomeSaveReceipts(libraryId: String? = null, games: Set<String>? = null) = withContext(Dispatchers.IO) {
         val routes = withContext(Dispatchers.Main.immediate) {
             shell.protectionRoutes().mapNotNull { route -> shell.savePlayer(route)?.let { route to it } }
         }
         val seen = mutableSetOf<Pair<String, String>>()
+        // Reading a Switch player's account goes through its own provider and takes seconds. It is the same
+        // for each of its games in one folder, so the pass reads it once for all of them.
+        val edenReads = HashMap<Pair<String, String?>, EdenSaveAccess>()
         for ((route, player) in routes) for (game in (listOf(route.saves) + route.servers).distinct()) {
-            if (libraryId != null && game.backendId != libraryId || !seen.add(game.backendId to game.remoteKey)) continue
+            if (libraryId != null && game.backendId != libraryId || games != null && game.remoteKey !in games) continue
+            if (!seen.add(game.backendId to game.remoteKey)) continue
             saveFlow.withLock {
                 // A launch may have run since the routes were read and picked another player for this game; its
                 // receipt is newer, so this pass leaves the game alone rather than replace it with the old player's.
@@ -2400,12 +2407,13 @@ class FoldcadeApp : Application() {
                 // Read under the lock: a launch or return between games updates the map under it.
                 val prior = if (receiptSpots.containsKey(game)) game
                     else receiptSpots.keys.firstOrNull { it.backendId == game.backendId && it.remoteKey == game.remoteKey } ?: game
-                refreshHomeSaveReceipt(route, player, game, prior)
+                val eden = { edenReads.getOrPut(player.id to player.saveDeclarations(game).singleOrNull()?.locationUri) { playerSaves.edenSaveAccess(player, game) } }
+                refreshHomeSaveReceipt(route, player, game, prior, eden)
             }
         }
     }
 
-    private suspend fun refreshHomeSaveReceipt(route: GameRoute, player: Player, game: Game, prior: Game) {
+    private suspend fun refreshHomeSaveReceipt(route: GameRoute, player: Player, game: Game, prior: Game, eden: () -> EdenSaveAccess) {
         val backend = plugins.library(game.backendId) ?: return
         // An open GBA DS or RetroDS holds its battery, and its return reads it. A check now only finds the app open,
         // which is not a save that isn't syncing: keep what the last read found.
@@ -2418,7 +2426,8 @@ class FoldcadeApp : Application() {
                 ?: if (route.play.backendId == LocalFolderBackend.ID) plugins.ensureLocal(route.play.backendId, route.play) else null)
             .also { target = it }
         val spots = try {
-            resolveReceiptSpots(playerSaves, backend, game, player, cached = previous?.takeIf { it.first.id == player.id }?.second) { local() }
+            resolveReceiptSpots(playerSaves, backend, game, player, cached = previous?.takeIf { it.first.id == player.id }?.second,
+                eden = { eden().takeIf { player.usesSwitchAccounts } }) { local() }
         } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
         if (spots == null) {
             if (previous == null) return // No held save or prior receipt: no per-game Main hop or state write.
@@ -2429,7 +2438,7 @@ class FoldcadeApp : Application() {
         val reachable = spots.isNotEmpty() && player.saveDeclarations(game).all { declaration -> spots.any { it.slot == declaration.slot } }
         // Keep the reason a launch or return found. A bare unreachable reads as an unreadable game ID.
         val issue = if (reachable) RefreshSpot.Reason(null) else try {
-            if (player.usesSwitchAccounts) RefreshSpot.Reason(playerSaves.unresolvedEdenSpot(player, game))
+            if (player.usesSwitchAccounts) RefreshSpot.Reason(playerSaves.unresolvedEdenSpot(player, game, eden()))
             else local()?.let { target -> refreshSpotIssue(player, game, target) } ?: RefreshSpot.Reason(null)
         } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { RefreshSpot.Reason(null) }
         receiptReachability(reachable, issue)?.let { note ->
@@ -2892,7 +2901,7 @@ class FoldcadeApp : Application() {
     private val saveRefreshes = SaveRefreshes(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         checking = { shell.setCheckingSaves(it) },
-    ) { discover ->
+    ) { discover, followed ->
         playersLoaded.await()
         val notes = try {
             withContext(Dispatchers.IO) {
@@ -2913,8 +2922,12 @@ class FoldcadeApp : Application() {
             throw failure
         }
         perfMark("save-notes-read")
-        refreshSaveProtection()
-        perfMark("save-protection-end")
+        // The sweep reads every game's save, which takes seconds. A return asks for these notes and then a
+        // discovery pass; only the last pass sweeps, so a return reads each save once instead of twice.
+        if (!followed()) {
+            refreshSaveProtection()
+            perfMark("save-protection-end")
+        }
         refreshEdenSetting()
         shell.setThorSetups(notes.thor)
         shell.setSaveSync(notes.sync, notes.setup)
@@ -3022,11 +3035,17 @@ class FoldcadeApp : Application() {
 
     internal fun refreshSaveService(libraryId: String) { refreshUnsyncedSaves(libraryId) }
 
-    /** Superseded reads are cancelled on main, so only the latest completed snapshot publishes. */
-    private fun refreshUnsyncedSaves(libraryId: String? = null) {
+    private val receiptsDue = ReceiptsDue()
+
+    /**
+     * Superseded reads are cancelled on main, so only the latest completed snapshot publishes.
+     * [remoteKey] is the one game whose receipt changed; without it, every game's is read again.
+     */
+    private fun refreshUnsyncedSaves(libraryId: String? = null, remoteKey: String? = null) {
         scope.launch(Dispatchers.Main.immediate) {
             val ids = libraryId?.let(::listOf) ?: plugins.libraryIds()
             for (id in ids) {
+                receiptsDue.owe(id, remoteKey.takeIf { libraryId != null })
                 saveHealthReads.remove(id)?.cancel()
                 saveHealthReads[id] = launch {
                     val service = try { withContext(Dispatchers.IO) { plugins.library(id)?.saveServiceState() } }
@@ -3047,7 +3066,15 @@ class FoldcadeApp : Application() {
                     }
                     unsyncedSaveKeys[id] = keys
                     shell.setUnsyncedSaves(id, keys)
-                    refreshHomeSaveReceipts(id)
+                    val due = receiptsDue.take(id)
+                    var read = false
+                    try {
+                        if (due?.isEmpty() != true) refreshHomeSaveReceipts(id, due)
+                        read = true
+                    } finally {
+                        // A newer read replaced this one: it reads these games as well.
+                        if (!read) receiptsDue.giveBack(id, due)
+                    }
                     updateWaitingSaveNotices()
                 }
             }

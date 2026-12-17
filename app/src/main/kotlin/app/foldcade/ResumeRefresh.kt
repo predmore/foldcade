@@ -87,11 +87,13 @@ internal suspend fun awaitCurrentReport(current: () -> Job?) {
  * One discovery and health read for both screens. Main thread only. A changed grant or
  * configuration requests another pass after the current one; ordinary duplicate resumes join it.
  * Checking stays true through the last pass, including while plugin entries are still loading.
+ * [read]'s `followed` says whether another pass is already due after this one, so work that pass
+ * repeats can wait for it. It is false in the last pass.
  */
 internal class SaveRefreshes(
     private val scope: CoroutineScope,
     private val checking: (Boolean) -> Unit,
-    private val read: suspend (discover: Boolean) -> Unit,
+    private val read: suspend (discover: Boolean, followed: () -> Boolean) -> Unit,
 ) {
     private var running: Deferred<Unit>? = null
     private var pending = false
@@ -133,7 +135,7 @@ internal class SaveRefreshes(
                     discovering = discovery
                     discovery = false
                     val slots = HashMap(changedSlots)
-                    read(discovering)
+                    read(discovering) { pending }
                     slots.forEach { (pkg, generation) -> changedSlots.remove(pkg, generation) }
                 } while (pending)
             } finally {

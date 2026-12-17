@@ -20,7 +20,7 @@ class ResumeRefreshTest {
         val old = CompletableDeferred<Unit>()
         val fresh = CompletableDeferred<Unit>()
         var reads = 0
-        val refreshes = SaveRefreshes(this, {}) {
+        val refreshes = SaveRefreshes(this, {}) { _, _ ->
             if (++reads == 1) old.await() else fresh.await()
         }
         refreshes.request(false)
@@ -41,7 +41,7 @@ class ResumeRefreshTest {
         val scope = CoroutineScope(coroutineContext + SupervisorJob())
         val blocked = CompletableDeferred<Unit>()
         var reads = 0
-        val refreshes = SaveRefreshes(scope, {}) {
+        val refreshes = SaveRefreshes(scope, {}) { _, _ ->
             when (++reads) {
                 1 -> error("unavailable")
                 2 -> throw CancellationException("read cancelled")
@@ -171,7 +171,7 @@ class ResumeRefreshTest {
         val entries = CompletableDeferred<Unit>()
         val reads = mutableListOf<Boolean>()
         val checking = mutableListOf<Boolean>()
-        val refreshes = SaveRefreshes(this, { checking += it }) { discover ->
+        val refreshes = SaveRefreshes(this, { checking += it }) { discover, _ ->
             entries.await()
             reads += discover
         }
@@ -191,7 +191,7 @@ class ResumeRefreshTest {
         val release = CompletableDeferred<Unit>()
         val reads = mutableListOf<Boolean>()
         val checking = mutableListOf<Boolean>()
-        val refreshes = SaveRefreshes(this, { checking += it }) { discover ->
+        val refreshes = SaveRefreshes(this, { checking += it }) { discover, _ ->
             reads += discover
             if (reads.size == 1) release.await()
         }
@@ -210,7 +210,7 @@ class ResumeRefreshTest {
     fun discoveryRequestedDuringHealthRunsAfterItAndLaterReturnsStillRead() = runBlocking {
         val release = CompletableDeferred<Unit>()
         val reads = mutableListOf<Boolean>()
-        val refreshes = SaveRefreshes(this, {}) { discover ->
+        val refreshes = SaveRefreshes(this, {}) { discover, _ ->
             reads += discover
             if (reads.size == 1) release.await()
         }
@@ -228,7 +228,7 @@ class ResumeRefreshTest {
         val release = CompletableDeferred<Unit>()
         val checking = mutableListOf<Boolean>()
         var reads = 0
-        val refreshes = SaveRefreshes(this, { checking += it }) {
+        val refreshes = SaveRefreshes(this, { checking += it }) { _, _ ->
             if (++reads == 1) release.await()
         }
         val first = refreshes.request(discover = true)
@@ -238,5 +238,25 @@ class ResumeRefreshTest {
         refreshes.request(discover = true).await()
         assertEquals(2, reads)
         assertEquals(listOf(true, false, true, false), checking)
+    }
+
+    @Test
+    fun onlyTheLastPassOfAReturnIsToldNoOtherFollows() = runBlocking {
+        val release = CompletableDeferred<Unit>()
+        val passes = mutableListOf<Pair<Boolean, Boolean>>()
+        val refreshes = SaveRefreshes(this, {}) { discover, followed ->
+            if (passes.isEmpty()) release.await()
+            passes += discover to followed()
+        }
+        // A return asks for the bound folders' notes, then for discovery.
+        val notes = refreshes.request(discover = false)
+        yield()
+        refreshes.request(discover = true)
+        release.complete(Unit)
+        notes.await()
+        assertEquals(listOf(false to true, true to false), passes)
+        // Alone, a pass is the last one.
+        refreshes.request(discover = false).await()
+        assertEquals(false to false, passes.last())
     }
 }
