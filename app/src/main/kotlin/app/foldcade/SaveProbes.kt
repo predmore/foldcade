@@ -124,7 +124,10 @@ internal class SaveProbes(
                 provingSignal(signal.strength == SignalStrength.Proves, isBound, installed.size, logVersion, resolved?.versionName),
                 signal.perStart) },
                 hashes.takeIf { it.isNotEmpty() }?.sorted()?.joinToString("\n")?.toByteArray()?.let(::md5Hex), readable,
-                if (children == null || holder.saveFolderMarkers.isEmpty()) null else children.any { child -> holder.saveFolderMarkers.any { it.equals(child.name, true) } },
+                // Only the bound folder's markers can raise an alarm, so only it pays for a second read.
+                folderMarkersPresent(holder.saveFolderMarkers, children?.map { it.name }) {
+                    if (isBound) recheckNames(uri, access) else children?.map { it.name }
+                },
                 if (holder.saveFolderPickedInPlayer) configured?.identity == ref.identity || android.playerHolds(player, folderDocumentId(uri)) else null,
                 store.hadMarkers(key, ref), hasKnownSave,
                 // Hosted trees are inside our process and need no persisted grant of our own.
@@ -176,6 +179,21 @@ internal class SaveProbes(
                 configured.identity?.let { FolderRef(it, bridgeLabel(dataPackage(it)) ?: it.removePrefix("primary:")) }
             ) else null,
             configDetail = if (player is Aps3ePlayer && aps3eSavePath != Aps3eSavePath.Unreadable) aps3eSaveConfigDetail(aps3eSavePath) else null)
+    }
+
+    /**
+     * The folder's names read a second way. Shared storage is read directly when all-files access
+     * allows, past Android's storage provider, which can list a full folder as empty.
+     */
+    private fun recheckNames(uri: String, access: SaveFolderAccess): List<String>? {
+        val id = storageIdentity(uri, context.packageName)
+        if (id.startsWith("primary:") && AllFilesAccess(context).granted()) {
+            try {
+                SharedStorage(Environment.getExternalStorageDirectory()).fileOf(id).list()?.let { return it.toList() }
+            } catch (_: java.io.IOException) {
+            } catch (_: SecurityException) {}
+        }
+        return access.list("")?.map { it.name }
     }
 
     private fun armsGameFile(target: LaunchTarget): GameFileReader? = when (target) {

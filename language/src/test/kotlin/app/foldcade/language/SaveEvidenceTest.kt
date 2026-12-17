@@ -170,4 +170,39 @@ class SaveEvidenceTest {
         assertTrue(provingSignal(true, true, 2, null, "2126.2"))
         assertTrue(provingSignal(true, false, 1, null, "2126.2"))
     }
+
+    @Test fun anEmptyListingAloneCannotEmptyAFolderOrKeepItsAlarmOpen() {
+        val markers = setOf("config", "sdmc", "nand")
+        val full = listOf("cheats", "Config", "log", "nand", "sdmc")
+        var rechecks = 0
+        // The provider listed a full Azahar folder as empty. The direct read shows the markers.
+        val present = folderMarkersPresent(markers, emptyList()) { rechecks++; full }
+        assertEquals(true, present)
+        assertEquals(1, rechecks)
+        val incident = SaveIncident("FolderEmptied:azahar", IncidentKind.FolderEmptied, "azahar", "Azahar", emptyList(), live, null,
+            Evidence(EvidenceKind.Config, "The folder’s save markers are gone"), 1)
+        val reading = RootReading(live, true, emptyList(), null, true, present, null, hadMarkers = true, hasKnownSave = true)
+        assertEquals(RootVerdict.NoNews, judgeRoots(ProbeSnapshot(500, 1, "azahar", listOf(reading)), last))
+        assertTrue(incident.causeResolved(reading))
+        // A recheck that can't read says nothing, so no alarm opens and none closes.
+        val unknown = folderMarkersPresent(markers, emptyList()) { null }
+        assertNull(unknown)
+        assertEquals(RootVerdict.NoNews, judgeRoots(ProbeSnapshot(500, 1, "azahar", listOf(reading.copy(markersPresent = unknown))), last))
+        assertFalse(incident.causeResolved(reading.copy(markersPresent = unknown)))
+        // A listing that shows the markers needs no second read.
+        assertEquals(true, folderMarkersPresent(markers, full) { fail("no recheck"); null })
+        assertNull(folderMarkersPresent(markers, null) { fail("no recheck"); null })
+        assertNull(folderMarkersPresent(emptySet(), emptyList()) { fail("no recheck"); null })
+    }
+
+    @Test fun aFolderBothReadsShowEmptiedStillRaisesTheAlarm() {
+        val markers = setOf("config", "sdmc", "nand")
+        for (left in listOf(emptyList(), listOf("log", "shaders"))) {
+            val present = folderMarkersPresent(markers, left) { left }
+            assertEquals(false, present)
+            val reading = RootReading(live, true, emptyList(), null, true, present, null, hadMarkers = true, hasKnownSave = true)
+            val verdict = judgeRoots(ProbeSnapshot(500, 1, "azahar", listOf(reading)), last) as RootVerdict.Lost
+            assertEquals(IncidentKind.FolderEmptied, verdict.kind)
+        }
+    }
 }

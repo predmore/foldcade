@@ -130,6 +130,18 @@ fun spotChanged(before: ProbeSnapshot, root: RootReading): Boolean {
     return old.spotReadable && root.spotReadable && root.spotHash != null && root.spotHash != old.spotHash
 }
 
+/**
+ * Whether a folder shows its [markers]. Android's storage provider answers a check that fails
+ * on its side with an empty listing, so a listing without them counts only once [recheck], a
+ * second read, agrees. Null when either read says nothing.
+ */
+fun folderMarkersPresent(markers: Set<String>, listed: List<String>?, recheck: () -> List<String>?): Boolean? {
+    if (listed == null || markers.isEmpty()) return null
+    fun shows(names: List<String>) = names.any { name -> markers.any { it.equals(name, ignoreCase = true) } }
+    if (shows(listed)) return true
+    return recheck()?.let(::shows)
+}
+
 /** A candidate from another installed flavour needs a matching version line. */
 fun provingSignal(proves: Boolean, bound: Boolean, installedFlavors: Int, logVersion: String?, resolvedVersion: String?): Boolean =
     proves && (bound || installedFlavors <= 1 || logVersion != null && logVersion == resolvedVersion)
