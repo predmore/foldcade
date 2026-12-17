@@ -596,6 +596,7 @@ private fun CapacityStrips(page: StoragePage, live: List<StorageStrip>, holding:
  * Under it, the legend, without kinds that hold nothing. With one screen the head says what is
  * free, "used" leads the legend, and kinds under 1% of the used space step out so it stays one line.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InternalStrip(strip: StorageStrip, drain: Float, compact: Boolean, unknown: Set<StorageSegmentKind>, showFree: Boolean, scale: Float) {
     val theme = LocalFoldTheme.current.theme
@@ -610,7 +611,9 @@ private fun InternalStrip(strip: StorageStrip, drain: Float, compact: Boolean, u
             }
         }
         UsedBar(strip, drain, if (compact) COMPACT_BAR else BAR, scale, Modifier.fillMaxWidth(), unknown)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 18.dp)) {
+        // A legend wider than its screen wraps rather than cut a kind off mid-word, as the narrow screen would.
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 18.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             if (compact) {
                 BasicText(StorageLookCopy.used(strip), style = storageStyle(theme.onBackground, design.type.hint, theme, bold = true), maxLines = 1, softWrap = false)
                 LowSpace(strip)
