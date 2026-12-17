@@ -359,6 +359,9 @@ class StorageLookTest {
         // Saves keep their entry however small a share they are: they're what a player looks for.
         val tinySaves = strip.copy(segments = strip.segments.map { if (it.kind == StorageSegmentKind.Saves) it.copy(bytes = 1) else it })
         assertEquals(listOf(StorageSegmentKind.Games, StorageSegmentKind.Saves), storageLegend(tinySaves, minShare = 0.2f).map { it.kind })
+        // A small kind the player checked keeps its name: the bar lifts its slice, which must read as something.
+        val checkedOther = strip.copy(segments = strip.segments.map { if (it.kind == StorageSegmentKind.Other) it.copy(checkedBytes = 5) else it })
+        assertEquals(listOf(StorageSegmentKind.Games, StorageSegmentKind.Other), storageLegend(checkedOther, minShare = 0.2f).map { it.kind })
         assertFalse(strip.nearlyEmpty)
         assertTrue(strip.copy(capacity = StorageCapacity(1_000_000, 999_900)).nearlyEmpty)
         assertEquals(60L, strip.usedBytes)
