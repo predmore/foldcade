@@ -388,6 +388,45 @@ class StorageHubTest {
         assertEquals(setOf("live", "uncertain", "stopped"), running.storageHoldingPackages { false })
     }
 
+    /**
+     * As on the Thor: Fantasy Life's download folder also holds a Peanuts build. The row's size is what a delete
+     * frees, RomM's files, and the row knows another app's files stay.
+     */
+    @Test fun aDownloadsSizeCountsOnlyRommsFilesAndNotesAnotherAppsBuild() = runBlocking {
+        val root = Files.createTempDirectory("storage-builds").toRealPath()
+        try {
+            val dir = Files.createDirectories(root.resolve("roms/35"))
+            val version = Files.createDirectories(dir.resolve("f35"))
+            Files.writeString(dir.resolve("rom.json"), """{"file_name":"Game.nsp","file_ids":[35]}""")
+            Files.write(version.resolve("Game.nsp"), ByteArray(1_000))
+            Files.writeString(version.resolve("Game.nsp.verified"), "{}")
+            Files.write(version.resolve("Update.nsp.partial"), ByteArray(300))
+            Files.write(version.resolve("Game.sav"), ByteArray(64))
+            val build = Files.createDirectories(version.resolve("FANTASY LIFE i"))
+            Files.write(build.resolve("FANTASY LIFE i.nup"), ByteArray(50_000))
+            val walk: suspend (Path) -> List<StorageDiskFile> = { storageDiskFiles(it, root) }
+
+            val files = storageDownloadFiles(dir, walk)
+            assertEquals(setOf("rom.json", "Game.nsp", "Game.nsp.verified"), files.data.map { it.path.fileName.toString() }.toSet())
+            assertEquals(listOf("Update.nsp.partial"), files.partials.map { it.path.fileName.toString() })
+            assertTrue(files.others)
+            assertTrue(hasDownloadFiles(dir))
+
+            // A battery save is the game's own, which Saves covers: alone it isn't another app's file to mention.
+            Files.walk(build).use { it.sorted(Comparator.reverseOrder()).forEach(Files::delete) }
+            Files.writeString(dir.resolve(".nomedia"), "")
+            assertFalse(storageDownloadFiles(dir, walk).others)
+
+            // A folder holding only another app's build isn't a download.
+            val leftover = Files.createDirectories(root.resolve("roms/36/f36/Build"))
+            Files.write(leftover.resolve("Game.nup"), ByteArray(10))
+            assertFalse(hasDownloadFiles(root.resolve("roms/36")))
+            assertTrue(storageDownloadFiles(root.resolve("roms/36"), walk).data.isEmpty())
+        } finally {
+            Files.walk(root).use { it.sorted(Comparator.reverseOrder()).forEach(Files::delete) }
+        }
+    }
+
     @Test fun diskReadAndWalkRefuseSymlinkedRomFoldersAndParents() = runBlocking {
         val root = Files.createTempDirectory("storage-links").toRealPath()
         try {

@@ -101,6 +101,9 @@ class GbaDsTest {
             assertFalse(target.exists())
             assertFalse(hasDownloadFiles(folder.toPath()))
             next.writeText("game")
+            // A file is a download once RomM has marked it checked; until then it could be any app's.
+            assertFalse(hasDownloadFiles(folder.toPath()))
+            next.resolveSibling("New.gba.verified").writeText("marker")
             assertTrue(hasDownloadFiles(folder.toPath()))
         } finally { root.deleteRecursively() }
     }

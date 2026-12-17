@@ -15,6 +15,7 @@ import app.foldcade.language.homeGameId
 import app.foldcade.localfolder.LocalFolderBackend
 import app.foldcade.plugins.romm.RommStorageDownload
 import app.foldcade.plugins.romm.clearRommInterruptedDownload
+import app.foldcade.plugins.romm.rommDownloadFiles
 import app.foldcade.plugins.romm.rommStorageConfirmedKeys
 import app.foldcade.plugins.romm.rommStorageDownloads
 import app.foldcade.plugins.romm.rommStorageEstimate
@@ -189,7 +190,8 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
     private suspend fun inactiveDownloads(roots: List<Path>): List<StorageTarget> = buildList {
         for (root in roots) for (folder in directories(root.resolve("roms"))) {
             if (!hasDownloadFiles(folder)) continue
-            val bytes = files.diskFiles(folder, ::isDownloadData).sumOf { it.size }
+            val owned = rommFiles(folder)
+            val bytes = files.diskFiles(folder) { it in owned && !isPartial(it) }.sumOf { it.size }
             if (bytes == 0L) continue
             val volume = files.volume(folder.toFile())
             add(StorageTarget(StorageItem(downloadId(root, folder.fileName.toString()), StorageKind.RommGame, StorageCopy.rommDownload(folder.fileName.toString()),
@@ -207,25 +209,29 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
         return item.copy(sizeBytes = bytes, volume = volume, bytesByVolume = mapOf(volume to bytes), measuring = false, sizeKnown = true)
     }
 
-    private fun downloadRow(copy: RommStorageDownload, game: LibraryGame): StorageItem {
+    private fun downloadRow(copy: RommStorageDownload, game: LibraryGame, keepsOtherFiles: Boolean): StorageItem {
         val onRomm = copy.onRomm
         return StorageItem(downloadId(copy.root, copy.game.remoteKey), StorageKind.RommGame, game.game.label,
             copy.game.sizeBytes ?: 0L, files.volume(copy.root.toFile()), StorageArt.Game(game.tile),
             system = game.platform.takeIf { it.isNotEmpty() }, includes = copy.includes, lastPlayedMillis = game.lastPlayed,
             status = game.lock ?: if (onRomm) StorageStatus.OnRomm else StorageStatus.OnlyCopy,
-            cost = if (onRomm) StorageCost.RommGame else StorageCost.OnlyCopy)
+            cost = if (onRomm) StorageCost.RommGame else StorageCost.OnlyCopy, keepsOtherFiles = keepsOtherFiles)
     }
+
+    private suspend fun downloadFiles(dir: Path): StorageDownloadFiles = storageDownloadFiles(dir) { files.diskFiles(it) }
 
     private suspend fun measureDownload(copy: RommStorageDownload, game: LibraryGame): StorageTarget? {
         val dir = copy.root.resolve("roms").resolve(copy.game.remoteKey)
-        val data = files.diskFiles(dir, ::isDownloadData)
-        // A transfer-only folder is tracked in Unfinished downloads.
+        val measured = downloadFiles(dir)
+        val data = measured.data
+        // A transfer-only folder is tracked in Unfinished downloads, and one holding only other apps' files isn't RomM's to list.
         if (data.none { it.path.fileName.toString() != "rom.json" && !it.path.fileName.toString().endsWith(".verified") }) return null
-        val row = downloadRow(copy, game).measured(mapOf(files.volume(dir.toFile()) to data.sumOf { it.size }))
+        val row = downloadRow(copy, game, measured.others).measured(mapOf(files.volume(dir.toFile()) to data.sumOf { it.size }))
         return StorageTarget(row) {
-            val current = files.diskFiles(dir, ::isDownloadData)
-            if (current.toSet() != data.toSet()) return@StorageTarget StorageRemoval.Refused(StorageCopy.gameChanged)
-            val bytes = current.sumOf { it.size } + files.diskFiles(dir, ::isPartial).sumOf { it.size }
+            // The plugin deletes only RomM's files, named again under its lock, so what was measured is what goes.
+            val current = downloadFiles(dir)
+            if (current.data.toSet() != data.toSet()) return@StorageTarget StorageRemoval.Refused(StorageCopy.gameChanged)
+            val bytes = current.data.sumOf { it.size } + current.partials.sumOf { it.size }
             when (val result = app.removeDownloadCopy(copy.game, copy)) {
                 DownloadRemoval.Removed -> StorageRemoval.Removed(bytes)
                 is DownloadRemoval.Refused -> StorageRemoval.Refused(result.status?.reason ?: StorageCopy.deleteFailed)
@@ -358,7 +364,8 @@ internal class StorageScanner(private val app: FoldcadeApp, private val files: S
             folders.map { it.third }.filter { shell.storageGameLock(homeGameId(RommCredentials.PLUGIN_ID, it.toString())) != null }.toSet()
         }
         val parts = folders.filter { it.third !in active }.mapNotNull { (root, dir, id) ->
-            val pending = files.diskFiles(dir, ::isPartial)
+            val owned = rommFiles(dir)
+            val pending = files.diskFiles(dir) { it in owned && isPartial(it) }
             if (pending.isEmpty()) null else Triple(root, id, pending)
         }
         val records = parts.flatMap { it.third }
@@ -464,20 +471,38 @@ internal fun provisionalRommRow(
     lastPlayedMillis = lastPlayed, measuring = true, sizeKnown = size != null,
 )
 
-/** Ignore transfer-only folders and their sidecars before taking the more expensive tree measurement. */
-internal fun hasDownloadFiles(folder: Path): Boolean = storageRead {
-    Files.walk(folder).use { children ->
-        children.anyMatch { file ->
-            val name = file.fileName.toString()
-            name != "rom.json" && !name.endsWith(".verified") && isDownloadData(file) &&
-                Files.isRegularFile(file, NOFOLLOW_LINKS)
-        }
-    }
-} == true
-
-private fun isDownloadData(file: Path): Boolean {
+/**
+ * Ignore transfer-only folders and their sidecars before taking the more expensive tree measurement, and
+ * folders that hold only what other apps made, such as a battery save or a build.
+ */
+internal fun hasDownloadFiles(folder: Path): Boolean = rommFiles(folder).any { file ->
     val name = file.fileName.toString()
-    return !isPartial(file) && !name.endsWith(".sav", true) && !name.endsWith(".srm", true)
+    name != "rom.json" && !name.endsWith(".verified") && !isPartial(file)
+}
+
+/**
+ * What deleting the download in a folder takes: RomM's own files, [data], and the transfers among them, [partials].
+ * Everything else there stays; [others] says whether any of it is another app's.
+ */
+internal class StorageDownloadFiles(val data: List<StorageDiskFile>, val partials: List<StorageDiskFile>, val others: Boolean)
+
+internal suspend fun storageDownloadFiles(dir: Path, walk: suspend (Path) -> List<StorageDiskFile>): StorageDownloadFiles {
+    val owned = rommFiles(dir)
+    val (romm, others) = walk(dir).partition { it.path in owned }
+    val (partials, data) = romm.partition { isPartial(it.path) }
+    return StorageDownloadFiles(data, partials, others.any { isOtherAppFile(it.path) })
+}
+
+/** RomM's own files in a download folder, named as a walk of the real folder names them. */
+private fun rommFiles(folder: Path): Set<Path> = storageRead { rommDownloadFiles(folder.toRealPath()) }.orEmpty()
+
+/**
+ * A file another app made in a download's folder that the row should say stays. A battery save is the
+ * game's save, which Saves covers, and Android's `.nomedia` marker says nothing a player needs to know.
+ */
+private fun isOtherAppFile(file: Path): Boolean {
+    val name = file.fileName.toString()
+    return !name.endsWith(".sav", true) && !name.endsWith(".srm", true) && name != ".nomedia"
 }
 
 /** SameGames supplies the tile identity. Only a completed catalog listing proves the server copy. */
