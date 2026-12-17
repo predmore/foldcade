@@ -365,8 +365,8 @@ object StorageCopy {
     const val usage = "See how much space apps use"
     const val rommGame = "RomM keeps it. Downloads again over Wi-Fi."
     /** What another app made in a download's folder, as a Peanuts build: RomM can't bring it back, so it stays. */
-    const val otherFilesStay = "Other apps’ files in its folder stay."
-    const val otherFilesStayAll = "Other apps’ files in game folders stay."
+    const val otherFilesStay = "Files other apps made for it stay."
+    const val otherFilesStayAll = "Files other apps made for these games stay."
     /** Why Y leaves a player's own file out, with its ending kept whole so "too." never wraps alone. */
     const val ownCopy = "Your own file, so Check all skips it. RomM has this\u00A0game\u00A0too."
     /** The row's quiet status in place of when it was played: what sets it apart from a RomM download. */

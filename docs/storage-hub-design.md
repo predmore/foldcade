@@ -57,7 +57,7 @@ The normal case, safely on RomM, is quiet.
 **Tabs:** **Games · Saves · Apps · Foldcade**. The page opens on Games. L2 and R2 step the tabs, as on All games. Left and right on the D-pad step them too, since rows have no horizontal action. There are no per-tab totals; the top screen's strip carries the sizes.
 
 - **Games** holds RomM downloads, local ROMs, and installed Android games, which are the same set All games calls games.
-  - A RomM download's size is what deleting it frees: the files RomM put in its `roms/<romId>` folder, with updates and DLC. A file is RomM's when its `.verified` marker is beside it, the download's `rom.json` names it, or it is that file list or a transfer under way, in the folder itself, a version's `f…` folder or `disabled`. Anything else there was made by another app, such as a Peanuts build or Hokkaido's work folders, which RomM can't bring back: deleting the download leaves it, along with battery saves, and the folders that hold it. When such files are there, the cost line adds "Other apps’ files in its folder stay."
+  - A RomM download's size is what deleting it frees: the files RomM put in its `roms/<romId>` folder, with updates and DLC. A file is RomM's when its `.verified` marker is beside it, the download's `rom.json` names it, or it is that file list or a transfer under way, in the folder itself, a version's `f…` folder or `disabled`. Anything else there was made by another app, such as a Peanuts build or Hokkaido's work folders, which RomM can't bring back: deleting the download leaves it, along with battery saves, and the folders that hold it. When such files are there, the cost line adds "Files other apps made for it stay."
   - A local game and its RomM download each show the bytes they hold, even when they share a Home tile.
   - Android games are not checkable. A opens Android's App info, where Android uninstalls or clears data.
 - **Saves** has one row per game with saves on the device. Its size is Foldcade's held copies plus the emulator's working file when Foldcade can name that file exactly. Shared containers, such as a PS2 memory card or a GameCube card, are not deletable per game; the row is locked with "Shared memory card".
@@ -159,7 +159,7 @@ Foldcade's voice is plain and short, and nothing explains itself twice.
   - "Back", or "Clear checks" on B while checks exist.
 - Cost lines:
   - "RomM keeps it. Downloads again over Wi-Fi."
-  - "Other apps’ files in its folder stay." after a download's line when its folder holds them; in a basket of more than one, "Other apps’ files in game folders stay."
+  - "Files other apps made for it stay." after a download's line when its folder holds them; in a basket of more than one, "Files other apps made for these games stay."
   - "No other copy. This removes it for good. Its saves stay."
   - "Saves stay on RomM. Connect to Wi-Fi to bring them back before you play."
   - "Downloads again over Wi-Fi as you browse."

@@ -191,7 +191,7 @@ class StorageTest {
     @Test fun aDownloadWhoseFolderHoldsAnotherAppsBuildSaysTheBuildStays() {
         // A Peanuts build beside a RomM download: RomM can't bring it back, so the delete leaves it and the row says so.
         val built = game.copy(id = "built", keepsOtherFiles = true)
-        assertEquals("RomM keeps it. Downloads again over Wi-Fi. Other apps’ files in its folder stay.", built.costLine)
+        assertEquals("RomM keeps it. Downloads again over Wi-Fi. Files other apps made for it stay.", built.costLine)
         assertTrue(built.checkAll)
         assertEquals(StorageCopy.rommGame, game.costLine)
         // A lock says only why it is locked.
@@ -200,7 +200,7 @@ class StorageTest {
         val alone = StoragePage().measure(StorageTab.Games, listOf(game, built)).check(setOf("built"))
         assertEquals(listOf(StorageCopy.rommGame, StorageCopy.otherFilesStay), storageBasket(alone).costs.map { it.second })
         val both = alone.check(setOf("game", "built"))
-        assertEquals(listOf("RomM keeps 2 games. They download again over Wi-Fi.", "Other apps’ files in game folders stay."),
+        assertEquals(listOf("RomM keeps 2 games. They download again over Wi-Fi.", "Files other apps made for these games stay."),
             storageBasket(both).costs.map { it.second })
     }
 
