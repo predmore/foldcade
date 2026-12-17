@@ -13,6 +13,7 @@ import app.foldcade.language.cheevosPackages
 import app.foldcade.language.SettingFix
 import app.foldcade.language.FixStatus
 import app.foldcade.language.emulatorRelease
+import app.foldcade.language.LaunchFixCopy
 import app.foldcade.language.deviceHas
 import app.foldcade.language.ArtChoices
 import app.foldcade.language.ThemeFile
@@ -1765,9 +1766,9 @@ class FoldcadeApp : Application() {
                 // and otherwise the row says they are still on.
                 if (page != null) for (fix in page.second) {
                     val status = deviceControl.setting(page.first, FixRequest.Status, launchFix = fix).status
-                    val owed = shell.model.fixStatuses[fix.id]?.busy == true || fix.updates && status?.first == true &&
-                        status.state == app.foldcade.language.FixState.Wrong && shell.model.emulatorRelease(page.first).autoUpdate
-                    if (owed) retryLaunchSetting(page.first, fix) else shell.setFixStatus(fix.id, status)
+                    if (LaunchFixCopy.owed(fix, status, shell.model.fixStatuses[fix.id], shell.model.emulatorRelease(page.first).autoUpdate))
+                        retryLaunchSetting(page.first, fix)
+                    else shell.setFixStatus(fix.id, status)
                 }
             }
         }

@@ -204,7 +204,15 @@ object LaunchFixCopy {
 
     /** Foldcade turns the checks off, but the emulator was running, so they are still on. */
     fun waiting(fix: SettingFix, status: FixStatus?) =
-        fix.updates && status?.busy == true && status.state == FixState.Wrong
+        fix.updates && status?.busy == true && status.state == FixState.Wrong && status.phase != FixPhase.Restored
+
+    /**
+     * Update checks Foldcade still owes: on, never put back by the player, and either still waiting for the
+     * emulator to close ([stored]) or never set while Foldcade updates it. Anything else is only read.
+     */
+    fun owed(fix: SettingFix, fresh: FixStatus?, stored: FixStatus?, autoUpdate: Boolean) =
+        fix.updates && fresh?.state == FixState.Wrong && fresh.phase != FixPhase.Restored &&
+            (stored?.busy == true || fresh.first && autoUpdate)
 
     /** A state, like every other setup row: what the emulator does now. */
     fun value(fix: SettingFix, status: FixStatus?): String = when {

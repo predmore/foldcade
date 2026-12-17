@@ -6317,7 +6317,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         foldcade.scope.launch(Dispatchers.Main.immediate) {
             // A setting still waiting for the emulator to close is tried again before the row says what it is.
-            val status = if (request == FixRequest.Status && shell.model.fixStatuses[fix.id]?.busy == true)
+            val status = if (request == FixRequest.Status && LaunchFixCopy.waiting(fix, shell.model.fixStatuses[fix.id]))
                 foldcade.retryLaunchSetting(pkg, fix)
             else control.setting(pkg, request, launchFix = fix).status
             if (!current()) return@launch

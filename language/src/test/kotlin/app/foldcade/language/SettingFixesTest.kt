@@ -289,6 +289,19 @@ class SettingFixesTest {
             assertFalse(LaunchFixCopy.waiting(fix, status))
             assertFalse(row in emulatorAppPageRows(pkg, model.copy(fixStatuses = mapOf(fix.id to status))))
         }
+        // A setting the player put back, or one already right, is never owed again, even with a stale busy flag.
+        val restored = FixStatus(FixState.Wrong, FixPhase.Restored, false, busy = true)
+        assertFalse(LaunchFixCopy.waiting(fix, restored))
+        assertFalse(LaunchFixCopy.owed(fix, restored, restored, autoUpdate = true))
+        assertFalse(LaunchFixCopy.owed(fix, FixStatus(FixState.Right, FixPhase.Applied, true), waiting, autoUpdate = true))
+        assertFalse(LaunchFixCopy.owed(fix, FixStatus(FixState.Unknown, FixPhase.None, false), waiting, autoUpdate = true))
+        // Still waiting, or never set while Foldcade updates it: owed.
+        val fresh = waiting.copy(busy = false)
+        assertTrue(LaunchFixCopy.owed(fix, fresh, waiting, autoUpdate = false))
+        assertTrue(LaunchFixCopy.owed(fix, fresh, null, autoUpdate = true))
+        assertFalse(LaunchFixCopy.owed(fix, fresh, null, autoUpdate = false))
+        assertFalse(LaunchFixCopy.owed(fix, fresh.copy(phase = FixPhase.Kept), null, autoUpdate = true))
+        assertFalse(LaunchFixCopy.owed(SettingFix.HokkaidoDriver, fresh, waiting, autoUpdate = true))
         // Only update checks wait like this.
         assertFalse(LaunchFixCopy.waiting(SettingFix.Analytics, waiting))
         assertFalse(LaunchFixCopy.waiting(SettingFix.HokkaidoDriver, waiting))
