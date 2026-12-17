@@ -1276,8 +1276,7 @@ internal class PlayerSaves(
         return SaveSpot(EdenPlayer.SLOT, ready.save.uri, title.fileName, parts)
     }
 
-    fun unresolvedEdenSpot(player: Player, game: Game): SpotFact.Unresolved {
-        val access = edenSaveAccess(player, game)
+    fun unresolvedEdenSpot(player: Player, game: Game, access: EdenSaveAccess = edenSaveAccess(player, game)): SpotFact.Unresolved {
         if (player is HokkaidoPlayer) return when {
             !player.hasSaveFolder() -> SpotFact.Unresolved(SpotIssue.PlayerSetup, HokkaidoCopy.unavailable)
             access !is EdenSaveAccess.Ready -> SpotFact.Unresolved(SpotIssue.PlayerSetup, hokkaidoSetupIssue(player))
