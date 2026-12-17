@@ -149,7 +149,7 @@ internal fun availabilityCopy(availability: Availability): String = when (availa
  * DualSense touchpad and buttons there during a stream, as a Presentation over Foldcade's window.
  * DroidDeck uses both screens too, opened from its own tile as from a game.
  */
-internal val BOTH_SCREEN_APPS: Set<String> = setOf("psplay.grill.com", DroidDeckPlayer.PACKAGE, DsApp.Gba.pkg, DsApp.Retro.pkg)
+internal val BOTH_SCREEN_APPS: Set<String> = setOf("psplay.grill.com", DroidDeckPlayer.PACKAGE, DsApp.Gba.pkg, DsApp.Retro.pkg, DsApp.Poke.pkg)
 
 /**
  * Installed apps filed with the emulators though no player launches games in them: streaming

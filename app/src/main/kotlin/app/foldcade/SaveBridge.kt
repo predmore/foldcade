@@ -74,6 +74,7 @@ internal fun bridgeLabel(pkg: String?): String? = when (pkg) {
     XendroidPlayer.PACKAGE -> "Xendroid+"
     Swap2NativePlayer.PACKAGE -> "Swap2-Native"
     FlycastPlayer.PACKAGE -> "Flycast"
+    "com.pokedaisy.app" -> "PokeDaisy"
     FractalPlayer.PACKAGE -> "Fractal"
     "org.dolphinemu.dolphinemu" -> "Dolphin"
     app.foldcade.plugins.eden.EDEN_DUO_PACKAGE -> "Eden Duo"

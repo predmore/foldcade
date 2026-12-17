@@ -110,6 +110,7 @@ data class SavePickerState(
     val cleanup: SaveCleanupPanel? = null,
     /** What the card says while [busy], when it's more than the usual sync: a cleanup removing copies. */
     val busyNote: String? = null,
+    val pokeCloudSync: Boolean = false,
 ) {
     val focused: SavePickerSave? get() = copying ?: saves.getOrNull(index - 1)
     val needsRommSaveChoice: Boolean get() = (health as? SaveStatus.NotSyncing)?.needsRommSaveChoice == true

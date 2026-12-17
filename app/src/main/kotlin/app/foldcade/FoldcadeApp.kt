@@ -1087,6 +1087,7 @@ class FoldcadeApp : Application() {
                 repository = entry.repository.orEmpty().takeIf { entry.source == "github-release" }.orEmpty(),
                 downloadHost = when {
                     entry.mode != "install" || entry.releaseSource == VerifiedReleaseSource.GitHub -> null
+                    entry.releaseSource == VerifiedReleaseSource.PokeDaisy -> entry.releaseSource.apiHost
                     else -> entry.releaseSource.downloadHosts.single()
                 },
                 installed = installed != null, installedVersion = installed?.versionName,
@@ -3347,7 +3348,8 @@ class FoldcadeApp : Application() {
     internal fun swap2BridgeExpected(): Boolean = swap2BridgeExpected(hasLinkedDataTree(), deviceControl.state)
 
     internal fun dsBridgeSetup(ds: DsApp): String? = ds.bridgeGuidance(deviceControl.state, authorizedSavePlugin(),
-        installedApkPlugins.any { it.device == app.foldcade.language.DEVICE_THOR }, linkedAppData() != null)
+        installedApkPlugins.any { it.device == app.foldcade.language.DEVICE_THOR },
+        linkedAppData() != null && (ds != DsApp.Poke || dataGrant() != null))
 
     private fun bindDsPlayers() {
         val changed = plugins.playerIds().mapNotNull(plugins::player)

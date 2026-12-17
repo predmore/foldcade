@@ -62,7 +62,7 @@ fun preferredPlayer(
     installed: (String) -> Boolean,
 ): Player? {
     val isInstalled = { player: Player -> player.packageNames.any(installed) }
-    val ranked = rankPlayers(players, isInstalled, runnable, rank)
+    val ranked = rankPlayers(players.filterNot { it is app.foldcade.plugins.gbads.PokeDaisyPlayer }, isInstalled, runnable, rank)
     return ranked.firstOrNull(isInstalled) ?: ranked.firstOrNull()
 }
 

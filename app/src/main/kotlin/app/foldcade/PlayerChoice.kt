@@ -45,7 +45,7 @@ fun resolvePlayer(
         val chosen = if (wantedCore != null) (player as RetroArchPlayer).withCore(wantedCore) else player
         return PlayerResolution(pinCurrentCore(chosen, coreFiles), source, skipped)
     }
-    val ranked = rankPlayers(players, installed, runnable, rank)
+    val ranked = rankPlayers(players.filterNot { it is app.foldcade.plugins.gbads.PokeDaisyPlayer }, installed, runnable, rank)
     val ports = rankPlayers(gameClaimants.filter(installed), installed, runnable, rank)
     val fallback = ports.firstOrNull()?.takeIf { portsFirst }
         ?: ranked.firstOrNull(installed)

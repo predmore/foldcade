@@ -198,6 +198,24 @@ class LibraryReturnTest {
         assertThrows(SaveNotPlaced::class.java) { returnSpots(saves, pending) }
     }
 
+    @Test fun pokeDaisyReadsTheLaunchFolderEvenIfTheNewFolderIsMissing() {
+        val spot = SaveSpot("pokedaisy", treeUri("test", "primary:Games"), "Test.sav")
+        var exists = true
+        val docs = object : SaveDocuments by shelf().docs {
+            override fun children(folderUri: String, path: String) =
+                if (exists && folderUri == spot.folderUri) listOf(SaveChild(spot.fileName, "file", false, 1)) else emptyList()
+            override fun read(uri: String) = byteArrayOf(1)
+        }
+        val saves = PlayerSaves(docs, Marks(), Files.createTempDirectory("old-backups"),
+            Files.createTempDirectory("old-handover"), dsIdle = {})
+        assertEquals(spot, saves.heldSessionSave(spot))
+        exists = false
+        val error = assertThrows(HokkaidoNotPlaced::class.java) { saves.heldSessionSave(spot) }
+        assertTrue("PokeDaisy" in error.detail && "Settings › Library › Folders" in error.detail && "Test.sav" in error.detail)
+        val empty = spot.copy(emptyAtLaunch = true)
+        assertEquals(empty, saves.heldSessionSave(empty))
+    }
+
     @Test fun emptyAtLaunchDoesNotExcuseAnUnreadableOriginalFolder() {
         val spot = SaveSpot("gbads", treeUri("test", "primary:Games"), "Test.sav", emptyAtLaunch = true)
         val docs = object : SaveDocuments by shelf().docs {

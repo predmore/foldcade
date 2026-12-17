@@ -30,6 +30,19 @@
       "systems": "Nintendo DS"
     },
     {
+      "id": "pokedaisy",
+      "title": "PokeDaisy",
+      "mode": "install",
+      "packageId": "com.pokedaisy.app",
+      "source": "pokedaisy-site",
+      "assetGlob": "PokeDaisy-*.apk",
+      "signerSha256": "6a37679eaf61e505840da9b6d74895d28831ded17fe0d5a782b4a6a26eb556fd",
+      "minSdk": 26,
+      "repository": "pokedaisy/pokedaisy",
+      "abis": ["arm64-v8a", "armeabi-v7a"],
+      "systems": "Game Boy Advance / Game Boy / Game Boy Color / Nintendo DS"
+    },
+    {
       "id": "gba-ds",
       "title": "GBA DS",
       "mode": "install",

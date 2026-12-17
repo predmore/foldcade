@@ -117,6 +117,12 @@ def _chip(c, cue):
 GBA_SHELL = "M14,17 H50 Q62,17 62,32 Q62,48 50,48 H14 Q2,48 2,32 Q2,17 14,17 Z"
 GBC_SHELL = "M15,5 H49 Q53,5 53,9 V50 Q53,60 43,60 H21 Q11,60 11,50 V9 Q11,5 15,5 Z"
 
+def pokedaisy(c):
+    """A daisy with a gold d-pad above a blue enamel backing."""
+    petals = [body(ci(x, y, 8), PAPER_WHITE) for x, y in arc_pts(32, 31, 17, 0, 315, 7)]
+    return [shadow(32, 60, 24, 3), body(ci(32, 31, 28), c), *petals,
+            body(ci(32, 31, 13), "#FFBE38"), control(plus(32, 31, 8, 5))]
+
 def gba_ds(c):
     """GBA DS: an indigo handheld with a second screen above the controls."""
     return [shadow(32, 60, 26, 3), body(rr(10, 5, 44, 25, 5), c),
@@ -526,6 +532,7 @@ APPS = {
     "pizza_boy_gbc": (pizza_boy, "#FFB547", "Pizza Boy GBC: a slice of pepperoni pizza", ["it.dbtecno.pizzaboy", "it.dbtecno.pizzaboypro"]),
     "pizza_boy_sc": (pizza_boy, "#FF4D5A", "Pizza Boy SC: a slice of pepperoni pizza", ["it.dbtecno.pizzaboyscbasic", "it.dbtecno.pizzaboyscpro"]),
     "retrods": (retrods, "#EA455B", "RetroDS: stacked red displays and a four-button controller", ["io.github.iosue_iulianus.retrods"]),
+    "pokedaisy": (pokedaisy, "#457AEA", "PokeDaisy: a daisy with a d-pad", ["com.pokedaisy.app"]),
     "gba_ds": (gba_ds, "#8174F7", "GBA DS: an indigo handheld with two screens", ["io.github.kyannon.gbads"]),
     "gba_emu": (gba_emu, "#7C8CFF", "GBA.emu: a chip holding a little landscape handheld", ["com.explusalpha.GbaEmu"]),
     "gbc_emu": (gbc_emu, "#C77DFF", "GBC.emu: a chip holding a little portrait handheld", ["com.explusalpha.GbcEmu"]),

@@ -1,6 +1,7 @@
 package app.foldcade
 
 import app.foldcade.plugins.gbads.DualScreenPlayer
+import app.foldcade.plugins.gbads.PokeDaisyPlayer
 import app.foldcade.api.plugin.Availability
 import app.foldcade.api.plugin.Game
 import app.foldcade.api.plugin.LaunchTarget
@@ -199,7 +200,9 @@ internal class ServerSaveFlow(
             protectionGate(player, owner, local)
             // Inspect without starting a game, and keep the reason if the battery is unavailable.
             val spots = if (player is DualScreenPlayer) {
-                listOf(saves.dsSpot(player, local.saveReadUri() ?: throw SaveNotPlaced(), DsCheck.Inspect))
+                // An explicit sync may stop a cached PokeDaisy process. GBA DS and RetroDS only inspect.
+                listOf(saves.dsSpot(player, local.saveReadUri() ?: throw SaveNotPlaced(),
+                    if (player is PokeDaisyPlayer) DsCheck.Sync else DsCheck.Inspect))
             } else saves.spots(player, owner, local, eden = eden)
             Resolved(spots, local)
         }

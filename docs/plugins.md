@@ -156,6 +156,8 @@ An emulator goes in the table when its launch is data only: application ids, act
 
 GBA DS and RetroDS share `:plugins:gba-ds`. Each registers its own players and RomM slot. Both launch by absolute path and use both displays. The host checks the running process and active data folder through Foldcade Thor before syncing. RetroDS accepts only cue sheets for PlayStation. Its BIOS goes in the data folder, even when the memory card lives beside the disc. See [RetroDS setup](integrations/emulators.md#retrods-super-nintendo-and-playstation).
 
+`:plugins:gba-ds` also registers PokeDaisy, which launches the same way: an absolute path in the `rom` extra and both screens. The host resolves a battery file for each launch and checks that the emulator has stopped before reading or restoring it. PokeDaisy uses the `pokedaisy` slot. Foldcade Thor filters its preferences to `saves_dir_override`, `extra_save_dirs`, `romsavedir_<filename>` and `cloud_sync_saves`. On launch, return or an explicit sync, Foldcade Thor can stop a cached PokeDaisy process after confirming the game is closed. Return reads the file opened at launch, even if the folder setting changed during play. A DS header puts the game’s folder first unless a per-game folder is set. An existing `.sav` wins over `.srm` in the same folder. Single-game ZIPs try the inner name first. Unpack 7z or multi-game archives before syncing. An internal-storage fallback, an unreadable location or a compressed battery blocks sync.
+
 The host stores an entry whole or not at all. One bad row in the table drops every emulator in it. `EmulatorPlayerTest` checks that ids are unique, and `ShellHostTest` checks that no bundled entry is rejected.
 
 ## RetroArch
