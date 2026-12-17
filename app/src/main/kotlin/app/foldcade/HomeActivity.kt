@@ -3317,8 +3317,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             foldcade.returnReadBacks[saves.storeKey]?.takeIf { it.sessionStartedAtMillis == saves.sessionStartedAtMillis }
         }?.takeIf { it.callOff() }
         if (readBack != null) LaunchTrace.mark("resume calls off the return read-back ${running.saves?.game?.remoteKey}")
-        // Set once the game was brought back, or a fresh start took over its records. Otherwise a read-back
-        // this press called off runs again, so the session before Home still reaches the library.
+        // Set once the game was brought back, or a fresh start took over its records, and only after that call
+        // returned. Otherwise a read-back this press called off runs again, so the session before Home still
+        // reaches the library.
         var handled = false
         foldcade.launchWork.job = foldcade.scope.launch {
           try {
@@ -3344,8 +3345,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         if (current == null || resume == GameActivityResume.Launch || current.saveFolderKey?.let(foldcade.store::saveAwaitsLoad) == true) {
                             if (current != null && resume == GameActivityResume.Launch) foldcade.runningGames.forget(current.packageName)
                             // A fresh start reads this game's outstanding records before it places a save.
-                            handled = true
                             startAnew()
+                            handled = true
                             return@withContext
                         }
                         if (current.packageName in foldcade.closingPlayers || playerUpdating(current.packageName)) return@withContext
@@ -3367,8 +3368,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             return@withContext
                         }
                         if (resume == GameActivityResume.Resume) {
-                            handled = true
                             if (!sendResume(current, tileId, title, platformId, front, continueSession = continueSession)) startAnew()
+                            handled = true
                             return@withContext
                         }
                         // A press from the other screen brings the same visible game forward.
@@ -3378,17 +3379,17 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             val assignment = displays.assignment(session.defaultDisplayIsTop)
                             val displayId = if (shown == Panel.Top) assignment.topDisplayId else assignment.bottomDisplayId
                             if (displayId != null) {
-                                handled = true
                                 val resumed = rememberResume(current, continuing = true, continueSession = continueSession) {
                                     foldcade.shell.noteGameLaunched(tileId)
                                     startOnDisplay(front, displayId, multipleTask = false)
                                     true
                                 }
                                 if (!resumed) startAnew()
+                                handled = true
                             }
                         } else {
-                            handled = true
                             if (!sendResume(current, tileId, title, platformId, front, continueSession = continueSession)) startAnew()
+                            handled = true
                         }
                     }
                 }
@@ -3449,11 +3450,17 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             if (continuing) {
                 val assignment = displays.assignment(foldcade.store.session.defaultDisplayIsTop)
                 val homes = assignment.allIds().mapNotNull(foldcade::homeOnDisplay)
-                val held = homes.filter { it.libraryReturn == running.saves }
+                // A return read-back stamps an end on the run's copy, so a continued session is matched by its record.
+                fun holds(home: FoldcadeHomeActivity) = home.libraryReturn == running.saves ||
+                    continueSession && home.libraryReturn.isSessionOf(pending)
+                val held = homes.filter(::holds)
                 held.forEach { home -> home.libraryReturn = pending }
                 // A called-off read-back's Home already let its return go. The continued session needs one again,
-                // as an ordinary resume sets it below, or its next return would wait for recovery.
-                if (held.isEmpty() && continueSession) libraryReturn = pending
+                // as an ordinary resume sets it below, or its next return would wait for recovery. Never in place
+                // of another game's return: that one keeps its Home, and this record stays on disk for recovery.
+                if (held.isEmpty() && continueSession) {
+                    (listOf(this@FoldcadeHomeActivity) + homes).firstOrNull { it.libraryReturn == null }?.libraryReturn = pending
+                }
             } else {
                 libraryReturn = pending
             }
@@ -7450,6 +7457,10 @@ internal fun SessionStore.canChangeFlycastVmu(running: Boolean, saveFlowLocked: 
     blocked("Finish your last game and let Foldcade sync its save before changing Flycast’s VMU setting.")
     return false
 }
+
+/** Whether this return is the same session as [other]: same record and same start. */
+internal fun LibraryReturn?.isSessionOf(other: LibraryReturn): Boolean =
+    this != null && storeKey == other.storeKey && sessionStartedAtMillis == other.sessionStartedAtMillis
 
 /** Close can recover a task's saved return even after the original Home process is gone. */
 internal suspend fun reconcileClosedPlayerReturns(

@@ -1353,6 +1353,10 @@ class LaunchSavesTest {
             val fresh = copies.resume(running, sessionStartedAtMillis = 300) { true }!!.saves!!
             assertEquals(300L, fresh.sessionStartedAtMillis)
             assertFalse(fresh.startedByFoldcade)
+            // A Home holding the ended copy still holds the continued session; a fresh resume is another one.
+            assertTrue(returned.isSessionOf(continued))
+            assertFalse(fresh.isSessionOf(continued))
+            assertFalse(null.isSessionOf(continued))
         }
     }
 
