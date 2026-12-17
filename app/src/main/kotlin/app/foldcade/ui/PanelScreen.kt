@@ -2189,7 +2189,7 @@ private fun heroFactLine(
     val item = (shown as? HeroSubject.Item)?.item
     val dateStyle = rememberDateStyle(app)
     val focusedGame = game?.takeIf { item != null && it.id == item.key }
-    val health = focusedGame?.takeIf { app.shell.installedGameApp(it.id) == null }
+    val health = focusedGame?.takeIf { app.shell.installedGameApp(it.id) == null && !app.shell.plainApp(it.id) }
         ?.let { app.shell.saveHealthOf(it.id, app.shell.artRecord(it)) }
     val activity = focusedGame?.let { app.shell.activityFor(it.id) }
     val played = item?.let { app.plays.run { stamp; shown(app.shell.playId(it.key)) } }

@@ -230,6 +230,13 @@ class ShellSaveHealthTest {
         val shell = ShellController(SessionStore(MemoryPrefs()), PluginHost(Dispatchers.Unconfined, MemoryCredentialStore()))
         shell.setInstalledApps(listOf(LaunchableApp("example.game", "Android game", true)), emptySet())
         assertEquals(SaveStatus.Unconfirmed(UnconfirmedWhy.AppKeepsSaves), shell.saveHealthOf(androidHomeId("example.game")))
+        assertFalse(shell.plainApp(androidHomeId("example.game")))
+    }
+
+    @Test fun aPlainAndroidAppIsNotAGameWithSaves() {
+        val shell = ShellController(SessionStore(MemoryPrefs()), PluginHost(Dispatchers.Unconfined, MemoryCredentialStore()))
+        shell.setInstalledApps(listOf(LaunchableApp("example.store", "App store", false)), emptySet())
+        assertTrue(shell.plainApp(androidHomeId("example.store")))
     }
 
     @Test fun aRefreshThatCantSayWhyKeepsTheReasonALaunchFound() {

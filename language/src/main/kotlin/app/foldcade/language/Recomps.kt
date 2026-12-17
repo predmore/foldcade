@@ -82,9 +82,9 @@ internal fun releaseHoldTime(
     val time = style.time(localEnd)
     val today = now.atZone(zone).toLocalDate()
     return when (localEnd.toLocalDate()) {
-        today -> time
-        today.plusDays(1) -> "tomorrow $time"
-        else -> "${style.monthDay(localEnd)} $time"
+        today -> "today, $time"
+        today.plusDays(1) -> "tomorrow, $time"
+        else -> "${style.monthDay(localEnd)}, $time"
     }
 }
 
@@ -191,7 +191,7 @@ object RecompCopy {
     }
 
     /** A held release's value: when it will be offered, as an emulator's says. */
-    fun ready(time: String?) = time?.let(EmulatorAppCopy::heldUntil) ?: "Ready now"
+    fun ready(time: String?, installed: Boolean = true) = time?.let { EmulatorAppCopy.heldUntil(it, installed) } ?: "Ready now"
 
 
     /** Under the release row when the download's key didn't match: the copy on this device is untouched. */
@@ -246,7 +246,7 @@ fun recompAction(catalog: PluginCatalogSetting, style: DateStyle = DateStyle()):
     val check = if (catalog.recompInstalled) ApkPluginCopy.check else ApkPluginCopy.checkAgain
     return when {
         catalog.differentKey -> PluginAction(RecompCopy.replace, RecompCopy.updateBlocked, attention = true)
-        catalog.held -> PluginAction(check, RecompCopy.ready(releaseHoldTime(catalog.holdUntilMillis!!, style)))
+        catalog.held -> PluginAction(check, RecompCopy.ready(releaseHoldTime(catalog.holdUntilMillis!!, style), catalog.recompInstalled))
         catalog.downloadBlocked && !catalog.busy -> PluginAction(ApkPluginCopy.checkAgain, RecompCopy.downloadBlocked, attention = true)
         // Not yet asked: a port isn't offered before its release is read, so A checks first.
         catalog.status == PluginCatalogStatus.Unchecked -> PluginAction(check, null)
