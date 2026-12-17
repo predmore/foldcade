@@ -611,9 +611,11 @@ private fun InternalStrip(strip: StorageStrip, drain: Float, compact: Boolean, u
             }
         }
         UsedBar(strip, drain, if (compact) COMPACT_BAR else BAR, scale, Modifier.fillMaxWidth(), unknown)
-        // A legend wider than its screen wraps rather than cut a kind off mid-word, as the narrow screen would.
+        // A full legend wider than its screen wraps rather than cut a kind off mid-word. One screen's stays one line:
+        // a second would take the height its list needs to show the focused row's cost line.
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 18.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically,
+            maxLines = if (compact) 1 else Int.MAX_VALUE) {
             if (compact) {
                 BasicText(StorageLookCopy.used(strip), style = storageStyle(theme.onBackground, design.type.hint, theme, bold = true), maxLines = 1, softWrap = false)
                 LowSpace(strip)
