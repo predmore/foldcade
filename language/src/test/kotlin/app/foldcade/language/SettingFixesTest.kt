@@ -282,7 +282,7 @@ class SettingFixesTest {
         assertTrue(row in emulatorAppPageRows(pkg, model))
         assertEquals(RowText("Eden Duo’s update checks", "On"), rowText(row, model))
         val notice = LaunchFixCopy.dialog(pkg, "Eden Duo", fix, waiting, HostScreen.Top)
-        assertEquals("Eden Duo is still running, so its update checks are still on. Foldcade turns them off before its next game.", notice.body)
+        assertEquals("Eden Duo is still running, so its update checks are still on. Foldcade turns them off the next time it finds Eden Duo closed.", notice.body)
         assertEquals(listOf(DialogButton.Ok), notice.buttons)
         // Not yet tried, or done: no claim either way, and no row until Foldcade changed something.
         for (status in listOf(waiting.copy(busy = false), FixStatus(FixState.Right, FixPhase.Kept, false, busy = true))) {

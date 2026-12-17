@@ -1057,18 +1057,8 @@ class FoldcadeApp : Application() {
                 .getOrElse { return@withContext null }
             updaterRequest(installer, packageName, apkPluginCatalogs[pkg]?.managesEmulatorUpdates() == true, restoreOnly)
         } ?: return null
-        // Foldcade Thor never writes a running emulator's settings. An idle one is closed first, as Eden's
-        // documents provider keeps it running after Foldcade reads its folder.
-        val result = applyClosingIdle(
-            apply = { deviceControl.setting(pkg, request, launchFix = fix) },
-            idle = { launchSettingIdle(pkg) },
-            stop = {
-                withContext(Dispatchers.Main.immediate) {
-                    if (!closingPlayers.add(pkg)) return@withContext false
-                    try { deviceControl.stop(pkg) } finally { closingPlayers.remove(pkg) }
-                }
-            },
-        )
+        // Foldcade Thor refuses while any process of the emulator runs, and Foldcade never stops one for this.
+        val result = deviceControl.setting(pkg, request, launchFix = fix)
         // A refused restore has no status of its own. The setting is read again so the page still says what it is.
         val status = (result.status ?: if (result.busy) deviceControl.setting(pkg, FixRequest.Status, launchFix = fix).status else null)
             ?.copy(busy = result.busy)
@@ -1078,28 +1068,18 @@ class FoldcadeApp : Application() {
         return status
     }
 
-    /** The emulator's page and its row ask again for a setting still waiting: as a launch would, or a plain read. */
-    internal suspend fun retryLaunchSetting(pkg: String, fix: SettingFix): FixStatus? =
-        prepareLaunchSetting(pkg, fix, restoreOnly = false) ?: deviceControl.setting(pkg, FixRequest.Status, launchFix = fix).status.also {
-            withContext(Dispatchers.Main.immediate) {
-                if (fix in deviceControl.state.launchFixes(pkg)) shell.setFixStatus(fix.id, it)
-            }
+    /** The emulator's page and its row ask again for a setting still owed, without ever stopping the emulator. */
+    internal suspend fun retryLaunchSetting(pkg: String, fix: SettingFix): FixStatus? {
+        var published = false
+        val status = retryOwedSetting(
+            running = { deviceControl.running(pkg) },
+            apply = { prepareLaunchSetting(pkg, fix, restoreOnly = false)?.also { published = true } },
+            read = { deviceControl.setting(pkg, FixRequest.Status, launchFix = fix).status },
+        )
+        if (!published) withContext(Dispatchers.Main.immediate) {
+            if (fix in deviceControl.state.launchFixes(pkg)) shell.setFixStatus(fix.id, status, busy = status?.busy == true)
         }
-
-    /**
-     * Nothing Foldcade knows of holds [pkg] (a game it started or handed over, a close in progress), and
-     * Foldcade Thor sees no activity, open save or journal. Unknown is busy.
-     */
-    private suspend fun launchSettingIdle(pkg: String): Boolean {
-        val tracked = withContext(Dispatchers.Main.immediate) {
-            runningGames.forPackage(pkg) != null || pkg in closingPlayers || repairHasRunningTask(pkg) ||
-                externalPlay.packageName == pkg
-        }
-        if (tracked) return false
-        val tree = offeredData() ?: return false
-        return withContext(Dispatchers.IO) {
-            ProviderTransport(this@FoldcadeApp).edenProviderOnly(java.net.URI(tree).authority, pkg, title = null)
-        }
+        return status
     }
 
     private fun setVerifiedAppAutoUpdate(catalog: ApkPluginCatalog, enabled: Boolean) {
@@ -1781,8 +1761,8 @@ class FoldcadeApp : Application() {
                 val fixes = model.device.launchFixes(pkg)
                 if (homeShownNow && pkg != null && fixes.isNotEmpty()) Triple(pkg, fixes, model.device?.packageName) else null
             }.collectLatest { page ->
-                // Update checks still on while Foldcade updates the emulator are tried again, as a launch
-                // would: opening its page is a safe moment, and the row then says what happened.
+                // Update checks still on while Foldcade updates the emulator are tried again if it has closed,
+                // and otherwise the row says they are still on.
                 if (page != null) for (fix in page.second) {
                     val status = deviceControl.setting(page.first, FixRequest.Status, launchFix = fix).status
                     val owed = shell.model.fixStatuses[fix.id]?.busy == true || fix.updates && status?.first == true &&

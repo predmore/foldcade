@@ -221,7 +221,7 @@ object LaunchFixCopy {
 
     fun dialog(pkg: String, name: String, fix: SettingFix, status: FixStatus?, screen: HostScreen): DialogState {
         if (status?.restore != true) return playerNotice(title(fix, name), when {
-            waiting(fix, status) -> "$name is still running, so its update checks are still on. Foldcade turns them off before its next game."
+            waiting(fix, status) -> "$name is still running, so its update checks are still on. Foldcade turns them off the next time it finds $name closed."
             status == null || status.state !in setOf(FixState.Right, FixState.Wrong) -> "Check this in $name."
             status.phase == FixPhase.Restored -> "Foldcade put back $name’s original setting and won’t change it again."
             else -> "You changed this in $name, so Foldcade left it alone."
