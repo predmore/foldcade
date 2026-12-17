@@ -2427,7 +2427,7 @@ class FoldcadeApp : Application() {
             .also { target = it }
         val spots = try {
             resolveReceiptSpots(playerSaves, backend, game, player, cached = previous?.takeIf { it.first.id == player.id }?.second,
-                eden = { eden().takeIf { player.usesSwitchAccounts } }) { local() }
+                eden = { if (player.usesSwitchAccounts) eden() else null }) { local() }
         } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
         if (spots == null) {
             if (previous == null) return // No held save or prior receipt: no per-game Main hop or state write.
