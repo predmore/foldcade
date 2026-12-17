@@ -359,6 +359,14 @@ data class EmulatorShelfEntry(
     val rows: List<Row>,
 )
 
+/**
+ * A Save folder row Foldcade Thor links: the emulator's own private folder, which Android's picker can't open
+ * on Android 17, so A says so rather than opening a picker that can't succeed. An incident still opens its fix.
+ */
+fun linkedFolderNotice(setting: PlayerSaveSetting, screen: HostScreen): DialogState? =
+    if (!setting.thorLinked || setting.incident != null) null
+    else playerNotice(Copy.saveFolder, "Foldcade Thor links ${setting.label}’s own save folder, so there’s nothing to choose.", screen)
+
 /** The keys of RetroArch's and Eden's entries when no player with a save folder stands for them. */
 const val RETROARCH_SHELF_KEY = "retroarch"
 const val EDEN_SHELF_KEY = "eden"

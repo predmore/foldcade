@@ -450,7 +450,10 @@ object SaveProtectionCopy {
         return when (location.evidence.kind) {
             EvidenceKind.OwnProvider -> "$name’s own folder."
             EvidenceKind.SessionWrite -> "$name saved here $whenChecked."
-            else -> "$name used this folder $whenChecked."
+            // A setting names the folder. Its time is only when Foldcade read it, not a use.
+            EvidenceKind.Config, EvidenceKind.PinnedLaunch -> "$name is set to use this folder."
+            // A log it wrote, or a save it opened: the time is the emulator's own.
+            EvidenceKind.FreshLog, EvidenceKind.HostedOpen -> "$name used this folder $whenChecked."
         }
     }
     private fun exLaunchStep(automatic: Boolean) = if (automatic) SettingFixCopy.automatic

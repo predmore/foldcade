@@ -91,6 +91,23 @@ internal class SettingFixClient(
     }
 }
 
+/**
+ * A launch setting Foldcade Thor refused because the emulator's process is alive. Eden keeps its
+ * documents provider's process alive long after Foldcade reads its folder. With no game Foldcade
+ * started or handed over, nothing closing, and no activity, open save or journal ([idle]), that
+ * process holds nothing to lose, so it is stopped and the setting tried once more. Otherwise it
+ * stays busy and is tried again at the next launch or when the emulator's page opens.
+ */
+internal suspend fun applyClosingIdle(
+    apply: suspend () -> FixResult,
+    idle: suspend () -> Boolean,
+    stop: suspend () -> Boolean,
+): FixResult {
+    val first = apply()
+    if (!first.busy || !idle() || !stop()) return first
+    return apply()
+}
+
 internal fun updaterRequest(installer: String?, host: String, managed: Boolean, restoreOnly: Boolean): FixRequest? = when {
     installer != host || !managed -> FixRequest.Restore
     restoreOnly -> null

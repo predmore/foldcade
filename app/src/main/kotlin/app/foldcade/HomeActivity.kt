@@ -5435,6 +5435,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             openEdenFolder(false, player.id)
             return
         }
+        foldcade.shell.model.playerSaves.firstOrNull { it.playerId == playerId }
+            ?.let { app.foldcade.language.linkedFolderNotice(it, foldcade.shell.model.layout.menuScreen) }
+            ?.let { foldcade.shell.showDialog(it); return }
         settingsPlayerId = playerId
         folderPurpose = FolderPurpose.Settings
         openSaveFolderPicker(player)
@@ -6313,13 +6316,16 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             else -> return
         }
         foldcade.scope.launch(Dispatchers.Main.immediate) {
-            val result = control.setting(pkg, request, launchFix = fix)
+            // A setting still waiting for the emulator to close is tried again before the row says what it is.
+            val status = if (request == FixRequest.Status && shell.model.fixStatuses[fix.id]?.busy == true)
+                foldcade.retryLaunchSetting(pkg, fix)
+            else control.setting(pkg, request, launchFix = fix).status
             if (!current()) return@launch
-            shell.setFixStatus(fix.id, result.status)
-            if (request == FixRequest.Restore && result.status?.phase == FixPhase.Restored) return@launch
+            shell.setFixStatus(fix.id, status, busy = status?.busy == true)
+            if (request == FixRequest.Restore && status?.phase == FixPhase.Restored) return@launch
             shell.present(if (request == FixRequest.Restore) playerNotice(LaunchFixCopy.title(fix, name),
                 "Couldn’t change the setting. Close $name and try again.", hostScreen())
-                else LaunchFixCopy.dialog(pkg, name, fix, result.status, hostScreen()))
+                else LaunchFixCopy.dialog(pkg, name, fix, status, hostScreen()))
         }
     }
 

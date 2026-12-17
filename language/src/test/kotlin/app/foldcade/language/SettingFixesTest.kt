@@ -267,4 +267,32 @@ class SettingFixesTest {
         assertNull(LaunchFixCopy.parse("launch:melonds.saveNotBesideRom/me.magnum.melonds"))
         assertNull(LaunchFixCopy.parse("launch:hokkaido.gpuDriver"))
     }
+
+    @Test fun updateChecksStillOnBecauseTheEmulatorWasRunningSaySoOnItsPage() {
+        val pkg = "dev.igawa6.edenduo"
+        val fix = SettingFix.EdenDuoUpdates
+        val active = device!!.copy(settingFixes = setOf(fix.id))
+        val waiting = FixStatus(FixState.Wrong, FixPhase.None, false, busy = true)
+        val model = PickerModel(count = 1, rowsPerPage = 4, device = active,
+            fixStatuses = mapOf(fix.id to waiting),
+            emulatorApps = listOf(EmulatorAppSetting(pkg, "Eden Duo")),
+            pluginCatalogs = mapOf(pkg to PluginCatalogSetting(installed = true)))
+        val row = Row.SaveSetting(pkg, fix)
+        // The switch above would otherwise imply the checks are off.
+        assertTrue(row in emulatorAppPageRows(pkg, model))
+        assertEquals(RowText("Eden Duo’s update checks", "On"), rowText(row, model))
+        val notice = LaunchFixCopy.dialog(pkg, "Eden Duo", fix, waiting, HostScreen.Top)
+        assertEquals("Eden Duo is still running, so its update checks are still on. Foldcade turns them off before its next game.", notice.body)
+        assertEquals(listOf(DialogButton.Ok), notice.buttons)
+        // Not yet tried, or done: no claim either way, and no row until Foldcade changed something.
+        for (status in listOf(waiting.copy(busy = false), FixStatus(FixState.Right, FixPhase.Kept, false, busy = true))) {
+            assertFalse(LaunchFixCopy.waiting(fix, status))
+            assertFalse(row in emulatorAppPageRows(pkg, model.copy(fixStatuses = mapOf(fix.id to status))))
+        }
+        // Only update checks wait like this.
+        assertFalse(LaunchFixCopy.waiting(SettingFix.Analytics, waiting))
+        assertFalse(LaunchFixCopy.waiting(SettingFix.HokkaidoDriver, waiting))
+        assertEquals(listOf(SettingFix.EdenDuoUpdates, SettingFix.EdenUpdates, SettingFix.HokkaidoUpdates, SettingFix.PspUpdates),
+            SettingFix.entries.filter { it.updates })
+    }
 }

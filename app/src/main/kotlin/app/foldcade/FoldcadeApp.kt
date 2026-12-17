@@ -11,6 +11,8 @@ import app.foldcade.language.AboutCopy
 import app.foldcade.language.launchFixes
 import app.foldcade.language.cheevosPackages
 import app.foldcade.language.SettingFix
+import app.foldcade.language.FixStatus
+import app.foldcade.language.emulatorRelease
 import app.foldcade.language.deviceHas
 import app.foldcade.language.ArtChoices
 import app.foldcade.language.ThemeFile
@@ -1039,24 +1041,64 @@ class FoldcadeApp : Application() {
         return FixRequest.Launch.takeIf { deviceControl.installDriver(pkg, driver, file) }
     }
 
-    private suspend fun prepareLaunchSetting(pkg: String, fix: SettingFix, restoreOnly: Boolean) {
+    /** Null when there was nothing to do. A status still waiting for the emulator to close is [FixStatus.busy]. */
+    private suspend fun prepareLaunchSetting(pkg: String, fix: SettingFix, restoreOnly: Boolean): FixStatus? {
         val request = if (fix == SettingFix.Analytics) {
-            if (restoreOnly) return
+            if (restoreOnly) return null
             FixRequest.Launch
         } else if (fix == SettingFix.HokkaidoDriver) {
             // Not tied to updates: turning them off leaves the driver as it is.
-            if (restoreOnly) return
-            driverRequest(pkg) ?: return
+            if (restoreOnly) return null
+            driverRequest(pkg) ?: return null
         } else withContext(Dispatchers.IO) {
             // A link-out entry (Eden today) is never installed or updated by Foldcade, so nothing was set to restore.
             if (apkPluginCatalogs[pkg]?.verifiedApp == null) return@withContext null
             val installer = runCatching { packageManager.getInstallSourceInfo(pkg).installingPackageName }
                 .getOrElse { return@withContext null }
             updaterRequest(installer, packageName, apkPluginCatalogs[pkg]?.managesEmulatorUpdates() == true, restoreOnly)
-        } ?: return
-        val result = deviceControl.setting(pkg, request, launchFix = fix)
+        } ?: return null
+        // Foldcade Thor never writes a running emulator's settings. An idle one is closed first, as Eden's
+        // documents provider keeps it running after Foldcade reads its folder.
+        val result = applyClosingIdle(
+            apply = { deviceControl.setting(pkg, request, launchFix = fix) },
+            idle = { launchSettingIdle(pkg) },
+            stop = {
+                withContext(Dispatchers.Main.immediate) {
+                    if (!closingPlayers.add(pkg)) return@withContext false
+                    try { deviceControl.stop(pkg) } finally { closingPlayers.remove(pkg) }
+                }
+            },
+        )
+        // A refused restore has no status of its own. The setting is read again so the page still says what it is.
+        val status = (result.status ?: if (result.busy) deviceControl.setting(pkg, FixRequest.Status, launchFix = fix).status else null)
+            ?.copy(busy = result.busy)
         withContext(Dispatchers.Main.immediate) {
-            if (fix in deviceControl.state.launchFixes(pkg)) shell.setFixStatus(fix.id, result.status)
+            if (fix in deviceControl.state.launchFixes(pkg)) shell.setFixStatus(fix.id, status, busy = result.busy)
+        }
+        return status
+    }
+
+    /** The emulator's page and its row ask again for a setting still waiting: as a launch would, or a plain read. */
+    internal suspend fun retryLaunchSetting(pkg: String, fix: SettingFix): FixStatus? =
+        prepareLaunchSetting(pkg, fix, restoreOnly = false) ?: deviceControl.setting(pkg, FixRequest.Status, launchFix = fix).status.also {
+            withContext(Dispatchers.Main.immediate) {
+                if (fix in deviceControl.state.launchFixes(pkg)) shell.setFixStatus(fix.id, it)
+            }
+        }
+
+    /**
+     * Nothing Foldcade knows of holds [pkg] (a game it started or handed over, a close in progress), and
+     * Foldcade Thor sees no activity, open save or journal. Unknown is busy.
+     */
+    private suspend fun launchSettingIdle(pkg: String): Boolean {
+        val tracked = withContext(Dispatchers.Main.immediate) {
+            runningGames.forPackage(pkg) != null || pkg in closingPlayers || repairHasRunningTask(pkg) ||
+                externalPlay.packageName == pkg
+        }
+        if (tracked) return false
+        val tree = offeredData() ?: return false
+        return withContext(Dispatchers.IO) {
+            ProviderTransport(this@FoldcadeApp).edenProviderOnly(java.net.URI(tree).authority, pkg, title = null)
         }
     }
 
@@ -1739,8 +1781,14 @@ class FoldcadeApp : Application() {
                 val fixes = model.device.launchFixes(pkg)
                 if (homeShownNow && pkg != null && fixes.isNotEmpty()) Triple(pkg, fixes, model.device?.packageName) else null
             }.collectLatest { page ->
-                if (page != null) for (fix in page.second) shell.setFixStatus(fix.id,
-                    deviceControl.setting(page.first, FixRequest.Status, launchFix = fix).status)
+                // Update checks still on while Foldcade updates the emulator are tried again, as a launch
+                // would: opening its page is a safe moment, and the row then says what happened.
+                if (page != null) for (fix in page.second) {
+                    val status = deviceControl.setting(page.first, FixRequest.Status, launchFix = fix).status
+                    val owed = shell.model.fixStatuses[fix.id]?.busy == true || fix.updates && status?.first == true &&
+                        status.state == app.foldcade.language.FixState.Wrong && shell.model.emulatorRelease(page.first).autoUpdate
+                    if (owed) retryLaunchSetting(page.first, fix) else shell.setFixStatus(fix.id, status)
+                }
             }
         }
         // An emulator's page reads its RetroAchievements sign-in each time it opens.
