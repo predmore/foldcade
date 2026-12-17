@@ -109,6 +109,116 @@ class ReturnSettleTest {
         assertFalse(awaitReturnSavesSettled(0, { "${n++}" }, clock::millis, clock::pause, clock::millis))
         assertTrue(clock.millis <= RETURN_SETTLE_CAP_MS + RETURN_SETTLE_POLL_MS)
     }
+
+    @Test
+    fun aCallOffEndsTheSettleWaitAtTheNextPause() = runBlocking {
+        val clock = Clock(0)
+        var calledOff = false
+        val settled = awaitReturnSavesSettled(0, { if (clock.millis >= 2_000) calledOff = true; "${clock.millis}" },
+            clock::millis, clock::pause, clock::millis, stopped = { calledOff })
+        assertFalse(settled)
+        assertTrue(clock.millis < RETURN_SETTLE_CAP_MS)
+    }
+
+    @Test
+    fun aReadBackCanBeCalledOffOnlyBeforeItReads() {
+        val waiting = ReturnReadBack("k", 100)
+        assertTrue(waiting.callOff())
+        assertTrue(waiting.wanted)
+        assertFalse(waiting.beginReading())
+        assertTrue(waiting.calledOff)
+        // Already stopped: a later press claims it, so the first press withdrawing does not start a read under it.
+        assertTrue(waiting.callOff())
+        assertFalse(waiting.withdraw())
+        assertTrue(waiting.withdraw())
+
+        val reading = ReturnReadBack("k", 100)
+        assertTrue(reading.mayStart())
+        assertTrue(reading.beginReading())
+        assertFalse(reading.callOff())
+        assertFalse(reading.calledOff)
+
+        val queued = ReturnReadBack("k", 100)
+        assertTrue(queued.callOff())
+        assertFalse(queued.mayStart())
+        assertTrue(queued.calledOff)
+        assertTrue(queued.withdraw())
+    }
+
+    @Test
+    fun aWithdrawnCallOffLetsTheReadBackRead() {
+        val readBack = ReturnReadBack("k", 100)
+        assertTrue(readBack.callOff())
+        // The press did not bring the game back before the read-back looked: nothing stopped, nothing to redo.
+        assertFalse(readBack.withdraw())
+        assertTrue(readBack.mayStart())
+        assertTrue(readBack.beginReading())
+        assertFalse(readBack.calledOff)
+    }
+
+    @Test
+    fun aWaitThePressEndedStaysEndedIfThePressWithdraws() {
+        val readBack = ReturnReadBack("k", 100)
+        assertTrue(readBack.callOff())
+        assertTrue(readBack.stopIfWanted())
+        // The press went another way before the read-back reached its last check: the saves never settled.
+        assertTrue(readBack.withdraw())
+        assertFalse(readBack.beginReading())
+        assertTrue(readBack.calledOff)
+    }
+
+    @Test
+    fun aSecondPressKeepsTheCallOffWhenTheFirstIsReplaced() {
+        val readBack = ReturnReadBack("k", 100)
+        assertTrue(readBack.callOff())
+        assertTrue(readBack.callOff())
+        // The first press is cancelled by the second one and withdraws: the second still holds it off.
+        assertFalse(readBack.withdraw())
+        assertTrue(readBack.wanted)
+        assertFalse(readBack.beginReading())
+        assertTrue(readBack.calledOff)
+    }
+
+    @Test
+    fun aPressThatReachesTheLockFirstStillContinuesTheSession() {
+        val readBack = ReturnReadBack("k", 100)
+        assertTrue(readBack.callOff())
+        // The press holds the save flow before the read-back looked: its claim decides, and the read-back then stops.
+        assertTrue(readBack.stopIfWanted())
+        assertFalse(readBack.mayStart())
+        assertTrue(readBack.calledOff)
+    }
+
+    @Test
+    fun aCalledOffReadBackStaysListedForASecondPress() {
+        val readBacks = java.util.concurrent.ConcurrentHashMap<String, ReturnReadBack>()
+        val calledOff = ReturnReadBack("k", 100).also { readBacks["k"] = it }
+        assertTrue(calledOff.callOff())
+        assertFalse(calledOff.mayStart())
+        releaseReturnReadBack(readBacks, "k", calledOff)
+        // The double tap's second press finds it and claims it; the first press withdrawing then leaves it alone.
+        val second = readBacks["k"]!!
+        assertTrue(second.callOff())
+        assertFalse(calledOff.withdraw())
+        assertTrue(second.stopIfWanted())
+
+        val read = ReturnReadBack("k", 100).also { readBacks["k"] = it }
+        assertTrue(read.beginReading())
+        releaseReturnReadBack(readBacks, "k", read)
+        assertEquals(null, readBacks["k"])
+    }
+
+    @Test
+    fun aCalledOffPauseReturnsEarly() = runBlocking {
+        val readBack = ReturnReadBack("k", 100)
+        readBack.callOff()
+        val started = System.nanoTime()
+        readBack.pause(5_000)
+        assertTrue(System.nanoTime() - started < 1_000_000_000L)
+        // The early end latched: a press withdrawing now must start a full read, not let this cut-short wait read.
+        assertTrue(readBack.withdraw())
+        assertFalse(readBack.beginReading())
+    }
 }
 
 class ReturnSettleUnreadableTest {

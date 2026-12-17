@@ -657,6 +657,9 @@ class FoldcadeApp : Application() {
         games.onChange = { ids -> if (::shell.isInitialized) { shell.running = ids; shell.noteRunningChanged(); componentUpdates.reevaluate(); resumeSaveRepairs() } }
     }
 
+    /** Fresh returns' read-backs by record key, while a Resume of the same session may still call them off. Either Home can. */
+    internal val returnReadBacks = java.util.concurrent.ConcurrentHashMap<String, ReturnReadBack>()
+
     /** A library launch held while its player's save folder is asked for. It outlives a recreated Home, as the ask does. */
     internal var pendingSaveAsk: PendingBackendLaunch? = null
 
