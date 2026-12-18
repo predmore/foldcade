@@ -115,7 +115,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ## XZ for Java
 
-`org.tukaani:xz` 1.12 decompresses raw LZMA hunks in PlayStation 2 CHD images for the ARMSX2 plugin. The library is by Lasse Collin and the XZ for Java authors and contributors, with LZMA by Igor Pavlov. It is under the BSD Zero Clause License. Earlier releases of the same library were dedicated to the public domain.
+`org.tukaani:xz` 1.13 decompresses raw LZMA hunks in PlayStation 2 CHD images for the ARMSX2 plugin. The library is by Lasse Collin and the XZ for Java authors and contributors, with LZMA by Igor Pavlov. It is under the BSD Zero Clause License. Earlier releases of the same library were dedicated to the public domain.
 
 Copyright (c) The XZ for Java authors and contributors
 
@@ -125,4 +125,4 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 
 ## zstd-jni and Zstandard
 
-`com.github.luben:zstd-jni` 1.6.0-1 decompresses the blocks of Wii U `.wua` archives for the Fractal plugin, so Foldcade can read a game's title id from its `code/app.xml`. zstd-jni is by Luben Karavelov, under the BSD 2-Clause License. It includes Zstandard 1.6.0 by Meta Platforms, Inc. and affiliates, under the BSD 3-Clause License. Both notices are in [zstd_LICENSE.md](zstd_LICENSE.md). The APK packages that file and shows it on the Licenses screen.
+`com.github.luben:zstd-jni` 1.6.0-2 decompresses the blocks of Wii U `.wua` archives for the Fractal plugin, so Foldcade can read a game's title id from its `code/app.xml`. zstd-jni is by Luben Karavelov, under the BSD 2-Clause License. It includes Zstandard 1.6.0 by Meta Platforms, Inc. and affiliates, under the BSD 3-Clause License. Both notices are in [zstd_LICENSE.md](zstd_LICENSE.md). The APK packages that file and shows it on the Licenses screen.

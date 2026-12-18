@@ -1,6 +1,6 @@
 # zstd-jni and Zstandard
 
-The Fractal plugin reads Wii U .wua archives with zstd-jni 1.6.0-1, which includes Zstandard 1.6.0.
+The Fractal plugin reads Wii U .wua archives with zstd-jni 1.6.0-2, which includes Zstandard 1.6.0.
 
 ## zstd-jni
 

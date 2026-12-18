@@ -64,7 +64,7 @@ a3b5bb4bcc6ce996700f0120722b1c10af08e9dd1e0d497782edcea90079d4af 1157872 pool/un
 05ced5049d4fd393e0ae6dc71211e7c07ed0c85e8099649d679cf4b5a1aed59b 2646422 pool/main/l/lapack/liblapack3_3.12.0-3build1.1_amd64.deb
 f8483917fd216e248143eba1c80dfc9384b94fb4dac402194a98c11505674269 11276 pool/main/liba/libasyncns/libasyncns0_0.8-6build4_amd64.deb
 f2396692573407b2fbc92cd83148342d4aec717d42d5e24ac64c471204a0b7a9 197320 pool/main/f/flac/libflac12t64_1.4.3+ds-2.1ubuntu2_amd64.deb
-0ffab95c17e1516a0c13920b9abe04afbfec3d9cce56c715d3e7d0cdf20c4c20 208902 pool/main/libs/libsndfile/libsndfile1_1.2.2-1ubuntu5.24.04.2_amd64.deb
+ee0d03d217e5478154c559938160363dbc27218d69570c2b1954bc4c283d4f63 209566 pool/main/libs/libsndfile/libsndfile1_1.2.2-1ubuntu5.24.04.3_amd64.deb
 b8d52aa6c2f74ae99e749c9f98d6ad2dbf924fd422371ac469725245cdd919fc 292098 pool/main/p/pulseaudio/libpulse0_16.1+dfsg1-2ubuntu10.1_amd64.deb
 80c184d04290cd1a55d6abac7c4b9f15bbf736e43a410857f992eba16b005a4c 125618 pool/universe/s/sphinxbase/libsphinxbase3t64_0.8+5prealpha+1-17build2_amd64.deb
 26987384225666ec8d065fa05e484be9cd5967e28ac3bda20d1f818617e2b930 132898 pool/universe/p/pocketsphinx/libpocketsphinx3_0.8.0+real5prealpha+1-15ubuntu5_amd64.deb
