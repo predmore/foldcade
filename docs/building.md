@@ -7,7 +7,7 @@ Local debug and release builds. Version codes, Obtainium, and the release keysto
 - JDK 21. CI uses Temurin 21.
 - Android SDK packages: `platforms;android-33`, `platforms;android-37.2`, `build-tools;37.0.0`, and `platform-tools`. Do not install the legacy `tools` package. Current cmdline-tools do not ship it.
 - The Compose libraries require a minor SDK newer than 37.0, so `compileSdk` uses `platforms;android-37.2`. `minSdk` remains 33; the app and baseline-profile test APK target 35. CI keeps `platforms;android-33` for the minimum API; targeting 35 does not require installing that SDK platform separately. App bytecode is Java 17.
-- The Gradle wrapper is 9.9.3. Use `./gradlew`.
+- The Gradle wrapper is 9.9.4. Use `./gradlew`.
 - Theme packaging needs `python3` (standard library only). Builds and language tests validate and generate the bundled Afterglow ZIP from `themes/afterglow/`; generated archives are not committed.
 - Home music rendering needs Python 3.12 or later, `python3-venv`, `fluidsynth`, `ffmpeg`, and `libsndfile1`. The build downloads MuseScore General. That SoundFont is not committed.
 
