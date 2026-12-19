@@ -542,6 +542,33 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         return builds
     }
 
+    /**
+     * Tiles whose Switch 2 game Banana Native still builds shaders for as it plays (`banana_shaders:`, by tile id),
+     * each with its title ID, so Y's Shaders row shows without asking the device plugin first.
+     */
+    fun bananaShaderTiles(): Map<String, String> = prefs.all.mapNotNull { (key, value) ->
+        if (!key.startsWith(BANANA_SHADERS_PREFIX) || value !is String) return@mapNotNull null
+        val tile = runCatching {
+            String(java.util.Base64.getUrlDecoder().decode(key.removePrefix(BANANA_SHADERS_PREFIX)), Charsets.UTF_8)
+        }.getOrNull() ?: return@mapNotNull null
+        tile to value
+    }.toMap()
+
+    fun bananaShaderTitle(tileId: String): String? = prefs.getString(BANANA_SHADERS_PREFIX + choiceField(tileId), null)
+
+    /** [title] while the game builds its shaders as it plays; null once they are all built, or it isn't Banana Native's. */
+    fun setBananaShaders(tileId: String, title: String?) {
+        val key = BANANA_SHADERS_PREFIX + choiceField(tileId)
+        prefs.edit().apply { if (title == null) remove(key) else putString(key, title) }.apply()
+    }
+
+    /** The build was offered after play for this title, once, whatever the answer. */
+    fun bananaShadersOffered(title: String): Boolean = prefs.getBoolean(BANANA_SHADERS_OFFERED_PREFIX + title, false)
+
+    fun setBananaShadersOffered(title: String) {
+        prefs.edit().putBoolean(BANANA_SHADERS_OFFERED_PREFIX + title, true).apply()
+    }
+
     /** The player's note before its first game was answered with Play or Open, see [app.foldcade.api.plugin.Player.firstPlayNote]. */
     fun firstPlayNoteSeen(playerId: String): Boolean = prefs.getBoolean(FIRST_PLAY_NOTE_PREFIX + playerId, false)
 
@@ -995,6 +1022,8 @@ class SessionStore(private val prefs: SharedPreferences) : SaveMarks {
         private const val PLAYER_SAVE_FOLDER_PREFIX = "player_save_folder:"
         private const val PLAYER_FIRMWARE_FOLDER_PREFIX = "player_firmware_folder:"
         private const val GAME_FAN_PREFIX = "game_fan:"
+        private const val BANANA_SHADERS_PREFIX = "banana_shaders:"
+        private const val BANANA_SHADERS_OFFERED_PREFIX = "banana_shaders_offered:"
 
         private fun saveFolderKey(playerId: String) = PLAYER_SAVE_FOLDER_PREFIX + playerId
 

@@ -113,6 +113,7 @@ internal class ProviderTransport(private val context: Context) : DeviceTransport
                 when (value) {
                     is Boolean -> putBoolean(key, value)
                     is Float -> putFloat(key, value)
+                    is Int -> putInt(key, value)
                     is String -> putString(key, value)
                 }
             }
@@ -322,6 +323,27 @@ internal class DeviceControl(
         return try {
             // The root worker may need starting, and reads every file the emulator signs in with.
             withTimeoutOrNull(CHEEVOS_TIMEOUT_MS) { request.await() }
+        } finally {
+            request.cancel()
+        }
+    }
+
+    /** Whether Banana Native has built all of Switch 2 [title]'s shaders. Null when the plugin can't say. */
+    suspend fun shaders(title: String): app.foldcade.language.BananaShaderState? =
+        shaderCall("shaders.status", title)?.let { app.foldcade.language.BananaShaderState.fromWire(it["state"] as? String) }
+
+    /** Opens Banana Native's launcher on [displayId], where the player builds a game's shaders. */
+    suspend fun openShaders(displayId: Int): Boolean = shaderCall("shaders.open", null, mapOf("display" to displayId)) != null
+
+    private suspend fun shaderCall(method: String, arg: String?, extras: Map<String, Any?> = emptyMap()): Map<String, Any?>? {
+        val gen = generation
+        val plugin = target ?: return null
+        if (confirmed.value?.has(app.foldcade.language.DeviceCapability.Shaders) != true) return null
+        val request = scope.async(worker) {
+            if (gen != generation || releasing != null) null else call(gen, plugin, method, arg, extras)?.takeIf { it.ok }?.values
+        }
+        return try {
+            withTimeoutOrNull(SHADERS_TIMEOUT_MS) { request.await() }
         } finally {
             request.cancel()
         }
@@ -772,7 +794,7 @@ internal class DeviceControl(
         // A reply from a plugin let go, or taken up anew, since the call began means nothing now.
         if (method.startsWith("app.") || method.startsWith("settings.") || method.startsWith("library.") ||
             method.startsWith("driver.") || method.startsWith("firmware.") ||
-            method.startsWith("cheevos.")) return reply.takeIf { gen == generation }
+            method.startsWith("cheevos.") || method.startsWith("shaders.")) return reply.takeIf { gen == generation }
         if (!underGeneration(gen) { reply.state?.let { confirmed.value = it } }) return null
         return reply
     }
@@ -821,6 +843,9 @@ internal class DeviceControl(
         private const val APP_TIMEOUT_MS = 4_000L
         private const val DRIVER_TIMEOUT_MS = 30_000L
         private const val CHEEVOS_TIMEOUT_MS = 15_000L
+
+        /** A root shell may need starting before its one read, or before Android starts the launcher. */
+        private const val SHADERS_TIMEOUT_MS = 10_000L
         const val RELEASE_TIMEOUT_MS = 8_000L
         private const val WAKE_SETTLE_MS = 1_500L
 

@@ -793,6 +793,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             Effect.StorageUsageAccess -> requestUsageAccess()
             is Effect.RestartGame -> askRestart(effect.gameId)
             is Effect.CloseGame -> askCloseGame(effect.gameId)
+            is Effect.BuildShaders -> askBuildShaders(effect.gameId)
             is Effect.MoveGame -> moveGame(effect.gameId)
             is Effect.RemovePlaySession -> foldcade.plays.remove(effect.sessionId)
             // The shell lists the day's sessions, and a game's sources, itself.
@@ -1315,9 +1316,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         }
         if (homeRecalled) foldcade.homeRecalledOn = null
         if (returned) foldcade.suppressSaveConflict = false
+        var readBack: Job? = null
         if (returned && pending != null) {
             libraryReturn = null
-            reconcile(pending)
+            readBack = reconcile(pending)
             foldcade.scope.launch {
                 try {
                     foldcade.plugins.reopenDeferredSaveConflicts()
@@ -1337,6 +1339,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             }
             if (!foldcade.suppressSaveConflict) refreshSaveConflict()
         }
+        // After its saves are read back, if they sync: Banana Native may still build the game's shaders as it plays.
+        if (returned && leftRun != null) checkBananaShaders(leftRun, readBack)
         foldcade.resumeSaveRepairs()
         // Back in front where the game opened: its art leaves both screens, including one a
         // presentation covered, which never stopped.
@@ -1374,6 +1378,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.refreshNoticeAccess()
         // No game left open ends any game's fan override, and the dark panel goes dark again.
         foldcade.deviceControl.onHomeResumed()
+        // A build started in Banana Native may have finished: its game drops Y's Shaders row.
+        foldcade.refreshBananaShaders()
+        // A game closed while this screen was away may still have its offer to make. A tracked return makes it after its read-back.
+        if (!returned || leftRun == null) offerBananaShaders()
         foldcade.refreshGameNativeShelf(force = leftPlayer in app.foldcade.plugins.gamenative.GameNativePlayer.PACKAGES)
         reconcileUsage(foldcade.checkDeviceApps())
     }
@@ -3233,6 +3241,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         activityGrant: GameActivityGrant?,
         recompGuidance: RecompGuidance? = null,
         fromBackground: Map<String, RunningGame>?,
+        gameUri: String? = null,
     ) {
         val launchFlags = playerIntent.flags
         val started = foldcade.launchWork.retroArchCore?.installedIntent(playerIntent)
@@ -3260,7 +3269,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             player.occupiesBothDisplays, System.currentTimeMillis(), saves, resumeStart,
             movesBetweenScreens = movesBetweenScreens, saveFolderKey = player.saveFolderId(), player = player,
             replacesInPlayer = LaunchFlag.ReplaceRunning in launchFlags,
-            activityGrant = confirmedGrant, recompGuidance = recompGuidance, canResume = canResume))
+            activityGrant = confirmedGrant, recompGuidance = recompGuidance, canResume = canResume,
+            // The file the player was handed, when the start named one: a content link, or a shared path.
+            gameUri = gameUri ?: playerIntent.dataUri))
     }
 
     private fun forgetClosedGameActivities(returned: RunningGame?) {
@@ -3594,6 +3605,86 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (foldcade.plugins.player(playerId) is SaveFolderHolder) foldcade.shell.noteAwaitingCheck(playerId)
     }
 
+    /** Y's Shaders row: what the build means and the steps left in Banana Native, before it opens. */
+    private fun askBuildShaders(gameId: String?) {
+        val id = gameId ?: return
+        if (foldcade.shell.bananaShaderTitle(id) == null) return
+        foldcade.shell.present(buildShadersDialog(hostScreen(), foldcade.shell.playTitle(id)))
+    }
+
+    /**
+     * After a game Hokkaido played, and after its saves were read back, ask the device plugin whether Banana Native
+     * still builds that game's shaders as it plays. Y's Shaders row follows the answer, and the first such answer for
+     * a title offers the build, once, if nothing else is on the screen.
+     */
+    private fun checkBananaShaders(run: RunningGame, readBack: Job?) {
+        val player = run.player as? HokkaidoPlayer ?: return
+        val tile = run.tileId
+        val uri = run.gameUri
+        if (uri == null || foldcade.shell.model.device?.has(app.foldcade.language.DeviceCapability.Shaders) != true) return
+        foldcade.scope.launch {
+            readBack?.join()
+            val known = withContext(Dispatchers.Main.immediate) { foldcade.shell.bananaShaderTitle(tile) }
+            val title = known
+                ?: withContext(Dispatchers.IO) { foldcade.playerSaves.hokkaidoTitle(player, uri) }
+                ?: return@launch
+            val state = foldcade.deviceControl.shaders(title) ?: return@launch
+            Log.i("Foldcade", "Banana Native shaders $title: ${state.wire}")
+            withContext(Dispatchers.Main.immediate) {
+                // Under the tile the game is on now, which a fold during play may have changed. A copy's old entry goes.
+                val key = foldcade.shell.tileOf(tile)
+                if (key != tile) foldcade.store.setBananaShaders(tile, null)
+                foldcade.store.setBananaShaders(key, title.takeIf { state == app.foldcade.language.BananaShaderState.Partial })
+                foldcade.shell.bananaShadersChanged()
+            }
+            offerBananaShaders()
+        }
+    }
+
+    /**
+     * The once-a-game offer to build a game's shaders, for a game known to build them as it plays. Not while that game
+     * is still open in Hokkaido, as after Home, and not over anything else: a later return or Home makes it then.
+     */
+    internal fun offerBananaShaders() {
+        if (foldcade.shell.model.device?.has(app.foldcade.language.DeviceCapability.Shaders) != true) return
+        if (foldcade.store.bananaShaderTiles().values.all(foldcade.store::bananaShadersOffered)) return
+        foldcade.scope.launch {
+            // A save read-back still running, and then a save conflict waiting to show, come first: the offer waits for
+            // a later return, Close or Home.
+            val conflicts = try {
+                foldcade.awaitPlugins()
+                foldcade.saveFlow.withLock { }
+                foldcade.plugins.pendingSaveConflicts().isNotEmpty()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                true
+            }
+            if (conflicts) return@launch
+            withContext(Dispatchers.Main.immediate) {
+                if (!resumed || isFinishing || isDestroyed || foldcade.launchWork.active || !foldcade.shell.idleForPrompt()) return@withContext
+                val (tile, title) = foldcade.store.bananaShaderTiles().entries.firstOrNull { (tile, title) ->
+                    !foldcade.store.bananaShadersOffered(title) && !foldcade.shell.isRunning(tile)
+                } ?: return@withContext
+                if (foldcade.shell.present(buildShadersDialog(hostScreen(), foldcade.shell.playTitle(tile), afterPlay = true))) {
+                    foldcade.store.setBananaShadersOffered(title)
+                }
+            }
+        }
+    }
+
+    /** Banana Native's launcher, through the device plugin, on this screen. Home stays covered until it opens. */
+    private fun openBananaShaders() {
+        val displayId = display?.displayId ?: return
+        val panel = displays.panelFor(this, foldcade.store.session.defaultDisplayIsTop)
+        if (panel != null) foldcade.store.place(panel, ExternalApp(OTHER_APP_ID))
+        foldcade.scope.launch(Dispatchers.Main.immediate) {
+            if (foldcade.deviceControl.openShaders(displayId)) return@launch
+            if (panel != null) foldcade.store.update { it.foldcadeResumed(panel) }
+            foldcade.shell.present(playerNotice(BananaShadersCopy.openFailed, BananaShadersCopy.openFailedBody, hostScreen()))
+        }
+    }
+
     /** X, including Find's X and Y's Close, asks about the exact run shown now. */
     private fun askCloseGame(gameId: String?) {
         val id = gameId ?: return
@@ -3717,6 +3808,14 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 withContext(NonCancellable + Dispatchers.Main.immediate) {
                     foldcade.closingPlayers.remove(running.packageName)
                     if (finished && !isDestroyed && !isFinishing && ticket != null && launchCurrent(ticket)) restart?.invoke()
+                    // A game closed from Y, not restarted, may have the offer it held back while it was open. Closing can
+                    // bring Home back as a new screen, which then offers it in this one's place.
+                    if (finished && restart == null) {
+                        val assignment = displays.assignment(foldcade.store.session.defaultDisplayIsTop)
+                        val gameDisplay = if (running.panel == Panel.Top) assignment.topDisplayId else assignment.bottomDisplayId
+                        val home = this@FoldcadeHomeActivity.takeUnless { isDestroyed || isFinishing } ?: gameDisplay?.let(foldcade::homeOnDisplay)
+                        home?.offerBananaShaders()
+                    }
                 }
                 foldcade.resumeSaveRepairs()
             }
@@ -4304,7 +4403,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                     firstLink = if (!syncing) foldcade.saveIncidentCopies.firstLinkSession(saveOwner, player) else null)
                 if (saves != null) rememberReturn(saves)
                 noteRunning(game.id, game.title, game.platformId, player, intent, start, saves, activityGrant,
-                    fromBackground = fromBackground)
+                    fromBackground = fromBackground, gameUri = saveReadUri)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -4867,6 +4966,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 if (effect.button == DialogButton.ContinueFix) effect.subject?.let(::closeGameForRepair)
                 if (effect.button == DialogButton.CloseIt && asked != null) closeGame(asked)
             }
+            DialogKind.BuildShaders -> if (effect.button == DialogButton.OpenBanana) openBananaShaders()
             DialogKind.RestartGame -> {
                 val asked = foldcade.restartAsk
                 foldcade.restartAsk = null

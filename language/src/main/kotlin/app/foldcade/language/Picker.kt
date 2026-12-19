@@ -139,6 +139,9 @@ enum class DialogKind {
     /** Close a paused game and the apps opened beside its current run. */
     CloseGame,
 
+    /** Build a Switch 2 game's shaders in Banana Native, see [buildShadersDialog]. Not now only closes. */
+    BuildShaders,
+
     /** Android's "Modify system settings" access, for the R1 brightness slider. */
     Brightness,
 
@@ -216,6 +219,7 @@ enum class DialogKind {
 }
 
 enum class DialogButton {
+    OpenBanana,
     UseVersion, PlayVersion, PlayWithoutPack, PlayWithoutPacks,
     ChangeApp,
     ApplyFix, ReapplyFix, AskRestoreFix, RestoreFix, CloseApplyFix, CloseReapplyFix, CloseRestoreFix,
@@ -341,6 +345,7 @@ fun dialogButtonLabel(button: DialogButton, subject: String? = null): String = w
     DialogButton.Ok -> Copy.ok
     DialogButton.Storage -> StorageCopy.title
     DialogButton.CloseIt -> Copy.closeIt
+    DialogButton.OpenBanana -> BananaShadersCopy.open
     DialogButton.ContinueFix -> Copy.continueGrant
     DialogButton.ForgetKey -> Copy.forgetKey
     DialogButton.KeepKey -> Copy.keepKey
@@ -1392,6 +1397,9 @@ sealed interface Row {
     /** Y's menu: the game's own fan tier, or Default. */
     data object GameFan : Row
 
+    /** Y's menu on a Hokkaido game Banana Native still builds shaders for as it plays. Opens [buildShadersDialog]. */
+    data object BuildShaders : Row
+
     /** A device plugin's page, while its root manager has not let it in: what to do, and A checks again. */
     data class DeviceRoot(val packageName: String) : Row
     data object ButtonLabels : Row
@@ -1803,6 +1811,8 @@ data class TileActions(
     val installedAppsStopSaveSync: Boolean = false,
     /** The game's own fan tier, while the device plugin can set one for a game. Null leaves the row out. */
     val gameFan: GameFanSetting? = null,
+    /** Banana Native builds this game's shaders as it plays, and the device plugin can open it to build them all. */
+    val buildShaders: Boolean = false,
     /** The game's play time, for its Play time row. Null or 0 with nothing [playFound] leaves the row out: not a game, or never played. */
     val playTime: Long? = null,
     /** With no play of its own, the time a gone game of its name left: the row says it was found. */
@@ -1870,6 +1880,7 @@ fun actionRows(tile: TileActions?): List<Row> = buildList {
     if (tile.newCollection && tile.collections == null) add(Row.NewCollection)
     if (tile.showOnHome == null) addPlayChoices(tile)
     if (tile.gameFan != null) add(Row.GameFan)
+    if (tile.buildShaders) add(Row.BuildShaders)
     // A game never played says nothing with "0m", so the row waits for real time or time found to move.
     if (tile.playTime != null && (tile.playTime > 0L || tile.playFound != null)) add(Row.PlayTime)
     if (tile.show) add(Row.ShowHidden)
@@ -2026,6 +2037,8 @@ private fun validMenuRows(rows: List<Row>, model: PickerModel): List<Row> = rows
     (it == Row.Undo && model.tileActions?.undo != true) ||
         // The device plugin went, or can no longer set a game's tier: its row leaves the open menu.
         (it == Row.GameFan && model.tileActions?.gameFan == null) ||
+        // The build finished, or the plugin went: Shaders leaves the open menu.
+        (it == Row.BuildShaders && model.tileActions?.buildShaders != true) ||
         // The library's files changed under the open menu: what is gone leaves it.
         (it == Row.ChooseVersion && model.tileActions?.choosesVersion() != true) ||
         (it == Row.Dlc && model.tileActions?.dlc.isNullOrEmpty()) ||
@@ -2195,6 +2208,7 @@ fun rowText(row: Row, model: PickerModel, dateStyle: DateStyle = DateStyle()): R
     Row.FanNow -> RowText(DeviceCopy.fan, DeviceCopy.fan(model.device?.fan))
     Row.StickLights -> RowText(DeviceCopy.stickLights, DeviceCopy.lights(model.device?.lights))
     Row.GameFan -> RowText(DeviceCopy.fan, DeviceCopy.gameFan(model.tileActions?.gameFan?.tier))
+    Row.BuildShaders -> RowText(BananaShadersCopy.row, BananaShadersCopy.rowValue)
     is Row.DeviceRoot -> RowText(DeviceCopy.rootAccess, model.device?.takeIf { it.packageName == row.packageName }?.root?.let(DeviceCopy::root))
     // Only Settings › Library › Add lists these, under its own "Add".
     Row.AddFolder -> RowText(Copy.addFolderRow)
@@ -2588,6 +2602,9 @@ sealed interface Effect {
     /** Ask, then start the game open in its player over. */
     data class RestartGame(val gameId: String?) : Effect
     data class CloseGame(val gameId: String?) : Effect
+
+    /** Y's Shaders row: ask before opening Banana Native for the game. */
+    data class BuildShaders(val gameId: String?) : Effect
     data class MoveGame(val gameId: String?) : Effect
 
     /** A on a day of Play activity: list that day's sessions, of [game] alone on its page. The shell fills them in. */
@@ -4116,6 +4133,7 @@ private fun activateRow(
         } ?: (model.copy(panel = panel) to null)
         Row.RestartGame -> model.copy(panel = null, focus = panel.grid) to Effect.RestartGame(model.tileActions?.game)
         Row.CloseGame -> model.copy(panel = null, focus = panel.grid) to Effect.CloseGame(model.tileActions?.game)
+        Row.BuildShaders -> model.copy(panel = null, focus = panel.grid) to Effect.BuildShaders(model.tileActions?.game)
         Row.MoveGame -> model.copy(panel = null, focus = panel.grid) to Effect.MoveGame(model.tileActions?.game)
         // Play activity's list removes a session itself; no menu lists this row.
         Row.RemoveSession, Row.MovePlay -> model to null

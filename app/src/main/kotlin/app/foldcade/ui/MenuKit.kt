@@ -712,6 +712,8 @@ internal fun rowIcon(row: Row, moveTo: String? = null): Int? = when (row) {
     // An add-on piece that fits the game.
     Row.Dlc -> R.drawable.symbol_puzzle
     Row.GameFan, Row.FanNow -> R.drawable.ic_status_fan
+    // What the build saves the player: waiting in a scene while its shaders build.
+    Row.BuildShaders -> R.drawable.symbol_hourglass
     // Under the Emulators shelf, so not the shelf's own mark: a system is a console.
     Row.Systems -> R.drawable.symbol_console
     else -> null

@@ -301,6 +301,16 @@ Without All files access, Hokkaido can’t read the folder and refuses the game,
 
 Hokkaido can choose Banana Native automatically. You can also choose the engine in Hokkaido’s settings for each game. With All files access, Foldcade can pass a game’s path straight to Hokkaido. If the file has no shared path or the path contains `%`, `#`, `?` or `:`, Foldcade sends a content link instead. Banana Native may be unable to open that link.
 
+#### Build Banana Native’s shaders
+
+Banana Native builds a game’s shaders the first time the game needs each one, so a new scene or cutscene can stay black for a moment, and sometimes much longer. It can build the whole set ahead of time instead. With [Foldcade Thor](../thor.md) **0.23.0** or later, root access and **Control this device** on, Foldcade checks after you play a Switch 2 game in Hokkaido whether Banana Native still builds its shaders as you play:
+
+- The first time it finds one, after the game is closed, Foldcade offers to build them all. **Open Banana Native** opens Banana Native’s own launcher on the same screen. There, choose the game, then **Storage › Prepare again › Build shaders**. The **Shaders** row at the top of Banana Native’s game page only explains shaders. The game’s tile may show only its first letter. If two tiles show the game, choose the one not marked **Game file gone**. Banana Native ignores requests from other apps, so Foldcade can’t open the game’s page or start the build for you.
+- Until the set is built, the game’s **Y** menu has a **Shaders · Built as you play** row. Press **A** for the same choice. The offer after play mentions **Y › Shaders**, since it comes only once. The row goes away once Banana Native has built every shader.
+- A build can take half an hour or more on the Thor, and Banana Native keeps shaders it already built. Keep the Thor charging. Once it starts, press **Home**, not **Play**, so Foldcade syncs your save. It keeps building while you play, even after you leave Banana Native.
+
+Foldcade asks only once for each game, whatever you choose. It only reads Banana Native’s pack and never changes it. After an update to Banana Native that changes its shaders, a game plays on its older set and builds the new one as you play, so the row comes back until you build them again. A pack moved to another folder in Banana Native isn’t checked.
+
 #### Sync Hokkaido saves with RomM
 
 On a rooted AYN Thor, install or update [Foldcade Thor](../thor.md) to **0.2.0** or later. Give the plugin root access and turn on **Control this device**. Open **Settings › Emulators › Hokkaido** or start a game from Foldcade. The save folder links automatically. Without the plugin and its permissions, saves stay in Hokkaido on this device.
