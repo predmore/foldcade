@@ -3666,13 +3666,26 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 true
             }
             if (conflicts) return@launch
-            withContext(Dispatchers.Main.immediate) {
-                if (!resumed || isFinishing || isDestroyed || foldcade.launchWork.active || !foldcade.shell.idleForPrompt()) return@withContext
-                // The game just played or closed comes first; any other waits for a later Home.
-                val (tile, title) = foldcade.store.bananaShaderTiles().entries
-                    .filter { (tile, title) -> !foldcade.store.bananaShadersOffered(title) && !foldcade.shell.isRunning(tile) }
+            fun ready() = resumed && !isFinishing && !isDestroyed && !foldcade.launchWork.active && foldcade.shell.idleForPrompt()
+            fun waiting(tile: String, title: String) = foldcade.store.bananaShaderTitle(tile) == title &&
+                !foldcade.store.bananaShadersOffered(title) && !foldcade.shell.isRunning(tile)
+            // The game just played or closed comes first; any other waits for a later Home.
+            val (tile, title) = withContext(Dispatchers.Main.immediate) {
+                if (!ready()) return@withContext null
+                foldcade.store.bananaShaderTiles().entries
+                    .filter { (tile, title) -> waiting(tile, title) }
                     .sortedByDescending { (tile, _) -> preferTile != null && foldcade.shell.tileOf(tile) == foldcade.shell.tileOf(preferTile) }
-                    .firstOrNull() ?: return@withContext
+                    .firstOrNull()?.toPair()
+            } ?: return@launch
+            // What was stored may be old: the set may be built by now. Only a fresh answer offers; none tries again later.
+            val state = foldcade.deviceControl.shaders(title) ?: return@launch
+            withContext(Dispatchers.Main.immediate) {
+                if (state != app.foldcade.language.BananaShaderState.Partial) {
+                    if (foldcade.store.bananaShaderTitle(tile) == title) foldcade.store.setBananaShaders(tile, null)
+                    foldcade.shell.bananaShadersChanged()
+                    return@withContext
+                }
+                if (!ready() || !waiting(tile, title)) return@withContext
                 if (foldcade.shell.present(buildShadersDialog(hostScreen(), foldcade.shell.playTitle(tile), afterPlay = true))) {
                     foldcade.store.setBananaShadersOffered(title)
                 }
