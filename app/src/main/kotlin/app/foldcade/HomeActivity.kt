@@ -191,6 +191,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private val displays by lazy { Displays(this) }
     private val foldcade by lazy { application as FoldcadeApp }
     private var resumed = false
+
+    /** A return's deferred save conflicts coming back. The shader offer waits for it, so a conflict always comes first. */
+    private var conflictReopen: Job? = null
     private var initialHomeRecallPending = false
     private var reopenedFromIntent = false
     private var recoveryWindow: PanelRecoveryWindow? = null
@@ -1320,7 +1323,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (returned && pending != null) {
             libraryReturn = null
             readBack = reconcile(pending)
-            foldcade.scope.launch {
+            conflictReopen = foldcade.scope.launch {
                 try {
                     foldcade.plugins.reopenDeferredSaveConflicts()
                 } catch (cancelled: CancellationException) {
@@ -3655,6 +3658,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val conflicts = try {
                 foldcade.awaitPlugins()
                 foldcade.saveFlow.withLock { }
+                conflictReopen?.join()
                 foldcade.plugins.pendingSaveConflicts().isNotEmpty()
             } catch (cancelled: CancellationException) {
                 throw cancelled

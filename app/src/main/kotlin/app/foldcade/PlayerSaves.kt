@@ -378,8 +378,12 @@ internal class PlayerSaves(
             val reader = object : GameFileReader by (file?.let(::PathGameFile) ?: gameFile(uri)) {
                 override val fileName: String = name
             }
-            val ready = player.linkedTree?.let { edenSaveAccess(player, it) } as? EdenSaveAccess.Ready
-            switch2TitleId(reader, ready?.let { edenFolderAccess(player, it.dataUri) } ?: NoSaveFolder)
+            // Hokkaido's keys only help NSP and XCI headers. Without the bridge a NUP or a tagged name still has its ID.
+            val folder = try {
+                (player.linkedTree?.let { edenSaveAccess(player, it) } as? EdenSaveAccess.Ready)?.let { edenFolderAccess(player, it.dataUri) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+              catch (_: Exception) { null }
+            switch2TitleId(reader, folder ?: NoSaveFolder)
         }
     } catch (cancelled: CancellationException) { throw cancelled }
       catch (_: Exception) { null }
