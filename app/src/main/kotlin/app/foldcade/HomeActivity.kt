@@ -1380,8 +1380,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         foldcade.deviceControl.onHomeResumed()
         // A build started in Banana Native may have finished: its game drops Y's Shaders row.
         foldcade.refreshBananaShaders()
-        // A game closed while this screen was away may still have its offer to make. A tracked return makes it after its read-back.
-        if (!returned || leftRun == null) offerBananaShaders()
+        // A game whose offer waited, for a save conflict, a busy screen or the game still open, may make it now. It waits
+        // for any save read-back, so a return's own check, which stores what it learned first, offers again after.
+        offerBananaShaders()
         foldcade.refreshGameNativeShelf(force = leftPlayer in app.foldcade.plugins.gamenative.GameNativePlayer.PACKAGES)
         reconcileUsage(foldcade.checkDeviceApps())
     }
@@ -3624,9 +3625,9 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (uri == null || foldcade.shell.model.device?.has(app.foldcade.language.DeviceCapability.Shaders) != true) return
         foldcade.scope.launch {
             readBack?.join()
-            val known = withContext(Dispatchers.Main.immediate) { foldcade.shell.bananaShaderTitle(tile) }
-            val title = known
-                ?: withContext(Dispatchers.IO) { foldcade.playerSaves.hokkaidoTitle(player, uri) }
+            // The file decides, since the tile may now hold another file. What was stored only stands in for a failed read.
+            val title = withContext(Dispatchers.IO) { foldcade.playerSaves.hokkaidoTitle(player, uri) }
+                ?: withContext(Dispatchers.Main.immediate) { foldcade.shell.bananaShaderTitle(tile) }
                 ?: return@launch
             val state = foldcade.deviceControl.shaders(title) ?: return@launch
             Log.i("Foldcade", "Banana Native shaders $title: ${state.wire}")
