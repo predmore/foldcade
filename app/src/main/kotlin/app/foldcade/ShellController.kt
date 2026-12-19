@@ -886,6 +886,24 @@ class ShellController(
     private fun gameFanSetting(gameId: String, device: app.foldcade.language.DeviceState?): app.foldcade.language.GameFanSetting? =
         if (device?.has(app.foldcade.language.DeviceCapability.GameFan) == true) app.foldcade.language.GameFanSetting(gameFan(gameId)) else null
 
+    /**
+     * The Switch 2 title Banana Native still builds shaders for as [gameId] plays, saved under its tile, or under a
+     * copy's id from before the copies folded, as [gameFan] is.
+     */
+    internal fun bananaShaderTitle(gameId: String): String? {
+        val tile = tileOf(gameId)
+        store.bananaShaderTitle(tile)?.let { return it }
+        return (home.copies(tile).map { homeGameId(it.backendId, it.remoteKey) } + gameId)
+            .firstNotNullOfOrNull { id -> id.takeIf { it != tile }?.let(store::bananaShaderTitle) }
+    }
+
+    /** Y's Shaders row for [gameId]: Banana Native still builds its shaders as it plays, and the plugin can open it. */
+    private fun buildsShaders(gameId: String, device: app.foldcade.language.DeviceState?): Boolean =
+        device?.has(app.foldcade.language.DeviceCapability.Shaders) == true && bananaShaderTitle(gameId) != null
+
+    /** A game's shader state changed: Y's menu gains or drops its Shaders row. */
+    fun bananaShadersChanged() = publish(model)
+
     // RomM can name a disc folder instead of its boot file. Filter known incompatible
     // images here and check the actual shared path again before touching any saves.
     private fun playersForFile(platformId: String, gameId: String?, game: Game?): List<Player> {
@@ -5260,8 +5278,10 @@ class ShellController(
         }
         val withFan = fanGame?.let { id -> gameFanSetting(id, counted.device) }
             ?.let { (withAbout ?: TileActions()).copy(gameFan = it, game = withAbout?.game ?: fanGame) } ?: withAbout
+        val withShaders = fanGame?.takeIf { buildsShaders(it, counted.device) }
+            ?.let { (withFan ?: TileActions()).copy(buildShaders = true, game = withFan?.game ?: it) } ?: withFan
         val signIn = tile?.bulk == null && home.selection == null && onHome && find == null && gapNeedsSignIn(counted.focus.cellIndex)
-        return counted.copy(tileActions = (withFan ?: TileActions()).copy(undo = home.selection == null && activeUndo() != null, signIn = signIn),
+        return counted.copy(tileActions = (withShaders ?: TileActions()).copy(undo = home.selection == null && activeUndo() != null, signIn = signIn),
             undoVerb = activeUndo()?.verb, atLibraryRoot = root)
     }
 
@@ -5545,7 +5565,8 @@ class ShellController(
             val id = game?.let { homeGameId(it.backendId, it.remoteKey) }
             val canChoose = game != null && id != null && launchRoute(tileOf(id), game) != null
             ready.copy(tileActions = if (game != null && id != null) withGameOptions(
-                TileActions(saves = canChoose, game = id, gameFan = gameFanSetting(tileOf(id), ready.device)),
+                TileActions(saves = canChoose, game = id, gameFan = gameFanSetting(tileOf(id), ready.device),
+                    buildShaders = buildsShaders(id, ready.device)),
                 id, game.platformId, panel = ready.panel, pressed = game,
             ) else null,
                 playerSaves = playerSaveSettings(), systemPlayers = settingsPlayerChoices(ready))
@@ -5592,6 +5613,16 @@ class ShellController(
     fun atRest(): Boolean =
         find == null && homeActive() && home.board.atRoot && home.board.hold == null &&
             home.iconPick == null && home.selection == null && renameDraft() == null
+
+    /**
+     * Home's grid or All, in any folder, with nothing over it: no dialog, menu, page, Find, art or icon picker, or tile being
+     * moved or selected, and not Hidden, which takes no A. A prompt of Foldcade's own may show then, and get every key.
+     */
+    fun idleForPrompt(): Boolean = find == null && artPicker == null && home.iconPick == null && model.homeGrid != HomeGrid.Hidden &&
+        model.dialog == null && model.panel == null && model.settings == null &&
+        model.playActivity == null && model.gameAbout == null && model.saveConflict == null && model.savePicker == null &&
+        model.saveSetup == null && model.storage == null && !model.connectOpen && home.board.hold == null && home.selection == null &&
+        renameDraft() == null
 
     private fun homeActive(): Boolean =
         showingHome() && model.dialog == null && model.panel == null && model.settings == null &&

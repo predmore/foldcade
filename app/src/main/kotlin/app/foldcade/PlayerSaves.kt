@@ -366,6 +366,28 @@ internal class PlayerSaves(
         return resolveSpots(player, game, romName, { header }, gameFile(uri), forLaunch, changed, eden, uri)
     }
 
+    /**
+     * The Switch 2 title ID of a game Hokkaido played from [uri], for Banana Native's shader status. Read from the
+     * file, with Hokkaido's keys when the save bridge reaches them; a NUP or a tagged name needs none. Null when unsure.
+     */
+    fun hokkaidoTitle(player: HokkaidoPlayer, uri: String): String? = try {
+        // Hokkaido is handed a plain path when it can read shared storage, and a content link otherwise.
+        val file = if (uri.startsWith("/")) java.io.File(uri) else null
+        val name = file?.name ?: docs.displayName(uri)
+        if (name == null) null else {
+            val reader = object : GameFileReader by (file?.let(::PathGameFile) ?: gameFile(uri)) {
+                override val fileName: String = name
+            }
+            // Hokkaido's keys only help NSP and XCI headers. Without the bridge a NUP or a tagged name still has its ID.
+            val folder = try {
+                (player.linkedTree?.let { edenSaveAccess(player, it) } as? EdenSaveAccess.Ready)?.let { edenFolderAccess(player, it.dataUri) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+              catch (_: Exception) { null }
+            switch2TitleId(reader, folder ?: NoSaveFolder)
+        }
+    } catch (cancelled: CancellationException) { throw cancelled }
+      catch (_: Exception) { null }
+
     /** Only a bound VMU needs verification. A failed check of that card must block teardown. */
     fun flycastCardStatus(spots: List<SaveSpot>): VmuStatus {
         val card = spots.firstOrNull { it.slot == FlycastPlayer.SLOT } ?: return VmuStatus.Clear
@@ -2714,4 +2736,33 @@ private fun edenSpotIssue(player: Player, access: EdenSaveAccess): SpotFact.Unre
             is EdenProfile.User -> SpotFact.Unresolved(SpotIssue.NoTitleId, "Foldcade couldn’t find this Switch game’s save folder.")
         }
     }
+}
+
+/** A game file Foldcade reads by its shared-storage path, as Hokkaido was given it. */
+private class PathGameFile(private val file: java.io.File) : GameFileReader {
+    override fun read(offset: Long, length: Int): ByteArray? = try {
+        if (offset < 0 || length < 0) null else java.io.RandomAccessFile(file, "r").use { raf ->
+            val size = raf.length()
+            if (offset >= size) ByteArray(0) else {
+                val bytes = ByteArray(minOf(length.toLong(), size - offset).toInt())
+                raf.seek(offset)
+                raf.readFully(bytes)
+                bytes
+            }
+        }
+    } catch (_: Exception) {
+        null
+    } catch (_: OutOfMemoryError) {
+        null
+    }
+}
+
+/** No folder to read: a title ID that needs Hokkaido's keys stays unknown. */
+private object NoSaveFolder : app.foldcade.api.plugin.SaveFolderAccess {
+    override fun list(path: String): List<SaveFolderEntry>? = null
+    override fun read(path: String, limit: Int): ByteArray? = null
+    override fun read(path: String, offset: Long, length: Int): ByteArray? = null
+    override fun write(path: String, bytes: ByteArray): Boolean = false
+    override fun createFolder(path: String): Boolean = false
+    override fun moveToBackup(path: String): Boolean = false
 }

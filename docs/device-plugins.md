@@ -63,6 +63,8 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830â€
 | `firmware.status` | `KEYS` or `FIRMWARE` | With `firmware.hokkaido`, returns `needed` for a missing Hokkaido prod.keys or a missing or empty registered folder. Returns `needed=false` until Hokkaido creates its files directory. |
 | `firmware.install` | Same argument and `file` (read-only ParcelFileDescriptor) | Rechecks the destination and format while Hokkaido is stopped. Creates only missing files. Returns `bad_request` for a refused file format so the host can skip that download on later launches. |
 | `library.gamenative` | None | Installed games from GameNative, as described below. |
+| `shaders.status` | `arg` = Switch 2 title ID, 16 uppercase hex digits, no extras | `state`: `none` (no Banana Native pack), `partial` (shaders are built during play) or `full` (the whole set is built). |
+| `shaders.open` | No `arg`, one int extra `display` | Opens Banana Native's launcher on that display. `ok` once Android started it. |
 | `settings.status` | `arg` = fix ID, string extra `package` | Emulator setting and setup status below. |
 | `settings.apply` | Same, optional boolean extras `closeIdle`, `again`, `hostChecked` | Setup status after applying or keeping the current value. |
 | `settings.restore` | Same as status, optional boolean extra `closeIdle` | Setup status after undoing the latest change. |
@@ -82,7 +84,7 @@ Foldcade Thor pins `app.foldcade` to Foldcade's release certificate (`36f68830â€
 | `protocol` | int | The plugin's device protocol. |
 | `device` | String | As the manifest's `DEVICE`. |
 | `root` | String | `granted`, `denied` (the root manager refused this app), or `absent` (no `su`). |
-| `capabilities` | String[] | Which of `fan`, `lights`, `brightness`, `screens`, `gameFan`, `saves`, `apps`, `settings`, `install`, `firmware.hokkaido`, `library.gamenative`, `cheevos` work now. Empty unless `root` is `granted`. |
+| `capabilities` | String[] | Which of `fan`, `lights`, `brightness`, `screens`, `gameFan`, `saves`, `apps`, `settings`, `install`, `firmware.hokkaido`, `library.gamenative`, `cheevos`, `shaders` work now. Empty unless `root` is `granted`. |
 | `settingFixes` | String[] | Fix IDs with at least one eligible installed emulator. Requires `settings`. |
 | `cheevosPackages` | String[] | Installed emulators RetroAchievements sign-in supports (0.16.0). Requires `cheevos`. |
 | `saveRoots` | String[] | Roots available with `saves`. Foldcade Thor 0.2.0 offers `hokkaido`. Version 0.4.0 adds `android-data` and 0.8.0 adds `appdata`. |
@@ -180,6 +182,7 @@ Each hardware capability is a probe of a thor-features CLI, so an older or missi
 | `firmware.hokkaido` | root granted, Hokkaido installed, Foldcade Thor 0.15.0 or later | [Add missing keys and firmware from RomM](integrations/romm.md#switch-keys-and-firmware) before launch. |
 | `library.gamenative` | root granted, user 0, GameNative enabled, Foldcade Thor 0.14.0 or later | Read installed Steam, GOG and Epic games on Home resume. |
 | `cheevos` | root granted, user 0, a supported emulator, Foldcade Thor 0.16.0 or later | `cheevos.status`, `cheevos.apply`. |
+| `shaders` | root granted, Hokkaido installed with Banana Native's launcher, Foldcade Thor 0.23.0 or later | `shaders.status` after a Hokkaido game and when Home resumes, `shaders.open` from the build dialog. See [Build Banana Native's shaders](integrations/emulators.md#build-banana-natives-shaders). |
 | `install` | root granted, Foldcade Thor 0.6.0 or later | `app.install` for verified catalog installs and updates, including automatic updates. |
 
 Foldcade checks the source, release hold, checksum and signing key as applicable before sending the APK. The device worker closes the descriptor after the call. The plugin hashes its own copy and checks the package, signer continuity and version. It excludes the caller, itself, Magisk, system apps, splits and bundles. Foldcade and the active device plugin keep their usual installer.

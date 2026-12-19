@@ -86,6 +86,9 @@ enum class DeviceCapability(val id: String) {
 
     /** RetroAchievements sign-in for [DeviceState.cheevosPackages] (Foldcade Thor 0.16.0). */
     Cheevos("cheevos"),
+
+    /** Banana Native's shader status and launcher, for Hokkaido's Switch 2 games (Foldcade Thor 0.23.0). */
+    Shaders("shaders"),
     ;
 
     companion object {
@@ -172,7 +175,7 @@ fun parseDeviceState(packageName: String, values: Map<String, Any?>): DeviceStat
             // A game's tier needs the fan it sets.
             DeviceCapability.GameFan -> fan != null
             DeviceCapability.Saves -> roots.isNotEmpty()
-            DeviceCapability.Apps, DeviceCapability.Install, DeviceCapability.GameNative, DeviceCapability.HokkaidoFirmware -> true
+            DeviceCapability.Apps, DeviceCapability.Install, DeviceCapability.GameNative, DeviceCapability.HokkaidoFirmware, DeviceCapability.Shaders -> true
             DeviceCapability.Settings -> fixes.isNotEmpty()
             DeviceCapability.Cheevos -> cheevos.isNotEmpty()
         }

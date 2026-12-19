@@ -678,6 +678,34 @@ class FoldcadeApp : Application() {
 
     /** The exact run and companion list the Close confirmation named. */
     internal var closeGameAsk: RunningGame? = null
+    /** The latest return's deferred save conflicts coming back. Every Home's shader offer waits for it: a conflict comes first. */
+    internal var conflictReopen: Job? = null
+
+    private var bananaShadersCheckedAt = 0L
+
+    /**
+     * Games whose shaders Banana Native built as they played are asked again, at most every 30 s, when Home comes
+     * back: a build the player started in Banana Native drops the game's Shaders row once it is done.
+     */
+    internal fun refreshBananaShaders() {
+        val tiles = store.bananaShaderTiles()
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (tiles.isEmpty() || now - bananaShadersCheckedAt < 30_000L && bananaShadersCheckedAt != 0L) return
+        if (shell.model.device?.has(app.foldcade.language.DeviceCapability.Shaders) != true) return
+        bananaShadersCheckedAt = now
+        scope.launch {
+            var changed = false
+            for ((tile, title) in tiles) {
+                val state = deviceControl.shaders(title) ?: continue
+                if (state == app.foldcade.language.BananaShaderState.Partial) continue
+                withContext(Dispatchers.Main.immediate) {
+                    if (store.bananaShaderTitle(tile) == title) store.setBananaShaders(tile, null)
+                }
+                changed = true
+            }
+            if (changed) withContext(Dispatchers.Main.immediate) { shell.bananaShadersChanged() }
+        }
+    }
     internal val closingPlayers = mutableSetOf<String>()
 
     private fun m64Player(name: String) = plugins.playerIds().asSequence().mapNotNull(plugins::player)

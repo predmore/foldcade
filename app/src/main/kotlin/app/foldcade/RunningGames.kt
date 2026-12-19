@@ -44,6 +44,8 @@ internal data class RunningGame(
     val recompGuidance: app.foldcade.plugins.recomp.RecompGuidance? = null,
     /** A game whose launcher cannot resume it can still be closed with the device plugin. */
     val canResume: Boolean = true,
+    /** The game file the player was given, as a content or shared-file URI, when it was one. */
+    val gameUri: String? = null,
 )
 
 /** Only a known emulator package can use the device plugin for Close. */
