@@ -1320,7 +1320,10 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (returned && pending != null) {
             libraryReturn = null
             readBack = reconcile(pending)
+            // Chained, so the field covers every return still reopening, on either screen.
+            val earlier = foldcade.conflictReopen
             foldcade.conflictReopen = foldcade.scope.launch {
+                earlier?.join()
                 try {
                     foldcade.plugins.reopenDeferredSaveConflicts()
                 } catch (cancelled: CancellationException) {

@@ -5615,10 +5615,10 @@ class ShellController(
             home.iconPick == null && home.selection == null && renameDraft() == null
 
     /**
-     * Home's grid or All, in any folder, with nothing over it: no dialog, menu, page, Find, art picker, or tile being
+     * Home's grid or All, in any folder, with nothing over it: no dialog, menu, page, Find, art or icon picker, or tile being
      * moved or selected, and not Hidden, which takes no A. A prompt of Foldcade's own may show then, and get every key.
      */
-    fun idleForPrompt(): Boolean = find == null && artPicker == null && model.homeGrid != HomeGrid.Hidden &&
+    fun idleForPrompt(): Boolean = find == null && artPicker == null && home.iconPick == null && model.homeGrid != HomeGrid.Hidden &&
         model.dialog == null && model.panel == null && model.settings == null &&
         model.playActivity == null && model.gameAbout == null && model.saveConflict == null && model.savePicker == null &&
         model.saveSetup == null && model.storage == null && !model.connectOpen && home.board.hold == null && home.selection == null &&
