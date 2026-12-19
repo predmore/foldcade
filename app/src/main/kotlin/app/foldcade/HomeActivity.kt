@@ -191,9 +191,6 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
     private val displays by lazy { Displays(this) }
     private val foldcade by lazy { application as FoldcadeApp }
     private var resumed = false
-
-    /** A return's deferred save conflicts coming back. The shader offer waits for it, so a conflict always comes first. */
-    private var conflictReopen: Job? = null
     private var initialHomeRecallPending = false
     private var reopenedFromIntent = false
     private var recoveryWindow: PanelRecoveryWindow? = null
@@ -1323,7 +1320,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         if (returned && pending != null) {
             libraryReturn = null
             readBack = reconcile(pending)
-            conflictReopen = foldcade.scope.launch {
+            foldcade.conflictReopen = foldcade.scope.launch {
                 try {
                     foldcade.plugins.reopenDeferredSaveConflicts()
                 } catch (cancelled: CancellationException) {
@@ -3641,7 +3638,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                 foldcade.store.setBananaShaders(key, title.takeIf { state == app.foldcade.language.BananaShaderState.Partial })
                 foldcade.shell.bananaShadersChanged()
             }
-            offerBananaShaders()
+            offerBananaShaders(preferTile = tile)
         }
     }
 
@@ -3649,7 +3646,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
      * The once-a-game offer to build a game's shaders, for a game known to build them as it plays. Not while that game
      * is still open in Hokkaido, as after Home, and not over anything else: a later return or Home makes it then.
      */
-    internal fun offerBananaShaders() {
+    internal fun offerBananaShaders(preferTile: String? = null) {
         if (foldcade.shell.model.device?.has(app.foldcade.language.DeviceCapability.Shaders) != true) return
         if (foldcade.store.bananaShaderTiles().values.all(foldcade.store::bananaShadersOffered)) return
         foldcade.scope.launch {
@@ -3658,7 +3655,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             val conflicts = try {
                 foldcade.awaitPlugins()
                 foldcade.saveFlow.withLock { }
-                conflictReopen?.join()
+                foldcade.conflictReopen?.join()
                 foldcade.plugins.pendingSaveConflicts().isNotEmpty()
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -3668,9 +3665,11 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
             if (conflicts) return@launch
             withContext(Dispatchers.Main.immediate) {
                 if (!resumed || isFinishing || isDestroyed || foldcade.launchWork.active || !foldcade.shell.idleForPrompt()) return@withContext
-                val (tile, title) = foldcade.store.bananaShaderTiles().entries.firstOrNull { (tile, title) ->
-                    !foldcade.store.bananaShadersOffered(title) && !foldcade.shell.isRunning(tile)
-                } ?: return@withContext
+                // The game just played or closed comes first; any other waits for a later Home.
+                val (tile, title) = foldcade.store.bananaShaderTiles().entries
+                    .filter { (tile, title) -> !foldcade.store.bananaShadersOffered(title) && !foldcade.shell.isRunning(tile) }
+                    .sortedByDescending { (tile, _) -> preferTile != null && foldcade.shell.tileOf(tile) == foldcade.shell.tileOf(preferTile) }
+                    .firstOrNull() ?: return@withContext
                 if (foldcade.shell.present(buildShadersDialog(hostScreen(), foldcade.shell.playTitle(tile), afterPlay = true))) {
                     foldcade.store.setBananaShadersOffered(title)
                 }
@@ -3819,7 +3818,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                         val assignment = displays.assignment(foldcade.store.session.defaultDisplayIsTop)
                         val gameDisplay = if (running.panel == Panel.Top) assignment.topDisplayId else assignment.bottomDisplayId
                         val home = this@FoldcadeHomeActivity.takeUnless { isDestroyed || isFinishing } ?: gameDisplay?.let(foldcade::homeOnDisplay)
-                        home?.offerBananaShaders()
+                        home?.offerBananaShaders(preferTile = running.tileId)
                     }
                 }
                 foldcade.resumeSaveRepairs()

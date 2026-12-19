@@ -678,6 +678,9 @@ class FoldcadeApp : Application() {
 
     /** The exact run and companion list the Close confirmation named. */
     internal var closeGameAsk: RunningGame? = null
+    /** The latest return's deferred save conflicts coming back. Every Home's shader offer waits for it: a conflict comes first. */
+    internal var conflictReopen: Job? = null
+
     private var bananaShadersCheckedAt = 0L
 
     /**
