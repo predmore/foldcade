@@ -1,6 +1,9 @@
 package app.foldcade
 
+import android.os.Environment
+import android.util.Log
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 
 /** Shared storage stays private to Foldcade and needs Android's current all-files access. */
@@ -81,3 +84,30 @@ internal class SharedStorage(root: File, private val volume: String = PRIMARY) {
 }
 
 private const val PRIMARY = "primary"
+
+/** Primary shared storage, read directly, while Foldcade holds all-files access. Null otherwise. */
+internal fun sharedStorageWithAccess(): SharedStorage? =
+    if (Environment.isExternalStorageManager()) SharedStorage(Environment.getExternalStorageDirectory()) else null
+
+internal const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+
+/**
+ * The documents in [parentId] of a tree on Android's external storage provider, read from
+ * the file system, for a listing that provider answered as empty. On the Thor it can list a
+ * full folder as empty, not as an error, for minutes or hours ("Queried directory … is
+ * hidden"). Null when [storage] is missing, the tree is another provider's or volume's,
+ * or the direct read finds nothing either, so the provider's empty answer stands.
+ */
+internal fun directTreeChildren(storage: SharedStorage?, authority: String?, parentId: String): List<Pair<String, File>>? {
+    if (storage == null || authority != EXTERNAL_STORAGE_AUTHORITY) return null
+    val found = try {
+        storage.children(parentId)
+    } catch (_: SecurityException) {
+        null
+    } catch (_: IOException) {
+        null
+    }
+    if (found.isNullOrEmpty()) return null
+    Log.w("Foldcade", "The storage provider listed a folder as empty; read ${found.size} documents directly")
+    return found
+}

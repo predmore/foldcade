@@ -2313,8 +2313,16 @@ internal fun ensureSaveDirectories(
     return parent
 }
 
-/** [SaveDocuments] over a [ContentResolver] and the tree grants the user gave. */
-internal class AndroidSaveDocuments(private val resolver: ContentResolver) : SaveDocuments {
+/**
+ * [SaveDocuments] over a [ContentResolver] and the tree grants the user gave.
+ * A listing Android's external storage provider answers as empty is read again from the
+ * file system while [shared] allows (see [directTreeChildren]), so a full save folder never
+ * looks empty or missing a file it holds.
+ */
+internal class AndroidSaveDocuments(
+    private val resolver: ContentResolver,
+    private val shared: () -> SharedStorage? = ::sharedStorageWithAccess,
+) : SaveDocuments {
     override val firmwareNewOnly = true
 
     override fun lockPeanuts(folderUri: String, id: String): java.io.Closeable? {
@@ -2409,14 +2417,24 @@ internal class AndroidSaveDocuments(private val resolver: ContentResolver) : Sav
             DocumentsContract.Document.COLUMN_MIME_TYPE,
         )
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
-        return resolver.query(children, columns, null, null, null)?.use { cursor ->
+        var listed = 0
+        val found = resolver.query(children, columns, null, null, null)?.use { cursor ->
             while (cursor.moveToNext()) {
+                listed++
                 val isDirectory = cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR
                 if (cursor.getString(1) == name && isDirectory == directory) return@use cursor.getString(0)
             }
             null
         }
+        if (found != null || listed > 0) return found
+        return directChildren(tree, parentId)?.firstOrNull { it.name == name && it.isFolder == directory }?.id
     }
+
+    /** [parentId]'s children read from the file system, for a listing the provider answered as empty. */
+    private fun directChildren(tree: Uri, parentId: String): List<Child>? =
+        directTreeChildren(shared(), tree.authority, parentId)?.map { (id, file) ->
+            Child(id, file.name, file.isDirectory, file.length(), file.lastModified())
+        }
 
     /** A new folder named exactly [name] in [parentId], or null. */
     private fun createIn(tree: Uri, parentId: String, mime: String, name: String): String? {
@@ -2654,7 +2672,7 @@ internal class AndroidSaveDocuments(private val resolver: ContentResolver) : Sav
         )
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
         val cursor = resolver.query(children, columns, null, null, null) ?: error("save folder could not be listed")
-        return cursor.use {
+        val listed = cursor.use {
             buildList {
                 while (it.moveToNext()) {
                     val size = if (it.isNull(3)) -1L else it.getLong(3)
@@ -2663,6 +2681,7 @@ internal class AndroidSaveDocuments(private val resolver: ContentResolver) : Sav
                 }
             }
         }
+        return listed.ifEmpty { directChildren(tree, parentId) ?: listed }
     }
 }
 
