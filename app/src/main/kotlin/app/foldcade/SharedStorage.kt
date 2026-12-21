@@ -52,6 +52,25 @@ internal class SharedStorage(root: File, private val volume: String = PRIMARY) {
 
     fun parentId(documentId: String): String = documentId.substringBeforeLast('/', prefix)
 
+    /**
+     * The documents directly inside [parentId], by id, read from the file system
+     * rather than through Android's storage provider. Links, app data and names
+     * a document id can't carry are left out. Null when the folder can't be read.
+     */
+    fun children(parentId: String): List<Pair<String, File>>? {
+        val names = fileOf(parentId).list() ?: return null
+        return names.sorted().mapNotNull { name ->
+            try {
+                val id = childId(parentId, name)
+                id to fileOf(id)
+            } catch (_: SecurityException) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }
+    }
+
     /** The volume and Android's app-data parent cannot be moved or removed. */
     fun requireMutable(documentId: String) {
         val file = fileOf(documentId)
