@@ -4,7 +4,6 @@ import android.content.ContentResolver
 import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
-import android.util.Log
 import android.webkit.MimeTypeMap
 import app.foldcade.api.plugin.PluginException
 import app.foldcade.localfolder.DOCUMENT_DIRECTORY_MIME
@@ -94,16 +93,7 @@ internal class DocumentTree(
 
     /** [parentId]'s documents read from the file system, or null when that read finds none either. */
     private fun directChildren(parentId: String, parentName: String): List<FolderEntry>? {
-        val storage = shared ?: return null
-        val found = try {
-            storage.children(parentId)
-        } catch (_: SecurityException) {
-            null
-        } catch (_: IOException) {
-            null
-        }
-        if (found.isNullOrEmpty()) return null
-        Log.w("Foldcade", "The storage provider listed a folder as empty; read ${found.size} documents directly")
+        val found = directTreeChildren(shared, tree.authority, parentId) ?: return null
         return found.map { (id, file) ->
             val directory = file.isDirectory
             entry(

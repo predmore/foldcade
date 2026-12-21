@@ -4323,8 +4323,7 @@ class FoldcadeApp : Application() {
         if (ticket != libraryTicket.get()) return@withLock FolderRead(null)
         try {
             // With all-files access, a folder Android's storage provider lists as empty is read again directly.
-            val shared = SharedStorage(Environment.getExternalStorageDirectory()).takeIf { AllFilesAccess(this@FoldcadeApp).granted() }
-            val forest = FolderForest(contentResolver, saved.map(Uri::parse), shared)
+            val forest = FolderForest(contentResolver, saved.map(Uri::parse), sharedStorageWithAccess())
             val probePlatforms = app.foldcade.plugins.recomp.RecompCatalog.allEntries.asSequence()
                 .filter { packageInstalled(it.packageId) }.flatMap { it.localProbePlatforms }
                 .toSet()

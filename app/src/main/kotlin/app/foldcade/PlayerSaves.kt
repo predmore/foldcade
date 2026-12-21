@@ -1067,7 +1067,7 @@ internal class PlayerSaves(
         }
         // Bytes the library has not kept, such as a player still writing: hand them over first.
         if (currentHash != null && currentHash !in known(key)) return Placing.Failed
-        val target = existing ?: docs.create(spot.folderUri, spot.fileName) ?: return Placing.Failed
+        val target = existing ?: createNewSave(docs, spot.folderUri, spot.fileName) ?: return Placing.Failed
         if (current != null) backup(player, spot.fileName, current)
         marks.setMark(pendingKey(key), hash)
         val written = try {
@@ -1190,8 +1190,9 @@ internal class PlayerSaves(
         }.map(::part).toSet()
         marks.setMark(placingPartsKey(key), touched.joinToString("\n"))
         if (account != null) rememberPrograms(spot, wanted.keys)
+        val created = mutableSetOf<String>()
         val placed = try {
-            writeFolders(spot, current, physical)
+            writeFolders(spot, current, physical, created)
             if (account == null) folderHash(spot) == hash else {
                 // Verify the merged files directly. Capture may correct an older ZIP's program IDs.
                 val readBack = (readFoldersUnderLock(spot) as? Held.Found)?.save?.entries ?: error("missing save")
@@ -1204,15 +1205,18 @@ internal class PlayerSaves(
             if (account != null) {
                 if (previousLayout == null) marks.clearMark(layoutKey(spot)) else marks.setMark(layoutKey(spot), previousLayout)
             }
-            undoFolders(key, spot, current)
+            undoFolders(key, spot, current, created)
             return Placing.Failed
         }
         settle(key, synced)
         return Placing.Written
     }
 
-    /** Turns what [from] holds into [to]: what is gone goes first, a folder's files before it. */
-    private fun writeFolders(spot: SaveSpot, from: FolderSave, to: SortedMap<String, ByteArray?>) {
+    /**
+     * Turns what [from] holds into [to]: what is gone goes first, a folder's files before it.
+     * Names this makes that [from] did not hold go into [created].
+     */
+    private fun writeFolders(spot: SaveSpot, from: FolderSave, to: SortedMap<String, ByteArray?>, created: MutableSet<String>? = null) {
         for (name in from.entries.keys.reversed()) {
             if (name in to) continue
             if (!docs.delete(from.uris.getValue(name))) error("save could not be removed")
@@ -1220,25 +1224,44 @@ internal class PlayerSaves(
         for ((name, bytes) in to) {
             val path = documentPath(spot, name)
             if (bytes == null) {
-                if (name !in from.entries && !docs.createFolder(spot.folderUri, path)) error("save folder could not be made")
+                if (name !in from.entries) {
+                    if (!docs.createFolder(spot.folderUri, path)) error("save folder could not be made")
+                    created?.add(name)
+                }
                 continue
             }
             if (from.entries[name]?.contentEquals(bytes) == true) continue
-            val uri = from.uris[name] ?: docs.create(spot.folderUri, path) ?: error("save could not be made")
+            val uri = from.uris[name] ?: (createNewSave(docs, spot.folderUri, path)?.also { created?.add(name) }
+                ?: error("save could not be made"))
             docs.write(uri, bytes)
         }
     }
 
-    /** After a failed write: puts [previous] back, or records what is left as torn. */
-    private fun undoFolders(key: String, spot: SaveSpot, previous: FolderSave) {
+    /**
+     * After a failed write: puts [previous] back, or records what is left as torn. Only what the
+     * write [created] can go. Anything else [previous] lacks was there all along, missed by a
+     * listing that came back empty and then right again, so it stays, with the folders it is in.
+     */
+    private fun undoFolders(key: String, spot: SaveSpot, previous: FolderSave, created: Set<String>) {
         val undone = try {
             val now = when (val held = readFoldersUnderLock(spot)) {
                 Held.Unreadable -> error("save could not be read")
                 Held.Missing -> FolderSave.EMPTY
                 is Held.Found -> held.save
             }
-            writeFolders(spot, now, previous.entries)
-            folderHash(spot) == previous.entries.takeIf { it.isNotEmpty() }?.let { md5Hex(saveZip(it)) }
+            val target = sortedMapOf<String, ByteArray?>().apply { putAll(previous.entries) }
+            for ((name, bytes) in now.entries) if (name !in previous.entries && name !in created) target[name] = bytes
+            // Removing a folder removes what is in it, so a folder holding anything kept stays.
+            // A folder's entry name ends in '/'.
+            for (name in target.keys.toList()) {
+                var folder = name.removeSuffix("/").substringBeforeLast('/', "")
+                while (folder.isNotEmpty()) {
+                    if ("$folder/" in now.entries && "$folder/" !in target) target["$folder/"] = null
+                    folder = folder.substringBeforeLast('/', "")
+                }
+            }
+            writeFolders(spot, now, target)
+            folderHash(spot) == target.takeIf { it.isNotEmpty() }?.let { md5Hex(saveZip(it)) }
         } catch (_: Exception) {
             false
         }
@@ -2313,8 +2336,16 @@ internal fun ensureSaveDirectories(
     return parent
 }
 
-/** [SaveDocuments] over a [ContentResolver] and the tree grants the user gave. */
-internal class AndroidSaveDocuments(private val resolver: ContentResolver) : SaveDocuments {
+/**
+ * [SaveDocuments] over a [ContentResolver] and the tree grants the user gave.
+ * A listing Android's external storage provider answers as empty is read again from the
+ * file system while [shared] allows (see [directTreeChildren]), so a full save folder never
+ * looks empty or missing a file it holds.
+ */
+internal class AndroidSaveDocuments(
+    private val resolver: ContentResolver,
+    private val shared: () -> SharedStorage? = ::sharedStorageWithAccess,
+) : SaveDocuments {
     override val firmwareNewOnly = true
 
     override fun lockPeanuts(folderUri: String, id: String): java.io.Closeable? {
@@ -2409,14 +2440,24 @@ internal class AndroidSaveDocuments(private val resolver: ContentResolver) : Sav
             DocumentsContract.Document.COLUMN_MIME_TYPE,
         )
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
-        return resolver.query(children, columns, null, null, null)?.use { cursor ->
+        var listed = 0
+        val found = resolver.query(children, columns, null, null, null)?.use { cursor ->
             while (cursor.moveToNext()) {
+                listed++
                 val isDirectory = cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR
                 if (cursor.getString(1) == name && isDirectory == directory) return@use cursor.getString(0)
             }
             null
         }
+        if (found != null || listed > 0) return found
+        return directChildren(tree, parentId)?.firstOrNull { it.name == name && it.isFolder == directory }?.id
     }
+
+    /** [parentId]'s children read from the file system, for a listing the provider answered as empty. */
+    private fun directChildren(tree: Uri, parentId: String): List<Child>? =
+        directTreeChildren(shared(), tree.authority, parentId)?.map { (id, file) ->
+            Child(id, file.name, file.isDirectory, file.length(), file.lastModified())
+        }
 
     /** A new folder named exactly [name] in [parentId], or null. */
     private fun createIn(tree: Uri, parentId: String, mime: String, name: String): String? {
@@ -2654,7 +2695,7 @@ internal class AndroidSaveDocuments(private val resolver: ContentResolver) : Sav
         )
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
         val cursor = resolver.query(children, columns, null, null, null) ?: error("save folder could not be listed")
-        return cursor.use {
+        val listed = cursor.use {
             buildList {
                 while (it.moveToNext()) {
                     val size = if (it.isNull(3)) -1L else it.getLong(3)
@@ -2663,7 +2704,21 @@ internal class AndroidSaveDocuments(private val resolver: ContentResolver) : Sav
                 }
             }
         }
+        return listed.ifEmpty { directChildren(tree, parentId) ?: listed }
     }
+}
+
+/**
+ * [SaveDocuments.create] for a save the read found missing. A document that already holds bytes
+ * is not new, so it is never written over unread: the read may have missed it (a listing can come
+ * back empty), and create can hand back the file already there. Null when it holds bytes, read
+ * or, when it can't be read, as its size.
+ */
+internal fun createNewSave(docs: SaveDocuments, folderUri: String, path: String): String? {
+    val created = docs.create(folderUri, path) ?: return null
+    // A document that can't be opened still says its size. A bridge's new document may say neither.
+    val holdsBytes = docs.read(created)?.let { it.isNotEmpty() } ?: ((docs.length(created) ?: 0L) > 0L)
+    return created.takeUnless { holdsBytes }
 }
 
 /** Shared-storage names ignore case. A provider spelling difference must never allow replacement. */

@@ -50,6 +50,24 @@ class SharedStorageTest {
         assertThrows(SecurityException::class.java) { storage().children("primary:Android/data") }
     }
 
+    @Test fun onlyAnEmptyExternalStorageListingIsReadDirectly() {
+        val root = temporary.root
+        File(root, "Azahar/sdmc").mkdirs()
+        File(root, "Azahar/config.ini").writeText("[UI]")
+        File(root, "Empty").mkdirs()
+        File(root, "Android/data/org.azahar").mkdirs()
+        val authority = EXTERNAL_STORAGE_AUTHORITY
+        assertEquals(listOf("primary:Azahar/config.ini", "primary:Azahar/sdmc"),
+            directTreeChildren(storage(), authority, "primary:Azahar")!!.map { it.first })
+        // No access, another provider or volume, an empty folder, app data: the provider's answer stands.
+        assertEquals(null, directTreeChildren(null, authority, "primary:Azahar"))
+        assertEquals(null, directTreeChildren(storage(), "app.foldcade.thor.saves", "primary:Azahar"))
+        assertEquals(null, directTreeChildren(storage(), authority, "FF47-D40F:Azahar"))
+        assertEquals(null, directTreeChildren(storage(), authority, "primary:Empty"))
+        assertEquals(null, directTreeChildren(storage(), authority, "primary:missing"))
+        assertEquals(null, directTreeChildren(storage(), authority, "primary:Android/data"))
+    }
+
     @Test fun androidDataAndObbAreRefusedEvenWithDifferentCase() {
         for (path in listOf("Android/data", "Android/data/com.player/files", "Android/obb/game", "android/DATA/game", "ANDROID/OBB")) {
             assertThrows(SecurityException::class.java) { storage().fileOf("primary:$path") }
