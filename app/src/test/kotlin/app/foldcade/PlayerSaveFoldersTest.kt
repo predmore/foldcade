@@ -344,6 +344,26 @@ class PlayerSaveFoldersTest {
     }
 
     @Test
+    fun anUndoNeverRemovesASaveTheFirstReadMissed() {
+        docs.put("$DATA/00000001/00.SAV", "synced")
+        saves.noteHandedOver("romm", GAME, PLAYER, spots(), saves.changedSince("romm", GAME, PLAYER, spots()))
+        // Android's storage provider lists the folder as empty, then right again by the undo.
+        var hidden = true
+        val flaky = object : SaveDocuments by docs {
+            override fun list(folderUri: String, name: String) = if (hidden) null else docs.list(folderUri, name)
+            override fun find(folderUri: String, name: String) = if (hidden) null else docs.find(folderUri, name)
+            override fun createFolder(folderUri: String, name: String): Boolean { hidden = false; return false }
+            override fun create(folderUri: String, name: String): String? { hidden = false; return null }
+        }
+        val sync = PlayerSaves(flaky, marks, backups, handover)
+        val spots = sync.spots(PLAYER, GAME, LaunchTarget.ContentUri(ROM_URI))
+        docs.library[SERVER] = zipOf("data/00000001/00.SAV" to "server")
+        assertFalse(sync.place("romm", GAME, PLAYER, spots, listOf(placed())))
+        assertEquals("synced", docs.text("$DATA/00000001/00.SAV"))
+        assertTrue(sync.changedSince("romm", GAME, PLAYER, spots).slots.isEmpty())
+    }
+
+    @Test
     fun aPlacementTheAppDiedInIsNotHandedOverAsProgress() {
         docs.put("$DATA/00000001/00.SAV", "old")
         docs.put("$DATA/00000001/01.SAV", "old one")

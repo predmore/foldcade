@@ -180,7 +180,7 @@ internal class DocumentSaveFolder(
                     return false
                 }
             }
-            val uri = existingUri ?: docs.create(folderUri, path) ?: return false
+            val uri = existingUri ?: createNewSave(docs, folderUri, path) ?: return false
             docs.write(uri, bytes)
             docs.read(uri)?.contentEquals(bytes) == true
         } catch (_: Exception) {

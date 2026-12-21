@@ -655,6 +655,21 @@ class PlayerSavesTest {
     }
 
     @Test
+    fun aFileTheLookupMissedIsNeverWrittenOverUnread() {
+        docs.put(FOLDER, SAVE_NAME, "player progress")
+        docs.library["lib://sav"] = "server".toByteArray()
+        // The lookup misses the file, and create hands back the one already there.
+        val hiding = object : SaveDocuments by docs {
+            override fun find(folderUri: String, name: String): String? = null
+            override fun create(folderUri: String, name: String): String = "$folderUri/$name"
+        }
+        val sync = PlayerSaves(hiding, marks, backups, backups.resolve("handover"))
+        val spots = sync.spots(PLAYER, GAME, LaunchTarget.ContentUri(ROM_URI))
+        assertFalse(sync.place("romm", GAME, PLAYER, spots, listOf(placed("server"))))
+        assertEquals("player progress", docs.text(FOLDER, SAVE_NAME))
+    }
+
+    @Test
     fun aReplacedSaveIsBackedUpFirst() {
         docs.library["lib://sav"] = "server".toByteArray()
         docs.put(FOLDER, SAVE_NAME, "player")

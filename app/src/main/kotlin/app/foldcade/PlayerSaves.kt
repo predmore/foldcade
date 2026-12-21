@@ -1067,7 +1067,7 @@ internal class PlayerSaves(
         }
         // Bytes the library has not kept, such as a player still writing: hand them over first.
         if (currentHash != null && currentHash !in known(key)) return Placing.Failed
-        val target = existing ?: docs.create(spot.folderUri, spot.fileName) ?: return Placing.Failed
+        val target = existing ?: createNewSave(docs, spot.folderUri, spot.fileName) ?: return Placing.Failed
         if (current != null) backup(player, spot.fileName, current)
         marks.setMark(pendingKey(key), hash)
         val written = try {
@@ -1190,8 +1190,9 @@ internal class PlayerSaves(
         }.map(::part).toSet()
         marks.setMark(placingPartsKey(key), touched.joinToString("\n"))
         if (account != null) rememberPrograms(spot, wanted.keys)
+        val created = mutableSetOf<String>()
         val placed = try {
-            writeFolders(spot, current, physical)
+            writeFolders(spot, current, physical, created)
             if (account == null) folderHash(spot) == hash else {
                 // Verify the merged files directly. Capture may correct an older ZIP's program IDs.
                 val readBack = (readFoldersUnderLock(spot) as? Held.Found)?.save?.entries ?: error("missing save")
@@ -1204,15 +1205,18 @@ internal class PlayerSaves(
             if (account != null) {
                 if (previousLayout == null) marks.clearMark(layoutKey(spot)) else marks.setMark(layoutKey(spot), previousLayout)
             }
-            undoFolders(key, spot, current)
+            undoFolders(key, spot, current, created)
             return Placing.Failed
         }
         settle(key, synced)
         return Placing.Written
     }
 
-    /** Turns what [from] holds into [to]: what is gone goes first, a folder's files before it. */
-    private fun writeFolders(spot: SaveSpot, from: FolderSave, to: SortedMap<String, ByteArray?>) {
+    /**
+     * Turns what [from] holds into [to]: what is gone goes first, a folder's files before it.
+     * Names this makes that [from] did not hold go into [created].
+     */
+    private fun writeFolders(spot: SaveSpot, from: FolderSave, to: SortedMap<String, ByteArray?>, created: MutableSet<String>? = null) {
         for (name in from.entries.keys.reversed()) {
             if (name in to) continue
             if (!docs.delete(from.uris.getValue(name))) error("save could not be removed")
@@ -1220,25 +1224,43 @@ internal class PlayerSaves(
         for ((name, bytes) in to) {
             val path = documentPath(spot, name)
             if (bytes == null) {
-                if (name !in from.entries && !docs.createFolder(spot.folderUri, path)) error("save folder could not be made")
+                if (name !in from.entries) {
+                    if (!docs.createFolder(spot.folderUri, path)) error("save folder could not be made")
+                    created?.add(name)
+                }
                 continue
             }
             if (from.entries[name]?.contentEquals(bytes) == true) continue
-            val uri = from.uris[name] ?: docs.create(spot.folderUri, path) ?: error("save could not be made")
+            val uri = from.uris[name] ?: (createNewSave(docs, spot.folderUri, path)?.also { created?.add(name) }
+                ?: error("save could not be made"))
             docs.write(uri, bytes)
         }
     }
 
-    /** After a failed write: puts [previous] back, or records what is left as torn. */
-    private fun undoFolders(key: String, spot: SaveSpot, previous: FolderSave) {
+    /**
+     * After a failed write: puts [previous] back, or records what is left as torn. Only what the
+     * write [created] can go. Anything else [previous] lacks was there all along, missed by a
+     * listing that came back empty and then right again, so it stays, with the folders it is in.
+     */
+    private fun undoFolders(key: String, spot: SaveSpot, previous: FolderSave, created: Set<String>) {
         val undone = try {
             val now = when (val held = readFoldersUnderLock(spot)) {
                 Held.Unreadable -> error("save could not be read")
                 Held.Missing -> FolderSave.EMPTY
                 is Held.Found -> held.save
             }
-            writeFolders(spot, now, previous.entries)
-            folderHash(spot) == previous.entries.takeIf { it.isNotEmpty() }?.let { md5Hex(saveZip(it)) }
+            val target = sortedMapOf<String, ByteArray?>().apply { putAll(previous.entries) }
+            for ((name, bytes) in now.entries) if (name !in previous.entries && name !in created) target[name] = bytes
+            // Removing a folder removes what is in it, so a folder holding anything kept stays.
+            for (name in target.keys.toList()) {
+                var folder = name.substringBeforeLast('/', "")
+                while (folder.isNotEmpty()) {
+                    if (folder in now.entries && folder !in target) target[folder] = now.entries[folder]
+                    folder = folder.substringBeforeLast('/', "")
+                }
+            }
+            writeFolders(spot, now, target)
+            folderHash(spot) == target.takeIf { it.isNotEmpty() }?.let { md5Hex(saveZip(it)) }
         } catch (_: Exception) {
             false
         }
@@ -2683,6 +2705,16 @@ internal class AndroidSaveDocuments(
         }
         return listed.ifEmpty { directChildren(tree, parentId) ?: listed }
     }
+}
+
+/**
+ * [SaveDocuments.create] for a save the read found missing. A document that already holds bytes
+ * is not new, so it is never written over unread: the read may have missed it (a listing can come
+ * back empty), and create can hand back the file already there. Null when it holds bytes.
+ */
+internal fun createNewSave(docs: SaveDocuments, folderUri: String, path: String): String? {
+    val created = docs.create(folderUri, path) ?: return null
+    return created.takeUnless { docs.read(it)?.isNotEmpty() == true }
 }
 
 /** Shared-storage names ignore case. A provider spelling difference must never allow replacement. */
