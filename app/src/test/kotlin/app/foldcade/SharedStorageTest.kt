@@ -29,6 +29,27 @@ class SharedStorageTest {
         assertEquals("primary:saves", storage.parentId("primary:saves/nds"))
     }
 
+    @Test fun childrenAreReadDirectlyByIdWithoutLinksOrAppData() {
+        val root = temporary.root
+        File(root, "Steam").mkdirs()
+        File(root, "Steam/Hades II.steam").writeText("1145350")
+        File(root, "Steam/.droiddeck-sync.json").writeText("{}")
+        File(root, "Steam/images").mkdirs()
+        Files.createSymbolicLink(File(root, "Steam/elsewhere").toPath(), File(root, "Steam/images").toPath())
+        val listed = storage().children("primary:Steam")!!
+        assertEquals(listOf("primary:Steam/.droiddeck-sync.json", "primary:Steam/Hades II.steam", "primary:Steam/images"), listed.map { it.first })
+        assertEquals("1145350", listed[1].second.readText())
+        assertTrue(listed[2].second.isDirectory)
+
+        File(root, "Android/data/com.player").mkdirs()
+        File(root, "Android/media").mkdirs()
+        assertEquals(listOf("primary:Android/media"), storage().children("primary:Android")!!.map { it.first })
+        assertEquals(listOf("primary:Android", "primary:Steam"), storage().children("primary:")!!.map { it.first })
+        assertEquals(null, storage().children("primary:missing"))
+        assertEquals(emptyList<Pair<String, File>>(), storage().children("primary:Steam/images"))
+        assertThrows(SecurityException::class.java) { storage().children("primary:Android/data") }
+    }
+
     @Test fun androidDataAndObbAreRefusedEvenWithDifferentCase() {
         for (path in listOf("Android/data", "Android/data/com.player/files", "Android/obb/game", "android/DATA/game", "ANDROID/OBB")) {
             assertThrows(SecurityException::class.java) { storage().fileOf("primary:$path") }

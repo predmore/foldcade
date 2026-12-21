@@ -4,26 +4,38 @@ import android.content.ContentResolver
 import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.util.Log
+import android.webkit.MimeTypeMap
 import app.foldcade.api.plugin.PluginException
 import app.foldcade.localfolder.DOCUMENT_DIRECTORY_MIME
 import app.foldcade.localfolder.FolderEntry
 import app.foldcade.localfolder.XBOX_360_PACKAGE_HEADER_BYTES
 import app.foldcade.localfolder.Xbox360PackageHeader
 import app.foldcade.localfolder.isXbox360PackageCandidate
+import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.nio.charset.StandardCharsets
 
 /**
  * Children of a folder the user picked with the system document-tree picker.
- * Document URIs only. This type does not read a filesystem path.
+ * Document URIs only, except for the direct read below.
  * An .m3u body is read so the scan can hide the discs that playlist names,
  * store-export bodies for the app ids they hold, a Wii U game folder's
  * `meta/meta.xml` for its name and title id, and the first bytes of a
  * possible Xbox 360 package for its magic and name.
+ *
+ * Android's storage provider can list a full folder as empty instead of
+ * failing (on the Thor, FileSystemProvider decides every folder is "hidden"
+ * for minutes or hours at a time). With [shared], an empty listing in shared
+ * storage is read again from the file system, and a folder that has documents
+ * there is listed from it, under the same tree document URIs.
  */
 internal class DocumentTree(
     private val resolver: ContentResolver,
     private val tree: Uri,
+    private val shared: SharedStorage? = null,
 ) {
     fun root(): FolderEntry {
         val documentId = try {
@@ -75,7 +87,34 @@ internal class DocumentTree(
                     lastModifiedMillis = rows.optionalLong(modifiedColumn)?.takeIf { it > 0L },
                 )
             }
+            if (listed.isEmpty()) directChildren(parentId, parent.displayName)?.let { return it }
             return listed
+        }
+    }
+
+    /** [parentId]'s documents read from the file system, or null when that read finds none either. */
+    private fun directChildren(parentId: String, parentName: String): List<FolderEntry>? {
+        val storage = shared ?: return null
+        val found = try {
+            storage.children(parentId)
+        } catch (_: SecurityException) {
+            null
+        } catch (_: IOException) {
+            null
+        }
+        if (found.isNullOrEmpty()) return null
+        Log.w("Foldcade", "The storage provider listed a folder as empty; read ${found.size} documents directly")
+        return found.map { (id, file) ->
+            val directory = file.isDirectory
+            entry(
+                DocumentsContract.buildDocumentUriUsingTree(tree, id),
+                file.name,
+                if (directory) DOCUMENT_DIRECTORY_MIME else mimeTypeOf(file.name),
+                parentName = parentName,
+                sizeBytes = if (directory) null else file.length().takeIf { it >= 0L },
+                lastModifiedMillis = file.lastModified().takeIf { it > 0L },
+                file = file.takeUnless { directory },
+            )
         }
     }
 
@@ -90,6 +129,7 @@ internal class DocumentTree(
         null
     }
 
+    /** [file] is the document read directly, when the provider's listing could not be trusted. */
     private fun entry(
         document: Uri,
         displayName: String,
@@ -97,21 +137,24 @@ internal class DocumentTree(
         parentName: String = "",
         sizeBytes: Long? = null,
         lastModifiedMillis: Long? = null,
-    ): FolderEntry =
-        FolderEntry(
+        file: File? = null,
+    ): FolderEntry {
+        val open: () -> InputStream? = if (file != null) { { FileInputStream(file) } } else { { resolver.openInputStream(document) } }
+        return FolderEntry(
             documentUri = document.toString(),
             displayName = displayName,
             mimeType = mimeType,
-            text = bodyText(document, displayName, mimeType, parentName),
+            text = bodyText(open, displayName, mimeType, parentName),
             sizeBytes = sizeBytes,
             lastModifiedMillis = lastModifiedMillis,
             xbox360PackageHeader = if (mimeType != DOCUMENT_DIRECTORY_MIME && mimeType != "inode/directory" &&
-                isXbox360PackageCandidate(displayName.trim(), parentName)) packageHeader(document) else null,
+                isXbox360PackageCandidate(displayName.trim(), parentName)) packageHeader(open) else null,
         )
+    }
 
     /** Only an extensionless file in a `00007000` or `000D0000` folder: its magic and display name. */
-    private fun packageHeader(document: Uri): Xbox360PackageHeader? = try {
-        resolver.openInputStream(document)?.use { Xbox360PackageHeader(it.readNBytes(XBOX_360_PACKAGE_HEADER_BYTES)) }
+    private fun packageHeader(open: () -> InputStream?): Xbox360PackageHeader? = try {
+        open()?.use { Xbox360PackageHeader(it.readNBytes(XBOX_360_PACKAGE_HEADER_BYTES)) }
     } catch (_: IOException) {
         null
     } catch (_: SecurityException) {
@@ -119,7 +162,7 @@ internal class DocumentTree(
     }
 
     /** A playlist, store-export or Wii U `meta.xml` body, or null for any other document or one that cannot be read. */
-    private fun bodyText(document: Uri, displayName: String, mimeType: String, parentName: String): String? {
+    private fun bodyText(open: () -> InputStream?, displayName: String, mimeType: String, parentName: String): String? {
         if (mimeType == DOCUMENT_DIRECTORY_MIME || mimeType == "inode/directory") return null
         val name = displayName.trim()
         if (name.isEmpty() || name.startsWith('.')) return null
@@ -130,7 +173,7 @@ internal class DocumentTree(
             else -> return null
         }
         return try {
-            resolver.openInputStream(document)?.use { stream ->
+            open()?.use { stream ->
                 val bytes = readBoundedBytes(stream, limit)
                 if (bytes == null || bytes.isEmpty()) null else String(bytes, StandardCharsets.UTF_8)
             }
@@ -172,8 +215,8 @@ private const val MAX_STEAM_BYTES: Int = 256
  * is not a document holds each folder's root. Every other document belongs to
  * the tree its URI starts with.
  */
-internal class FolderForest(resolver: ContentResolver, trees: List<Uri>) {
-    private val parts = trees.map { tree -> tree.toString() to DocumentTree(resolver, tree) }
+internal class FolderForest(resolver: ContentResolver, trees: List<Uri>, shared: SharedStorage? = null) {
+    private val parts = trees.map { tree -> tree.toString() to DocumentTree(resolver, tree, shared) }
     val reportedTrees = mutableSetOf<String>()
 
     /** False once a scan found a saved folder it could not reach. */
@@ -215,3 +258,8 @@ internal class FolderForest(resolver: ContentResolver, trees: List<Uri>) {
         const val FOREST_ROOT = "foldcade:folders"
     }
 }
+
+/** As FileSystemProvider names a file's type: by its extension, or octet-stream. */
+private fun mimeTypeOf(name: String): String =
+    name.substringAfterLast('.', "").lowercase().takeIf { it.isNotEmpty() }
+        ?.let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) } ?: "application/octet-stream"
