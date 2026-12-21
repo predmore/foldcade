@@ -2711,11 +2711,14 @@ internal class AndroidSaveDocuments(
 /**
  * [SaveDocuments.create] for a save the read found missing. A document that already holds bytes
  * is not new, so it is never written over unread: the read may have missed it (a listing can come
- * back empty), and create can hand back the file already there. Null when it holds bytes.
+ * back empty), and create can hand back the file already there. Null when it holds bytes, read
+ * or, when it can't be read, as its size.
  */
 internal fun createNewSave(docs: SaveDocuments, folderUri: String, path: String): String? {
     val created = docs.create(folderUri, path) ?: return null
-    return created.takeUnless { docs.read(it)?.isNotEmpty() == true }
+    // A document that can't be opened still says its size. A bridge's new document may say neither.
+    val holdsBytes = docs.read(created)?.let { it.isNotEmpty() } ?: ((docs.length(created) ?: 0L) > 0L)
+    return created.takeUnless { holdsBytes }
 }
 
 /** Shared-storage names ignore case. A provider spelling difference must never allow replacement. */

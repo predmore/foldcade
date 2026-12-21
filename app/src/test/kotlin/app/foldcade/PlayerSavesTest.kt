@@ -670,6 +670,23 @@ class PlayerSavesTest {
     }
 
     @Test
+    fun aFileTheLookupMissedThatCannotBeReadIsNeverWrittenOverEither() {
+        docs.put(FOLDER, SAVE_NAME, "player progress")
+        docs.library["lib://sav"] = "server".toByteArray()
+        val hiding = object : SaveDocuments by docs {
+            override fun find(folderUri: String, name: String): String? = null
+            override fun create(folderUri: String, name: String): String = "$folderUri/$name"
+            // Opening it fails this time, but the provider still reports its size.
+            override fun read(uri: String): ByteArray? = if (uri == "$FOLDER/$SAVE_NAME") null else docs.read(uri)
+            override fun length(uri: String): Long? = docs.read(uri)?.size?.toLong()
+        }
+        val sync = PlayerSaves(hiding, marks, backups, backups.resolve("handover"))
+        val spots = sync.spots(PLAYER, GAME, LaunchTarget.ContentUri(ROM_URI))
+        assertFalse(sync.place("romm", GAME, PLAYER, spots, listOf(placed("server"))))
+        assertEquals("player progress", docs.text(FOLDER, SAVE_NAME))
+    }
+
+    @Test
     fun aReplacedSaveIsBackedUpFirst() {
         docs.library["lib://sav"] = "server".toByteArray()
         docs.put(FOLDER, SAVE_NAME, "player")
