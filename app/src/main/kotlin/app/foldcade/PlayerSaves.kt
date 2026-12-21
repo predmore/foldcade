@@ -1252,10 +1252,11 @@ internal class PlayerSaves(
             val target = sortedMapOf<String, ByteArray?>().apply { putAll(previous.entries) }
             for ((name, bytes) in now.entries) if (name !in previous.entries && name !in created) target[name] = bytes
             // Removing a folder removes what is in it, so a folder holding anything kept stays.
+            // A folder's entry name ends in '/'.
             for (name in target.keys.toList()) {
-                var folder = name.substringBeforeLast('/', "")
+                var folder = name.removeSuffix("/").substringBeforeLast('/', "")
                 while (folder.isNotEmpty()) {
-                    if (folder in now.entries && folder !in target) target[folder] = now.entries[folder]
+                    if ("$folder/" in now.entries && "$folder/" !in target) target["$folder/"] = null
                     folder = folder.substringBeforeLast('/', "")
                 }
             }
