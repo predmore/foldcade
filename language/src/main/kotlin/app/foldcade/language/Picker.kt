@@ -1953,7 +1953,11 @@ fun panelHints(model: PickerModel): List<HintKey>? {
                     add(HintKey(promptKeyOf(model.faceMap.confirmKey) ?: PromptKey.FaceA, Copy.setUp))
                 }
                 if (notice.updatePackage != null || notice.installUpdatePackage != null) add(
-                    HintKey(promptKeyOf(model.faceMap.confirmKey) ?: PromptKey.FaceA, if (notice.updatePackage != null) NoticeCopy.open else ApkPluginCopy.install),
+                    HintKey(promptKeyOf(model.faceMap.confirmKey) ?: PromptKey.FaceA, when {
+                        notice.updatePackage != null -> NoticeCopy.open
+                        notice.updateFailed -> UpdateCopy.retry
+                        else -> ApkPluginCopy.update
+                    }),
                 )
                 if (notice.id == ROMM_SIGN_IN_NOTICE) add(HintKey(promptKeyOf(model.faceMap.confirmKey) ?: PromptKey.FaceA, Copy.signIn))
                 if (notice.openable) add(HintKey(promptKeyOf(model.faceMap.confirmKey) ?: PromptKey.FaceA, NoticeCopy.open))
@@ -4171,7 +4175,9 @@ private fun TileActions.toggled(folderId: String): TileActions = copy(
 private fun openNotice(model: PickerModel, panel: SidePanel, id: String): Pair<PickerModel, Effect?> {
     val notice = model.notices.firstOrNull { it.id == id } ?: return model.copy(panel = panel) to null
     notice.updatePackage?.let { return model.copy(panel = panel) to Effect.OpenWhatsNew(it) }
-    notice.installUpdatePackage?.let { return model.copy(panel = null, focus = panel.grid) to Effect.InstallPlugin(it, staged = true) }
+    if (notice.updating) return model.copy(panel = panel) to null
+    // R1 stays open: the notice itself says how the update goes.
+    notice.installUpdatePackage?.let { return model.copy(panel = panel) to Effect.InstallPlugin(it, staged = true) }
     if (notice.id == ROMM_SIGN_IN_NOTICE) return model.openRommSignIn(panel.grid)
     // The save-setup notices open Set up saves: the merged one at the first emulator that needs
     // you, one emulator's on its own tile.

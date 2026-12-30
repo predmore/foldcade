@@ -842,7 +842,8 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
                             true
                         } catch (_: ActivityNotFoundException) { false }
                     }
-                } else foldcade.apkPluginCatalogs[effect.packageName]?.install(useStaged = effect.staged)
+                } else if (effect.staged) foldcade.componentUpdates.installFromNotice(effect.packageName)
+                else foldcade.apkPluginCatalogs[effect.packageName]?.install()
             }
             is Effect.SetRecompAutoUpdate -> foldcade.setRecompAutoUpdate(effect.packageName, effect.on)
             is Effect.SetEmulatorAutoUpdate -> foldcade.setEmulatorAutoUpdate(effect.packageName, effect.on)
@@ -1270,7 +1271,7 @@ abstract class FoldcadeHomeActivity : PanelKeyActivity() {
         // Back from Android's install switch, asked for by an update ready notice: allowed, that install goes on.
         foldcade.installAfterAccess?.let { packageName ->
             foldcade.installAfterAccess = null
-            if (packageManager.canRequestPackageInstalls()) foldcade.apkPluginCatalogs[packageName]?.install(useStaged = true)
+            if (packageManager.canRequestPackageInstalls()) foldcade.componentUpdates.installFromNotice(packageName)
         }
         // Android's all-files page may have been answered, or a card put in: look for ROM folders again.
         foldcade.refreshRomRoots()

@@ -18,6 +18,9 @@ object UpdateCopy {
     fun body(version: String) = "$version · See what’s new"
     fun ready(label: String) = "$label update ready"
     fun readyBody(version: String, silent: Boolean) = if (silent) version else "$version · Android asks first"
+    fun updating(label: String) = "$label updating"
+    fun notUpdated(label: String) = "$label didn’t update"
+    const val restarts = "Foldcade will restart"
     fun from(version: String) = "Updated from $version"
 }
 
@@ -51,6 +54,86 @@ fun readyUpdateNotice(packageName: String, label: String, version: String, atMil
     UpdateCopy.readyPrefix + packageName, UpdateCopy.ready(label), UpdateCopy.readyBody(version, silent), packageName, atMillis,
     installUpdatePackage = packageName,
 )
+
+enum class ChosenUpdateStage { Updating, Failed, Updated }
+
+/**
+ * An update the player started from its R1 notice. The notice keeps its id and its place while it goes from
+ * ready to updating to updated, so R1 stays open with the focus still on it.
+ */
+data class ChosenUpdate(
+    val packageName: String, val label: String, val version: String, val placeMillis: Long,
+    /** When A was pressed. A version change the ledger saw since then is this update's. */
+    val chosenMillis: Long,
+    /** What was installed when A was pressed. */
+    val from: ComponentVersion?,
+    val stage: ChosenUpdateStage = ChosenUpdateStage.Updating,
+    /** Why it stopped, kept from that moment: a later check can change what the catalog says. */
+    val failure: String? = null,
+    /** It stopped with nothing wrong, as when Foldcade can't restart yet, so it is still ready. */
+    val stillReady: Boolean = false,
+)
+
+/** The ledger's entry for this update, never an older one the player hasn't read yet. */
+fun ChosenUpdate.landed(unread: List<ComponentUpdate>): ComponentUpdate? =
+    unread.firstOrNull { it.packageName == packageName && it.atMillis >= chosenMillis }
+
+/**
+ * Where a chosen update stands, or null once its plain ready notice says enough, as after a decline.
+ * [settled] is false while the attempt still runs. [installed] is the version there now, which says an install
+ * landed however late it did and whatever the catalog made of it.
+ */
+fun ChosenUpdate.next(catalog: PluginCatalogSetting, settled: Boolean, installed: ComponentVersion?, unread: List<ComponentUpdate>): ChosenUpdate? {
+    if (stage == ChosenUpdateStage.Updated) return this
+    // What is in now names the finished row: a later check can put a newer release in the catalog.
+    fun updated() = copy(stage = ChosenUpdateStage.Updated, version = installed?.name ?: version)
+    // A release that keeps its version code changes only its name, and never reaches [unread].
+    val renamed = from != null && installed != null && installed.code == from.code && installed.name != from.name
+    if (renamed || landed(unread) != null) return updated()
+    // In, and the ledger is about to say so, with the notes A opens.
+    val arriving = from != null && installed != null && installed.code > from.code
+    if (!settled || arriving) return this
+    fun stopped(stillReady: Boolean) = if (stage == ChosenUpdateStage.Failed) this else copy(stage = ChosenUpdateStage.Failed,
+        failure = ApkPluginCopy.actionCaption(catalog) ?: ApkPluginCopy.installFailed, stillReady = stillReady)
+    return when (catalog.status) {
+        PluginCatalogStatus.Installed -> updated()
+        PluginCatalogStatus.Current -> null
+        PluginCatalogStatus.UpdateAvailable, PluginCatalogStatus.Ready ->
+            if (catalog.detail == null) null else stopped(stillReady = true)
+        else -> stopped(stillReady = false)
+    }
+}
+
+fun ChosenUpdate.notice(catalog: PluginCatalogSetting, self: Boolean, unread: List<ComponentUpdate>): FoldNotice {
+    val id = UpdateCopy.readyPrefix + packageName
+    val name = catalog.latest ?: version
+    return when (stage) {
+        ChosenUpdateStage.Updating -> {
+            val step = when {
+                catalog.asking != null -> ApkPluginCopy.androidAsks
+                catalog.status == PluginCatalogStatus.Downloading -> catalog.progress?.let { "$it%" }
+                self -> UpdateCopy.restarts
+                catalog.status == PluginCatalogStatus.Installing -> ApkPluginCopy.finishing
+                else -> null
+            }
+            FoldNotice(id, UpdateCopy.updating(label), listOfNotNull(name, step).joinToString(" · "), packageName,
+                updating = true, placeMillis = placeMillis)
+        }
+        ChosenUpdateStage.Failed -> FoldNotice(id, if (stillReady) UpdateCopy.ready(label) else UpdateCopy.notUpdated(label),
+            failure ?: ApkPluginCopy.installFailed, packageName, installUpdatePackage = packageName, updateFailed = true, placeMillis = placeMillis)
+        ChosenUpdateStage.Updated -> landed(unread)?.notice()?.copy(id = id, placeMillis = placeMillis)
+            // The ledger has no notes range for a release that kept its version code, so there is nothing to open.
+            ?: FoldNotice(id, UpdateCopy.updated(label), version, packageName, placeMillis = placeMillis)
+    }
+}
+
+/** R1's update notices. One the player started speaks for its package's ready notice, and once it is in, for its updated one. */
+fun updateNotices(unread: List<ComponentUpdate>, ready: List<FoldNotice>, chosen: List<Pair<ChosenUpdate, FoldNotice>>): List<FoldNotice> {
+    val packages = chosen.map { (update, _) -> update.packageName }.toSet()
+    val updated = chosen.filter { (update, _) -> update.stage == ChosenUpdateStage.Updated }.map { (update, _) -> update.packageName }.toSet()
+    return unread.filterNot { it.packageName in updated }.map { it.notice() } +
+        ready.filterNot { it.installUpdatePackage in packages } + chosen.map { (_, notice) -> notice }
+}
 
 /** A process-killing self update waits longer than a plugin, even with both screens free. */
 data class UpdateGate(

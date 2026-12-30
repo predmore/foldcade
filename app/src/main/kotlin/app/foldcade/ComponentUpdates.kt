@@ -50,6 +50,11 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
     /** A setting the player just changed asks for the scheduled check now, so what it selects is staged without waiting hours. */
     @Volatile private var checkSoon = false
 
+    /** Updates started from their R1 notice, by package. Main thread. */
+    private val chosen = linkedMapOf<String, ChosenUpdate>()
+    /** Of those, the ones handed to their catalog. */
+    private val handedOver = mutableSetOf<String>()
+
     val selfEligible: Boolean by lazy {
         val signers = try { app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_SIGNING_CERTIFICATES).signerDigests() }
             catch (_: PackageManager.NameNotFoundException) { emptySet() }
@@ -136,6 +141,10 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
         app.scope.launch(Dispatchers.Main.immediate) {
             // Elapsed durations have their own deadlines; model changes should compare only gate state.
             snapshotFlow { gate().copy(idleMillis = 0, screenOffMillis = 0) }.collect { reevaluate() }
+        }
+        app.scope.launch(Dispatchers.Main.immediate) {
+            // Closing R1 lets go of a finished update's place, so it sorts by its own time from then on.
+            snapshotFlow { r1Open }.collect { open -> if (!open) publishNotices() }
         }
         app.scope.launch(Dispatchers.Main.immediate) {
             var previous = app.shell.model.includePrereleases
@@ -264,9 +273,58 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
     private fun ApkPluginCatalog.readyVersion(): ReadyUpdateVersion? =
         stagedCode?.let { ReadyUpdateVersion(it, stagedName.takeIf { verifiedApp?.sameCodeRelease == true }) }
 
+    private val r1Open: Boolean get() = app.shell.model.panel?.side == Side.Right
+
+    /** Main thread. A on an update ready notice: the notice says updating at once, and follows the install to its end. */
+    fun installFromNotice(packageName: String) {
+        val catalog = app.apkPluginCatalogs[packageName] ?: return
+        val before = chosen[packageName]
+        if (before?.stage == ChosenUpdateStage.Updating) return
+        forget(packageName)
+        val now = System.currentTimeMillis()
+        val update = ChosenUpdate(packageName, catalog.source.label, catalog.stagedName ?: before?.version.orEmpty(),
+            before?.placeMillis ?: catalog.stagedAt, now, installedVersion(packageName))
+        chosen[packageName] = update
+        publishNotices()
+        app.scope.launch(Dispatchers.Main.immediate) {
+            catalog.installChosen()
+            // Dismissed meanwhile: the install goes on, and its notice stays away.
+            if (chosen[packageName]?.chosenMillis == now) handedOver += packageName
+            publishNotices()
+        }
+    }
+
+    fun follows(packageName: String): Boolean = packageName in chosen
+
+    private fun forget(packageName: String) {
+        chosen -= packageName
+        handedOver -= packageName
+    }
+
+    private fun installedVersion(packageName: String): ComponentVersion? = try {
+        app.packageManager.getPackageInfo(packageName, 0).let { ComponentVersion(it.longVersionCode, it.versionName.orEmpty()) }
+    } catch (_: PackageManager.NameNotFoundException) { null }
+
+    private fun followChosen(unread: List<ComponentUpdate>): List<Pair<ChosenUpdate, FoldNotice>> {
+        for ((packageName, update) in chosen.toMap()) {
+            val catalog = app.apkPluginCatalogs[packageName]
+            val state = app.shell.model.pluginCatalog(packageName)
+            val settled = packageName in handedOver && catalog?.attemptSettled != false
+            val next = update.next(state, settled, installedVersion(packageName), unread)
+            // With R1 closed the ledger's notice takes over. A release that kept its version code has none there,
+            // so its own stays until it is dismissed or a newer release is ready.
+            val replaced = update.landed(unread) != null || catalog?.stagedCode != null
+            if (next == null || (next.stage == ChosenUpdateStage.Updated && !r1Open && replaced)) { forget(packageName); continue }
+            chosen[packageName] = next
+        }
+        return chosen.values.map { it to it.notice(app.shell.model.pluginCatalog(it.packageName), it.packageName == app.packageName, unread) }
+    }
+
     fun publishNotices() {
         val store = store ?: return // Loaded history is observed before any update notice is published.
-        val notices = store.unread().map { it.notice() }.toMutableList()
+        val unread = store.unread()
+        val following = followChosen(unread)
+        val notices = mutableListOf<FoldNotice>()
         app.apkPluginCatalogs.values.forEach { catalog ->
             val version = catalog.readyVersion()
             val ready = if (catalog.verifiedApp == null) catalog.needsConfirmation else catalog.canNotify()
@@ -275,7 +333,7 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
                     catalog.stagedAt, silent = catalog.canInstallViaDevice)
             }
         }
-        app.replaceUpdateNotices(notices)
+        app.replaceUpdateNotices(updateNotices(unread, notices, following))
     }
 
     fun dismiss(ids: List<String>) {
@@ -283,10 +341,18 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
         val read = mutableSetOf<String>()
         val ready = mutableMapOf<String, ReadyUpdateVersion>()
         ids.forEach { id -> when {
-            id.startsWith(UpdateCopy.updatedPrefix) -> read += id.removePrefix(UpdateCopy.updatedPrefix)
+            id.startsWith(UpdateCopy.updatedPrefix) -> {
+                val packageName = id.removePrefix(UpdateCopy.updatedPrefix)
+                read += packageName
+                if (chosen[packageName]?.stage == ChosenUpdateStage.Updated) forget(packageName)
+            }
             id.startsWith(UpdateCopy.readyPrefix) -> {
                 val packageName = id.removePrefix(UpdateCopy.readyPrefix)
-                app.apkPluginCatalogs[packageName]?.readyVersion()?.let { ready[packageName] = it }
+                // A finished update keeps this id while R1 is open, so dismissing it reads it. A release
+                // staged since then hasn't been shown, so its own ready notice still comes.
+                if (chosen[packageName]?.stage == ChosenUpdateStage.Updated) read += packageName
+                else app.apkPluginCatalogs[packageName]?.readyVersion()?.let { ready[packageName] = it }
+                forget(packageName)
             }
         } }
         if (read.isNotEmpty() || ready.isNotEmpty()) store.dismiss(read, ready)

@@ -23,6 +23,12 @@ data class FoldNotice(
     val firmwarePlayerId: String? = null,
     val updatePackage: String? = null,
     val installUpdatePackage: String? = null,
+    /** The update A just started: it says how far it is, and A does nothing more. */
+    val updating: Boolean = false,
+    /** The update A started didn't install. [body] says why, on two lines if it needs them. */
+    val updateFailed: Boolean = false,
+    /** Where it sorts, if not by [postedMillis]: an update that finishes under the focus keeps its place. */
+    val placeMillis: Long? = null,
 )
 
 object NoticeCopy {
@@ -50,7 +56,7 @@ fun noticeAge(postedMillis: Long, nowMillis: Long): String {
 
 /** Newest first. Two from the same moment keep a stable order. */
 fun orderedNotices(notices: List<FoldNotice>): List<FoldNotice> =
-    notices.sortedWith(compareByDescending<FoldNotice> { it.postedMillis }.thenBy { it.id })
+    notices.sortedWith(compareByDescending<FoldNotice> { it.placeMillis ?: it.postedMillis }.thenBy { it.id })
 
 /** Asked from the Settings row while Foldcade cannot read notifications. */
 fun noticeAccessPrompt(screen: HostScreen = HostScreen.Top): DialogState = DialogState(

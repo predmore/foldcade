@@ -355,10 +355,109 @@ class UpdatesTest {
             val focused = right.copy(panel = right.panel!!.copy(index = panelRows(right.panel!!, right).indexOf(Row.Notice(notice.id))))
             val (opened, effect) = reduce(focused, Meaning.Activate)
             assertEquals(expected, effect)
-            if (notice == update) assertEquals(focused.panel, opened.panel) else assertNull(opened.panel)
+            // Both keep R1 open: the ready notice goes on to say how the install goes.
+            assertEquals(focused.panel, opened.panel)
             assertNull(opened.dialog)
             assertEquals(Effect.DismissNotice(notice.id), reduce(focused, Meaning.ActivateBottom).second)
-            assertTrue(panelHints(focused)!!.any { it.label == (if (notice == update) NoticeCopy.open else ApkPluginCopy.install) })
+            assertTrue(panelHints(focused)!!.any { it.label == (if (notice == update) NoticeCopy.open else ApkPluginCopy.update) })
         }
+    }
+
+    private val old = ComponentVersion(1, "12.1")
+    private val chosen = ChosenUpdate("plugin", "Foldcade Moonlight", "12.2", placeMillis = 100, chosenMillis = 500, from = old)
+    private fun catalog(status: PluginCatalogStatus, detail: String? = null, progress: Int? = null, asking: HostScreen? = null) =
+        PluginCatalogSetting(status, installed = true, latest = "12.2", detail = detail, progress = progress, asking = asking)
+    private fun landed(at: Long) = ComponentUpdate("plugin", "Foldcade Moonlight", 1, "12.1", 2, "12.2", at)
+
+    @Test fun aChosenUpdateGoesFromUpdatingToUpdatedInPlace() {
+        val installing = catalog(PluginCatalogStatus.Installing)
+        assertEquals(chosen, chosen.next(installing, settled = false, installed = old, unread = emptyList()))
+        val ready = readyUpdateNotice("plugin", "Foldcade Moonlight", "12.2", 100)
+        val updating = chosen.notice(installing, self = false, unread = emptyList())
+        assertEquals("Foldcade Moonlight updating", updating.title)
+        assertEquals("12.2 · Finishing…", updating.body)
+        assertEquals("12.2", chosen.notice(catalog(PluginCatalogStatus.Checking), false, emptyList()).body)
+        assertEquals("12.2 · 45%", chosen.notice(catalog(PluginCatalogStatus.Downloading, progress = 45), false, emptyList()).body)
+        assertEquals("12.2 · Android asks first",
+            chosen.notice(catalog(PluginCatalogStatus.Installing, asking = HostScreen.Top), false, emptyList()).body)
+        assertEquals("12.2 · Foldcade will restart", chosen.notice(installing, self = true, unread = emptyList()).body)
+
+        // Installed, but the ledger hasn't recorded it yet: it still says updating rather than vanish or fail.
+        val installed = catalog(PluginCatalogStatus.Installed)
+        for (status in listOf(PluginCatalogStatus.Installed, PluginCatalogStatus.Current, PluginCatalogStatus.Failed)) {
+            assertEquals(chosen, chosen.next(catalog(status), settled = true, installed = ComponentVersion(2, "12.2"), unread = emptyList()))
+        }
+        // An older unread update of the same package isn't this one's.
+        assertEquals(chosen, chosen.next(installing, settled = false, installed = old, unread = listOf(landed(499))))
+        val unread = listOf(landed(900))
+        val done = chosen.next(installed, settled = true, installed = old, unread = unread)!!
+        assertEquals(ChosenUpdateStage.Updated, done.stage)
+        val updated = done.notice(installed, self = false, unread = unread)
+        assertEquals("Foldcade Moonlight updated", updated.title)
+        assertEquals("plugin", updated.updatePackage)
+
+        // The same row through all three, under a newer notice and over an older one.
+        val newer = FoldNotice("chat", "Chat", "", postedMillis = 200)
+        val older = FoldNotice("mail", "Mail", "", postedMillis = 50)
+        assertEquals(1, listOf(ready, updating, updated).map { it.id }.toSet().size)
+        for (notice in listOf(ready, updating, updated)) assertEquals(listOf(newer, notice, older), orderedNotices(listOf(older, notice, newer)))
+        assertEquals(listOf(updating), updateNotices(emptyList(), listOf(ready), listOf(chosen to updating)))
+        assertEquals(listOf(updated), updateNotices(unread, emptyList(), listOf(done to updated)))
+    }
+
+    @Test fun aReleaseThatKeepsItsVersionCodeStillFinishes() {
+        val installed = catalog(PluginCatalogStatus.Installed)
+        val renamed = ComponentVersion(1, "12.2")
+        val done = chosen.next(installed, settled = true, installed = renamed, unread = emptyList())!!
+        // It can land after the device plugin's timeout, when the catalog says something else by then.
+        val failed = chosen.next(catalog(PluginCatalogStatus.Failed), settled = true, installed = old, unread = emptyList())!!
+        assertEquals(ChosenUpdateStage.Failed, failed.stage)
+        for (status in listOf(PluginCatalogStatus.Failed, PluginCatalogStatus.Current, PluginCatalogStatus.UpdateAvailable)) {
+            assertEquals(ChosenUpdateStage.Updated, failed.next(catalog(status), settled = true, installed = renamed, unread = emptyList())!!.stage)
+        }
+        val notice = done.notice(installed, self = false, unread = emptyList())
+        assertEquals("Foldcade Moonlight updated", notice.title)
+        assertNull(notice.updatePackage)
+        assertEquals("12.2", notice.body)
+        // A check while R1 is open finds a newer release: the row still names the one that went in.
+        val newer = catalog(PluginCatalogStatus.UpdateAvailable).copy(latest = "12.3")
+        assertEquals(notice, done.next(newer, settled = true, installed = renamed, unread = emptyList())!!.notice(newer, false, emptyList()))
+        // An older update still unread isn't this one, so its version and notes stay out of the row.
+        val older = listOf(landed(499).copy(toName = "12.1"))
+        assertEquals(notice, done.notice(installed, self = false, unread = older))
+    }
+
+    @Test fun aChosenUpdateThatStopsSaysWhyOrGoesBackToReady() {
+        // Declined in Android's dialog: the plain ready notice returns.
+        assertNull(chosen.next(catalog(PluginCatalogStatus.UpdateAvailable), settled = true, installed = old, unread = emptyList()))
+        val busy = catalog(PluginCatalogStatus.UpdateAvailable, detail = ApkPluginCopy.selfUpdateBusy)
+        val waiting = chosen.next(busy, settled = true, installed = old, unread = emptyList())!!.notice(busy, true, emptyList())
+        assertEquals("Foldcade Moonlight update ready", waiting.title)
+        assertEquals(ApkPluginCopy.selfUpdateBusy, waiting.body)
+        val failed = catalog(PluginCatalogStatus.Failed, detail = ApkPluginCopy.downloadFailed)
+        val failure = chosen.next(failed, settled = true, installed = old, unread = emptyList())!!
+        val stopped = failure.notice(failed, false, emptyList())
+        // A newer release staged later takes the row over with its own ready notice.
+        assertNull(failure.next(catalog(PluginCatalogStatus.UpdateAvailable), settled = true, installed = old, unread = emptyList()))
+        // A later check that can't reach GitHub doesn't replace the reason.
+        assertEquals(failure, failure.next(catalog(PluginCatalogStatus.Unavailable), settled = true, installed = old, unread = emptyList()))
+        assertEquals("Foldcade Moonlight didn’t update", stopped.title)
+        assertEquals(ApkPluginCopy.downloadFailed, stopped.body)
+        // It just happened, so the staged release's age would mislead; the row still keeps its place.
+        assertEquals(0L, stopped.postedMillis)
+        assertEquals(100L, stopped.placeMillis)
+        assertEquals(Effect.InstallPlugin("plugin", staged = true), reduce(onNotice(stopped), Meaning.Activate).second)
+        assertTrue(panelHints(onNotice(stopped))!!.any { it.label == UpdateCopy.retry })
+    }
+
+    @Test fun aDoesNothingMoreWhileAnUpdateRuns() {
+        val focused = onNotice(chosen.notice(catalog(PluginCatalogStatus.Installing), self = false, unread = emptyList()))
+        assertEquals(focused to null, reduce(focused, Meaning.Activate))
+        assertEquals(listOf(NoticeCopy.dismiss, Copy.back), panelHints(focused)!!.map { it.label })
+    }
+
+    private fun onNotice(notice: FoldNotice): PickerModel {
+        val right = reduce(PickerModel(1, 1, notices = listOf(notice), askNoticeAccess = false), Meaning.RightPanel).first
+        return right.copy(panel = right.panel!!.copy(index = panelRows(right.panel!!, right).indexOf(Row.Notice(notice.id))))
     }
 }

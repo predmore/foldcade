@@ -181,6 +181,7 @@ object ApkPluginCopy {
     const val noVerifiedRelease = "No release passed Foldcade’s safety checks, so there’s nothing to install yet."
     const val installFailed = "Installation did not finish. Try again."
     const val androidAsks = "Android asks first"
+    const val finishing = "Finishing…"
 
     /** Under Update when Foldcade could not update itself yet: updating restarts it, ending the work. */
     const val selfUpdateBusy = "Foldcade can’t restart yet. Finish what’s running, then try again."
@@ -205,7 +206,7 @@ object ApkPluginCopy {
             PluginCatalogStatus.Unavailable -> PluginAction(check, "Unavailable", attention = true)
             PluginCatalogStatus.Downloading -> PluginAction(if (catalog.installed) updating else installing, catalog.progress?.let { "$it%" } ?: "Downloading…")
             // Most installs need no answer, so Android is just finishing. When it asks, the other screen says how to answer.
-            PluginCatalogStatus.Installing -> PluginAction(if (catalog.installed) updating else installing, if (catalog.asking != null) androidAsks else "Finishing…")
+            PluginCatalogStatus.Installing -> PluginAction(if (catalog.installed) updating else installing, if (catalog.asking != null) androidAsks else finishing)
             // Just installed: its installed version is the one this check took, even before Android reports the package.
             PluginCatalogStatus.Installed -> PluginAction(ApkPluginCopy.check, "Up to date", healthy = true)
             PluginCatalogStatus.Current -> if (catalog.installed) PluginAction(check, "Up to date", healthy = true) else PluginAction(install, catalog.latest)
