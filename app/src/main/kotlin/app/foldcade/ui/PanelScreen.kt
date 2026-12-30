@@ -3612,7 +3612,7 @@ private fun NoticeRow(notice: FoldNotice, focused: Boolean, modifier: Modifier =
                 BasicText(
                     text = notice.body,
                     autoSize = if (setup) TextAutoSize.StepBased(type.hint * 0.9f, type.hint) else null,
-                    maxLines = 1,
+                    maxLines = if (notice.updateFailed) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                     style = text(theme.muted, type.hint, theme),
                 )

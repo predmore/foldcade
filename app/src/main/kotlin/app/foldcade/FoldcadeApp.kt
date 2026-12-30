@@ -1003,7 +1003,9 @@ class FoldcadeApp : Application() {
                 automaticAllowed = { componentUpdates.mayInstall(source.packageName) },
             ) {
                 shell.setPluginCatalog(source.packageName, it)
-                if (it.status == app.foldcade.language.PluginCatalogStatus.Installing) componentUpdates.publishNotices()
+                if (it.status == app.foldcade.language.PluginCatalogStatus.Installing || componentUpdates.follows(source.packageName)) {
+                    componentUpdates.publishNotices()
+                }
                 if (it.status == app.foldcade.language.PluginCatalogStatus.Installed) refreshApkPlugins()
             }
         }
@@ -2029,6 +2031,10 @@ class FoldcadeApp : Application() {
     /** Removes a notice; only explicit user actions suppress later optional BIOS guidance. */
     fun dismissNotice(id: String, byUser: Boolean = false) {
         componentUpdates.dismiss(listOf(id))
+        if (id.startsWith(app.foldcade.language.UpdateCopy.updatedPrefix) || id.startsWith(app.foldcade.language.UpdateCopy.readyPrefix)) {
+            componentUpdates.publishNotices()
+            return
+        }
         firmwareNoticeDismissals.dismiss(foldcadeNotices.firstOrNull { it.id == id }, byUser)
         playerChoiceNotices.remove(id)
         saveSetupNotices.dismiss(id)

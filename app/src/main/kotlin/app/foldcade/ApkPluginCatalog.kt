@@ -475,6 +475,11 @@ internal class ApkPluginCatalog(
     // The catalog covers verification before dispatch. The worker may outlive the catalog timeout.
     val deviceInstallInFlight: Boolean get() = device?.installing(source.packageName) == true ||
         (work?.isActive == true && state.status == PluginCatalogStatus.Installing && canInstallViaDevice)
+    /**
+     * Nothing of the last attempt still runs or waits on an answer, so its status is its outcome. A device
+     * plugin's worker can outlive its timeout, but nothing reports when it ends, so it isn't waited for.
+     */
+    val attemptSettled: Boolean get() = work?.isActive != true && session == null && !state.busy
     val confirmationInFlight: Boolean get() = state.asking != null || openingAutomaticConfirmation
     @Volatile private var openingAutomaticConfirmation = false
     private var release: PluginRelease? = null
@@ -1099,6 +1104,12 @@ internal class ApkPluginCatalog(
         } ?: run {
             if (verifiedApp != null && !state.busy) refreshPolicy()
         }
+    }
+
+    /** Main thread. A press on a notice waits out a check already under way, which [install] would drop it for. */
+    suspend fun installChosen() {
+        work?.join()
+        install(useStaged = true)
     }
 
     fun install(
