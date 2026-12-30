@@ -418,6 +418,10 @@ class UpdatesTest {
         val notice = done.notice(installed, self = false, unread = emptyList())
         assertEquals("Foldcade Moonlight updated", notice.title)
         assertNull(notice.updatePackage)
+        assertEquals("12.2", notice.body)
+        // A check while R1 is open finds a newer release: the row still names the one that went in.
+        val newer = catalog(PluginCatalogStatus.UpdateAvailable).copy(latest = "12.3")
+        assertEquals(notice, done.next(newer, settled = true, installed = renamed, unread = emptyList())!!.notice(newer, false, emptyList()))
         // An older update still unread isn't this one, so its version and notes stay out of the row.
         val older = listOf(landed(499).copy(toName = "12.1"))
         assertEquals(notice, done.notice(installed, self = false, unread = older))

@@ -84,18 +84,19 @@ fun ChosenUpdate.landed(unread: List<ComponentUpdate>): ComponentUpdate? =
  * landed however late it did and whatever the catalog made of it.
  */
 fun ChosenUpdate.next(catalog: PluginCatalogSetting, settled: Boolean, installed: ComponentVersion?, unread: List<ComponentUpdate>): ChosenUpdate? {
+    if (stage == ChosenUpdateStage.Updated) return this
+    // What is in now names the finished row: a later check can put a newer release in the catalog.
+    fun updated() = copy(stage = ChosenUpdateStage.Updated, version = installed?.name ?: version)
     // A release that keeps its version code changes only its name, and never reaches [unread].
     val renamed = from != null && installed != null && installed.code == from.code && installed.name != from.name
-    if (stage == ChosenUpdateStage.Updated || renamed || landed(unread) != null) {
-        return copy(stage = ChosenUpdateStage.Updated)
-    }
+    if (renamed || landed(unread) != null) return updated()
     // In, and the ledger is about to say so, with the notes A opens.
     val arriving = from != null && installed != null && installed.code > from.code
     if (!settled || arriving) return this
     fun stopped(stillReady: Boolean) = if (stage == ChosenUpdateStage.Failed) this else copy(stage = ChosenUpdateStage.Failed,
         failure = ApkPluginCopy.actionCaption(catalog) ?: ApkPluginCopy.installFailed, stillReady = stillReady)
     return when (catalog.status) {
-        PluginCatalogStatus.Installed -> copy(stage = ChosenUpdateStage.Updated)
+        PluginCatalogStatus.Installed -> updated()
         PluginCatalogStatus.Current -> null
         PluginCatalogStatus.UpdateAvailable, PluginCatalogStatus.Ready ->
             if (catalog.detail == null) null else stopped(stillReady = true)
@@ -122,7 +123,7 @@ fun ChosenUpdate.notice(catalog: PluginCatalogSetting, self: Boolean, unread: Li
             failure ?: ApkPluginCopy.installFailed, packageName, installUpdatePackage = packageName, updateFailed = true, placeMillis = placeMillis)
         ChosenUpdateStage.Updated -> landed(unread)?.notice()?.copy(id = id, placeMillis = placeMillis)
             // The ledger has no notes range for a release that kept its version code, so there is nothing to open.
-            ?: FoldNotice(id, UpdateCopy.updated(label), name, packageName, placeMillis = placeMillis)
+            ?: FoldNotice(id, UpdateCopy.updated(label), version, packageName, placeMillis = placeMillis)
     }
 }
 
