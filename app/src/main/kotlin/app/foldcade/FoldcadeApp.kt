@@ -1240,6 +1240,7 @@ class FoldcadeApp : Application() {
         DeviceControl(
             transport = ProviderTransport(this),
             slotChanged = saveRefreshes::slotChanged,
+            installEnded = { componentUpdates.observeInstalled() },
             scope = scope,
             onState = {
                 val previous = shell.model.device

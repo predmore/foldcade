@@ -477,9 +477,10 @@ internal class ApkPluginCatalog(
         (work?.isActive == true && state.status == PluginCatalogStatus.Installing && canInstallViaDevice)
     /**
      * Nothing of the last attempt still runs or waits on an answer, so its status is its outcome. A device
-     * plugin's worker can outlive its timeout, but nothing reports when it ends, so it isn't waited for.
+     * plugin's worker can outlive its timeout and still install; [DeviceControl] reports when it ends.
      */
-    val attemptSettled: Boolean get() = work?.isActive != true && session == null && !state.busy
+    val attemptSettled: Boolean get() = work?.isActive != true && session == null && !state.busy &&
+        device?.installing(source.packageName) != true
     val confirmationInFlight: Boolean get() = state.asking != null || openingAutomaticConfirmation
     @Volatile private var openingAutomaticConfirmation = false
     private var release: PluginRelease? = null

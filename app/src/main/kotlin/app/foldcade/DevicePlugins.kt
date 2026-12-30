@@ -161,6 +161,8 @@ internal class DeviceControl(
     private val worker: CoroutineDispatcher = Executors.newSingleThreadExecutor { Thread(it, "FoldcadeDevice").apply { isDaemon = true } }.asCoroutineDispatcher(),
     private val lightTimeoutMs: Long = LIGHT_TIMEOUT_MS,
     private val slotChanged: (String) -> Unit = {},
+    /** An install's worker ended, on any thread, which can be long after [install] stopped waiting for it. */
+    private val installEnded: () -> Unit = {},
     private val probeTimeoutMs: Long = 1_500L,
     private val settingTimeoutMs: Long = APP_TIMEOUT_MS,
     private val installTimeoutMs: Long = 240_000L, // Three minutes for pm install, plus copying and verification.
@@ -231,7 +233,7 @@ internal class DeviceControl(
                 else -> DeviceInstallResult.Unknown
             }
         }
-        request.invokeOnCompletion { installing.remove(packageName) }
+        request.invokeOnCompletion { installing.remove(packageName); installEnded() }
         return try {
             withTimeoutOrNull(installTimeoutMs) { request.await() } ?: DeviceInstallResult.Unknown
         } finally {

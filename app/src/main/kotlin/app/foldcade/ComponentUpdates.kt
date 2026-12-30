@@ -316,7 +316,7 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
             val next = update.next(state, settled, packageName in observed, unread)
             // With R1 closed the ledger's notice takes over. A release that kept its version code has none there,
             // so its own stays until it is dismissed or a newer release is ready.
-            val replaced = unread.any { it.packageName == packageName } || catalog?.stagedCode != null
+            val replaced = update.landed(unread) != null || catalog?.stagedCode != null
             if (next == null || (next.stage == ChosenUpdateStage.Updated && !r1Open && replaced)) { forget(packageName); continue }
             chosen[packageName] = next
             val landed = state.status == PluginCatalogStatus.Installed || state.status == PluginCatalogStatus.Current
@@ -353,10 +353,11 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
             }
             id.startsWith(UpdateCopy.readyPrefix) -> {
                 val packageName = id.removePrefix(UpdateCopy.readyPrefix)
-                // A finished update keeps this id while R1 is open, so dismissing it reads it.
+                // A finished update keeps this id while R1 is open, so dismissing it reads it. A release
+                // staged since then hasn't been shown, so its own ready notice still comes.
                 if (chosen[packageName]?.stage == ChosenUpdateStage.Updated) read += packageName
+                else app.apkPluginCatalogs[packageName]?.readyVersion()?.let { ready[packageName] = it }
                 forget(packageName)
-                app.apkPluginCatalogs[packageName]?.readyVersion()?.let { ready[packageName] = it }
             }
         } }
         if (read.isNotEmpty() || ready.isNotEmpty()) store.dismiss(read, ready)

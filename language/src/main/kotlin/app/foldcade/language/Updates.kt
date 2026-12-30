@@ -72,13 +72,17 @@ data class ChosenUpdate(
     val stillReady: Boolean = false,
 )
 
+/** The ledger's entry for this update, never an older one the player hasn't read yet. */
+fun ChosenUpdate.landed(unread: List<ComponentUpdate>): ComponentUpdate? =
+    unread.firstOrNull { it.packageName == packageName && it.atMillis >= chosenMillis }
+
 /**
  * Where a chosen update stands, or null once its plain ready notice says enough, as after a decline.
  * [settled] is false while the attempt still runs. [observed] means the installed versions were read after it
  * ended: a release that keeps its version code never reaches [unread], so only the catalog can say it landed.
  */
 fun ChosenUpdate.next(catalog: PluginCatalogSetting, settled: Boolean, observed: Boolean, unread: List<ComponentUpdate>): ChosenUpdate? {
-    if (stage == ChosenUpdateStage.Updated || unread.any { it.packageName == packageName && it.atMillis >= chosenMillis }) {
+    if (stage == ChosenUpdateStage.Updated || landed(unread) != null) {
         return copy(stage = ChosenUpdateStage.Updated)
     }
     if (!settled) return this
@@ -110,7 +114,7 @@ fun ChosenUpdate.notice(catalog: PluginCatalogSetting, self: Boolean, unread: Li
         }
         ChosenUpdateStage.Failed -> FoldNotice(id, if (stillReady) UpdateCopy.ready(label) else UpdateCopy.notUpdated(label),
             failure ?: ApkPluginCopy.installFailed, packageName, installUpdatePackage = packageName, updateFailed = true, placeMillis = placeMillis)
-        ChosenUpdateStage.Updated -> unread.firstOrNull { it.packageName == packageName }?.notice()?.copy(id = id, placeMillis = placeMillis)
+        ChosenUpdateStage.Updated -> landed(unread)?.notice()?.copy(id = id, placeMillis = placeMillis)
             // The ledger has no notes range for a release that kept its version code, so there is nothing to open.
             ?: FoldNotice(id, UpdateCopy.updated(label), name, packageName, placeMillis = placeMillis)
     }

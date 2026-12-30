@@ -408,6 +408,9 @@ class UpdatesTest {
         val notice = done.notice(installed, self = false, unread = emptyList())
         assertEquals("Foldcade Moonlight updated", notice.title)
         assertNull(notice.updatePackage)
+        // An older update still unread isn't this one, so its version and notes stay out of the row.
+        val older = listOf(landed(499).copy(toName = "12.1"))
+        assertEquals(notice, done.notice(installed, self = false, unread = older))
     }
 
     @Test fun aChosenUpdateThatStopsSaysWhyOrGoesBackToReady() {

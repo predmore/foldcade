@@ -148,12 +148,12 @@ class DeviceControlTest {
     private val layout = AtomicReference(ScreenLayout.TopOnly)
     private val held = AtomicReference<Set<HostScreen>>(emptySet())
 
-    private fun control(releaseMs: Long = 8_000, settingMs: Long = 4_000, installMs: Long = 5_000) = DeviceControl(
+    private fun control(releaseMs: Long = 8_000, settingMs: Long = 4_000, installMs: Long = 5_000, installEnded: () -> Unit = {}) = DeviceControl(
         transport = plugin, scope = scope, onState = { shown += it?.packageName }, main = main,
         wantedScreens = { taking -> wantedScreens(layout.get(), held.get() + taking) },
         liveFans = { live.get() },
         releaseTimeoutMs = releaseMs, settingTimeoutMs = settingMs, slotChanged = { changedSlots += it },
-        installTimeoutMs = installMs,
+        installTimeoutMs = installMs, installEnded = installEnded,
     )
 
     private suspend fun onMain(block: () -> Unit) = withContext(main) { block() }
@@ -335,7 +335,8 @@ class DeviceControlTest {
     }
 
     @Test fun installTimeoutDoesNotWaitForBinder() = runBlocking {
-        val device = control(installMs = 300)
+        val ended = java.util.concurrent.atomic.AtomicInteger()
+        val device = control(installMs = 300, installEnded = { ended.incrementAndGet() })
         plugin.capabilities = arrayOf("install")
         device.started()
         plugin.blocking = "app.install"
@@ -344,10 +345,13 @@ class DeviceControlTest {
         assertTrue(device.installing("test.player"))
         assertFalse(device.installing("other.player"))
         assertEquals(DeviceInstallResult.Unknown, withTimeout(3_000) { attempt.await() })
+        assertEquals("nothing has ended while the call is still blocked", 0, ended.get())
         assertTrue(device.installing("test.player"))
         plugin.unblock.countDown()
         device.awaitIdle()
         assertFalse(device.installing("test.player"))
+        withTimeout(5_000) { while (ended.get() == 0) delay(10) }
+        assertEquals(1, ended.get())
     }
 
     @Test fun installReplyFromPreviousGenerationIsIgnored() = runBlocking {
