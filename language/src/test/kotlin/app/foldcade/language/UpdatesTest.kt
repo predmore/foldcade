@@ -363,14 +363,15 @@ class UpdatesTest {
         }
     }
 
-    private val chosen = ChosenUpdate("plugin", "Foldcade Moonlight", "12.2", placeMillis = 100, chosenMillis = 500)
+    private val old = ComponentVersion(1, "12.1")
+    private val chosen = ChosenUpdate("plugin", "Foldcade Moonlight", "12.2", placeMillis = 100, chosenMillis = 500, from = old)
     private fun catalog(status: PluginCatalogStatus, detail: String? = null, progress: Int? = null, asking: HostScreen? = null) =
         PluginCatalogSetting(status, installed = true, latest = "12.2", detail = detail, progress = progress, asking = asking)
     private fun landed(at: Long) = ComponentUpdate("plugin", "Foldcade Moonlight", 1, "12.1", 2, "12.2", at)
 
     @Test fun aChosenUpdateGoesFromUpdatingToUpdatedInPlace() {
         val installing = catalog(PluginCatalogStatus.Installing)
-        assertEquals(chosen, chosen.next(installing, settled = false, observed = false, unread = emptyList()))
+        assertEquals(chosen, chosen.next(installing, settled = false, installed = old, unread = emptyList()))
         val ready = readyUpdateNotice("plugin", "Foldcade Moonlight", "12.2", 100)
         val updating = chosen.notice(installing, self = false, unread = emptyList())
         assertEquals("Foldcade Moonlight updating", updating.title)
@@ -381,13 +382,15 @@ class UpdatesTest {
             chosen.notice(catalog(PluginCatalogStatus.Installing, asking = HostScreen.Top), false, emptyList()).body)
         assertEquals("12.2 · Foldcade will restart", chosen.notice(installing, self = true, unread = emptyList()).body)
 
-        // Installed, but its new version isn't read yet: it still says updating rather than vanish.
+        // Installed, but the ledger hasn't recorded it yet: it still says updating rather than vanish or fail.
         val installed = catalog(PluginCatalogStatus.Installed)
-        assertEquals(chosen, chosen.next(installed, settled = true, observed = false, unread = emptyList()))
+        for (status in listOf(PluginCatalogStatus.Installed, PluginCatalogStatus.Current, PluginCatalogStatus.Failed)) {
+            assertEquals(chosen, chosen.next(catalog(status), settled = true, installed = ComponentVersion(2, "12.2"), unread = emptyList()))
+        }
         // An older unread update of the same package isn't this one's.
-        assertEquals(chosen, chosen.next(installing, settled = false, observed = false, unread = listOf(landed(499))))
+        assertEquals(chosen, chosen.next(installing, settled = false, installed = old, unread = listOf(landed(499))))
         val unread = listOf(landed(900))
-        val done = chosen.next(installed, settled = true, observed = false, unread = unread)!!
+        val done = chosen.next(installed, settled = true, installed = old, unread = unread)!!
         assertEquals(ChosenUpdateStage.Updated, done.stage)
         val updated = done.notice(installed, self = false, unread = unread)
         assertEquals("Foldcade Moonlight updated", updated.title)
@@ -404,7 +407,14 @@ class UpdatesTest {
 
     @Test fun aReleaseThatKeepsItsVersionCodeStillFinishes() {
         val installed = catalog(PluginCatalogStatus.Installed)
-        val done = chosen.next(installed, settled = true, observed = true, unread = emptyList())!!
+        val renamed = ComponentVersion(1, "12.2")
+        val done = chosen.next(installed, settled = true, installed = renamed, unread = emptyList())!!
+        // It can land after the device plugin's timeout, when the catalog says something else by then.
+        val failed = chosen.next(catalog(PluginCatalogStatus.Failed), settled = true, installed = old, unread = emptyList())!!
+        assertEquals(ChosenUpdateStage.Failed, failed.stage)
+        for (status in listOf(PluginCatalogStatus.Failed, PluginCatalogStatus.Current, PluginCatalogStatus.UpdateAvailable)) {
+            assertEquals(ChosenUpdateStage.Updated, failed.next(catalog(status), settled = true, installed = renamed, unread = emptyList())!!.stage)
+        }
         val notice = done.notice(installed, self = false, unread = emptyList())
         assertEquals("Foldcade Moonlight updated", notice.title)
         assertNull(notice.updatePackage)
@@ -415,16 +425,18 @@ class UpdatesTest {
 
     @Test fun aChosenUpdateThatStopsSaysWhyOrGoesBackToReady() {
         // Declined in Android's dialog: the plain ready notice returns.
-        assertNull(chosen.next(catalog(PluginCatalogStatus.UpdateAvailable), settled = true, observed = false, unread = emptyList()))
+        assertNull(chosen.next(catalog(PluginCatalogStatus.UpdateAvailable), settled = true, installed = old, unread = emptyList()))
         val busy = catalog(PluginCatalogStatus.UpdateAvailable, detail = ApkPluginCopy.selfUpdateBusy)
-        val waiting = chosen.next(busy, settled = true, observed = false, unread = emptyList())!!.notice(busy, true, emptyList())
+        val waiting = chosen.next(busy, settled = true, installed = old, unread = emptyList())!!.notice(busy, true, emptyList())
         assertEquals("Foldcade Moonlight update ready", waiting.title)
         assertEquals(ApkPluginCopy.selfUpdateBusy, waiting.body)
         val failed = catalog(PluginCatalogStatus.Failed, detail = ApkPluginCopy.downloadFailed)
-        val failure = chosen.next(failed, settled = true, observed = false, unread = emptyList())!!
+        val failure = chosen.next(failed, settled = true, installed = old, unread = emptyList())!!
         val stopped = failure.notice(failed, false, emptyList())
+        // A newer release staged later takes the row over with its own ready notice.
+        assertNull(failure.next(catalog(PluginCatalogStatus.UpdateAvailable), settled = true, installed = old, unread = emptyList()))
         // A later check that can't reach GitHub doesn't replace the reason.
-        assertEquals(failure, failure.next(catalog(PluginCatalogStatus.Unavailable), settled = true, observed = false, unread = emptyList()))
+        assertEquals(failure, failure.next(catalog(PluginCatalogStatus.Unavailable), settled = true, installed = old, unread = emptyList()))
         assertEquals("Foldcade Moonlight didn’t update", stopped.title)
         assertEquals(ApkPluginCopy.downloadFailed, stopped.body)
         // It just happened, so the staged release's age would mislead; the row still keeps its place.

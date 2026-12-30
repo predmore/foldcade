@@ -65,6 +65,8 @@ data class ChosenUpdate(
     val packageName: String, val label: String, val version: String, val placeMillis: Long,
     /** When A was pressed. A version change the ledger saw since then is this update's. */
     val chosenMillis: Long,
+    /** What was installed when A was pressed. */
+    val from: ComponentVersion?,
     val stage: ChosenUpdateStage = ChosenUpdateStage.Updating,
     /** Why it stopped, kept from that moment: a later check can change what the catalog says. */
     val failure: String? = null,
@@ -78,19 +80,23 @@ fun ChosenUpdate.landed(unread: List<ComponentUpdate>): ComponentUpdate? =
 
 /**
  * Where a chosen update stands, or null once its plain ready notice says enough, as after a decline.
- * [settled] is false while the attempt still runs. [observed] means the installed versions were read after it
- * ended: a release that keeps its version code never reaches [unread], so only the catalog can say it landed.
+ * [settled] is false while the attempt still runs. [installed] is the version there now, which says an install
+ * landed however late it did and whatever the catalog made of it.
  */
-fun ChosenUpdate.next(catalog: PluginCatalogSetting, settled: Boolean, observed: Boolean, unread: List<ComponentUpdate>): ChosenUpdate? {
-    if (stage == ChosenUpdateStage.Updated || landed(unread) != null) {
+fun ChosenUpdate.next(catalog: PluginCatalogSetting, settled: Boolean, installed: ComponentVersion?, unread: List<ComponentUpdate>): ChosenUpdate? {
+    // A release that keeps its version code changes only its name, and never reaches [unread].
+    val renamed = from != null && installed != null && installed.code == from.code && installed.name != from.name
+    if (stage == ChosenUpdateStage.Updated || renamed || landed(unread) != null) {
         return copy(stage = ChosenUpdateStage.Updated)
     }
-    if (!settled) return this
+    // In, and the ledger is about to say so, with the notes A opens.
+    val arriving = from != null && installed != null && installed.code > from.code
+    if (!settled || arriving) return this
     fun stopped(stillReady: Boolean) = if (stage == ChosenUpdateStage.Failed) this else copy(stage = ChosenUpdateStage.Failed,
         failure = ApkPluginCopy.actionCaption(catalog) ?: ApkPluginCopy.installFailed, stillReady = stillReady)
     return when (catalog.status) {
-        PluginCatalogStatus.Installed -> if (observed) copy(stage = ChosenUpdateStage.Updated) else this
-        PluginCatalogStatus.Current -> if (observed) null else this
+        PluginCatalogStatus.Installed -> copy(stage = ChosenUpdateStage.Updated)
+        PluginCatalogStatus.Current -> null
         PluginCatalogStatus.UpdateAvailable, PluginCatalogStatus.Ready ->
             if (catalog.detail == null) null else stopped(stillReady = true)
         else -> stopped(stillReady = false)

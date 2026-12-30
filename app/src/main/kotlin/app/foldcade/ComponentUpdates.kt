@@ -52,10 +52,8 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
 
     /** Updates started from their R1 notice, by package. Main thread. */
     private val chosen = linkedMapOf<String, ChosenUpdate>()
-    /** Of those, the ones handed to their catalog, and the ones whose installed version was read since they ended. */
+    /** Of those, the ones handed to their catalog. */
     private val handedOver = mutableSetOf<String>()
-    private val observing = mutableSetOf<String>()
-    private val observed = mutableSetOf<String>()
 
     val selfEligible: Boolean by lazy {
         val signers = try { app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_SIGNING_CERTIFICATES).signerDigests() }
@@ -69,15 +67,12 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
     }
 
     /** Package broadcasts and startup use the same comparison, including updates installed outside Foldcade. */
-    fun observeInstalled(finished: ChosenUpdate? = null) {
+    fun observeInstalled() {
         app.scope.launch {
             val loaded = loading.await()
             observations.withLock {
                 observeVersions(loaded)
-                withContext(Dispatchers.Main.immediate) {
-                    if (finished != null && chosen[finished.packageName]?.chosenMillis == finished.chosenMillis) observed += finished.packageName
-                    publishNotices()
-                }
+                withContext(Dispatchers.Main.immediate) { publishNotices() }
             }
         }
     }
@@ -288,7 +283,7 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
         forget(packageName)
         val now = System.currentTimeMillis()
         val update = ChosenUpdate(packageName, catalog.source.label, catalog.stagedName ?: before?.version.orEmpty(),
-            before?.placeMillis ?: catalog.stagedAt, now)
+            before?.placeMillis ?: catalog.stagedAt, now, installedVersion(packageName))
         chosen[packageName] = update
         publishNotices()
         app.scope.launch(Dispatchers.Main.immediate) {
@@ -304,23 +299,23 @@ internal class ComponentUpdates(private val app: FoldcadeApp) {
     private fun forget(packageName: String) {
         chosen -= packageName
         handedOver -= packageName
-        observing -= packageName
-        observed -= packageName
     }
+
+    private fun installedVersion(packageName: String): ComponentVersion? = try {
+        app.packageManager.getPackageInfo(packageName, 0).let { ComponentVersion(it.longVersionCode, it.versionName.orEmpty()) }
+    } catch (_: PackageManager.NameNotFoundException) { null }
 
     private fun followChosen(unread: List<ComponentUpdate>): List<Pair<ChosenUpdate, FoldNotice>> {
         for ((packageName, update) in chosen.toMap()) {
             val catalog = app.apkPluginCatalogs[packageName]
             val state = app.shell.model.pluginCatalog(packageName)
             val settled = packageName in handedOver && catalog?.attemptSettled != false
-            val next = update.next(state, settled, packageName in observed, unread)
+            val next = update.next(state, settled, installedVersion(packageName), unread)
             // With R1 closed the ledger's notice takes over. A release that kept its version code has none there,
             // so its own stays until it is dismissed or a newer release is ready.
             val replaced = update.landed(unread) != null || catalog?.stagedCode != null
             if (next == null || (next.stage == ChosenUpdateStage.Updated && !r1Open && replaced)) { forget(packageName); continue }
             chosen[packageName] = next
-            val landed = state.status == PluginCatalogStatus.Installed || state.status == PluginCatalogStatus.Current
-            if (settled && landed && next.stage != ChosenUpdateStage.Updated && observing.add(packageName)) observeInstalled(next)
         }
         return chosen.values.map { it to it.notice(app.shell.model.pluginCatalog(it.packageName), it.packageName == app.packageName, unread) }
     }
